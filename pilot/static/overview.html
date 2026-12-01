@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 运营总览</title>
+  <style>
+    :root{color-scheme:light;--ink:#182e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .wrap{max-width:1080px;margin:auto;padding-inline:clamp(15px,4vw,44px)}
+    header{padding:23px 0 26px;background:#173f46;color:#f6faf6}
+    nav,.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px 17px}
+    nav a{color:#e0eee8;text-underline-offset:4px}
+    h1{margin:21px 0 0;font-size:clamp(30px,4.4vw,43px);line-height:1.2}
+    main{padding-block:20px 40px}
+    .toolbar{justify-content:space-between}
+    .filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+    .toolbar h2{margin:0;font-size:22px}
+    .meta{color:var(--muted);font-size:14px;margin:8px 0 0;overflow-wrap:anywhere}
+    .coverage{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 0;padding:0;list-style:none;font-size:14px}
+    .status{padding:10px 12px;border-radius:7px;background:var(--wash);margin:15px 0 9px}
+    .tasks{display:grid;gap:10px;margin:13px 0 0;padding:0;list-style:none}
+    .task{border:1px solid var(--line);border-left:4px solid #47867a;background:var(--paper);border-radius:8px;padding:13px 16px;min-width:0}
+    .task[data-kind="LOW_STOCK_CRIT"]{border-left-color:#a3412b}
+    .task[data-kind="LOW_STOCK_WARN"],.task[data-kind="OVER_ACOS"]{border-left-color:#a46b24}
+    .task h3{margin:0;font-size:17px;overflow-wrap:anywhere}
+    .task a{color:var(--teal);font-weight:650;text-underline-offset:4px}
+    .task header{background:none;padding:0;color:inherit;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:7px}
+    .task p{overflow-wrap:anywhere}
+    .task details{margin-top:9px}
+    summary{cursor:pointer;color:var(--teal)}
+    select,textarea,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
+    textarea{width:100%;min-width:0;margin:8px 0 4px;resize:vertical}
+    button{cursor:pointer;color:var(--teal);font-weight:650}
+    button:disabled{opacity:.6;cursor:default}
+    :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
+    [hidden]{display:none!important}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a><a href="/rules">规则设置</a><a href="/sync">同步监控</a></nav>
+    <h1>运营总览</h1>
+  </div></header>
+  <main class="wrap">
+    <section aria-labelledby="action-title">
+      <div class="toolbar"><h2 id="action-title">每日待办</h2>
+        <form class="filters" id="filters">
+          <label for="category">品类</label>
+          <select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select>
+          <button id="refresh" type="submit">重新查询</button>
+        </form>
+      </div>
+      <p id="scope" class="meta" hidden></p>
+      <ul id="coverage" class="coverage" aria-label="数据覆盖" hidden></ul>
+      <p id="status" class="status" role="status">读取待办</p>
+      <ul id="tasks" class="tasks" aria-label="待办列表" hidden></ul>
+    </section>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const number = new Intl.NumberFormat("zh-CN");
+    const titles = {LOW_STOCK_CRIT:"库存高危",LOW_STOCK_WARN:"库存预警",OVER_ACOS:"超过目标 ACOS",
+      PENDING_SEARCH_TERMS:"搜索词待复核"};
+    const descriptions = {WASTE:"无关或高点击无单",PROTECTED:"核心保护词",ACCIDENTAL:"偶然出单",SCALE:"扩词机会"};
+    const states = {awaiting_data:"等待发布领星试点范围与核验报告。",pending_configuration:"试点数据路径待配置。",
+      data_unavailable:"当前试点数据无法读取。",store_unavailable:"当前店铺暂无已发布核验范围。",
+      range_unavailable:"该日期范围暂无已发布核验数据。"};
+    const linked = new URLSearchParams(location.search);
+    const pinned = Object.fromEntries(["store_id","start_date","end_date"].filter(key => linked.has(key)).map(key => [key,linked.get(key)]));
+    if (Array.from($("category").options).some(option => option.value === linked.get("category"))) $("category").value = linked.get("category");
+
+    function add(parent, tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function describe(item, currency) {
+      const data = item.evidence;
+      if (item.type === "PENDING_SEARCH_TERMS") {
+        const groups = Object.entries(data.rule_counts).filter(([, count]) => count)
+          .map(([name,count]) => `${descriptions[name]} ${number.format(count)} 条`);
+        if (data.aba_pending_count) groups.push(`其中 ABA 待核实 ${number.format(data.aba_pending_count)} 条`);
+        return `已导入数据内 ${number.format(data.pending_count)} 条 · ${groups.join(" · ")}`;
+      }
+      if (item.type === "OVER_ACOS") {
+        const target = data.target_source === "override" ? "单品目标" : "成熟期目标";
+        const family = data.parent_acos_pct === null ? "" : ` · 父体统筹 ACOS ${data.parent_acos_pct}%`;
+        return `子体归因 ACOS ${data.acos_pct}% · ${target} ${data.target_acos}% · 花费 ${currency} ${data.spend} · 归因销售额 ${currency} ${data.ad_sales}${family}`;
+      }
+      const available = data.fba_available === null ? "待核验" : number.format(data.fba_available);
+      const inbound = data.fba_inbound === null ? "待核验" : number.format(data.fba_inbound);
+      return `可售 ${data.dos_days} 天 · 低于 ${data.threshold_days} 天阈值 · FBA 可售 ${available} · 在途 ${inbound}`;
+    }
+
+    function renderTask(item, currency) {
+      const row = add($("tasks"), "li", undefined, "task");
+      row.dataset.kind = item.type;
+      const top = add(row, "header");
+      add(top, "h3", titles[item.type] + (item.child_asin ? ` · ${item.child_asin}` : ""));
+      const target = add(top, "a", item.child_asin ? "查看单品" : "去复核");
+      target.href = item.target_url;
+      add(row, "p", describe(item, currency), "meta");
+      if (item.parent_asin) add(row, "p", `父 ASIN ${item.parent_asin}`, "meta");
+      const disclosure = add(row, "details");
+      add(disclosure, "summary", "查看诊断提问");
+      const prompt = add(disclosure, "textarea");
+      prompt.value = item.diagnosis_prompt;
+      prompt.rows = 4;
+      prompt.readOnly = true;
+      prompt.setAttribute("aria-label", "诊断提问");
+      const copy = add(disclosure, "button", "复制提问");
+      copy.type = "button";
+      const result = add(disclosure, "span", "", "meta");
+      result.setAttribute("aria-live", "polite");
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(prompt.value);
+          result.textContent = " 已复制";
+        } catch {
+          prompt.select();
+          result.textContent = " 提问已选中，可手动复制";
+        }
+      });
+    }
+
+    async function load() {
+      $("refresh").disabled = true;
+      for (const id of ["scope","coverage","tasks"]) $(id).hidden = true;
+      $("status").hidden = false;
+      $("status").textContent = "读取待办";
+      try {
+        const params = new URLSearchParams({...pinned,category:$("category").value});
+        const response = await fetch(`/api/v1/overview/action-center?${params}`, {cache:"no-store"});
+        if (!response.ok) throw new Error("unavailable");
+        const data = await response.json();
+        if (data.status !== "ready") {
+          $("status").textContent = states[data.status] || "待办暂不可读。";
+          return;
+        }
+        $("scope").textContent = `${data.store_id} · 美西 ${data.start_date} 至 ${data.end_date} · 库存快照 ${data.inventory_date}`;
+        $("scope").hidden = false;
+        const {inventory,advertising,children,search_terms:terms} = data.coverage;
+        const list = $("coverage");
+        list.replaceChildren();
+        add(list, "li", `库存可判定 ${inventory}/${children} 个子体`);
+        add(list, "li", `ACOS 可判定 ${advertising}/${children} 个子体`);
+        add(list, "li", terms.status === "unavailable" ? "搜索词覆盖暂不可读" :
+          terms.status === "awaiting_data" ? "搜索词待导入" :
+          `搜索词领星日包 ${terms.verified_days}/${terms.window_days} 天${terms.observed_days > terms.verified_days ?
+            `（共见 ${terms.observed_days} 天数据）` : ""}`);
+        list.hidden = false;
+        $("tasks").replaceChildren();
+        for (const item of data.items) renderTask(item, data.currency);
+        $("tasks").hidden = !data.items.length;
+        const complete = inventory === children && advertising === children && terms.status === "ready";
+        $("status").textContent = data.items.length ? `当前 ${data.items.length} 项待办` :
+          complete ? "当前范围暂无待办。" : "当前已核验数据暂无待办，覆盖见上方。";
+      } catch {
+        $("status").textContent = "待办读取失败，请重试。";
+      } finally {
+        $("refresh").disabled = false;
+      }
+    }
+    $("filters").addEventListener("submit", event => {event.preventDefault(); load();});
+    load();
+  </script>
+</body>
+</html>

@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS search_term_lingxing_keys (
     store_id TEXT NOT NULL, report_date TEXT NOT NULL, term_id TEXT NOT NULL,
     PRIMARY KEY (store_id, report_date, term_id)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS search_term_lingxing_days (
+    store_id TEXT NOT NULL, report_date TEXT NOT NULL,
+    PRIMARY KEY (store_id, report_date)
+) WITHOUT ROWID;
 """
 UPSERT = """
 INSERT INTO search_term_daily VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -197,6 +201,7 @@ def replace_lingxing_days(path, store_id, sid, days):
             db.executemany(UPSERT, [*(entries[term] for term in added), *updated])
             db.executemany("INSERT INTO search_term_lingxing_keys VALUES (?, ?, ?)",
                            [(store_id, day, term) for term in added])
+            db.execute("INSERT OR IGNORE INTO search_term_lingxing_days VALUES (?, ?)", (store_id, day))
             changes[day] = {"inserted": len(added), "updated": len(updated), "removed": len(removed),
                             "unchanged": len(entries) - len(added) - len(updated)}
     return changes
@@ -208,7 +213,11 @@ def aggregate(path, store_id, start, end, category="ALL", match_type="ALL", sear
     if category not in ("ALL", *CATEGORIES) or match_type not in ("ALL", *MATCH_TYPES):
         raise ValueError("品类或匹配筛选无效")
     with closing(connection(path)) as db:
-        result = db.execute("""
+        return grouped_rows(db, store_id, start, end, category, match_type, search)
+
+
+def grouped_rows(db, store_id, start, end, category, match_type, search):
+    result = db.execute("""
             SELECT d.term_id, d.campaign_id, d.ad_group_id, d.target_asin, d.match_type, d.keyword,
                    CASE WHEN MIN(d.category) = MAX(d.category) THEN MAX(d.category) ELSE '' END AS category,
                    SUM(d.clicks) AS clicks, SUM(d.spend) AS spend, SUM(d.ad_sales) AS ad_sales,
@@ -223,7 +232,40 @@ def aggregate(path, store_id, start, end, category="ALL", match_type="ALL", sear
             HAVING (?='ALL' OR (MIN(d.category) = MAX(d.category) AND MIN(d.category)=?))
             ORDER BY clicks DESC, d.keyword, d.term_id
         """, (store_id, start, end, match_type, match_type, search.strip(), category, category))
-        return [dict(row) for row in result]
+    return [dict(row) for row in result]
+
+
+def review_window(path, store_id, start, end, category):
+    """Read the queue and ingestion evidence from the same SQLite snapshot."""
+    store_id = store(store_id)
+    start, end = period(start, end)
+    try:
+        if not path.exists():
+            return [], set(), set()
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+            if "search_term_daily" not in tables:
+                return [], set(), set()
+            values = (store_id, start, end)
+            observed = {row[0] for row in db.execute(
+                "SELECT DISTINCT report_date FROM search_term_daily WHERE store_id=? AND report_date BETWEEN ? AND ?", values)}
+            verified = set()
+            if "search_term_lingxing_keys" in tables:
+                verified.update(row[0] for row in db.execute(
+                    "SELECT DISTINCT report_date FROM search_term_lingxing_keys WHERE store_id=? AND report_date BETWEEN ? AND ?", values))
+            if "search_term_lingxing_days" in tables:
+                verified.update(row[0] for row in db.execute(
+                    "SELECT report_date FROM search_term_lingxing_days WHERE store_id=? AND report_date BETWEEN ? AND ?", values))
+            rows = grouped_rows(db, store_id, start, end, category, "ALL", "")
+            return rows, observed | verified, verified
+    except (OSError, sqlite3.Error) as exc:
+        raise StorageError("搜索词覆盖暂不可读") from exc
+
+
+def pending_review(row):
+    return row["ops_status"] == "UNMARKED" and row["rule_category"] != "NORMAL"
 
 
 def change_marks(path, store_id, term_ids, status):

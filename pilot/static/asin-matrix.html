@@ -71,7 +71,7 @@
 </head>
 <body>
   <header><div class="wrap">
-    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告日报</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
     <h1>父子体核验</h1>
   </div></header>
   <main class="wrap">
@@ -97,6 +97,11 @@
   </dialog>
   <script>
     const $ = id => document.getElementById(id);
+    const linked = new URLSearchParams(location.search);
+    const pinned = Object.fromEntries(["store_id","start_date","end_date"].filter(key => linked.has(key)).map(key => [key,linked.get(key)]));
+    let linkedChild = linked.get("detail")?.toUpperCase();
+    if (!/^[A-Z0-9]{10}$/.test(linkedChild || "")) linkedChild = null;
+    $("search").value = linked.get("search")?.slice(0,80) || linkedChild || "";
     const number = new Intl.NumberFormat("zh-CN");
     const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
     const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价"];
@@ -193,6 +198,7 @@
         const row = add(body, "tr");
         const asinCell = add(row, "td");
         const button = add(asinCell, "button", child.child_asin, "asin-link");
+        button.dataset.asin = child.child_asin;
         button.type = "button";
         button.setAttribute("aria-label", `查看 ${child.child_asin} 明细`);
         const note = add(asinCell, "small");
@@ -503,7 +509,7 @@
       $("status").hidden = false;
       $("status").textContent = "读取中";
       try {
-        const params = new URLSearchParams({search:$("search").value.trim(),sort_by:$("sort").value,
+        const params = new URLSearchParams({...pinned,search:$("search").value.trim(),sort_by:$("sort").value,
           alert_filter:$("alert").value,stage:$("stage").value});
         const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store"});
         if (!response.ok) throw new Error("read failed");
@@ -523,6 +529,15 @@
         const scope = {storeId:data.store_id,start:data.sales_start_date,end:data.sales_end_date};
         data.parents.forEach(parent => renderFamily(parent, scope));
         $("families").hidden = !data.parents.length;
+        if (linkedChild) {
+          const open = $("families").querySelector(`button[data-asin="${linkedChild}"]`);
+          linkedChild = null;
+          if (open) {
+            open.closest("details").open = true;
+            open.focus();
+            open.click();
+          }
+        }
       } catch {
         $("status").textContent = "父子体摘要读取失败，请重试。";
       } finally {

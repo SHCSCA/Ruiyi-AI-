@@ -25,6 +25,8 @@
     button,.button{cursor:pointer;text-decoration:none;color:var(--teal);font-weight:650}
     button.primary{background:var(--teal);border-color:var(--teal);color:white}
     button:disabled{opacity:.58;cursor:default}
+    .check{display:flex;align-items:center;gap:6px;min-height:32px}
+    [hidden]{display:none!important}
     :focus-visible{outline:3px solid #bd711f;outline-offset:2px}
     .field{min-width:105px}.field input,.field select{max-width:162px;width:100%}
     .push{margin-left:auto}
@@ -45,7 +47,7 @@
 </head>
 <body>
   <header><div class="wrap">
-    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告日报</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
     <h1>搜索词清洗</h1>
     <p>按美西业务日复核搜索词、补充西柚 ABA 情报并导出已标记词表。</p>
   </div></header>
@@ -59,6 +61,7 @@
         <div class="field"><label for="category">品类</label><select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
         <div class="field"><label for="match">匹配</label><select id="match"><option value="ALL">全部匹配</option><option>EXACT</option><option>PHRASE</option><option>BROAD</option><option>AUTO</option><option value="UNKNOWN">匹配待确认</option></select></div>
         <div class="field"><label for="rule">规则</label><select id="rule"><option value="ALL">全部规则</option><option value="PROTECTED">核心词保护</option><option value="WASTE">无关或高点击无单</option><option value="ACCIDENTAL">偶然出单</option><option value="SCALE">扩词机会</option><option value="NORMAL">观察</option></select></div>
+        <label class="check" for="pending"><input id="pending" type="checkbox">仅待复核</label>
         <button class="primary" type="submit" id="query">查询</button>
       </form>
       <div class="toolbar">
@@ -94,7 +97,8 @@
     let rows = [], page = 1, pages = 1, busy = false, current = null, snapshots = new Map();
     function filters() {
       return {store_id:$("store").value.trim(),start_date:$("start").value,end_date:$("end").value,
-        category:$("category").value,match_type:$("match").value,rule_cat:$("rule").value,search:$("search").value.trim()};
+        category:$("category").value,match_type:$("match").value,rule_cat:$("rule").value,search:$("search").value.trim(),
+        pending_only:$("pending").checked};
     }
     async function request(url, options) {
       const response = await fetch(url, options);
@@ -164,6 +168,7 @@
       snapshots = cached;
       selected.clear();
       $("export").href = endpoint + "/export?" + new URLSearchParams(params);
+      $("export").hidden = params.pending_only;
       render(data.total);
       notify(message || (params.store_id.toUpperCase() === "DEMO" ? "正在查看样例店铺。" : "已加载搜索词。"));
     }
@@ -185,6 +190,7 @@
     $("sample").onclick = () => work(async () => {
       $("store").value = "DEMO"; $("start").value = $("end").value = "2026-11-29";
       $("search").value = ""; for (const id of ["category","match","rule"]) $(id).value = "ALL";
+      $("pending").checked = false;
       await upload(await (await request("/sample-search-terms.csv")).blob(),"sample");
     });
     $("upload").onclick = () => work(async () => {
@@ -217,6 +223,14 @@
     $("prev").onclick = () => work(() => load(current,page-1));
     $("next").onclick = () => work(() => load(current,page+1));
     $("export").onclick = e => { if (!current || busy) e.preventDefault(); };
+    const linked = new URLSearchParams(location.search);
+    for (const [key,id] of [["store_id","store"],["start_date","start"],["end_date","end"]]) {
+      if (linked.has(key)) $(id).value = linked.get(key);
+    }
+    if (Array.from($("category").options).some(option => option.value === linked.get("category"))) {
+      $("category").value = linked.get("category");
+    }
+    $("pending").checked = linked.get("pending_only") === "true";
     work(() => load(filters()));
   </script>
 </body>

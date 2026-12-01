@@ -106,7 +106,7 @@ def enrich_words(store_id, keywords):
     return results, live_calls
 
 
-def classified(store_id, start, end, category, match_type, search, rule_cat):
+def classified(store_id, start, end, category, match_type, search, rule_cat, *, pending_only=False):
     store_id = terms.store(store_id)
     if rule_cat not in ("ALL", *terms.RULES):
         raise ValueError("规则筛选无效")
@@ -115,7 +115,8 @@ def classified(store_id, start, end, category, match_type, search, rule_cat):
     data = fresh_evidence(store_id, rows)
     rules = current_rules(store_id).values.search_term_rules.classifier()
     result = [terms.classify(row, data.get(row["keyword"]), rules) for row in rows]
-    return [row for row in result if rule_cat == "ALL" or row["rule_category"] == rule_cat]
+    return [row for row in result if (rule_cat == "ALL" or row["rule_category"] == rule_cat)
+            and (not pending_only or terms.pending_review(row))]
 
 
 def reject_cross_site(request):
@@ -154,8 +155,8 @@ async def upload(request: Request, store_id: str, source: Literal["sample", "upl
 @router.get(API)
 def listing(store_id: str, start_date: str | None = None, end_date: str | None = None,
             category: str = "ALL", match_type: str = "ALL", rule_cat: str = "ALL", search: str = "",
-            page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100)):
-    items = classified(store_id, start_date, end_date, category, match_type, search, rule_cat)
+            page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100), pending_only: bool = False):
+    items = classified(store_id, start_date, end_date, category, match_type, search, rule_cat, pending_only=pending_only)
     offset = (page - 1) * page_size
     return {"items": items[offset:offset + page_size], "total": len(items), "page": page, "page_size": page_size}
 

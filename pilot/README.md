@@ -339,6 +339,12 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 `GET /api/v1/rules` 读取当前店铺规则，返回完整 `rules` 和版本 `revision`。`PUT /api/v1/rules?store_id=...` 提交该完整对象。页面保存时附带 `If-Match` 版本，例如 `"0"`。版本已被其他窗口修改时返回 HTTP 412，重新读取后可核对并提交。规则应用于父子体的预警、搜索词列表、补充 ABA 后的分类及当前否词 CSV。 [运营规则口径](metrics.md#运营阈值与预警)
 
+### 运营总览的每日待办
+
+从私有试点导航进入 `/overview`。待办按已发布店铺和销量窗口查询，可选花洒、水龙头或浴缸龙头。库存高危、库存预警和 ACOS 超标提供触发值与阈值，点击可直接打开该子 ASIN。搜索词待复核打开同店铺、日期和品类的待复核队列。每条待办包含可复制的只读诊断提问。
+
+`GET /api/v1/overview/action-center` 支持 `store_id`、成对的 `start_date` 和 `end_date`，以及 `category=ALL|shower|faucet|tub`。省略日期时使用当前已发布窗口，显式日期需与该窗口一致。页面展示库存及 ACOS 的可判定子体数，以及搜索词已验证的领星 SP 日包天数。搜索词导入会记录已验证的空日包。手工上传 CSV 计入已见数据天数。 [每日待办口径](metrics.md#每日待办)
+
 ## 测试
 
 ```bash
