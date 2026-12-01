@@ -6,8 +6,8 @@ import hashlib
 import json
 
 from assemble_reconciliation import PACIFIC, captured_metric, check_listing, read_json, source_scope
-from campaign_evidence import (CREATIVE_KEY, SETTINGS, budget_history, by_identity, collect_settings, complete_rows,
-                               daily_campaigns, daily_fact)
+from campaign_evidence import (CREATIVE_KEY, SETTINGS, CampaignEvidence, budget_history, by_identity, campaign_report,
+                               collect_settings, complete_rows, daily_campaigns, daily_fact)
 from import_lingxing_search_terms import read_assignments, search_day
 from lingxing_backfill_queue import MAX_DAYS
 from lingxing_capture_batch import CURRENT_SNAPSHOTS, day_summary, evidence_path, plan
@@ -28,11 +28,17 @@ class CapturedWindow:
     campaigns: list
     search_terms: list
     store_sales: list
+    campaign_workbench: CampaignEvidence
+
+
+def scope_fingerprint(scope):
+    serialized = json.dumps(scope.parent_by_child, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(serialized).hexdigest()
 
 
 def campaign_records(sources_by_day, settings, today):
     snapshots, classifications = collect_settings(settings, today, sources_by_type={**SETTINGS, "SD": "sd_campaign_settings"})
-    metrics, _, _, video_gaps = daily_campaigns(sources_by_day, classifications)
+    metrics, brand, coverage, video_gaps = daily_campaigns(sources_by_day, classifications)
     brand_gaps = {}
     for day, sources in sources_by_day.items():
         for kind, source in (("SD", "sd_campaigns"), ("SB", "sb_campaigns")):
@@ -44,7 +50,7 @@ def campaign_records(sources_by_day, settings, today):
                     continue
             for identity, row in by_identity(rows, CREATIVE_KEY[:2], source).items():
                 metrics[kind, *identity][day] = daily_fact([row], day)
-    return metrics, snapshots, brand_gaps, video_gaps
+    return metrics, snapshots, classifications, brand, coverage, brand_gaps, video_gaps
 
 
 def normalized_campaigns(store_id, metrics, snapshots, video_gaps):
@@ -94,7 +100,7 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
     check_listing(scope, source_scope(listing, sid))
     store_id = store(scope.store)
     assignments = read_assignments(assignments_path, sid, scope)
-    scope_sha = hashlib.sha256(json.dumps(scope.parent_by_child, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    scope_sha = scope_fingerprint(scope)
     sources_by_day, windows, search_rows, products, store_sales = {}, {}, [], {}, []
     for day, required in plan(end, count).items():
         file = evidence_path(directory, day)
@@ -121,11 +127,16 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
         if (fact := store_sales_fact(business, store_id, day, now)) is not None:
             store_sales.append(fact)
         sources_by_day[day] = sources
-    metrics, snapshots, brand_gaps, video_gaps = campaign_records(sources_by_day, sources_by_day.values(), now)
+    metrics, snapshots, classifications, brand, coverage, brand_gaps, video_gaps = campaign_records(
+        sources_by_day, sources_by_day.values(), now)
     ads = [(store_id, date.fromisoformat(day), kind, campaign, group, child, scope.parent_by_child[child],
             impressions, clicks, Decimal(spend).scaleb(-4), orders, units, Decimal(sales).scaleb(-4),
             date.fromisoformat(day) >= now.date() - timedelta(days=3))
            for (day, kind, campaign, group, child), (impressions, clicks, spend, orders, units, sales) in products.items()]
     days = {day: (*window, brand_gaps.get(day, 0), video_gaps.get(day, 0)) for day, window in windows.items()}
     campaigns = list(normalized_campaigns(store_id, metrics, snapshots, video_gaps))
-    return CapturedWindow(store_id, sid, scope_sha, now.date(), days, ads, campaigns, search_rows, store_sales)
+    day_hashes = {day:window[0] for day, window in windows.items()}
+    report = campaign_report(store_id, start, end, metrics, brand, coverage, video_gaps, snapshots,
+                             classifications, set(day_hashes.values()))
+    report = report.model_copy(update={"day_sha256":day_hashes})
+    return CapturedWindow(store_id, sid, scope_sha, now.date(), days, ads, campaigns, search_rows, store_sales, report)

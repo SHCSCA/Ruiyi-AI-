@@ -17,7 +17,7 @@ from lingxing_backfill_worker import execute_job, work
 from lingxing_capture_batch import evidence_path
 from lingxing_openapi_probe import OpenApi, PACIFIC, REPORT_PATH, SALES_PATH, TOKEN_PATH
 from lingxing_schedule import schedule_tick
-from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV, WarehouseUnavailable
+from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV, SEARCH_DB_ENV, WarehouseUnavailable, WorkbenchUnavailable
 
 URL = "/api/v1/sync/backfill"
 END = fixture.END
@@ -157,6 +157,30 @@ class BackfillTest(unittest.TestCase):
         self.assertEqual(fake.calls,[])
         self.assertEqual(state(self.path)["jobs"][0]["reused_days"],2)
         self.assertEqual(len(list(directory.glob("warehouse-attempt-*.json"))),1)
+
+    def test_workbench_publication_failure_reuses_committed_days(self):
+        heartbeat(self.path,"ready")
+        job = self.post().json()["job"]
+        scope, listing = self.root / "scope.json", self.root / "listing.json"
+        for path in (scope,listing):
+            path.write_text("{}",encoding="utf-8")
+        db = str(self.root / "search.sqlite3")
+        env = {DSN_ENV:"fixture-dsn",SCOPE_ENV:str(scope),LISTING_ENV:str(listing),SEARCH_DB_ENV:db}
+        fake, client = self.provider()
+        with (patch("lingxing_backfill_worker.publish_captures",side_effect=lambda *a,**kw:{
+                "status":"published","store_id":"US-VALIDATION"}),
+              patch("lingxing_backfill_worker.project_search_terms",side_effect=[WorkbenchUnavailable("temporary"),{}]) as project):
+            execute_job(self.path,self.runs,claim(self.path),client,42,warehouse_env=env)
+            state_after, = state(self.path)["jobs"]
+            self.assertEqual((state_after["failure_stage"],state_after["failure_kind"],state_after["pending_dates"]),
+                             ("workbench","search_term_publish",[]))
+            self.assertEqual(self.post(self.payload(retry_job_id=job["id"])).status_code,202)
+            fake.calls.clear()
+            execute_job(self.path,self.runs,claim(self.path),client,42,warehouse_env=env)
+        self.assertEqual(project.call_count,2)
+        project.assert_called_with("fixture-dsn",db,"US-VALIDATION",42,self.first,END)
+        self.assertEqual(fake.calls,[])
+        self.assertEqual(state(self.path)["jobs"][0]["status"],"complete")
 
     def test_scheduled_publication_collects_business_days_before_independent_period_audit(self):
         day = datetime(2026,11,30,3,tzinfo=PACIFIC)

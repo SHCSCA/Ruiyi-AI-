@@ -126,7 +126,8 @@
     const jobNames = {closed_day_probe:"单日来源核验",rolling_14d_capture:"14 天滚动采集",reconciliation_30d_capture:"30 天对账取证"};
     const jobStates = {complete:"采集完成",incomplete:"采集未完成",failed:"任务失败",
       pending_configuration:"等待 OpenAPI 配置",record_unavailable:"结果暂不可读"};
-    const failureStages = {configuration:"授权配置",authentication:"鉴权",capture:"来源采集",evidence:"证据读写",warehouse:"数仓发布",audit:"抽样对账"};
+    const failureStages = {configuration:"授权配置",authentication:"鉴权",capture:"来源采集",evidence:"证据读写",
+      warehouse:"数仓发布",workbench:"搜索词工作台发布",audit:"抽样对账"};
     const workerStates = {ready:"可提交",pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",
       not_configured:"回刷待接入",worker_unavailable:"回刷进程暂不可用",storage_unavailable:"任务记录暂不可读"};
     const backfillStates = {queued:"已排队",running:"采集中",complete:"采集完成",failed:"任务失败"};
@@ -134,7 +135,8 @@
       awaiting_scope:"等待试点范围",invalid_scope:"试点范围待核对",warehouse_unavailable:"数仓暂不可用"};
     const failureReasons = {rate_limit:"领星限流，退避重试用尽",request:"领星请求失败",storage_or_evidence:"本地证据读写或核验失败",
       pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",date_range:"任务日期校验失败",
-      warehouse_publish:"数仓发布失败，已采日包可复用",snapshot_window_elapsed:"已过当日快照窗口",audit_publish:"对账记录暂不可写"};
+      warehouse_publish:"数仓发布失败，已采日包可复用",search_term_publish:"数仓已提交，搜索词待重新发布",
+      snapshot_window_elapsed:"已过当日快照窗口",audit_publish:"对账记录暂不可写"};
     const auditLabels = {spend:"广告花费",ad_sales:"广告归因销售额",total_sales:"总销售额",total_orders:"商品订单数合计"};
     const auditStates = {awaiting_first_audit:"等待首次对账",pending_configuration:"对账待接入",audit_unavailable:"对账记录暂不可读",
       awaiting_coverage:"等待完整证据",provider_unavailable:"领星基准暂不可用",passed:"对账通过",difference:"发现差异"};

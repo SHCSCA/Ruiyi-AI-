@@ -44,10 +44,11 @@
     return selection;
   }
 
-  function windowFor({closed = false} = {}) {
+  function windowFor({closed = false, source = mount?.dataset.scopeSource} = {}) {
     const preset = state.date_preset;
+    const selected = config.stores.find(item => item.store_id === state.store_id);
     const range = preset === "custom" ? state :
-      preset === "published" ? config.stores.find(item => item.store_id === state.store_id) : config.periods[preset];
+      preset === "published" ? (source === "workbench" ? selected?.workbench_window || selected : selected) : config.periods[preset];
     if (!range) return null;
     const {start_date,end_date} = range;
     const last = closed && config.yesterday && end_date > config.yesterday && start_date <= config.yesterday

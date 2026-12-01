@@ -13,6 +13,7 @@ from asin_matrix_routes import available_window, matrix_response, scoped_matrix
 from asin_profiles import load_profiles, profile_path
 from assemble_reconciliation import PACIFIC
 from business_rules import current_rules
+from core import total_if_complete
 from overview_evidence import DATA_ENV, OverviewEvidence
 from overview_routes import SearchCategory
 from pilot_scope import DATE_PRESET, MODE, preset_dates
@@ -86,11 +87,6 @@ def reserve_rates(matrix, category):
             override = profile.return_reserve_rate if profile else None
             result[child.child_asin] = override if override is not None else rules.get(code)
     return result
-
-
-def total_if_complete(values):
-    values = list(values)
-    return sum(values) if values and None not in values else None
 
 
 def day_facts(report, day, rates, mode):

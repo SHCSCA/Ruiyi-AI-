@@ -271,6 +271,11 @@ def replace_product_window(db_path, store_id, start, end, records):
     return counts
 
 
+def total_if_complete(values):
+    values = list(values)
+    return sum(values) if values and None not in values else None
+
+
 def _percent(numerator, denominator):
     if numerator is None or denominator in (None, 0):
         return None

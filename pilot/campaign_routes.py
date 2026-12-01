@@ -15,6 +15,7 @@ from campaign_evidence import DATA_ENV, CampaignEvidence
 from daily_snapshot import previous_business_day
 from pilot_scope import MODE
 from reconcile_30d import parse_day
+from warehouse import WarehouseUnavailable, campaign_workbench
 
 MAX_BYTES = 16 * 1024 * 1024
 PAGE = Path(__file__).resolve().parent / "static" / "campaigns.html"
@@ -27,6 +28,14 @@ def page():
 
 
 def published_campaigns(store_id):
+    try:
+        report = campaign_workbench(os.environ,evidence=True)
+    except WarehouseUnavailable:
+        return "data_unavailable", None
+    if report is not None:
+        if store_id is not None and store_id.strip().upper() != report.store_id.upper():
+            return "store_unavailable", None
+        return "ready", report
     file = os.environ.get(DATA_ENV)
     if not file:
         return "pending_configuration", None

@@ -5,12 +5,18 @@ from decimal import Decimal
 import json
 import os
 import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
 
 import test_verify_lingxing_rolling as fixture
+from app import app
 from assemble_reconciliation import PACIFIC, read_json
 from lingxing_capture_batch import evidence_path, plan
 from reconcile_30d import ScopeError
-from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV, WarehouseUnavailable, connect, initialize, publish, warehouse_status
+from search_terms import aggregate, change_marks, review_window
+from warehouse import (DSN_ENV, LISTING_ENV, SCOPE_ENV, SEARCH_DB_ENV, WarehouseUnavailable, WorkbenchUnavailable,
+                       campaign_workbench, connect, initialize, project_search_terms, publish, warehouse_status)
 from warehouse_capture import capture_window
 
 END = fixture.END
@@ -113,6 +119,16 @@ class WarehousePostgresTest(unittest.TestCase):
         self.assertEqual(repeated["snapshot"]["status"],"already_saved")
         self.assertEqual({key:(value["changed"],value["removed"]) for key,value in repeated["facts"].items()},
                          {key:(0,0) for key in ("ads","campaigns","search_terms")})
+        search_db = fx.base.root / "workbench.sqlite3"
+        runtime = {DSN_ENV:TEST_DSN,SCOPE_ENV:str(fx.base.scope),LISTING_ENV:str(fx.base.listing),SEARCH_DB_ENV:str(search_db)}
+        previous = campaign_workbench(runtime,evidence=True)
+        self.assertEqual(previous.day_sha256, {day:receipt[0] for day,receipt in initial.days.items()})
+        copied = project_search_terms(TEST_DSN,search_db,initial.store_id,initial.sid,FIRST,END)
+        self.assertEqual(sum(day["inserted"] for day in copied.values()),1)
+        _, _, closed = review_window(search_db,initial.store_id,str(FIRST),str(END),"ALL")
+        self.assertEqual(len(closed),14)
+        found, = aggregate(search_db,initial.store_id,str(FIRST),str(END))
+        change_marks(search_db,initial.store_id,[found["term_id"]],"TO_NEGATE")
         broken = replace(corrected,campaigns=[(*row[:7],-1,*row[8:]) for row in corrected.campaigns])
         with connect(TEST_DSN) as db:
             with self.assertRaises(psycopg.IntegrityError):
@@ -120,6 +136,7 @@ class WarehousePostgresTest(unittest.TestCase):
         with connect(TEST_DSN) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM public.dwd_ads_daily").fetchone(),(15,))
             self.assertEqual(db.execute("SELECT ad_orders,ad_units FROM public.dwd_search_term_daily").fetchone(),(1,7))
+        self.assertEqual(campaign_workbench(runtime,evidence=True),previous)
         with connect(TEST_DSN) as db:
             update = publish(db,corrected)
         self.assertEqual(update["facts"]["ads"],{"changed":1,"unchanged":12,"removed":2})
@@ -141,7 +158,28 @@ class WarehousePostgresTest(unittest.TestCase):
         self.assertEqual(video,(Decimal("4.2500"),))
         self.assertEqual(current_orders,(None,7))
         self.assertEqual(sources,{str(day):source[0] for day,source in initial.days.items()})
-        status = warehouse_status({DSN_ENV:TEST_DSN,SCOPE_ENV:str(fx.base.scope),LISTING_ENV:str(fx.base.listing)})
+        corrected_view = campaign_workbench(runtime,evidence=True)
+        sbv, = (row for row in corrected_view.campaigns if row.ad_type == "SBV")
+        self.assertNotIn(END,sbv.days)
+        self.assertEqual(corrected_view.creative_gaps[END],1)
+        with self.assertRaises(WorkbenchUnavailable):
+            project_search_terms(TEST_DSN,search_db,corrected.store_id,corrected.sid,FIRST-timedelta(days=1),END)
+        self.assertEqual(aggregate(search_db,corrected.store_id,str(FIRST),str(END))[0]["ad_orders"],1)
+        projected = project_search_terms(TEST_DSN,search_db,corrected.store_id,corrected.sid,FIRST,END)
+        self.assertEqual(projected[str(END)]["updated"],1)
+        with (patch.dict(os.environ,runtime,clear=True),TestClient(app) as client,
+              patch("campaign_routes.previous_business_day",return_value=END)):
+            scope, = client.get("/api/v1/stores").json()["data"]["stores"]
+            self.assertEqual((scope["store_id"],scope["workbench_window"]),
+                             (initial.store_id,{"start_date":str(FIRST),"end_date":str(END)}))
+            activities = client.get("/api/v1/ads/campaigns",params={"ad_type":"SBV"}).json()
+            self.assertEqual(activities["unclassified_creative_rows"],1)
+            self.assertIsNone(activities["items"][0]["spend"])
+            search = client.get("/api/v1/ads/search-terms",params={"store_id":initial.store_id,
+                                "start_date":str(FIRST),"end_date":str(END)}).json()["items"]
+            self.assertEqual([(row["keyword"],row["ad_orders"],row["ops_status"]) for row in search],
+                             [("rain shower",None,"TO_NEGATE")])
+        status = warehouse_status(runtime)
         self.assertEqual((status["status"],status["loaded_days"],status["snapshot_days"],status["partial_campaign_days"]),("ready",14,1,1))
 
     def test_non_test_database_refused_before_network(self):

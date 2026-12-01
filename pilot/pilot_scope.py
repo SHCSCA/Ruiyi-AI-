@@ -1,5 +1,6 @@
 """Shared Pacific date presets and the published single-store scope."""
 from datetime import datetime, timedelta
+import os
 from pathlib import Path
 from typing import Literal, get_args
 from uuid import uuid4
@@ -9,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from asin_matrix_routes import scoped_matrix
 from assemble_reconciliation import PACIFIC
+from warehouse import WarehouseUnavailable, campaign_workbench
 
 
 DATE_PRESET = Literal["today", "yesterday", "7d", "30d", "this_month", "last_month", "this_year", "custom"]
@@ -50,6 +52,16 @@ def stores():
     today = datetime.now(PACIFIC).date()
     items = [{"store_id": matrix.store_id, "marketplace": "US",
               **dates(matrix.sales_start_date, matrix.sales_end_date)}] if matrix else []
+    try:
+        rolling = campaign_workbench(os.environ)
+    except WarehouseUnavailable:
+        rolling = None
+    if rolling:
+        if not items:
+            items = [{**rolling, "marketplace":"US"}]
+            status = "ready"
+        if items[0]["store_id"].upper() == rolling["store_id"].upper():
+            items[0]["workbench_window"] = {key:rolling[key] for key in ("start_date","end_date")}
     data = {"status": status, "stores": items, "multi_store_enabled": False, "timezone": PACIFIC.key,
             "today": str(today), "yesterday": str(today - timedelta(days=1)),
             "periods": {preset: dates(*preset_dates(preset, today)) for preset in get_args(DATE_PRESET) if preset != "custom"}}

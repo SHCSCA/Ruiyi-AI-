@@ -12,7 +12,8 @@ from lingxing_backfill_queue import DB_ENV, RUNS_ENV, claim, heartbeat, report_p
 from lingxing_capture_batch import plan, run_batch, write_report
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, integer
 from lingxing_schedule import readiness, schedule_tick
-from warehouse import DSN_ENV, WarehouseUnavailable, publish_captures, warehouse_inputs
+from warehouse import (DSN_ENV, SEARCH_DB_ENV, WarehouseUnavailable, WorkbenchUnavailable, project_search_terms,
+                       publish_captures, warehouse_inputs)
 from warehouse_audit import audit_job
 
 
@@ -93,13 +94,22 @@ def publish_job(output, first, end, sid, env, scheduled_for, business_dir=None):
         publication = publish_captures(env[DSN_ENV], inputs, output, first, end, expected_sid=sid, **extra)
     except (OSError, ValueError, ProbeError, WarehouseUnavailable):
         return "warehouse", None, "warehouse_publish", []
+    failure = None
+    if search_db := env.get(SEARCH_DB_ENV):
+        try:
+            days = project_search_terms(env[DSN_ENV], search_db, publication["store_id"], sid, first, end)
+        except WorkbenchUnavailable:
+            publication["search_workbench"] = {"status":"unavailable"}
+            failure = ("workbench", None, "search_term_publish", [])
+        else:
+            publication["search_workbench"] = {"status":"published", "days":days}
     try:
         write_report(output / f"warehouse-attempt-{uuid4().hex}.json", publication)
     except OSError:
         print("Warehouse committed; local attempt summary could not be saved.", file=sys.stderr)
     if scheduled_for and publication["snapshot"].get("snapshot_date") != scheduled_for:
         return "warehouse", None, "snapshot_window_elapsed", []
-    return None
+    return failure
 
 
 def work(path, runs, env):

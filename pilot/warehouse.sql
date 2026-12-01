@@ -131,3 +131,12 @@ CREATE TABLE IF NOT EXISTS public.sys_user_preferences (
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (user_id,store_id,pref_key)
 );
+
+CREATE TABLE IF NOT EXISTS public.dwd_campaign_workbench (
+    store_id text PRIMARY KEY REFERENCES public.dwd_store_scope,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    evidence jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (end_date - start_date BETWEEN 0 AND 29)
+);

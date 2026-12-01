@@ -4,18 +4,24 @@ from datetime import timedelta
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 
 from assemble_reconciliation import read_json
+from campaign_evidence import CampaignEvidence
+from campaign_workbench import merge_report
+from core import MONEY_SCALE, StorageError
 from lingxing_openapi_probe import ProbeError
 from postgres_bootstrap import validate_test_database
-from reconcile_30d import ScopeError, parse_day
-from warehouse_capture import capture_window
+from reconcile_30d import Scope, ScopeError, parse_day
+from search_terms import replace_lingxing_days, store
+from warehouse_capture import capture_window, scope_fingerprint
 
 DSN_ENV = "RUIYI_WAREHOUSE_DSN"
 SCOPE_ENV = "RUIYI_WAREHOUSE_SCOPE_FILE"
 LISTING_ENV = "RUIYI_WAREHOUSE_LISTING_FILE"
 ASSIGNMENTS_ENV = "RUIYI_WAREHOUSE_ASSIGNMENTS_FILE"
+SEARCH_DB_ENV = "RUIYI_SEARCH_TERM_DB"
 SCHEMA = Path(__file__).with_name("warehouse.sql")
 ADS = ("dwd_ads_daily", 6, ("store_id", "report_date", "ad_type", "campaign_id", "ad_group_id", "child_asin",
                              "parent_asin", "impressions", "clicks", "spend", "ad_orders", "ad_units", "ad_sales", "is_provisional"))
@@ -26,6 +32,10 @@ SEARCH = ("dwd_search_term_daily", 3, ("store_id", "report_date", "term_id", "ca
 
 
 class WarehouseUnavailable(RuntimeError):
+    pass
+
+
+class WorkbenchUnavailable(RuntimeError):
     pass
 
 
@@ -51,8 +61,12 @@ def initialize(db):
         db.execute(SCHEMA.read_text(encoding="utf-8"))
 
 
+def lock_store(db, store_id):
+    db.execute("SELECT pg_advisory_xact_lock(hashtextextended('ruiyi:warehouse:' || %s, 0))", (store_id,))
+
+
 def check_scope_and_freshness(db, batch):
-    db.execute("SELECT pg_advisory_xact_lock(hashtextextended('ruiyi:warehouse:' || %s, 0))", (batch.store_id,))
+    lock_store(db, batch.store_id)
     bound = db.execute("SELECT store_id,sid,scope_sha256 FROM public.dwd_store_scope WHERE store_id=%s OR sid=%s",
                        (batch.store_id, batch.sid)).fetchall()
     identity = (batch.store_id, batch.sid, batch.scope_sha256)
@@ -150,7 +164,15 @@ def publish(db, batch):
                                     IS DISTINCT FROM (d.sb_unqualified_rows, d.sbv_unclassified_rows))""",
                                [(batch.store_id, day, *summary) for day, summary in batch.days.items()])
         snapshot = make_snapshot(db, batch)
-    return {"status": "published", "days": len(dates), "facts": changes, "snapshot": snapshot}
+        previous = db.execute("SELECT evidence FROM public.dwd_campaign_workbench WHERE store_id=%s",
+                              (batch.store_id,)).fetchone()
+        report = merge_report(CampaignEvidence.model_validate(previous[0]) if previous else None, batch.campaign_workbench)
+        db.execute("""INSERT INTO public.dwd_campaign_workbench AS workbench (store_id,start_date,end_date,evidence)
+                      VALUES (%s,%s,%s,%s::jsonb) ON CONFLICT (store_id) DO UPDATE SET start_date=EXCLUDED.start_date,
+                          end_date=EXCLUDED.end_date,evidence=EXCLUDED.evidence,updated_at=now()
+                      WHERE workbench.evidence IS DISTINCT FROM EXCLUDED.evidence""",
+                   (batch.store_id,report.start_date,report.end_date,report.model_dump_json()))
+    return {"status": "published", "store_id":batch.store_id, "days": len(dates), "facts": changes, "snapshot": snapshot}
 
 
 def warehouse_inputs(env):
@@ -177,6 +199,63 @@ def publish_captures(dsn, inputs, directory, first, last, *, expected_sid=None, 
             return publish(db, batch)
     except psycopg.Error as exc:
         raise WarehouseUnavailable("数仓事务失败，整批未提交") from exc
+
+
+def campaign_workbench(env, *, evidence=False):
+    dsn = env.get(DSN_ENV)
+    inputs = warehouse_inputs(env)
+    if not dsn or not inputs:
+        return None
+    try:
+        import psycopg
+    except ImportError as exc:
+        raise WarehouseUnavailable("PostgreSQL 数仓驱动未就绪") from exc
+    try:
+        spec = read_json(inputs[0])
+        scope = Scope.from_json(spec)
+        identity = store(scope.store), spec["lingxing_sid"], scope_fingerprint(scope)
+        if type(identity[1]) is not int or identity[1] < 1:
+            raise ValueError("invalid store scope")
+        with connect(dsn) as db:
+            if evidence:
+                row = db.execute("""SELECT w.evidence FROM public.dwd_campaign_workbench w
+                                   JOIN public.dwd_store_scope s USING (store_id)
+                                   WHERE w.store_id=%s AND s.sid=%s AND s.scope_sha256=%s""", identity).fetchone()
+                return CampaignEvidence.model_validate(row[0]) if row else None
+            row = db.execute("""SELECT w.store_id,w.start_date,w.end_date FROM public.dwd_campaign_workbench w
+                                 JOIN public.dwd_store_scope s USING (store_id)
+                                 WHERE w.store_id=%s AND s.sid=%s AND s.scope_sha256=%s""", identity).fetchone()
+            return {"store_id":row[0],"start_date":str(row[1]),"end_date":str(row[2])} if row else None
+    except (psycopg.Error, OSError, KeyError, TypeError, ValueError) as exc:
+        raise WarehouseUnavailable("活动工作台的数仓版本暂不可读") from exc
+
+
+def project_search_terms(dsn, path, store_id, sid, first, end):
+    try:
+        import psycopg
+    except ImportError as exc:
+        raise WorkbenchUnavailable("PostgreSQL 数仓驱动未就绪") from exc
+    try:
+        with connect(dsn) as db:
+            lock_store(db, store_id)
+            if db.execute("SELECT sid FROM public.dwd_store_scope WHERE store_id=%s", (store_id,)).fetchone() != (sid,):
+                raise ScopeError("搜索词数仓店铺绑定不一致")
+            days = {str(day):{} for day, in db.execute("""SELECT report_date FROM public.dwd_load_day
+                    WHERE store_id=%s AND report_date BETWEEN %s AND %s ORDER BY report_date""", (store_id, first, end))}
+            if len(days) != (end-first).days+1:
+                raise ScopeError("搜索词投影区间有未入仓日包")
+            rows = db.execute("""SELECT report_date,term_id,campaign_id,ad_group_id,child_asin,category,match_type,
+                                        keyword,clicks,ad_orders,ad_units,spend,ad_sales
+                                 FROM public.dwd_search_term_daily
+                                 WHERE store_id=%s AND report_date BETWEEN %s AND %s ORDER BY report_date,term_id""",
+                              (store_id, first, end))
+            for day, term, campaign, group, child, category, match, word, clicks, orders, units, spend, sales in rows:
+                day = str(day)
+                days[day][term] = (store_id,day,term,campaign,group,child or "",category or "",match,word,
+                                   clicks,orders,units,int(spend*MONEY_SCALE),int(sales*MONEY_SCALE))
+            return replace_lingxing_days(Path(path), store_id, sid, days)
+    except (WarehouseUnavailable, StorageError, psycopg.Error, sqlite3.Error, OSError, ValueError) as exc:
+        raise WorkbenchUnavailable("搜索词工作台暂时无法发布已入仓日包") from exc
 
 
 def warehouse_status(env):
@@ -208,6 +287,7 @@ def main(argv=None):
     load.add_argument("--captures", type=Path, required=True)
     load.add_argument("--start-date", required=True)
     load.add_argument("--end-date", required=True)
+    load.add_argument("--search-workbench", type=Path)
     args = parser.parse_args(argv)
     try:
         import psycopg
@@ -226,8 +306,14 @@ def main(argv=None):
             inputs = warehouse_inputs(os.environ)
             if inputs is None:
                 raise WarehouseUnavailable("等待已核验的试点范围和 Listing 证据")
-            result = publish_captures(dsn, inputs, args.captures, parse_day(args.start_date, "开始日期"),
-                                      parse_day(args.end_date, "结束日期"))
+            first, end = parse_day(args.start_date, "开始日期"), parse_day(args.end_date, "结束日期")
+            result = publish_captures(dsn, inputs, args.captures, first, end)
+            if search_db := args.search_workbench or os.environ.get(SEARCH_DB_ENV):
+                sid = read_json(inputs[0])["lingxing_sid"]
+                result["search_workbench"] = project_search_terms(dsn, search_db, result["store_id"], sid, first, end)
+    except WorkbenchUnavailable:
+        print("数仓已提交，搜索词工作台发布失败。请核对工作台数据库并重试。", file=sys.stderr)
+        return 2
     except (OSError, ValueError, ProbeError, WarehouseUnavailable, psycopg.Error):
         print("试点数仓事务未提交，请核对范围、证据和连接配置。", file=sys.stderr)
         return 2

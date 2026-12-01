@@ -13,8 +13,8 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from asin_matrix import Amount, Quantity, StoreID
 from assemble_reconciliation import PACIFIC, capture_with_digest, captured_metric, read_json, records
+from core import total_if_complete
 from lingxing_sources_probe import CREATIVE_DAILY, CREATIVE_KEY, CREATIVE_SETTINGS, CREATIVE_TYPES
-from overview_metrics import total_if_complete
 from private_output import private_text
 from reconcile_30d import Scope, ScopeError, parse_day
 
@@ -54,6 +54,7 @@ class Campaign(BaseModel):
     days: dict[date, CampaignDay]
     budget_days: dict[date, BudgetObservation]
     brand_spend_days: dict[date, Amount]
+    budget_conflicts: list[date] = Field(default_factory=list)
 
 
 class CampaignEvidence(BaseModel):
@@ -66,6 +67,7 @@ class CampaignEvidence(BaseModel):
     creative_gaps: dict[date, int]
     campaigns: list[Campaign]
     source_sha256: list[str]
+    day_sha256: dict[date, str] = Field(default_factory=dict)
 
 
 def complete_rows(sources, name, label):
@@ -155,6 +157,11 @@ def budget_history(snapshots):
     return result
 
 
+def budget_conflicts(snapshots, confirmed):
+    return sorted({stamp.observed_to.date() for stamp in snapshots.values()
+                   if stamp.observed_from.date() == stamp.observed_to.date()} - confirmed.keys())
+
+
 def daily_fact(rows, day):
     for row in rows:
         if row.get("report_date") != str(day):
@@ -205,6 +212,25 @@ def daily_campaigns(daily_sources, classifications):
     return metrics, brand_spend, source_days, gaps
 
 
+def campaign_report(store_id, start, end, metrics, brand, source_days, gaps, snapshots, classifications, digests):
+    keys = {key for key in metrics if key[0] in SETTINGS} | {key for key in snapshots if key[0] == "SP"}
+    keys.update(("SBV", *key[:2]) for key, kind in classifications.items() if kind == "SBV")
+    if not keys and not any(source_days.values()):
+        raise ScopeError("未取得广告活动日指标或可归类的活动配置")
+    campaigns = []
+    for kind, profile, campaign in sorted(keys):
+        key = kind, profile, campaign
+        observed = snapshots.get(key, {})
+        latest = observed[max(observed)] if observed else None
+        budgets = budget_history(observed)
+        campaigns.append(Campaign(ad_type=kind, profile_id=profile, campaign_id=campaign, snapshot=latest,
+                                  days=metrics.get(key, {}), budget_days=budgets,
+                                  budget_conflicts=budget_conflicts(observed, budgets),
+                                  brand_spend_days=brand.get((profile, campaign), {}) if kind == "SBV" else {}))
+    return CampaignEvidence(purpose="lingxing_campaign_daily", store_id=store_id, start_date=start, end_date=end,
+                            source_days=source_days, creative_gaps=gaps, campaigns=campaigns, source_sha256=sorted(digests))
+
+
 def build(scope_spec, directory, settings=(), *, now=None):
     now = now if now is not None else datetime.now(PACIFIC)
     scope = Scope.from_json(scope_spec)
@@ -227,21 +253,8 @@ def build(scope_spec, directory, settings=(), *, now=None):
             digests.add(digest)
     snapshots, classifications = collect_settings(configurations, now)
     metrics, brand, source_days, gaps = daily_campaigns(captures, classifications)
-    keys = set(metrics) | {key for key in snapshots if key[0] == "SP"}
-    keys.update(("SBV", *key[:2]) for key, kind in classifications.items() if kind == "SBV")
-    if not keys and not any(source_days.values()):
-        raise ScopeError("未取得广告活动日指标或可归类的活动配置")
-    campaigns = []
-    for kind, profile, campaign in sorted(keys):
-        key = kind, profile, campaign
-        observed = snapshots.get(key, {})
-        latest = observed[max(observed)] if observed else None
-        campaigns.append(Campaign(ad_type=kind, profile_id=profile, campaign_id=campaign, snapshot=latest,
-                                  days=metrics.get(key, {}), budget_days=budget_history(observed),
-                                  brand_spend_days=brand.get((profile, campaign), {}) if kind == "SBV" else {}))
-    return CampaignEvidence(purpose="lingxing_campaign_daily", store_id=scope.store, start_date=scope.start, end_date=scope.end,
-                            source_days=source_days, creative_gaps=gaps, campaigns=campaigns,
-                            source_sha256=sorted(digests))
+    return campaign_report(scope.store, scope.start, scope.end, metrics, brand, source_days, gaps,
+                           snapshots, classifications, digests)
 
 
 def main(argv=None):
