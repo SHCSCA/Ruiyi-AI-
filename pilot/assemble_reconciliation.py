@@ -1,6 +1,7 @@
 """Prepare the observed 30-day reconciliation CSV from private LingXing captures."""
 import argparse
 import csv
+import hashlib
 import io
 import json
 import sys
@@ -85,9 +86,7 @@ def check_listing(scope, sources):
         raise ScopeError(f"Listing 缺少 {missing[0]} 的有效父体映射")
 
 
-def collect_stock(scope, sources):
-    rows = records(sources, "fba_inventory", "FBA")
-    stamp = sources["fba_inventory"]
+def stock_interval(scope, stamp):
     if stamp.get("stock_time_basis") != "current_query_interval":
         raise ScopeError("FBA 证据缺少当前库存采集时间口径")
     moments = []
@@ -99,8 +98,14 @@ def collect_stock(scope, sources):
         if value.utcoffset() is None or value.astimezone(PACIFIC).date() != scope.inventory_date:
             raise ScopeError("FBA 采集时间与范围文件中的库存快照日不同")
         moments.append(value)
-    if moments[0] > moments[1]:
+    if moments[0] > moments[1] or moments[1] > datetime.now(PACIFIC):
         raise ScopeError("FBA 库存采集时间范围无效")
+    return tuple(moments)
+
+
+def collect_stock(scope, sources):
+    rows = records(sources, "fba_inventory", "FBA")
+    stock_interval(scope, sources["fba_inventory"])
     inventory, seen = {}, set()
     for line, row in enumerate(rows, 1):
         child = selected_values(scope, row, "FBA")
@@ -247,6 +252,11 @@ def row_for(scope, day, child, metrics, stock):
             "child_asin": child, "currency": "USD", "fba_available": stock, **metrics}
 
 
+def capture_with_digest(path, sid, day=None):
+    data = path.read_bytes()
+    return source_scope(decode_json(data), sid, day), hashlib.sha256(data).hexdigest()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", required=True, type=Path, help="试点范围 JSON，含官方 lingxing_sid")
@@ -255,31 +265,39 @@ def main(argv=None):
     parser.add_argument("--listing-capture", type=Path, help="Listing 证据，默认取区间最后一个日包")
     parser.add_argument("--brand-allocation", type=Path, help="来自领星已确认口径的 SB/SBV 子 ASIN CSV")
     parser.add_argument("--output", required=True, type=Path, help="私有目录内新建的实际结果 CSV")
+    parser.add_argument("--include-receipt", action="store_true", help="向私有日志输出可追溯的来源指纹与库存采集时段")
     args = parser.parse_args(argv)
     try:
-        spec = read_json(args.scope)
+        scope_raw = args.scope.read_bytes()
+        spec = decode_json(scope_raw)
         scope = Scope.from_json(spec)
+        if scope.end >= datetime.now(PACIFIC).date():
+            raise ScopeError("30 天对账仅接受已结束的美西业务日")
         sid = spec.get("lingxing_sid")
-        if type(sid) is not int or sid <= 0:
+        if type(sid) is not int or not 1 <= sid <= 2 ** 63 - 1:
             raise ScopeError("试点范围缺少有效的领星 OpenAPI 店铺 lingxing_sid")
-        inputs = {}
+        inputs, days = {}, {}
         for day in scope.days:
             path = args.captures / f"lingxing-sources-{day}.json"
             if not path.is_file():
                 raise ScopeError(f"缺少 {day} 的领星取数证据文件")
-            inputs[day] = source_scope(read_json(path), sid, day)
-        stock = source_scope(read_json(args.stock_capture), sid) if args.stock_capture else inputs[scope.end]
-        listings = source_scope(read_json(args.listing_capture), sid) if args.listing_capture else inputs[scope.end]
-        brand = {}
+            inputs[day], days[day.isoformat()] = capture_with_digest(path, sid, day)
+        final = inputs[scope.end], days[scope.end.isoformat()]
+        stock, stock_hash = capture_with_digest(args.stock_capture, sid) if args.stock_capture else final
+        listings, listing_hash = capture_with_digest(args.listing_capture, sid) if args.listing_capture else final
+        brand, brand_hash = {}, None
         if args.brand_allocation:
-            with args.brand_allocation.open(encoding="utf-8-sig", newline="") as stream:
-                brand = read_brand(stream, scope, sid)
+            data = args.brand_allocation.read_bytes()
+            brand = read_brand(io.StringIO(data.decode("utf-8-sig"), newline=""), scope, sid)
+            brand_hash = hashlib.sha256(data).hexdigest()
         output, zeros, days_with_brand = assemble(scope, inputs, stock, listings, confirmed_zero_days(spec, scope), brand)
-
+        csv_text = io.StringIO(newline="")
+        writer = csv.DictWriter(csv_text, fieldnames=OUTPUT_FIELDS)
+        writer.writeheader()
+        writer.writerows(output)
+        content = csv_text.getvalue()
         with private_text(args.output, encoding="utf-8-sig", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS)
-            writer.writeheader()
-            writer.writerows(output)
+            stream.write(content)
     except ScopeError as exc:
         print(json.dumps({"status": "incomplete_input", "reason": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
@@ -287,8 +305,20 @@ def main(argv=None):
         print(json.dumps({"status": "file_error", "reason": "取数证据无法读取或结果 CSV 无法新建"},
                          ensure_ascii=False), file=sys.stderr)
         return 2
-    print(json.dumps({"status": "prepared_observed_csv", "day_count": len(inputs), "row_count": len(output),
-                      "verified_zero_sales_rows": zeros, "days_with_sb_sbv_allocation": days_with_brand}))
+    report = {"status": "prepared_observed_csv", "day_count": len(inputs), "row_count": len(output),
+              "verified_zero_sales_rows": zeros, "days_with_sb_sbv_allocation": days_with_brand}
+    if args.include_receipt:
+        start, end = stock_interval(scope, stock["fba_inventory"])
+        report["receipt"] = {
+            "purpose": "lingxing_30d_observed", "store_id": scope.store, "sid": sid, "timezone": TZ, "currency": "USD",
+            "start_date": str(scope.start), "end_date": str(scope.end), "inventory_date": str(scope.inventory_date),
+            "parent_by_child": scope.parent_by_child,
+            "inventory_collected_from": start.isoformat(), "inventory_collected_to": end.isoformat(),
+            "observed_sha256": hashlib.sha256(content.encode("utf-8-sig")).hexdigest(),
+            "source_sha256": {"scope": hashlib.sha256(scope_raw).hexdigest(), "days": days,
+                              "listing": listing_hash, "stock": stock_hash, "brand_allocation": brand_hash},
+        }
+    print(json.dumps(report))
     return 0
 
 

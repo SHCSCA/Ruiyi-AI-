@@ -1,6 +1,7 @@
 """Check the capture-to-CSV-to-reconciliation path with 30 complete fixture days."""
 import copy
 import csv
+import hashlib
 import io
 import json
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import assemble_reconciliation as assembly
-from reconcile_30d import Scope, ScopeError, make_report
+from reconcile_30d import PERIOD_FIELDS, Scope, ScopeError, main as reconcile_main, make_report
 
 
 PARENT = "B0PARENT01"
@@ -157,6 +158,42 @@ class AssemblyTest(unittest.TestCase):
             (root / f"lingxing-sources-{self.first}.json").write_text(
                 json.dumps(self.payload(self.first, self.inputs[self.first])), encoding="utf-8")
             with redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(assembly.main(args), 0)
-            self.assertEqual(json.loads(out.getvalue())["row_count"], 186)
+                self.assertEqual(assembly.main([*args, "--include-receipt"]), 0)
+            summary = json.loads(out.getvalue())
+            receipt = summary["receipt"]
+            self.assertEqual(summary["row_count"], 186)
             self.assertTrue(observed.is_file())
+            self.assertEqual(receipt["source_sha256"]["stock"], hashlib.sha256(stock.read_bytes()).hexdigest())
+            self.assertEqual(len(receipt["source_sha256"]["days"]), 30)
+            self.assertEqual(receipt["observed_sha256"], hashlib.sha256(observed.read_bytes()).hexdigest())
+
+            baseline_csv = root / "period.csv"
+            baseline_rows = []
+            for child, parent in self.scope.parent_by_child.items():
+                baseline_rows.append({"store_id": self.scope.store, "sid": str(SID), "currency": "USD",
+                                      "start_date": str(self.first), "end_date": str(self.scope.end),
+                                      "inventory_date": str(self.scope.inventory_date), "parent_asin": parent,
+                                      "child_asin": child, "total_sales": "300.6030", "fba_available": "3",
+                                      "spend": "61.28" if child == CHILD else "0",
+                                      "ad_sales": "308.04" if child == CHILD else "0",
+                                      "ad_orders": "92" if child == CHILD else "0",
+                                      "ad_units": "214" if child == CHILD else "0"})
+            baseline_csv.write_bytes(self.csv_text(baseline_rows, sorted(PERIOD_FIELDS)).encode("utf-8-sig"))
+            receipt_path = root / "receipt.json"
+            receipt_path.write_text(out.getvalue(), encoding="utf-8")
+            output_path = root / "report.json"
+            reconcile_args = ["--scope", str(scope), "--baseline", str(baseline_csv), "--baseline-grain", "period",
+                              "--observed", str(observed), "--observed-receipt", str(receipt_path)]
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(reconcile_main([*reconcile_args, "--baseline-inventory-at", "2026-11-30T19:30:01+00:00",
+                                                "--output", str(output_path)]), 0)
+            result = json.loads(output_path.read_bytes())
+            self.assertEqual((result["status"], result["check_count"]), ("passed", 18))
+            self.assertEqual(result["evidence"]["inventory_alignment"], "within_observed_collection_interval")
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(reconcile_main([*reconcile_args, "--baseline-inventory-at", "2026-11-30T19:30:04+00:00"]), 2)
+            self.assertIn("超出实际 FBA 采集区间", err.getvalue())
+            observed.write_bytes(observed.read_bytes() + b"\r\n")
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(reconcile_main(reconcile_args), 2)
+            self.assertIn("CSV 的指纹不一致", err.getvalue())

@@ -197,7 +197,7 @@ python lingxing_today_probe.py --scope scope.json \
 
 ## 对账 3 个父体的 30 天数据
 
-使用领星同店铺、同日期、美元口径的报表作为基准。按运营确认的父子体清单，把领星基准和试点结果分别整理为 UTF-8 CSV。业务日期统一为美西，库存字段填写双方同一快照时点的 FBA 可售数量。
+使用领星同店铺、同日期、美元口径的报表作为基准。按运营确认的父子体清单，把独立导出的领星基准和试点结果分别整理为 UTF-8 CSV。业务日期统一为美西，库存字段填写双方同一快照时点的 FBA 可售数量。试点结果使用逐日子体明细，领星基准支持逐日明细或子体的 30 天汇总。
 
 ```text
 store_id,report_date,parent_asin,child_asin,currency,total_sales,spend,ad_sales,ad_orders,ad_units,fba_available
@@ -240,9 +240,27 @@ python reconcile_30d.py --scope scope.json --baseline lingxing-baseline.csv \
   --output /var/lib/ruiyi-pilot/evidence/reconciliation-30d.json
 ```
 
-报告包括每个父体的总销售额、广告花费、广告销售额、广告订单数、广告销量件数和 FBA 可售库存，共 18 项。五项日指标按子体和 30 天汇总，库存只汇总选定快照日。误差按 `abs(试点结果 - 领星基准) ÷ abs(领星基准)` 核验，阈值为 1%，以未取整金额判定。基准为 0 时，试点结果也须为 0 才通过。程序保留每条子体日期差异，包括在父体合计抵消的差异。核实原因后，可在 `explanations` 中以 `父 ASIN → 指标字段 → 原因` 的格式填写，再生成新报告。
+若领星导出为整段日期的子 ASIN 汇总，将同一范围的销售、广告、可售库存整理成以下列，每个子 ASIN 一行。日期、`sid`、父子体和美元必须与范围文件一致。广告统计沿用相同广告类型和归因口径。广告订单数与售出件数分别取领星对应字段，两列都须齐全。原始导出含父体汇总行时，仅将子体行写入这份基准 CSV。 [领星产品表现报表](https://www.lingxing.com/help/article/productExpressionNew)
 
-退出码 0 表示输入完整、18 项阈值均通过且差异已填写原因。退出码 1 表示存在超阈值项或待解释项，2 表示输入或文件错误。报告存放在私有目录并记录三个输入的 SHA-256。对账结果对应第一周的基准对账项，完整放行依照核验清单中仍适用的其他条件。
+```text
+store_id,sid,start_date,end_date,inventory_date,parent_asin,child_asin,currency,total_sales,spend,ad_sales,ad_orders,ad_units,fba_available
+```
+
+以下示例使用整段基准并保存取数凭据。从领星原始库存证据记录真实库存时点，含时区偏移。库存时点要落在实际 FBA 取数区间内。基准导出可以重复提供多个文件，用于保存各原始文件的名称与指纹。分别把变量设置为同一试点的私有路径和原始库存时点。
+
+```bash
+umask 077
+python assemble_reconciliation.py --scope "$PILOT_SCOPE" --captures "$PILOT_CAPTURE_DIR" \
+  --output "$PILOT_OBSERVED_CSV" --include-receipt > "$PILOT_OBSERVED_RECEIPT"
+python reconcile_30d.py --scope "$PILOT_SCOPE" --baseline "$PILOT_BASELINE_CSV" \
+  --baseline-grain period --baseline-export "$LINGXING_ORIGINAL_EXPORT" \
+  --observed "$PILOT_OBSERVED_CSV" --observed-receipt "$PILOT_OBSERVED_RECEIPT" \
+  --baseline-inventory-at "$LINGXING_INVENTORY_AS_OF" --output "$PILOT_RECONCILIATION_JSON"
+```
+
+报告包括每个父体的总销售额、广告花费、广告销售额、广告订单数、广告销量件数和 FBA 可售库存，共 18 项。五项日指标按子体和 30 天汇总，库存只汇总选定快照日。误差按 `abs(试点结果 - 领星基准) ÷ abs(领星基准)` 核验，阈值为 1%，以未取整金额判定。基准为 0 时，试点结果也须为 0 才通过。逐日基准记录每个子体每天的差异，整段基准记录各子体整段差异。即使子体差异在父体合计时抵消，也会保留可见的差异。核实原因后，可在 `explanations` 中以 `父 ASIN → 指标字段 → 原因` 的格式填写，再生成新报告。
+
+退出码 0 表示 18 项数值均在阈值内且所见差异有说明。退出码 1 表示超阈值或有待解释差异，2 表示输入或文件错误。报告记录基准、试点结果和范围的 SHA-256。指定取数凭据时，还会核对实际 CSV 的指纹、试点映射及 30 个日包的来源指纹清单。仅核对到库存日期时，报告标注 `date_only`，正式验收仍须用领星原始库存证据核实共同快照时点。
 
 ## 核验成本、退款和 90 天退货率
 
