@@ -19,6 +19,7 @@ from mcp_check import CheckError, HTTPSClient, SERVICES, call_wrapper, catalog, 
 
 TOOL = "get_asin_keyword_rank_trends"
 SERVICE = SERVICES["xiyou"]
+RANK_DB_ENV = "RUIYI_XIYOU_RANK_DB"
 PACIFIC = ZoneInfo("America/Los_Angeles")
 RANK_TYPES = ("organic", "advertising")
 POSITION_TYPES = {"or": "organic", "sp": "advertising", "sb": "advertising", "sbv": "advertising"}
@@ -160,33 +161,49 @@ def write_snapshots(path, asin, keyword, snapshots, observed_at):
         connection.execute(SCHEMA)
         before = connection.total_changes
         connection.executemany(UPSERT, [
-            ("US", asin, keyword, rank_type, day.isoformat(), observed, *item)
+            ("US", asin, keyword.strip().lower(), rank_type, day.isoformat(), observed, *item)
             for (day, rank_type), item in snapshots.items()
         ])
         return connection.total_changes - before
 
 
-def report(path, asin, keyword, end):
-    baseline = end - timedelta(days=7)
+def reports(path, asin, keywords, end):
+    baseline = (end - timedelta(days=7)).isoformat()
+    end = end.isoformat()
     records = {}
-    if path.exists():
+    if path and path.exists() and keywords:
+        placeholders = ", ".join("?" for _ in keywords)
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
             rows = connection.execute(
-                """SELECT rank_type, snapshot_date, total_rank FROM rank_snapshots
-                   WHERE marketplace='US' AND child_asin=? AND keyword=? AND snapshot_date IN (?, ?)""",
-                (asin, keyword, end.isoformat(), baseline.isoformat()),
-            ).fetchall()
-        records = {(rank_type, day): rank for rank_type, day, rank in rows}
+                f"""SELECT keyword, rank_type, snapshot_date, total_rank, position, page_rank, observed_at
+                    FROM rank_snapshots
+                    WHERE marketplace='US' AND child_asin=? AND keyword COLLATE NOCASE IN ({placeholders})
+                      AND snapshot_date IN (?, ?)
+                    ORDER BY observed_at, keyword""",
+                (asin, *keywords, end, baseline),
+            )
+            records = {(keyword.lower(), kind, day): (rank, position, page, observed)
+                       for keyword, kind, day, rank, position, page, observed in rows}
+    return {word: trend(records, word, end, baseline) for word in keywords}
+
+
+def trend(records, word, end, baseline):
     result = {}
     for rank_type in RANK_TYPES:
-        current = records.get((rank_type, end.isoformat()))
-        previous = records.get((rank_type, baseline.isoformat()))
-        result[rank_type] = {"rank_date": end.isoformat(), "rank": current,
-                             "baseline_date": baseline.isoformat(), "baseline_rank": previous,
-                             "rank_delta_7d": previous - current if current is not None and previous is not None else None,
-                             "missing_dates": [day.isoformat() for day, value in ((baseline, previous), (end, current))
-                                               if value is None]}
+        rank, position, page_rank, observed_at = records.get((word, rank_type, end), (None,) * 4)
+        previous = records.get((word, rank_type, baseline), (None,))[0]
+        result[rank_type] = {
+            "rank_date": end, "rank": rank, "position": position, "page_rank": page_rank, "observed_at": observed_at,
+            "baseline_date": baseline, "baseline_rank": previous,
+            "rank_delta_7d": previous - rank if rank is not None and previous is not None else None,
+            "missing_dates": [day for day, value in ((baseline, previous), (end, rank)) if value is None],
+        }
     return result
+
+
+def report(path, asin, keyword, end):
+    keyword = keyword.strip().lower()
+    return reports(path, asin, [keyword], end)[keyword]
 
 
 def main(argv=None):
@@ -197,7 +214,7 @@ def main(argv=None):
     parser.add_argument("--keyword", required=True)
     parser.add_argument("--end-date", required=True)
     args = parser.parse_args(argv)
-    asin, keyword = args.asin, args.keyword.strip()
+    asin, keyword = args.asin, args.keyword.strip().lower()
     if not re.fullmatch(r"[A-Z0-9]{10}", asin) or not keyword or any(
         ord(c) < 32 for c in keyword
     ):

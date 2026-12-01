@@ -3,7 +3,7 @@ import io
 import json
 import os
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import sys
 import unittest
@@ -18,12 +18,14 @@ from asin_matrix_routes import ENV_FILE
 from assemble_reconciliation import PACIFIC
 from lingxing_inventory_audit import build as build_inventory
 from reconcile_30d import ScopeError
+from xiyou_rank_history import RANK_DB_ENV, write_snapshots
 
 from test_assemble_reconciliation import CHILD, PARENT, SID
 import test_assemble_reconciliation as reconciliation_fixture
 import test_lingxing_inventory_audit as inventory_fixture
 
 URL = "/api/v1/ads/parent-matrix"
+DETAIL = f"/api/v1/asins/{CHILD.lower()}/detail"
 
 
 class MatrixEvidenceTest(unittest.TestCase):
@@ -97,10 +99,69 @@ class MatrixEvidenceTest(unittest.TestCase):
         with patch.dict(os.environ, {ENV_FILE: str(self.output)}, clear=True), TestClient(app) as client:
             self.assertEqual(client.get("/asin-matrix").status_code, 200)
             self.assertEqual(client.get(URL).json(), {"status": "awaiting_data", "parents": []})
+            self.assertEqual(client.get(DETAIL).json(), {"status": "awaiting_data"})
             report = build(self.spec, self.inventory, self.profit).model_dump(mode="json")
             report["parents"][0]["children"][0]["profit_ready"] = False
             self.output.write_text(json.dumps(report), encoding="utf-8")
             self.assertEqual(client.get(URL).json(), {"status": "data_unavailable", "parents": []})
+
+    def test_child_detail_uses_only_bound_keywords_and_exact_dates(self):
+        words = ["matte black shower", "rain shower"]
+        self.spec["rank_keywords"] = {CHILD: [" Matte Black Shower ", words[1]]}
+        matrix = build(self.spec, self.inventory, self.profit)
+        self.output.write_text(matrix.model_dump_json(), encoding="utf-8")
+        rank_file = self.directory / "ranks.sqlite3"
+        end = matrix.sales_end_date
+        baseline = end - timedelta(days=7)
+        now = datetime(2026, 11, 30, tzinfo=timezone.utc)
+        snapshot = {(end, "organic"): (14, "or", 4), (baseline, "organic"): (22, "or", 10),
+                    (end, "advertising"): (17, "sp", 5), (baseline + timedelta(days=1), "advertising"): (42, "sp", None)}
+        aba = {"returned": True, "aba_rank": 14, "weekly_search_volume": 303, "aba_week_start": "2026-11-15",
+               "aba_week_end": "2026-11-21"}
+        future_aba = {**aba, "aba_week_end": "2026-12-01"}
+        env = {ENV_FILE: str(self.output), RANK_DB_ENV: str(rank_file)}
+        with (patch.dict(os.environ, env, clear=True), TestClient(app) as client,
+              patch("asin_matrix_routes.fresh_evidence", return_value={words[0]: aba, words[1]: future_aba}) as cache):
+            self.assertEqual(client.get(DETAIL).json()["xiyou_top5_ranks"]["status"], "awaiting_snapshots")
+            self.assertFalse(rank_file.exists())
+            write_snapshots(rank_file, CHILD, words[0].upper(), snapshot, now)
+            write_snapshots(rank_file, "B0CHILD002", words[1], snapshot, now)
+            write_snapshots(rank_file, CHILD, "unbound term", snapshot, now)
+            response = client.get(DETAIL, params={"store_id": matrix.store_id,
+                                                 "start_date": matrix.sales_start_date, "end_date": end})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            result = response.json()
+            self.assertEqual(result["profile"]["parent_asin"], PARENT)
+            self.assertEqual(result["profile"]["settlement_gross_profit"], "17.1001")
+            self.assertEqual(result["settlement"]["order_status"], "Disbursed")
+            self.assertEqual(result["xiyou_top5_ranks"]["status"], "ready")
+            first, second = result["xiyou_top5_ranks"]["items"]
+            self.assertEqual([first["keyword"], second["keyword"]], words)
+            self.assertEqual(first["organic"]["rank_delta_7d"], 8)
+            self.assertEqual(first["organic"]["page_rank"], 4)
+            self.assertEqual(first["advertising"]["missing_dates"], [baseline.isoformat()])
+            self.assertIsNone(first["advertising"]["rank_delta_7d"])
+            self.assertEqual(first["aba"]["weekly_search_volume"], 303)
+            self.assertIsNone(second["organic"]["rank"])
+            self.assertIsNone(second["aba"])
+            cache.assert_called_with(matrix.store_id, [{"keyword": word} for word in words])
+            cache.reset_mock()
+            self.assertEqual(client.get(DETAIL, params={"store_id": "wrong-store"}).json(), {"status": "store_unavailable"})
+            self.assertEqual(client.get(DETAIL, params={"start_date": date(2026, 11, 1), "end_date": end}).json()["status"],
+                             "range_unavailable")
+            self.assertEqual(client.get("/api/v1/asins/B0UNKNOWN0/detail").json(), {"status": "asin_unavailable"})
+            self.assertEqual(client.get("/api/v1/asins/invalid/detail").status_code, 422)
+            self.assertEqual(client.get("/api/v1/asins/B0CHILD002/detail").json()["xiyou_top5_ranks"]["status"],
+                             "keywords_pending")
+            cache.assert_not_called()
+            self.assertNotIn("rank_keywords", client.get(URL).json()["parents"][0]["children"][0])
+
+    def test_core_keywords_require_no_duplicates_and_an_in_scope_child(self):
+        for bindings, error in (({PARENT: ["rain"]}, "绑定到试点范围"),
+                                ({CHILD: ["rain", " Rain "]}, "不重复"),
+                                ({CHILD: ["rain", "shower", "faucet", "black", "white", "bath"]}, "at most 5")):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                build({**self.spec, "rank_keywords": bindings})
 
     def test_native_ads_receipt_preserves_weighted_acos_and_incomplete_direct_sales(self):
         fixture = reconciliation_fixture.AssemblyTest()
@@ -155,5 +216,6 @@ class MatrixEvidenceTest(unittest.TestCase):
             data = client.get(URL, params={"sort_by": "acos_desc"}).json()
             self.assertEqual(data["parents"][0]["parent_asin"], PARENT)
             self.assertEqual(data["advertising_provisional_dates"], ["2026-11-28", "2026-11-29"])
+            self.assertEqual(client.get(DETAIL).json()["advertising"], matrix.parents[0].children[0].advertising.model_dump())
         with self.assertRaisesRegex(ScopeError, "CSV 的指纹不一致"):
             build(self.spec, ad_evidence=(ads + b"\r\n", receipt))

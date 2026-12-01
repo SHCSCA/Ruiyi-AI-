@@ -123,6 +123,8 @@ FBA 可售取 `afn_fulfillable_quantity`，预留取 `afn_reserved_quantity`。�
 
 趋势结果返回 `rank`、`rank_date`、`baseline_rank`、`baseline_date`、`rank_delta_7d` 和缺失日期。在同一维度下取展示日和 7 个自然日前的有效快照，变化量为 `baseline_rank - rank`。正值表示上升，负值表示下降，0 表示持平。任一日期缺少有效排名时，变化量置空并标记日期。测试服务器使用私有试点库，关键词与排名查询接入 Redis 与 PostgreSQL 两层缓存。
 
+单品明细的展示日取已发布销量窗口的期末美西业务日。只展示确认绑定到该子 ASIN 的最多 5 个词。自然位和广告位分别显示绝对排名、可用的页内名次与 7 天变化。ABA 排名和周搜索量只读有效缓存，报告周结束日不晚于展示日，页面按西柚报告周原值展示。
+
 西柚关键词接口的 ABA 排名取 `abaReport.searchFrequencyRank`，搜索量取 `weeklySearchVolume` 并保留报告周。CPC 与竞价上下限分别记录。广告点击达到配置线且广告订单数明确为 0 时，若 ABA 排名 ≤50,000（可配置），标记符合保护条件。缺订单数、缺排名或只有过期缓存时，保护状态留空。该结果供 V5 搜索词规则使用。 [西柚关键词字段与计费](https://platform.xydc.com/docs/billing)
 
 

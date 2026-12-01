@@ -317,6 +317,10 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 生成的精简文件以 `0640` 权限发布至私有目录 `/var/lib/ruiyi-pilot/asin-matrix/current.json`，组为 `ruiyi-pilot`。用 `deploy/ruiyi-pilot-asin-matrix.conf` 配置试点服务的 `RUIYI_ASIN_MATRIX_FILE`。`GET /api/v1/ads/parent-matrix` 读取已发布的数据，支持 `store_id`、同一已发布销量窗口的 `start_date` 和 `end_date`、`category`、`search` 与 `sort_by=dos_asc|profit_desc|spend_desc|acos_desc`。按子体搜索仍保留父体及其全部子体的汇总范围。配置编辑随矩阵后续开发接入。
 
+点击变体行的子 ASIN 打开单品明细，查看库存、领星结算毛利润、广告归因和西柚核心词排名。`GET /api/v1/asins/{child_asin}/detail` 使用同一店铺、同一已发布销量窗口，支持 `store_id`、`start_date` 和 `end_date`。范围文件的可选 `rank_keywords` 将最多 5 个已确认核心词绑定到各子 ASIN，例如 `{"B0CHILD001":["matte black shower","rain shower"]}`。核心词去首尾空格后转小写，按配置顺序显示。
+
+用 `deploy/ruiyi-pilot-xiyou-ranks.conf` 配置 `RUIYI_XIYOU_RANK_DB`。试点排名快照库为 `/var/lib/ruiyi-pilot/xiyou-ranks/ranks.sqlite3`，由 `ruiyi-pilot` 用户以 `0600` 权限写入。使用前文 `xiyou_rank_history.py capture` 按绑定的 ASIN、核心词和期末美西日期采集。单品页只读快照和已有的有效关键词缓存。配置了核心词但缺期末日或 7 天前的快照时，页面保留关键词并明确标注待采集。后续开发接入排名刷新、单品档案编辑及完整利润瀑布。
+
 ## 测试
 
 ```bash

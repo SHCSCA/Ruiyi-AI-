@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from assemble_reconciliation import PACIFIC, decode_json, read_json
 from private_output import private_text
@@ -23,6 +23,7 @@ StoreID = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
 Quantity = Annotated[int, Field(strict=True, ge=0)]
 Amount = Annotated[str, Field(pattern=r"^-?[0-9]+(?:\.[0-9]{1,4})?$")]
 Issue = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,95}$")]
+Keyword = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$")]
 
 
 class Advertising(BaseModel):
@@ -57,6 +58,15 @@ class Child(Metrics):
     child_asin: ASIN
     dos_state: Literal["pending_coverage", "no_sales", "calculated"]
     profit_blockers: list[Issue]
+    rank_keywords: list[Keyword] = Field(default_factory=list, max_length=5)
+
+    @field_validator("rank_keywords")
+    @classmethod
+    def distinct_rank_keywords(cls, words):
+        normalized = [word.strip().lower() for word in words]
+        if any(not word or len(word) > 160 for word in normalized) or len(set(normalized)) != len(normalized):
+            raise ValueError("核心词须有效且不重复")
+        return normalized
 
 
 class Parent(Metrics):
@@ -138,7 +148,7 @@ def stock_hash(report):
     return source_hashes.get("stock") if isinstance(source_hashes, dict) else None
 
 
-def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None):
+def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None, *, rank_keywords):
     available = optional_units(inventory, "fba_available")
     inbound = optional_units(inventory, "fba_inbound")
     dos = optional_units(inventory, "dos_days")
@@ -173,7 +183,7 @@ def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None):
             gross = format(money(profit["grossProfit"], "grossProfit", nonnegative=False), ".4f")
     return Child(child_asin=asin, fba_available=available, fba_inbound=inbound, dos_days=dos, dos_state=dos_state,
                  settlement_gross_profit=gross, profit_ready=gross is not None, profit_blockers=sorted(set(blockers)),
-                 advertising=advertising)
+                 advertising=advertising, rank_keywords=rank_keywords)
 
 
 def with_all(children, field, combine):
@@ -218,6 +228,9 @@ def build(spec, inventory=None, profit=None, *, ad_evidence=None):
     if not isinstance(categories, dict) or any(parent not in spec["parents"] or not isinstance(name, str) or not name.strip()
                                               for parent, name in categories.items()):
         raise ScopeError("品类必须对应范围内的父体")
+    rank_keywords = spec.get("rank_keywords", {})
+    if not isinstance(rank_keywords, dict) or rank_keywords.keys() - scope.parent_by_child.keys():
+        raise ScopeError("核心词必须绑定到试点范围内的子 ASIN")
     stock = report_children(inventory, scope, sid, "v5_fba_inventory_dos")
     settlements = report_children(profit, scope, sid, "lingxing_settlement_profit_audit")
     window = settlement_window(profit, scope)
@@ -229,7 +242,8 @@ def build(spec, inventory=None, profit=None, *, ad_evidence=None):
     parents = []
     for parent, ids in sorted(spec["parents"].items()):
         children = [child_metrics(asin, stock.get(asin, {}), settlements.get(asin, {}), hashes_disagree,
-                                  advertising_metrics(ad_totals[asin]) if ad_totals else None) for asin in sorted(ids)]
+                                  advertising_metrics(ad_totals[asin]) if ad_totals else None,
+                                  rank_keywords=rank_keywords.get(asin, [])) for asin in sorted(ids)]
         parent_ads = advertising_metrics({field: sum(ad_totals[asin][field] for asin in ids) for field in DAILY}) if ad_totals else None
         gross = with_all(children, "settlement_gross_profit", lambda amounts: format(sum(map(Decimal, amounts)), ".4f"))
         parents.append(Parent(parent_asin=parent, category=categories.get(parent), children=children,
