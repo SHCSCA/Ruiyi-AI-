@@ -104,7 +104,7 @@
       <form id="backfill-form" class="backfill-form" autocomplete="off" hidden>
         <div><label for="backfill-start">开始日期（美西）</label><input id="backfill-start" type="date" required></div>
         <div><label for="backfill-end">结束日期（美西）</label><input id="backfill-end" type="date" required></div>
-        <div><label for="backfill-key">管理员密钥</label><input id="backfill-key" type="password" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off" required></div>
+        <div id="backfill-key-field"><label for="backfill-key">管理员密钥</label><input id="backfill-key" type="password" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off" required></div>
         <button id="backfill-submit" type="submit" disabled>提交回刷</button>
         <button id="backfill-retry" type="submit" disabled hidden>继续未完成任务</button>
       </form>
@@ -112,6 +112,7 @@
       <ul id="backfill-jobs" class="tasks" aria-label="手动回刷任务" hidden></ul>
     </section>
   </main>
+  <script src="/pilot-session.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const number = new Intl.NumberFormat("zh-CN");
@@ -148,6 +149,7 @@
     let backfillPosting = false;
     let backfillActive = false;
     let backfillReady = false;
+    let backfillSession = false;
 
     function addText(parent, element, text, className) {
       const node = document.createElement(element);
@@ -281,7 +283,9 @@
       latestBackfill = data.latest_closed_date;
       const active = data.jobs.find(job => job.status === "queued" || job.status === "running");
       backfillActive = Boolean(active);
-      backfillReady = data.operator_configured && data.worker.status === "ready";
+      const canEnqueue = data.can_enqueue ?? data.operator_configured;
+      backfillSession = data.authentication === "session";
+      backfillReady = canEnqueue && data.worker.status === "ready";
       retryJob = data.jobs.find(job => job.status === "failed" && (!job.scheduled_for || job.scheduled_for > latestBackfill));
       showScheduled(data.scheduled);
       const failures = $("failure-alerts");
@@ -295,10 +299,13 @@
       }
       const worker = $("backfill-worker");
       worker.textContent = workerStates[data.worker.status] || "暂不可用";
-      worker.dataset.state = backfillReady ? "ready" : "warning";
-      $("backfill-form").hidden = !data.operator_configured;
-      $("backfill-hint").textContent = data.operator_configured ?
-        `选择 1 至 ${data.max_days} 个已结束的美西业务日，最晚 ${latestBackfill}。` : "等待管理员回刷入口配置。";
+      worker.dataset.state = data.worker.status === "ready" ? "ready" : "warning";
+      $("backfill-form").hidden = !canEnqueue;
+      $("backfill-key-field").hidden = backfillSession;
+      $("backfill-key").required = !backfillSession;
+      $("backfill-hint").textContent = canEnqueue ?
+        `选择 1 至 ${data.max_days} 个已结束的美西业务日，最晚 ${latestBackfill}。` :
+        data.operator_configured ? "管理员可提交回刷。" : "等待管理员回刷入口配置。";
       for (const id of ["backfill-start","backfill-end"]) $(id).max = latestBackfill;
       if (!$("backfill-end").value) $("backfill-end").value = latestBackfill;
       if (!$("backfill-start").value) {
@@ -372,8 +379,9 @@
       backfillButtons();
       feedback.textContent = "正在提交";
       try {
-        const response = await fetch("/api/v1/sync/backfill",{method:"POST",cache:"no-store",
-          headers:{"Content-Type":"application/json","X-Ruiyi-Backfill-Key":key.value},body:JSON.stringify(payload)});
+        const headers = {"Content-Type":"application/json"};
+        if (!backfillSession) headers["X-Ruiyi-Backfill-Key"] = key.value;
+        const response = await fetch("/api/v1/sync/backfill",{method:"POST",cache:"no-store",headers,body:JSON.stringify(payload)});
         const data = await response.json();
         if (response.ok) {
           submission = null;

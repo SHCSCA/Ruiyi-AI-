@@ -68,7 +68,7 @@
         <label class="check" for="pending"><input id="pending" type="checkbox">仅待复核</label>
         <button class="primary" type="submit" id="query">查询</button>
       </form>
-      <div class="toolbar">
+      <div class="toolbar" data-pilot-role-min="operator">
         <button id="sample" type="button">加载样例</button>
         <button id="return-to-scope" type="button" hidden>返回试点搜索词</button>
         <a class="button" href="/sample-search-terms.csv">下载 CSV 样例</a>
@@ -77,9 +77,9 @@
       </div>
     </section>
     <div class="toolbar" aria-label="批量复核">
-      <button id="enrich" class="primary" type="button">西柚查词</button>
-      <select id="mark" aria-label="复核状态"><option value="REVIEWED">已复核</option><option value="TO_NEGATE">待否定</option><option value="TO_SCALE">待扩词</option><option value="UNMARKED">清除标记</option></select>
-      <button id="apply" type="button">批量标记</button>
+      <button id="enrich" class="primary" type="button" data-pilot-role-min="operator">西柚查词</button>
+      <select id="mark" aria-label="复核状态" data-pilot-role-min="operator"><option value="REVIEWED">已复核</option><option value="TO_NEGATE">待否定</option><option value="TO_SCALE">待扩词</option><option value="UNMARKED">清除标记</option></select>
+      <button id="apply" type="button" data-pilot-role-min="operator">批量标记</button>
       <a id="export" class="button push" href="#">导出已标记词表</a>
       <button id="preview-negatives" type="button">预览否定词 CSV</button>
     </div>
@@ -102,6 +102,7 @@
     </div>
     <div class="pager"><button id="prev" type="button">上一页</button><span id="pages"></span><button id="next" type="button">下一页</button></div>
   </main>
+  <script src="/pilot-session.js"></script>
   <script src="/pilot-scope.js"></script>
   <script>
     const $ = id => document.getElementById(id);

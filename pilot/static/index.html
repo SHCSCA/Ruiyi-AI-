@@ -84,7 +84,7 @@
         </form>
         <p class="help">查询内容来自已导入的 CSV。DEMO 店铺仅用于样例。</p>
       </section>
-      <section class="panel" aria-labelledby="importTitle">
+      <section class="panel" aria-labelledby="importTitle" data-pilot-role-min="operator">
         <h2 id="importTitle">导入广告明细</h2>
         <form class="form-grid" id="importForm">
           <div class="file-field"><label for="file">CSV 文件</label><input id="file" type="file" accept=".csv,text/csv" required></div>
@@ -115,6 +115,7 @@
       </div>
     </section>
   </main>
+  <script src="/pilot-session.js"></script>
   <script>
     'use strict';
     const el = id => document.getElementById(id);

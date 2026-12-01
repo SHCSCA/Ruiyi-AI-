@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from asin_matrix_routes import matrix_response, require_same_origin
 from daily_snapshot import previous_business_day
 from lingxing_backfill_queue import BackfillConflict, DB_ENV, MAX_DAYS, OPERATOR_ENV, state, submit
+from pilot_auth import configured as auth_enabled
 from reconcile_30d import parse_day
 
 Day = Annotated[str, Field(min_length=10, max_length=10)]
@@ -43,7 +44,7 @@ def operator_key():
 
 def backfill_status():
     path = os.environ.get(DB_ENV)
-    configured = bool(path and operator_key())
+    configured = bool(path and (auth_enabled() or operator_key()))
     base = {"operator_configured": configured, "max_days": MAX_DAYS, "latest_closed_date": str(previous_business_day())}
     if not path:
         return {**base, "worker": {"status": "not_configured", "observed_at": None}, "jobs": []}
@@ -54,8 +55,12 @@ def backfill_status():
 
 
 @router.get("/api/v1/sync/backfill")
-def backfill_queue():
-    return matrix_response("ok", **backfill_status())
+def backfill_queue(request: Request):
+    status = backfill_status()
+    account = getattr(request.state, "principal", None)
+    if account is not None:
+        status.update(authentication="session", can_enqueue=(account.role == "admin" and status["operator_configured"]))
+    return matrix_response("ok", **status)
 
 
 @router.post("/api/v1/sync/backfill")
@@ -64,12 +69,18 @@ def enqueue(values: BackfillRequest, request: Request):
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
         return matrix_response("invalid_content_type", status_code=415)
     path = os.environ.get(DB_ENV)
-    expected = operator_key()
-    if not path or expected is None:
+    if not path:
         return matrix_response("pending_configuration", status_code=503)
-    supplied = request.headers.get("x-ruiyi-backfill-key", "").encode("utf-8")
-    if not OPERATOR_KEY.fullmatch(supplied) or not hmac.compare_digest(supplied, expected):
+    account = getattr(request.state, "principal", None)
+    if account is not None and account.role != "admin":
         return matrix_response("operator_required", status_code=403)
+    if account is None:
+        expected = operator_key()
+        if expected is None:
+            return matrix_response("pending_configuration", status_code=503)
+        supplied = request.headers.get("x-ruiyi-backfill-key", "").encode("utf-8")
+        if not OPERATOR_KEY.fullmatch(supplied) or not hmac.compare_digest(supplied, expected):
+            return matrix_response("operator_required", status_code=403)
     first, last = parse_day(values.start_date, "回刷开始日期"), parse_day(values.end_date, "回刷结束日期")
     latest = previous_business_day()
     if not 1 <= (last - first).days + 1 <= MAX_DAYS or last > latest:

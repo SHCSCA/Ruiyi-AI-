@@ -13,11 +13,12 @@ fi
 export PATH="$pg:$PATH" PYTHONDONTWRITEBYTECODE=1
 cd -- "$repo"
 
-for page in pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview,daily,campaigns,ask}.html; do
+for page in pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview,daily,campaigns,ask,login}.html; do
   "$python" scripts/check_prototype.py "$page"
 done
 node --check pilot/static/overview-metrics.js
 node --check pilot/static/pilot-scope.js
+node --check pilot/static/pilot-session.js
 bash -n deploy/install-pilot-xiyou-cache.sh
 
 work=$(mktemp -d /tmp/ruiyi-pilot-ci.XXXXXXXX)

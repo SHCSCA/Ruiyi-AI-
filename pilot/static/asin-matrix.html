@@ -98,6 +98,7 @@
     <p id="detail-status" class="status" role="status"></p>
     <div id="detail-content"></div>
   </dialog>
+  <script src="/pilot-session.js"></script>
   <script src="/pilot-scope.js"></script>
   <script>
     const $ = id => document.getElementById(id);
@@ -280,6 +281,7 @@
         inputs[key] = input;
       }
       const save = add(form, "button", "保存档案");
+      save.dataset.pilotRoleMin = "operator";
       save.type = "submit";
       const effective = add(section, "p", undefined, "meta");
       const feedback = add(section, "p", undefined, "status");
@@ -412,6 +414,7 @@
       renderRankTable(results, ranks);
       if (!ranks.items.length) return;
       const refresh = add(heading, "button", "刷新排名");
+      refresh.dataset.pilotRoleMin = "operator";
       refresh.type = "button";
       refresh.disabled = !ranks.refresh_available;
       const hint = add(section, "p", ranks.refresh_available ? "一次刷新期末日的已绑定核心词，最多 1 Credit。" :

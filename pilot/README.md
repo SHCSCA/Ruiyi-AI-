@@ -15,7 +15,19 @@ python -m pip install -r requirements.txt
 python -m uvicorn app:app --host 127.0.0.1 --port 8765
 ```
 
-打开 http://127.0.0.1:8765 ，点「导入样例并查看 DEMO 日报」。样例使用 2026-11-29，合计花费 60 美元、广告销售额 180 美元、2 单、3 件。再次导入同一文件，已有相同记录应为 2 条。服务仅供受控开发环境，数据库和真实店铺报表留在测试机私有目录。测试站 PostgreSQL 的启动方式见下节。服务端登录权限仍待联调。
+打开 [本机试点](http://127.0.0.1:8765)，点「导入样例并查看 DEMO 日报」。样例使用 2026-11-29，合计花费 60 美元、广告销售额 180 美元、2 单、3 件。再次导入同一文件，已有相同记录应为 2 条。本地样例可在未配置账户文件时运行。测试服务器使用私有账户访问。
+
+### 试点登录与角色权限
+
+通过已有 SSH 通道转发服务器的 `127.0.0.1:8765`，从浏览器打开本地转发地址。页面登录后使用最长 8 小时的 HttpOnly 会话。调用接口时可向 `POST /api/v1/auth/token` 提交用户名和密码，使用响应中的 JWT 随后以 `Authorization: Bearer <token>` 访问，有效期 30 分钟。`GET /api/v1/auth/me` 查看当前身份，`POST /api/v1/auth/logout` 使当前会话或令牌失效。修改账号密码、角色或停用账号时，原有会话失效。
+
+| 角色 | 权限 |
+| --- | --- |
+| `viewer` 只读 | 查询、导出和双核问数。 |
+| `operator` 运营 | 另可导入日报和搜索词、更新复核标记与单品档案、请求西柚查词和排名刷新。 |
+| `admin` 管理员 | 另可修改店铺规则、提交或重试领星回刷。 |
+
+测试服务器的账户库为 `/var/lib/ruiyi-pilot/auth/accounts.sqlite3`。已授权的服务器管理员可从当前版本的 `pilot` 目录，以 `ruiyi-pilot` 服务账户运行 `authctl.py --db <账户库> add <用户名> --role viewer|operator|admin`。终端会交互确认密码。`reset` 可重设密码及角色，`disable` 可停用账户。签名密钥通过 systemd `LoadCredential` 供服务读取。已启用登录且配置不完整时，接口返回服务不可用。 [部署配置](../deploy/ruiyi-pilot-auth.conf) · [systemd 凭据说明](https://manpages.ubuntu.com/manpages/noble/man5/systemd.exec.5.html)
 
 ## 使用测试站的 PostgreSQL
 
@@ -389,7 +401,7 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 ### 管理员手动回刷
 
-在私有试点的「同步监控」提交连续 1 至 14 个已结束美西业务日。`POST /api/v1/sync/backfill` 接受 `start_date`、`end_date` 和 32 位十六进制 `request_id`，通过 `X-Ruiyi-Backfill-Key` 验证管理员。服务端密钥文件为 `/var/lib/ruiyi-pilot/backfill-authorization/operator.key`，仅通过已授权的服务器通道读取。页面接受本次提交的密钥，成功后清空输入。`GET /api/v1/sync/backfill` 和同步状态接口返回进度、待采日期及失败阶段，不包含凭据、原始响应和取证文件内容。
+在私有试点的「同步监控」提交连续 1 至 14 个已结束美西业务日。`POST /api/v1/sync/backfill` 接受 `start_date`、`end_date` 和 32 位十六进制 `request_id`，测试服务器使用管理员会话或 API 令牌鉴权。本地未启用账户登录的开发环境可沿用 `X-Ruiyi-Backfill-Key`。`GET /api/v1/sync/backfill` 和同步状态接口返回进度、待采日期及失败阶段。
 
 同一个 `request_id` 可安全重传。进行中的相同区间合并为同一个任务，其他范围等当前任务结束。失败后用新 `request_id` 和原 `retry_job_id` 继续同一任务，先核验并复用已完成日包。工作进程中断后，下一次运行会检查同一任务已保存的日包，再取剩余日期。持续限流沿用 5、15、45 秒退避，耗尽后在页面显示失败日期和来源。
 
@@ -442,7 +454,7 @@ python campaign_evidence.py --scope /var/lib/ruiyi-pilot/evidence/pilot-scope.js
 
 `POST /api/v1/ai/mcp-chat` 接收 `query`、可选 `store_id`、可选 `session_id` 和 `context`。后者支持成对的 `date_start`、`date_end` 及 `intent`、`parent_asin`、`child_asin`、`keyword`。自然语言通过固定规则识别，结构化条件由页面填写。服务使用同源私有入口。问答无历史记录，每次返回 `request_id`、`status`、`answer_markdown` 和 `traces`。调用轨迹列出来源、逻辑工具名、实际证据类型、范围、覆盖状态和缓存命中。查询范围可通过 `GET /api/v1/ai/mcp-chat/capabilities` 读取。
 
-当前读取已发布的领星报表、西柚快照以及既有关键词缓存。问数不触发同步、排名刷新或广告操作。正式版继续推进模型意图识别、JWT、授权后的实时只读工具，以及待验证的领星投放词去重和西柚 ASIN 流量反查。 [算法和证据口径](metrics.md#双核问数口径)
+当前读取已发布的领星报表、西柚快照以及既有关键词缓存。三类账户均可发起只读问数。后续待接入模型意图识别、授权后的实时只读工具、领星投放词去重和西柚 ASIN 流量反查。 [算法和证据口径](metrics.md#双核问数口径)
 
 ## 测试
 

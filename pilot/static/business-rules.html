@@ -48,9 +48,10 @@
     <p id="feedback" role="status">读取店铺规则</p>
     <form id="rules" hidden>
       <fieldset id="fields" class="rules-grid" aria-label="店铺规则"></fieldset>
-      <div class="actions"><button id="save" class="primary" type="submit">保存规则</button></div>
+      <div class="actions"><button id="save" class="primary" type="submit" data-pilot-role-min="admin">保存规则</button></div>
     </form>
   </main>
+  <script src="/pilot-session.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const api = "/api/v1/rules";
