@@ -1,13 +1,17 @@
-"""单店广告日报的数据导入、查询和导出。仅使用 Python 标准库。"""
+"""单店广告日报的数据导入、查询和导出。"""
 
 import csv
 import io
+import os
 import re
 import sqlite3
 import unicodedata
-from contextlib import closing
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+
+from postgres_bootstrap import DEFAULT_DATABASE, validate_test_database
 
 
 KEY_FIELDS = ("report_date", "ad_type", "campaign_id", "ad_group_id", "child_asin")
@@ -41,6 +45,89 @@ UPSERT = """
         spend = excluded.spend, ad_orders = excluded.ad_orders,
         ad_units = excluded.ad_units, ad_sales = excluded.ad_sales
 """
+
+
+class StorageError(RuntimeError):
+    """只包含可显示给用户的配置或连接错误。"""
+
+
+@dataclass(frozen=True)
+class PostgresTestDatabase:
+    name: str
+
+    def __post_init__(self):
+        validate_test_database(self.name)
+
+
+def select_database(default_path):
+    """仅显式启用 PostgreSQL；已有 SQLite 调用方仍可直接传入路径。"""
+    backend = os.environ.get("RUIYI_PILOT_BACKEND", "sqlite")
+    if backend == "sqlite":
+        return default_path
+    if backend != "postgresql":
+        raise StorageError("RUIYI_PILOT_BACKEND 需要为 sqlite 或 postgresql")
+    try:
+        target = PostgresTestDatabase(os.environ.get("RUIYI_TEST_DATABASE", DEFAULT_DATABASE))
+    except ValueError as exc:
+        raise StorageError(str(exc)) from None
+    if os.environ.get("PGDATABASE") and os.environ["PGDATABASE"] != target.name:
+        raise StorageError("PGDATABASE 与指定的测试库不同，请核对数据库设置")
+    return target
+
+
+class Ledger:
+    def __init__(self, conn, postgres):
+        self.conn = conn
+        self.postgres = postgres
+
+    def execute(self, statement, params):
+        if self.postgres:
+            # Only static SQL enters here. All imported values remain parameters.
+            statement = statement.replace("pilot_ads_daily", "public.pilot_ads_daily").replace("?", "%s")
+        return self.conn.execute(statement, params)
+
+    def store_values(self, metrics):
+        if not self.postgres:
+            return metrics
+        return tuple(Decimal(value).scaleb(-4) if key in ("spend", "ad_sales") else value
+                     for key, value in zip(METRIC_FIELDS, metrics))
+
+    def report_values(self, metrics):
+        if self.postgres:
+            for key in ("spend", "ad_sales"):
+                metrics[key] = int(metrics[key] * MONEY_SCALE)
+        return metrics
+
+
+@contextmanager
+def _ledger(target, write_store=None):
+    if not isinstance(target, PostgresTestDatabase):
+        with closing(sqlite3.connect(target, timeout=15)) as conn, conn:
+            if write_store is not None:
+                conn.execute("BEGIN IMMEDIATE")
+            conn.execute(SCHEMA)
+            yield Ledger(conn, False)
+        return
+
+    try:
+        import psycopg
+    except ImportError:
+        raise StorageError("未加载 psycopg 3，请安装 PostgreSQL 可选依赖") from None
+    try:
+        # libpq obtains host, port, user, password/passfile and SSL settings from PG*.
+        with psycopg.connect(dbname=target.name, connect_timeout=5, client_encoding="UTF8") as conn:
+            actual = conn.execute("SELECT pg_catalog.current_database()").fetchone()
+            if actual != (target.name,):
+                raise StorageError("连接的数据库与指定测试库不一致，操作已取消")
+            conn.execute("SET LOCAL search_path = pg_catalog")
+            if write_store is not None:
+                # Serialize imports for the same store, including the pre-upsert count.
+                conn.execute("SET LOCAL lock_timeout = '15s'")
+                conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                             ("ruiyi-pilot:import:" + write_store,))
+            yield Ledger(conn, True)
+    except psycopg.Error:
+        raise StorageError("PostgreSQL 操作失败，请核对测试库连接、表结构及读写权限") from None
 
 
 def _identifier(field, value):
@@ -122,16 +209,15 @@ def import_csv(db_path, content: bytes, store_id) -> dict:
         raise ValueError("CSV 没有数据行")
 
     inserted = updated = unchanged = 0
-    with closing(sqlite3.connect(db_path, timeout=15)) as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        conn.execute(SCHEMA)
+    with _ledger(db_path, write_store=store_id) as ledger:
         for key, metrics in records.items():
             params = (store_id, *key)
-            previous = conn.execute(FIND, params).fetchone()
-            if previous == metrics:
+            stored = ledger.store_values(metrics)
+            previous = ledger.execute(FIND, params).fetchone()
+            if previous == stored:
                 unchanged += 1
                 continue
-            conn.execute(UPSERT, (*params, *metrics))
+            ledger.execute(UPSERT, (*params, *stored))
             if previous is None:
                 inserted += 1
             else:
@@ -169,23 +255,22 @@ def daily_report(db_path, store_id, report_date) -> dict:
     rows = []
     totals = dict.fromkeys(METRIC_FIELDS, 0)
     missing_orders = 0
-    with closing(sqlite3.connect(db_path, timeout=15)) as conn, conn:
-        conn.execute(SCHEMA)
-        conn.row_factory = sqlite3.Row
+    with _ledger(db_path) as ledger:
         query = """
             SELECT ad_type, campaign_id, ad_group_id, child_asin,
                    impressions, clicks, spend, ad_orders, ad_units, ad_sales
             FROM pilot_ads_daily WHERE store_id = ? AND report_date = ?
             ORDER BY spend DESC, ad_type, campaign_id, ad_group_id, child_asin
         """
-        for row in conn.execute(query, (store_id, report_date)):
-            metrics = {f: row[f] for f in METRIC_FIELDS}
+        identity_fields = KEY_FIELDS[1:]
+        for row in ledger.execute(query, (store_id, report_date)):
+            identity = dict(zip(identity_fields, row))
+            metrics = ledger.report_values(dict(zip(METRIC_FIELDS, row[len(identity_fields):])))
             missing_orders += int(metrics["ad_orders"] is None)
             for field, value in metrics.items():
                 if value is not None:
                     totals[field] += value
-            rows.append({**{f: row[f] for f in KEY_FIELDS if f != "report_date"},
-                         **_present(metrics)})
+            rows.append({**identity, **_present(metrics)})
     if missing_orders:
         totals["ad_orders"] = None
     return {"store_id": store_id, "report_date": report_date, "rows": rows,

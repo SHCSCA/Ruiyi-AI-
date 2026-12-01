@@ -13,7 +13,27 @@ python -m pip install -r requirements.txt
 python -m uvicorn app:app --host 127.0.0.1 --port 8765
 ```
 
-打开 http://127.0.0.1:8765 ，点「导入样例并查看 DEMO 日报」。样例使用 2026-11-29，合计花费 60 美元、广告销售额 180 美元、2 单、3 件。再次导入同一文件，已有相同记录应为 2 条。服务仅供受控开发环境，数据库和真实店铺报表留在测试机私有目录。正式系统的登录权限和 PostgreSQL 落库另行联调。
+打开 http://127.0.0.1:8765 ，点「导入样例并查看 DEMO 日报」。样例使用 2026-11-29，合计花费 60 美元、广告销售额 180 美元、2 单、3 件。再次导入同一文件，已有相同记录应为 2 条。服务仅供受控开发环境，数据库和真实店铺报表留在测试机私有目录。测试站 PostgreSQL 的启动方式见下节。服务端登录权限仍待联调。
+
+## 使用测试站的 PostgreSQL
+
+在测试服务器登录终端，从已授权的项目 Config 或服务管理器将连接参数注入当前进程。连接使用标准 libpq 设置（PGHOST、PGPORT、PGUSER，以及既有的认证设置）。建库命令需要本机可执行的 psql；连接账户需有创建新测试库的权限，目标库已存在时只需库内的相应权限。以下命令在 pilot 目录执行。
+
+```bash
+python3 postgres_bootstrap.py
+```
+
+默认目标库为 `ruiyi_ads_test`。如果 Config 已指定其他独立测试库，用 `RUIYI_TEST_DATABASE` 指定经确认的测试库名，或传 `--database`。工具创建或复用 `public.pilot_ads_daily`，使用临时记录核验四位金额、缺失订单、读取和事务回滚。输出只包含实际目标库、表名和核验结果。重复运行应返回 `created: false`。
+
+在同一个配置环境启动 PostgreSQL 版日报：
+
+```bash
+python -m pip install -r requirements-postgresql.txt
+export RUIYI_PILOT_BACKEND=postgresql
+python -m uvicorn app:app --host 127.0.0.1 --port 8765
+```
+
+若设置了 PGDATABASE，其值应与目标测试库相符。服务在每次读写前确认当前库名，连接故障时返回错误。保持数据目录和配置文件只对后台进程开放。
 
 ## 导入试点数据
 

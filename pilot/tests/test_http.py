@@ -14,7 +14,8 @@ from app import MAX_BYTES, SAMPLE, app
 class HttpTests(unittest.TestCase):
     def setUp(self):
         work = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(patch.dict(os.environ, RUIYI_PILOT_DB=str(Path(work) / "test.db")))
+        self.enterContext(patch.dict(os.environ, RUIYI_PILOT_BACKEND="sqlite",
+                                     RUIYI_PILOT_DB=str(Path(work) / "test.db")))
         self.client = self.enterContext(TestClient(app))
         self.day = {"store_id": "DEMO", "report_date": "2026-11-29"}
 

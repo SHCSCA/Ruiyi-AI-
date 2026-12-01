@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from core import daily_report, import_csv, report_csv
+from core import StorageError, daily_report, import_csv, report_csv, select_database
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "sample.csv"
@@ -16,9 +16,15 @@ app = FastAPI(title="锐一 · 单店广告日报", docs_url=None, redoc_url=Non
 
 
 def database():
-    path = Path(os.environ.get("RUIYI_PILOT_DB", ROOT / "data" / "pilot.sqlite3"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    target = select_database(Path(os.environ.get("RUIYI_PILOT_DB", ROOT / "data" / "pilot.sqlite3")))
+    if isinstance(target, Path):
+        target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+@app.exception_handler(StorageError)
+async def storage_error(request, exc):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.exception_handler(ValueError)
