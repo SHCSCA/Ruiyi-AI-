@@ -266,13 +266,14 @@ def money(value, field, *, nonnegative=True):
     return result
 
 
-def report_groups(rows, day, ad_type="SP"):
+def report_groups(rows, day, ad_type="SP", *, include_direct=False):
     """Roll up ad entities to the pilot report key with exact decimals."""
     if ad_type not in {"SP", "SD"}:
         raise ProbeError("活动分摊尚待核验，需保持 SB 与 SBV 的原始来源")
     window_fields = WINDOW_FIELDS if ad_type == "SP" else ("orders_14d", "units_14d", "sales_14d")
     unique_ads, groups = set(), {}
     coverage = dict.fromkeys(window_fields, 0)
+    fields = (*REPORT_FIELDS, "same_sales") if include_direct else REPORT_FIELDS
     for row in rows:
         if not isinstance(row, dict) or row.get("report_date") != day:
             raise ProbeError("领星明细日期与请求业务日不一致")
@@ -287,11 +288,11 @@ def report_groups(rows, day, ad_type="SP"):
         group = integer(row.get("ad_group_id"), "ad_group_id", minimum=1)
         key = (day, ad_type, str(campaign), str(group), asin)
         metrics = []
-        for field in REPORT_FIELDS:
+        for field in fields:
             value = row.get(field)
-            if field == "orders" and value is None:
+            if (field == "orders" and value is None) or (field == "same_sales" and value in (None, "")):
                 metrics.append(None)
-            elif field in {"cost", "sales"}:
+            elif field in ("cost", "sales", "same_sales"):
                 metrics.append(money(value, field))
             else:
                 metrics.append(integer(value, field))
@@ -302,10 +303,12 @@ def report_groups(rows, day, ad_type="SP"):
         for field in window_fields:
             coverage[field] += row.get(field) is not None
     for metrics in groups.values():
-        for field, value in zip(REPORT_FIELDS, metrics):
-            if field in {"cost", "sales"}:
+        for field, value in zip(fields, metrics):
+            if value is None:
+                continue
+            if field in ("cost", "sales", "same_sales"):
                 money(value, field)
-            elif value is not None:
+            else:
                 integer(value, field)
     return groups, coverage
 

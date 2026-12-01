@@ -1,4 +1,5 @@
 """Read only the compact, published inventory and profit evidence bundle."""
+from datetime import datetime, timedelta
 from decimal import Decimal
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse, JSONResponse
 
 from asin_matrix import Matrix
+from assemble_reconciliation import PACIFIC
 from reconcile_30d import parse_day
 
 ENV_FILE = "RUIYI_ASIN_MATRIX_FILE"
@@ -28,7 +30,7 @@ def page():
 @router.get("/api/v1/ads/parent-matrix")
 def parent_matrix(store_id: str | None = None, start_date: str | None = None, end_date: str | None = None,
                   category: str | None = Query(default=None, max_length=80), search: str = Query(default="", max_length=80),
-                  sort_by: Literal["dos_asc", "profit_desc"] = "dos_asc"):
+                  sort_by: Literal["dos_asc", "profit_desc", "spend_desc", "acos_desc"] = "dos_asc"):
     if (start_date is None) != (end_date is None):
         raise ValueError("开始和结束日期需同时提供")
     requested = None if start_date is None else (parse_day(start_date, "开始日期"), parse_day(end_date, "结束日期"))
@@ -55,9 +57,18 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
     term = search.strip().upper()
     parents = [row for row in matrix.parents if (not category or row.category == category) and (
         not term or term in row.parent_asin or any(term in child.child_asin for child in row.children))]
-    if sort_by == "profit_desc":
-        parents.sort(key=lambda row: (row.settlement_gross_profit is None, -Decimal(row.settlement_gross_profit or "0"), row.parent_asin))
-    else:
-        parents.sort(key=lambda row: (row.dos_days is None, row.dos_days or 0, row.parent_asin))
+    def sort_key(row):
+        ads = row.advertising
+        attributed_sales = Decimal(ads.ad_sales) if ads else 0
+        acos = Decimal(ads.spend) / attributed_sales if attributed_sales > 0 else None
+        value = {"dos_asc": row.dos_days, "profit_desc": row.settlement_gross_profit,
+                 "spend_desc": ads.spend if ads else None, "acos_desc": acos}[sort_by]
+        factor = 1 if sort_by == "dos_asc" else -1
+        return value is None, factor * Decimal(value or 0), row.parent_asin
+
+    parents.sort(key=sort_key)
     data = matrix.model_copy(update={"parents": parents}).model_dump(mode="json", exclude={"purpose"})
-    return matrix_response("ready", **data)
+    today = datetime.now(PACIFIC).date()
+    days = (today - timedelta(days=offset) for offset in (3, 2, 1))
+    provisional = [str(day) for day in days if window[0] <= day <= window[1]] if matrix.advertising_basis else []
+    return matrix_response("ready", **data, advertising_provisional_dates=provisional)

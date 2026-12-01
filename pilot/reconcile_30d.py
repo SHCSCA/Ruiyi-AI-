@@ -17,6 +17,8 @@ from private_output import private_text
 DAYS = 30
 THRESHOLD = Decimal("0.01")
 MONEY = ("total_sales", "spend", "ad_sales")
+DIRECT_AD_SALES = "direct_ad_sales"
+MONEY_FIELDS = (*MONEY, DIRECT_AD_SALES)
 DAILY = (*MONEY, "ad_orders", "ad_units")
 INVENTORY = "fba_available"
 METRICS = (*DAILY, INVENTORY)
@@ -97,7 +99,7 @@ def read_metric(raw, field, source, line):
     if raw is None or not raw.strip():
         raise ScopeError(f"{source} 第 {line} 行缺少 {field}")
     value = raw.strip()
-    pattern = r"-?[0-9]{1,10}(?:\.[0-9]{1,4})?" if field in MONEY else r"[0-9]{1,19}"
+    pattern = r"-?[0-9]{1,10}(?:\.[0-9]{1,4})?" if field in MONEY_FIELDS else r"[0-9]{1,19}"
     if not re.fullmatch(pattern, value):
         raise ScopeError(f"{source} 第 {line} 行的 {field} 格式不符合指标口径")
     return Decimal(value)
@@ -121,7 +123,7 @@ def report_rows(stream, fields, scope, label):
         yield line, child, row
 
 
-def read_report(stream, scope, label):
+def read_report(stream, scope, label, *, include_direct=False):
     details, snapshots = {}, {}
     for line, child, row in report_rows(stream, CSV_FIELDS, scope, label):
         day = parse_day(row["report_date"], f"{label} 第 {line} 行的业务日期")
@@ -130,6 +132,9 @@ def read_report(stream, scope, label):
             if key in details:
                 raise ScopeError(f"{label} 第 {line} 行重复提供了同日同一子 ASIN 的明细")
             details[key] = {f: read_metric(row[f], f, label, line) for f in DAILY}
+            if include_direct:
+                raw = row.get(DIRECT_AD_SALES)
+                details[key][DIRECT_AD_SALES] = read_metric(raw, DIRECT_AD_SALES, label, line) if raw and raw.strip() else None
         elif day != scope.inventory_date:
             raise ScopeError(f"{label} 第 {line} 行超出了业务日期和库存快照范围")
         if day == scope.inventory_date:
@@ -170,9 +175,9 @@ def read_period_baseline(stream, scope, sid):
 def period_totals(details):
     totals = {}
     for (_, child), values in details.items():
-        current = totals.setdefault((None, child), dict.fromkeys(DAILY, Decimal(0)))
+        current = totals.setdefault((None, child), dict.fromkeys(values, Decimal(0)))
         for field, value in values.items():
-            current[field] += value
+            current[field] = None if value is None or current[field] is None else current[field] + value
     return totals
 
 

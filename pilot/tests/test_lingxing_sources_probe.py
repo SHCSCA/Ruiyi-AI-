@@ -89,6 +89,8 @@ class SourcesProbeTest(unittest.TestCase):
                          "report_date": DAY, "impressions": 10, "clicks": 2, "cost": "8.0001",
                          "orders": 1, "units": 3, "sales": "20.00",
                          "orders_7d": 1, "orders_14d": 1, "units_14d": 3, "sales_14d": "20.00"}]
+                if path == sp.REPORT_PATH:
+                    rows[0]["same_sales"] = "15.1042"
             return httpx.Response(200, json={"code": 0, "total": 1, "data": rows})
 
         sources = ("listing", *probe.SALES_TYPES, "fba_inventory", "sp_products", "sd_products",
@@ -105,6 +107,9 @@ class SourcesProbeTest(unittest.TestCase):
         self.assertEqual(result["fba_inventory"]["shared_pool_rows"], 1)
         self.assertEqual(result["fba_inventory"]["records"][0]["afn_fulfillable_quantity"], 0)
         self.assertEqual(result["sd_products"]["records"][0]["ad_type"], "SD")
+        self.assertEqual(result["sp_products"]["records"][0]["direct_ad_sales"], Decimal("15.1042"))
+        self.assertIsNone(result["sd_products"]["records"][0]["direct_ad_sales"])
+        self.assertEqual(result["sd_products"]["missing_direct_sales_groups"], 1)
         self.assertEqual(result["sd_products"]["attribution_window_coverage"]["units_14d"], 1)
         self.assertEqual(result["sb_campaigns"]["spend_grain"], "campaign_only")
         self.assertNotIn("spend", result["sb_purchases"]["records"][0])

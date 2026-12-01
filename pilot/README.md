@@ -303,16 +303,19 @@ python lingxing_profit_audit.py --scope scope.json \
 
 单独采集库存时，通过 `--stock-capture` 指向同店铺证据。私有结果记录采购与头程均价、费用、退款、退货件数、销量和领星返回的毛利润与利润率。汇总按试点子体和已指定的类目生成。覆盖不足的指标留空，`profit_ready` 与阻断原因逐子体记录。测试或程序成功退出仅代表取证完成，正式指标还需与同交易状态、同日期范围及币种的领星报表核对。 [领星新版 MSKU 利润报表接口](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/) · [成本与退货计算说明](metrics.md#结算成本与90天实际退货)
 
-## 查看父子体库存和结算毛利润
+## 查看父子体广告、库存和结算毛利润
 
-从试点日报进入 `/asin-matrix`，按父体或子体 ASIN 查询，展开每个父体可看各变体的库存、DOS 和结算毛利润。销量窗口、库存快照日、领星结算区间及交易状态分别显示。结算毛利润使用领星报表的 `grossProfit` 汇总，支持负值。子体的成本、费用或库存证据不足时，页面显示待核验及原因，父体毛利润也随之留空。 [领星新版 MSKU 利润报表](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/)
+从试点日报进入 `/asin-matrix`，按父体或子体 ASIN 查询，展开父体可查看变体的广告花费、归因销售额、广告订单数、售出件数、ACOS、库存、DOS 和结算毛利润。销量窗口、库存快照日、领星结算区间及交易状态分别显示。结算毛利润使用领星报表的 `grossProfit` 汇总，支持负值。子体的成本、费用或库存证据不足时，页面显示待核验及原因，父体毛利润也随之留空。 [领星新版 MSKU 利润报表](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/)
 
 ```bash
 python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT" \
-  --profit "$PILOT_SETTLEMENT_AUDIT" --output "$PILOT_EVIDENCE_DIR/asin-matrix.json"
+  --profit "$PILOT_SETTLEMENT_AUDIT" --ads "$PILOT_OBSERVED_CSV" \
+  --ads-receipt "$PILOT_OBSERVED_RECEIPT" --output "$PILOT_EVIDENCE_DIR/asin-matrix.json"
 ```
 
-库存或结算核验可独立导入，对应其余指标留空。工具按店铺、父子体范围、期末日、库存快照日和可用的库存来源指纹核对两份报告。生产的精简文件以 `0640` 权限发布至私有目录 `/var/lib/ruiyi-pilot/asin-matrix/current.json`，组为 `ruiyi-pilot`。用 `deploy/ruiyi-pilot-asin-matrix.conf` 配置试点服务的 `RUIYI_ASIN_MATRIX_FILE`。`GET /api/v1/ads/parent-matrix` 读取已发布的数据，支持 `store_id`、同一已发布销量窗口的 `start_date` 和 `end_date`、`category`、`search` 与 `sort_by=dos_asc|profit_desc`。每个父体的汇总覆盖其全部子体。广告归因与编辑配置按后续矩阵开发接入。
+库存、结算和广告核验可独立导入。广告 CSV 使用 `assemble_reconciliation.py --include-receipt` 所得的实际明细和对应取数凭据，两个文件需同时传入。SP/SD 商品报表的直接成交销售额用 `same_sales`，有 SB/SBV 分摊的业务日可在分摊 CSV 中补入领星已核实的 `direct_ad_sales` 列。旧日包缺直接成交时，归因 ACOS 仍可计算，直接 ACOS 标记待核验。
+
+生成的精简文件以 `0640` 权限发布至私有目录 `/var/lib/ruiyi-pilot/asin-matrix/current.json`，组为 `ruiyi-pilot`。用 `deploy/ruiyi-pilot-asin-matrix.conf` 配置试点服务的 `RUIYI_ASIN_MATRIX_FILE`。`GET /api/v1/ads/parent-matrix` 读取已发布的数据，支持 `store_id`、同一已发布销量窗口的 `start_date` 和 `end_date`、`category`、`search` 与 `sort_by=dos_asc|profit_desc|spend_desc|acos_desc`。按子体搜索仍保留父体及其全部子体的汇总范围。配置编辑随矩阵后续开发接入。
 
 ## 测试
 

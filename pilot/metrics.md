@@ -32,11 +32,13 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 | ROAS | 归因广告销售额 ÷ 广告花费 | 以倍数展示，例如 3.00 表示 3 倍。 |
 | CPO | 广告花费 ÷ 广告订单数 | 分母取 `orders`。 |
 | 广告客单价 | 归因广告销售额 ÷ 广告订单数 | 按订单统计，对照领星广告笔单价显示。 |
-| 子体直接 ACOS | 该子体广告花费 ÷ 该子体直接成交广告销售额 × 100% | 需要该子体的上游 `direct_sales`。同时保留普通 ACOS，以便分辨直接成交与含间接归因的结果。 |
+| 子体直接 ACOS | 该子体广告花费 ÷ 该子体直接成交广告销售额 × 100% | SP/SD 使用 `same_sales`。存在 SB/SBV 活动的日期，使用领星同口径核实的子体分摊字段 `direct_ad_sales`。任一天的任一适用来源缺该字段时，该子体的直接成交及直接 ACOS 留空。 |
 | 父体汇总 ACOS | 有效子体花费之和 ÷ 相同子体的归因广告销售额之和 × 100% | 使用当日父子体映射并核对缺失、重复归属及共享广告分摊。 |
 | TACOS | 广告花费合计 ÷ 全部销售额合计 × 100% | 总销售额取领星产品表现或已确认的业务报表，同店、同日、同币种。 |
 | ACoAS | 广告花费 ÷ 净销售额 × 100% | 净销售额取同一领星报表口径，独立展示。 |
 | FBA 可售天数 | 按 V5 规则计算 `floor(FBA 可售量 × 30 ÷ 近 30 个美西业务日的销量件数)` | 试点可生成子体和父体核验报告。销量或可售量不完整时留空，真实店铺的同口径对账待 OpenAPI 授权。 |
+
+父子体页读取有指纹凭据的 30 天日明细。父体统筹 ACOS、TACOS 和广告客单价都先汇总子体的分子与分母，再计算比例。比例和客单价保留两位小数，分母为零或无法确认时留空。直接成交销售额与全部归因销售额分列。当天以前最近 3 个美西业务日若落入报表区间，在页面标为归因待稳定。 [领星 SP 商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/spProductAdReports/) · [领星 SD 商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/sdProductAdReports/)
 
 产品表现和广告后台按各自报表粒度对账。领星产品表现对 SP、SD 与 SB、SBV 使用相应来源。SB、SBV 在商品维度优先按归因 ASIN 分摊，缺少归因 ASIN 时按创意 ASIN 分摊。对账记录须保存报表名称、日期范围、币种、筛选和分摊口径。[领星新版产品表现数据来源](https://www.lingxing.com/help/article/productExpressionNew) · [领星 SP 广告报表说明](https://www.lingxing.com/help/article/spadvertising)
 

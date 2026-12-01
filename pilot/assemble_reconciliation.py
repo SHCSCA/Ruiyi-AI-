@@ -11,12 +11,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from private_output import private_text
-from reconcile_30d import METRICS, MONEY, Scope, ScopeError, parse_day, read_metric, unique_json_object
+from reconcile_30d import DIRECT_AD_SALES, METRICS, MONEY_FIELDS, Scope, ScopeError, parse_day, read_metric, unique_json_object
 
 TZ = "America/Los_Angeles"
 PACIFIC = ZoneInfo(TZ)
 AD_FIELDS = ("spend", "ad_sales", "ad_orders", "ad_units")
-OUTPUT_FIELDS = ("store_id", "report_date", "parent_asin", "child_asin", "currency", *METRICS)
+OUTPUT_FIELDS = ("store_id", "report_date", "parent_asin", "child_asin", "currency", *METRICS, DIRECT_AD_SALES)
 BRAND_FIELDS = {"sid", "report_date", "child_asin", "currency", *AD_FIELDS}
 
 
@@ -67,7 +67,7 @@ def selected_values(scope, row, label):
 def captured_metric(row, source_field, metric, label, line):
     value = row.get(source_field)
     raw = None if value is None else str(value)
-    if raw is not None and metric in MONEY:
+    if raw is not None and metric in MONEY_FIELDS:
         whole, dot, fractional = raw.partition(".")
         if len(fractional) > 4 and set(fractional[4:]) == {"0"}:
             raw = whole + dot + fractional[:4]
@@ -169,6 +169,9 @@ def read_brand(stream, scope, sid):
             raise ScopeError("SB/SBV 分摊记录重复或超出试点店铺、子体、日期和币种范围")
         result[key] = {field: read_metric(row[field], field, "SB/SBV 分摊", reader.line_num)
                        for field in AD_FIELDS}
+        raw_direct = row.get(DIRECT_AD_SALES)
+        if raw_direct and raw_direct.strip():
+            result[key][DIRECT_AD_SALES] = read_metric(raw_direct, DIRECT_AD_SALES, "SB/SBV 分摊", reader.line_num)
     return result
 
 
@@ -208,6 +211,7 @@ def daily_values(scope, sources, day, zeros, brand):
         if key in zeros and sales[child]:
             raise ScopeError(f"{day} {child} 的已确认零值与领星销售额不同")
         current["total_sales"] = sales[child]
+        current[DIRECT_AD_SALES] = None if brand_required else Decimal(0)
         if brand_required and key not in brand:
             raise ScopeError(f"{day} {child} 缺少领星确认的 SB/SBV 子 ASIN 分摊")
         if key in brand:
@@ -229,6 +233,10 @@ def daily_values(scope, sources, day, zeros, brand):
             seen.add((child, campaign, group))
             for field in AD_FIELDS:
                 values[child][field] += captured_metric(row, field, field, option, line)
+            observed = row.get(DIRECT_AD_SALES)
+            direct = captured_metric(row, DIRECT_AD_SALES, DIRECT_AD_SALES, option, line) if observed is not None else None
+            prior_direct = values[child][DIRECT_AD_SALES]
+            values[child][DIRECT_AD_SALES] = None if direct is None or prior_direct is None else prior_direct + direct
     return values, confirmed_zeros, brand_required
 
 
@@ -248,9 +256,10 @@ def assemble(scope, inputs, stock, listings, zeros, brand):
         for child, stock_value in sorted(inventory.items()):
             rows.append(row_for(scope, scope.inventory_date, child, {}, stock_value))
     for line, row in enumerate(rows, 1):
-        for metric in METRICS:
-            if metric in row and row[metric] != "":
-                read_metric(str(row[metric]), metric, "整理结果", line)
+        for metric in (*METRICS, DIRECT_AD_SALES):
+            if row.get(metric) not in (None, ""):
+                raw = str(row[metric])
+                read_metric(raw, metric, "整理结果", line)
     return rows, confirmed_zeros, brand_days
 
 

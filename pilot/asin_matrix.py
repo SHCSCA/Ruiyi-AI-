@@ -1,8 +1,10 @@
 """Assemble the private ASIN inventory and LingXing settlement evidence view."""
 import argparse
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import hashlib
+import io
+import csv
 import json
 import os
 from pathlib import Path
@@ -13,7 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from assemble_reconciliation import PACIFIC, decode_json, read_json
 from private_output import private_text
-from reconcile_30d import Scope, ScopeError, parse_day
+from reconcile_30d import DAILY, DIRECT_AD_SALES, Scope, ScopeError, checked_receipt, parse_day, period_totals, read_report
 
 PURPOSE = "v5_pilot_asin_matrix"
 ASIN = Annotated[str, Field(pattern=r"^[A-Z0-9]{10}$")]
@@ -23,12 +25,26 @@ Amount = Annotated[str, Field(pattern=r"^-?[0-9]+(?:\.[0-9]{1,4})?$")]
 Issue = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,95}$")]
 
 
+class Advertising(BaseModel):
+    total_sales: Amount
+    spend: Amount
+    ad_sales: Amount
+    ad_orders: Quantity
+    ad_units: Quantity
+    acos_pct: Amount | None
+    tacos_pct: Amount | None
+    ad_order_value: Amount | None
+    direct_ad_sales: Amount | None = None
+    direct_acos_pct: Amount | None = None
+
+
 class Metrics(BaseModel):
     fba_available: Quantity | None
     fba_inbound: Quantity | None
     dos_days: Quantity | None
     settlement_gross_profit: Amount | None
     profit_ready: bool
+    advertising: Advertising | None = None
 
     @model_validator(mode="after")
     def check_readiness(self):
@@ -64,6 +80,7 @@ class Matrix(BaseModel):
     sales_end_date: date
     inventory_date: date
     settlement: SettlementWindow | None
+    advertising_basis: Literal["lingxing_30d_observed"] | None = None
     parents: list[Parent]
 
 
@@ -121,7 +138,7 @@ def stock_hash(report):
     return source_hashes.get("stock") if isinstance(source_hashes, dict) else None
 
 
-def child_metrics(asin, inventory, profit, hashes_disagree):
+def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None):
     available = optional_units(inventory, "fba_available")
     inbound = optional_units(inventory, "fba_inbound")
     dos = optional_units(inventory, "dos_days")
@@ -155,7 +172,8 @@ def child_metrics(asin, inventory, profit, hashes_disagree):
 
             gross = format(money(profit["grossProfit"], "grossProfit", nonnegative=False), ".4f")
     return Child(child_asin=asin, fba_available=available, fba_inbound=inbound, dos_days=dos, dos_state=dos_state,
-                 settlement_gross_profit=gross, profit_ready=gross is not None, profit_blockers=sorted(set(blockers)))
+                 settlement_gross_profit=gross, profit_ready=gross is not None, profit_blockers=sorted(set(blockers)),
+                 advertising=advertising)
 
 
 def with_all(children, field, combine):
@@ -163,7 +181,35 @@ def with_all(children, field, combine):
     return None if None in values else combine(values)
 
 
-def build(spec, inventory=None, profit=None):
+def read_advertising(evidence, scope, sid):
+    if evidence is None:
+        return {}
+    csv_bytes, receipt = evidence
+    checked_receipt(receipt, scope, sid, hashlib.sha256(csv_bytes).hexdigest())
+    details, _ = read_report(io.StringIO(csv_bytes.decode("utf-8-sig"), newline=""), scope, "矩阵广告日明细",
+                             include_direct=True)
+    return {child: values for (_, child), values in period_totals(details).items()}
+
+
+def ratio(numerator, denominator, *, percentage=True):
+    if denominator is None or denominator <= 0:
+        return None
+    value = numerator * (100 if percentage else 1) / denominator
+    return format(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")
+
+
+def advertising_metrics(totals):
+    direct = totals.get(DIRECT_AD_SALES)
+    return Advertising(total_sales=format(totals["total_sales"], ".4f"), spend=format(totals["spend"], ".4f"),
+                       ad_sales=format(totals["ad_sales"], ".4f"), ad_orders=int(totals["ad_orders"]),
+                       ad_units=int(totals["ad_units"]), acos_pct=ratio(totals["spend"], totals["ad_sales"]),
+                       tacos_pct=ratio(totals["spend"], totals["total_sales"]),
+                       ad_order_value=ratio(totals["ad_sales"], totals["ad_orders"], percentage=False),
+                       direct_ad_sales=format(direct, ".4f") if direct is not None else None,
+                       direct_acos_pct=ratio(totals["spend"], direct))
+
+
+def build(spec, inventory=None, profit=None, *, ad_evidence=None):
     scope = Scope.from_json(spec)
     sid = spec.get("lingxing_sid")
     if type(sid) is not int or not 1 <= sid <= 2 ** 63 - 1 or scope.end >= datetime.now(PACIFIC).date():
@@ -179,16 +225,20 @@ def build(spec, inventory=None, profit=None):
         raise ScopeError("库存 DOS 销量区间与试点范围不一致")
     inventory_hash, profit_hash = stock_hash(inventory), stock_hash(profit)
     hashes_disagree = bool(inventory_hash and profit_hash and inventory_hash != profit_hash)
+    ad_totals = read_advertising(ad_evidence, scope, sid)
     parents = []
     for parent, ids in sorted(spec["parents"].items()):
-        children = [child_metrics(asin, stock.get(asin, {}), settlements.get(asin, {}), hashes_disagree) for asin in sorted(ids)]
+        children = [child_metrics(asin, stock.get(asin, {}), settlements.get(asin, {}), hashes_disagree,
+                                  advertising_metrics(ad_totals[asin]) if ad_totals else None) for asin in sorted(ids)]
+        parent_ads = advertising_metrics({field: sum(ad_totals[asin][field] for asin in ids) for field in DAILY}) if ad_totals else None
         gross = with_all(children, "settlement_gross_profit", lambda amounts: format(sum(map(Decimal, amounts)), ".4f"))
         parents.append(Parent(parent_asin=parent, category=categories.get(parent), children=children,
-                              profit_ready=gross is not None, settlement_gross_profit=gross,
+                              profit_ready=gross is not None, settlement_gross_profit=gross, advertising=parent_ads,
                               fba_available=with_all(children, "fba_available", sum), fba_inbound=with_all(children, "fba_inbound", sum),
                               dos_days=with_all(children, "dos_days", min), missing_child_dos=sum(row.dos_days is None for row in children)))
     return Matrix(purpose=PURPOSE, store_id=scope.store, currency="USD", sales_start_date=scope.start, sales_end_date=scope.end,
-                  inventory_date=scope.inventory_date, settlement=window, parents=parents)
+                  inventory_date=scope.inventory_date, settlement=window,
+                  advertising_basis="lingxing_30d_observed" if ad_totals else None, parents=parents)
 
 
 def main(argv=None):
@@ -198,24 +248,33 @@ def main(argv=None):
     parser.add_argument("--scope", type=Path, required=True)
     parser.add_argument("--inventory", type=Path)
     parser.add_argument("--profit", type=Path)
+    parser.add_argument("--ads", type=Path, help="由 30 天日包整理得到的实际对账 CSV")
+    parser.add_argument("--ads-receipt", type=Path, help="实际对账 CSV 对应的取数凭据")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--group-readable", action="store_true", help="供专用试点组读取私有摘要")
     args = parser.parse_args(argv)
+    if bool(args.ads) != bool(args.ads_receipt):
+        parser.error("广告 CSV 与取数凭据须同时提供")
     try:
         inventory, inventory_hash = evidence(args.inventory)
         profit, profit_hash = evidence(args.profit)
-        result = build(read_json(args.scope), inventory, profit)
+        ads = (args.ads.read_bytes(), args.ads_receipt.read_bytes()) if args.ads else None
+        result = build(read_json(args.scope), inventory, profit, ad_evidence=ads)
         with private_text(args.output) as stream:
             if args.group_readable and hasattr(os, "fchmod"):
                 os.fchmod(stream.fileno(), 0o640)
             report = {**result.model_dump(mode="json"), "source_sha256": {"inventory": inventory_hash, "profit": profit_hash}}
+            if ads:
+                report["source_sha256"].update(ads=hashlib.sha256(ads[0]).hexdigest(),
+                                               ads_receipt=hashlib.sha256(ads[1]).hexdigest())
             json.dump(report, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
-    except (OSError, ValueError, TypeError, ProbeError) as exc:
+    except (OSError, ValueError, TypeError, ProbeError, csv.Error) as exc:
         reason = str(exc) if isinstance(exc, (ScopeError, ProbeError)) else "试点矩阵证据无法读取或汇总文件无法新建"
         print(json.dumps({"status": "failed", "reason": reason}, ensure_ascii=False), file=sys.stderr)
         return 2
     print(json.dumps({"status": "prepared", "parents": len(result.parents),
+                      "ads_ready": result.advertising_basis is not None,
                       "profit_ready_children": sum(row.profit_ready for parent in result.parents for row in parent.children)}))
     return 0
 

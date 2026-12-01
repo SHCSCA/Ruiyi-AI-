@@ -368,15 +368,17 @@ def capture(api, token, sid, day, option):
         rows = api.ad_rows(token, AD_SOURCE_PATHS[option], sid, day)
         if option in {"sp_products", "sd_products"}:
             ad_type = "SP" if option == "sp_products" else "SD"
-            groups, coverage = report_groups(rows, day, ad_type)
+            groups, coverage = report_groups(rows, day, ad_type, include_direct=True)
             records = [
                 {"report_date": key[0], "ad_type": key[1], "campaign_id": key[2],
                  "ad_group_id": key[3], "child_asin": key[4], "impressions": values[0],
                  "clicks": values[1], "spend": values[2], "ad_orders": values[3],
-                 "ad_units": values[4], "ad_sales": values[5]} for key, values in sorted(groups.items())
+                 "ad_units": values[4], "ad_sales": values[5], "direct_ad_sales": values[6]}
+                for key, values in sorted(groups.items())
             ]
             details = {"attribution_window_coverage": coverage,
-                       "missing_order_groups": sum(r["ad_orders"] is None for r in records)}
+                       "missing_order_groups": sum(r["ad_orders"] is None for r in records),
+                       "missing_direct_sales_groups": sum(r["direct_ad_sales"] is None for r in records)}
         elif option in CAMPAIGN_TYPES:
             records, details = daily_ad_rows(rows, day, CAMPAIGN_TYPES[option])
         else:
