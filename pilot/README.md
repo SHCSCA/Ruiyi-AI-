@@ -373,6 +373,20 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 `GET /api/v1/daily/morning-brief` 跟随店铺、品类和父体，返回纯文本字段 `brief_text`。按下「复制早会简报」可直接写入剪贴板，也可以展开预览。浏览器未授予复制权限时，会选中文本供手动复制。部分证据可用时生成有缺项说明的简报，没有可用证据时保持待数据。早会读取西柚本地已核验快照。 [早会简报口径](metrics.md#早会简报)
 
+### 广告活动明细
+
+在试点导航打开 `/campaigns`。`GET /api/v1/ads/campaigns` 支持 `store_id`、成对的 `start_date` 和 `end_date`、`ad_type=ALL|SP|SBV`、名称或活动 ID `search`、`page` 和 `page_size`。默认查询已发布日期范围。活动使用已确认试点店铺的领星 SID 汇总，活动和广告账号 ID 在接口中用字符串返回。页面显示最近采集到的预算与状态、昨日预算消耗率、区间广告花费、归因销售额、广告订单、ACOS 和覆盖天数。 [活动判定与取数口径](metrics.md#私有试点广告活动明细)
+
+用同一范围文件和私有日包生成活动摘要。`--settings` 可重复提供同一 SID 的补充配置采集文件。报告业务日来自日包，预算时点来自采集时间。发布时可用 `--group-readable` 生成试点服务组可读的文件，验证后再将其原子发布到 `/var/lib/ruiyi-pilot/campaigns/current.json`，由 `RUIYI_CAMPAIGNS_FILE` 指向。
+
+```bash
+python campaign_evidence.py --scope /var/lib/ruiyi-pilot/evidence/pilot-scope.json \
+  --captures /var/lib/ruiyi-pilot/evidence/reconciliation \
+  --output /var/lib/ruiyi-pilot/campaigns/candidate.json --group-readable
+```
+
+当天需要留存预算证据时，用 `lingxing_sources_probe.py` 的 `sp_campaign_settings`、`sb_campaign_settings` 及 `sb_creative_settings` 采集当时配置。采集时刻按美西实际查询时间入档，脚本参数的 `--date` 仍填写已结束的业务日。读取现有日包时，早期缺少 `profile_id` 的 SB 活动行无法作为昨日预算消耗率分子，需用新版采集的同账号活动行补齐。
+
 ## 测试
 
 ```bash

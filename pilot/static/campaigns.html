@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 广告活动明细</title>
+  <style>
+    :root{color-scheme:light;--ink:#182e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .wrap{max-width:1280px;margin:auto;padding-inline:clamp(15px,4vw,44px)}
+    header{padding:23px 0 26px;background:#173f46;color:#f6faf6}
+    nav,form,.pagination{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}
+    nav a{color:#e0eee8;text-underline-offset:4px}
+    h1{margin:21px 0 0;font-size:clamp(30px,4.4vw,43px);line-height:1.2}
+    main{padding-block:20px 44px}
+    form{align-items:end}
+    label{display:block;font-weight:650;margin-bottom:3px;font-size:13px}
+    input,select,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:var(--paper);max-width:100%}
+    button{cursor:pointer;font-weight:650}
+    button[type=submit]{color:white;background:var(--teal);border-color:var(--teal)}
+    button:disabled{opacity:.55;cursor:default}
+    :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
+    .meta{color:var(--muted);font-size:14px;margin:9px 0 0;overflow-wrap:anywhere}
+    .status{padding:10px 12px;border-radius:7px;background:var(--wash);margin:15px 0 10px}
+    .ledger{max-width:100%;overflow:auto;margin-top:13px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+    table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
+    th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:top}
+    thead th{font-weight:650;background:var(--wash)}
+    tr > :first-child{text-align:left;white-space:normal;min-width:145px;max-width:270px;overflow-wrap:anywhere}
+    tbody th{font-weight:660}
+    tbody tr:last-child > *{border-bottom:0}
+    td small,th small{display:block;color:var(--muted);font-weight:400}
+    .pagination{justify-content:end;margin-top:12px}
+    [hidden]{display:none!important}
+    @media(max-width:670px){form{gap:8px 11px}.pagination{justify-content:start}}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a></nav>
+    <h1>广告活动明细</h1>
+  </div></header>
+  <main class="wrap">
+    <form id="filters" aria-label="广告活动筛选">
+      <div><label for="start">开始日期（美西）</label><input id="start" type="date"></div>
+      <div><label for="end">结束日期（美西）</label><input id="end" type="date"></div>
+      <div><label for="kind">广告类型</label><select id="kind"><option value="ALL">SP 和 SBV</option><option value="SP">SP</option><option value="SBV">SBV</option></select></div>
+      <div><label for="query">活动名称或 ID</label><input id="query" type="search" maxlength="100"></div>
+      <button id="run" type="submit">查询活动</button>
+    </form>
+    <p id="meta" class="meta" hidden></p>
+    <p id="status" class="status" role="status">读取广告活动</p>
+    <div id="ledger" class="ledger" role="region" aria-label="广告活动列表，可横向滚动" tabindex="0" hidden>
+      <table aria-label="广告活动明细">
+        <thead><tr><th scope="col">活动</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">最近采集日预算</th><th scope="col">昨日预算消耗率</th><th scope="col">区间花费</th><th scope="col">归因销售额</th><th scope="col">广告订单</th><th scope="col">ACOS</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <nav id="pagination" class="pagination" aria-label="广告活动分页" hidden><button id="previous" type="button">上一页</button><span id="page"></span><button id="next" type="button">下一页</button></nav>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const linked = new URLSearchParams(location.search);
+    const states = {pending_configuration:"活动取数配置待接入。",awaiting_data:"等待发布领星广告活动证据。",data_unavailable:"广告活动证据暂不可读。",
+      store_unavailable:"该店铺暂无已发布的活动证据。",range_unavailable:"日期超出当前已发布区间。"};
+    const statuses = {enabled:"启用",paused:"暂停",archived:"已归档"};
+    const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
+    const timestamp = new Intl.DateTimeFormat("zh-CN",{timeZone:"America/Los_Angeles",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+    let request;
+    let active;
+    let page = 1;
+    for (const [id,field] of [["start","start_date"],["end","end_date"],["kind","ad_type"],["query","search"]]) {
+      if (linked.has(field)) $(id).value = linked.get(field);
+    }
+    if (!$("kind").value) $("kind").value = "ALL";
+
+    function add(host, tag, text) {
+      const element = document.createElement(tag);
+      if (text !== undefined) element.textContent = text;
+      host.appendChild(element);
+      return element;
+    }
+    function usd(amount) {
+      return amount === null ? "—" : `USD ${number.format(Number(amount))}`;
+    }
+    function stamp(value) { return `美西 ${timestamp.format(new Date(value))}`; }
+    function totalCell(host, item, field, days) {
+      const show = field === "ad_orders" ? value => number.format(value) : usd;
+      const cell = add(host,"td",item[field] === null ? "—" : show(item[field]));
+      if (item[field] === null) {
+        const observed = item.observed[field];
+        add(cell,"small",observed === null ? `待核验 · 0/${days} 天` : `${item.covered_days[field]}/${days} 天小计 ${show(observed)}`);
+      }
+      return cell;
+    }
+    function render(data) {
+      const rows = $("rows");
+      rows.replaceChildren();
+      for (const item of data.items) {
+        const row = add(rows,"tr"), setting = item.settings;
+        const title = add(row,"th",setting?.name || `活动 ${item.campaign_id}`);
+        title.scope = "row";
+        add(title,"small",`ID ${item.campaign_id}`);
+        add(row,"td",item.ad_type);
+        const state = setting?.state?.toLowerCase();
+        add(row,"td",Object.hasOwn(statuses,state) ? statuses[state] : setting?.state || "待核验");
+        const budget = add(row,"td",usd(setting?.daily_budget ?? null));
+        if (setting?.budget_type && setting.budget_type !== "daily") add(budget,"small",`${setting.budget_type} · ${usd(setting.budget)}`);
+        if (setting) add(budget,"small",stamp(setting.observed_to));
+        const rate = add(row,"td",item.yesterday_budget_utilization_pct === null ? "—" : `${item.yesterday_budget_utilization_pct}%`);
+        if (item.yesterday_budget === null) add(rate,"small","昨日同日预算待核验");
+        else {
+          const basis = item.budget_spend_basis === "whole_brand_campaign" ? "品牌活动总花费" : "活动花费";
+          add(rate,"small",`${basis} ${usd(item.yesterday_spend)} ÷ ${usd(item.yesterday_budget)}`);
+          add(rate,"small",stamp(item.yesterday_budget_observed_at));
+        }
+        if (item.ad_type === "SBV") add(rate,"small","共享品牌活动预算");
+        totalCell(row,item,"spend",data.days);
+        const sales = totalCell(row,item,"ad_sales",data.days);
+        if (item.provisional) add(sales,"small","近三日归因待稳定");
+        totalCell(row,item,"ad_orders",data.days);
+        add(row,"td",item.acos_pct === null ? "—" : `${item.acos_pct}%`);
+      }
+      const counts = data.source_covered_days;
+      const gaps = data.unclassified_creative_rows ? ` · ${data.unclassified_creative_rows} 条创意待分类` : "";
+      $("meta").textContent = `${data.store_id} · ${data.start_date} 至 ${data.end_date}（美西） · 日报来源覆盖 SP ${counts.SP || 0}/${data.days}、SBV 创意 ${counts.SBV || 0}/${data.days} 天${gaps} · 昨日预算 ${data.yesterday}`;
+      $("meta").hidden = false;
+      $("ledger").hidden = data.items.length === 0;
+      const pages = Math.ceil(data.total / data.page_size);
+      $("pagination").hidden = pages < 2;
+      $("page").textContent = `第 ${data.page} / ${pages} 页 · ${data.total} 项`;
+      $("previous").disabled = data.page <= 1;
+      $("next").disabled = data.page >= pages;
+    }
+    function readFilters() {
+      const params = new URLSearchParams({ad_type:$("kind").value});
+      for (const [name,id] of [["start_date","start"],["end_date","end"],["search","query"]]) {
+        if ($(id).value.trim()) params.set(name,$(id).value.trim());
+      }
+      if (linked.has("store_id")) params.set("store_id",linked.get("store_id"));
+      return params;
+    }
+    async function load(requested) {
+      request?.abort();
+      request = new AbortController();
+      const {signal} = request;
+      const status = $("status");
+      status.hidden = false;
+      status.textContent = "读取广告活动";
+      $("ledger").hidden = $("meta").hidden = $("pagination").hidden = true;
+      $("run").disabled = true;
+      const params = new URLSearchParams(active);
+      params.set("page",String(requested));
+      try {
+        const response = await fetch(`/api/v1/ads/campaigns?${params}`,{cache:"no-store",signal});
+        if (response.status === 422) {
+          status.textContent = "请填写有效的开始与结束日期。";
+          return;
+        }
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (data.available_start_date) for (const id of ["start","end"]) {
+          $(id).min = data.available_start_date;
+          $(id).max = data.available_end_date;
+        }
+        if (data.status !== "ready") {
+          status.textContent = states[data.status] || "活动证据暂不可读。";
+          return;
+        }
+        $("start").value = data.start_date;
+        $("end").value = data.end_date;
+        page = data.page;
+        render(data);
+        status.hidden = data.items.length > 0;
+        if (!status.hidden) status.textContent = "在已发布证据中没有符合筛选条件的活动。";
+        history.replaceState(null,"",`${location.pathname}?${active}`);
+      } catch {
+        if (!signal.aborted) status.textContent = "广告活动读取失败，请重试。";
+      } finally {
+        if (!signal.aborted) $("run").disabled = false;
+      }
+    }
+    $("filters").addEventListener("submit",event => {event.preventDefault();active = readFilters();load(1);});
+    $("previous").addEventListener("click",() => load(page - 1));
+    $("next").addEventListener("click",() => load(page + 1));
+    active = readFilters();
+    load(1);
+  </script>
+</body>
+</html>

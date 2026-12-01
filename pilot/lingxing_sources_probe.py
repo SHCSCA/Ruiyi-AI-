@@ -203,6 +203,8 @@ def sb_rows(rows, day, kind):
         campaign = optional_count(row, "campaign_id")
         base = {"campaign_id": campaign or None, "report_date": day}
         if kind == "sb_campaigns":
+            if (profile := optional_count(row, "profile_id")) is not None:
+                base["profile_id"] = profile or None
             result.append({**base, "impressions": optional_count(row, "impressions"),
                            "clicks": optional_count(row, "clicks"), "spend": money(row.get("cost"), "cost"),
                            "ad_sales": money(row.get("sales"), "sales"),

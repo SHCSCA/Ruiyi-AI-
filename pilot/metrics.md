@@ -53,6 +53,18 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 [SP 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/spCampaigns/) · [SD 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/sdCampaigns/) · [SB 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/hsaCampaigns/) · [领星关于 SB 创意分类的说明](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignPlacementReports/)
 
+### 私有试点广告活动明细
+
+| 页面指标 | 算法与时间口径 |
+| --- | --- |
+| SP 区间花费、归因销售额、广告订单 | 以同店铺、广告账号 `profile_id`、活动 `campaign_id` 和美西业务日，汇总 SP 活动报表的 `cost`、`sales` 和 `orders`。 |
+| SBV 区间指标 | 以广告账号、活动、广告组、创意 ID 匹配 `creative.type=VIDEO` 并求和。已分类为商品集合的记录归入 SB。若同一活动同日有无法分类或配置冲突的创意，相关日期不计入 SBV 覆盖。 |
+| 区间 ACOS | `Σ 花费 ÷ Σ 归因销售额 × 100%`。两个字段需覆盖整个查询区间，分母须大于零。字段缺日时显示已核验小计与覆盖天数，明确为零的行计为零。近三个已结束美西日的广告归因仍可能回补。 |
+| 最近采集日预算和状态 | 使用该活动最近的配置快照，标出美西采集时刻。SP 取 `daily_budget`，SBV 所属品牌活动在 `budget_type=daily` 时取 `budget`。活动总预算保留其预算类型。 |
+| 昨日预算消耗率 | `昨日同账号活动花费 ÷ 昨日采集的日预算 × 100%`。预算为美西同日的采集时点值。查询起止时间须都在昨日，同日多份快照的日预算须一致，且预算大于零。缺分子、缺同日快照或预算变化时留空。SBV 使用所属整场品牌活动的花费与共享预算。 |
+
+[领星 SP 活动日报](https://apidoc.lingxing.com/new/api-docs/newAd/report/spCampaignReports/) · [领星 SB 创意日报](https://apidoc.lingxing.com/new/api-docs/newAd/report/listHsaProductAdReport/) · [领星 SB 创意配置](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/sbAdHasProductAds/) · [领星 SB 活动日报](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignReports/)
+
 ## 产品表现流量与今日小时证据
 
 | 指标 | 领星字段与验证口径 |
