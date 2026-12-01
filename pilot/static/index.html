@@ -106,7 +106,11 @@
             <tbody id="rows"></tbody><tfoot id="totals"></tfoot>
           </table>
         </div>
-        <p class="help">ACOS 为广告花费占广告销售额的比例，CVR 为广告订单数占点击数的比例。缺少数据或分母为零时显示“待补充”。</p>
+        <details class="help">
+          <summary>指标口径与合计方法</summary>
+          <p>ACOS = 广告花费 ÷ 归因广告销售额 × 100%。广告 CVR = 广告订单数 ÷ 点击数 × 100%。</p>
+          <p>当日合计先用明细的原始金额和数量求和，再计算比例。金额显示两位小数，CSV 保留四位。缺少订单数的明细会使当日订单数和 CVR 显示“待补充”。分母为零时也显示“待补充”。</p>
+        </details>
       </div>
     </section>
   </main>
