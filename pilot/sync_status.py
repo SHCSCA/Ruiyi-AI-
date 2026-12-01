@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
+from backfill_routes import backfill_status
 from lingxing_sync_log import DIR_ENV, latest_captures
 from mcp_check import CheckError, visible_header
 
@@ -59,4 +60,5 @@ def status():
     day = xiyou.get("business_date") or datetime.now(PACIFIC).date().isoformat()
     return JSONResponse({"timezone": PACIFIC.key, "business_date": day,
                          "lingxing": lingxing_status(),
+                         "backfill": backfill_status(),
                          "xiyou": xiyou}, headers={"Cache-Control": "no-store"})

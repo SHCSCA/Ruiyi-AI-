@@ -373,6 +373,14 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 `GET /api/v1/daily/morning-brief` 跟随店铺、品类和父体，返回纯文本字段 `brief_text`。按下「复制早会简报」可直接写入剪贴板，也可以展开预览。浏览器未授予复制权限时，会选中文本供手动复制。部分证据可用时生成有缺项说明的简报，没有可用证据时保持待数据。早会读取西柚本地已核验快照。 [早会简报口径](metrics.md#早会简报)
 
+### 管理员手动回刷
+
+在私有试点的「同步监控」提交连续 1 至 14 个已结束美西业务日。`POST /api/v1/sync/backfill` 接受 `start_date`、`end_date` 和 32 位十六进制 `request_id`，通过 `X-Ruiyi-Backfill-Key` 验证管理员。服务端密钥文件为 `/var/lib/ruiyi-pilot/backfill-authorization/operator.key`，仅通过已授权的服务器通道读取。页面接受本次提交的密钥，成功后清空输入。`GET /api/v1/sync/backfill` 和同步状态接口返回进度、待采日期及失败阶段，不包含凭据、原始响应和取证文件内容。
+
+同一个 `request_id` 可安全重传。进行中的相同区间合并为同一个任务，其他范围等当前任务结束。失败后用新 `request_id` 和原 `retry_job_id` 继续同一任务，先核验并复用已完成日包。工作进程中断后，下一次运行会检查同一任务已保存的日包，再取剩余日期。持续限流沿用 5、15、45 秒退避，耗尽后在页面显示失败日期和来源。
+
+`ruiyi-lingxing-backfill.timer` 检查持久任务队列。`ruiyi-lingxing-backfill.service` 从 `/etc/ruiyi-pilot/lingxing-openapi.env` 读取 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 和 `LINGXING_OPENAPI_SID`。凭据齐全并通过本地格式校验后可排队，实际授权会在任务鉴权时核验。手动任务采集活动、商品、创意和搜索词等既有滚动来源，完成文件及每次执行清单保存在 `/var/lib/ruiyi-pilot/backfill-runs/<任务 ID>/`。这些日包用于后续核验和发布，数仓快照与已发布看板仍需各自的入库步骤。
+
 ### 广告活动明细
 
 在试点导航打开 `/campaigns`。`GET /api/v1/ads/campaigns` 支持 `store_id`、成对的 `start_date` 和 `end_date`、`ad_type=ALL|SP|SBV`、名称或活动 ID `search`、`page` 和 `page_size`。默认查询已发布日期范围。活动使用已确认试点店铺的领星 SID 汇总，活动和广告账号 ID 在接口中用字符串返回。页面显示最近采集到的预算与状态、昨日预算消耗率、区间广告花费、归因销售额、广告订单、ACOS 和覆盖天数。 [活动判定与取数口径](metrics.md#私有试点广告活动明细)

@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 
 from assemble_reconciliation import read_json, records, source_scope
-from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, integer
+from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, RateLimitError, integer
 from lingxing_sources_probe import (
     AD_SNAPSHOTS, AD_SOURCE_PATHS, CREATIVE_DAILY, PRODUCT_PERFORMANCE, SALES_TYPES, SEARCH_TYPES, collect, decimal_json,
 )
@@ -27,9 +27,10 @@ CURRENT_SNAPSHOTS = (*AD_SNAPSHOTS, "listing", "fba_inventory")
 
 def plan(end, count):
     days = [end - timedelta(days=offset) for offset in range(count - 1, -1, -1)]
-    daily = ROLLING_SOURCES if count == 14 else RECONCILIATION_SOURCES
+    rolling = count <= 14
+    daily = ROLLING_SOURCES if rolling else RECONCILIATION_SOURCES
     schedule = dict.fromkeys(days, daily)
-    schedule[end] = (*daily, *(AD_SNAPSHOTS if count == 14 else CURRENT_SNAPSHOTS))
+    schedule[end] = (*daily, *(AD_SNAPSHOTS if rolling else CURRENT_SNAPSHOTS))
     return schedule
 
 
@@ -70,10 +71,12 @@ def write_report(path, report):
         out.write("\n")
 
 
-def run_batch(api, sid, schedule, output, *, prior=None):
+def run_batch(api, sid, schedule, output, *, prior=None, progress=None):
     started = time.monotonic()
     entries = {day: {"status": "reused", **summary}
                for day, summary in load_completed(output, sid, schedule).items()}
+    if progress:
+        progress(entries)
     token = None
     for day, sources in schedule.items():
         if day in entries:
@@ -84,7 +87,8 @@ def run_batch(api, sid, schedule, output, *, prior=None):
                 token = api.authenticate()
             payload = collect(api, sid, day.isoformat(), sources, token=token)
         except ProbeError as exc:
-            entries[day] = {"status": "failed", "stage": "authentication", "reason": str(exc)}
+            entries[day] = {"status": "failed", "stage": "authentication", "reason": str(exc),
+                            "failure_kind": "rate_limit" if isinstance(exc, RateLimitError) else "request"}
             break
         except httpx.HTTPError:
             entries[day] = {"status": "failed", "stage": "authentication", "reason": "领星鉴权网络请求失败"}
@@ -94,15 +98,19 @@ def run_batch(api, sid, schedule, output, *, prior=None):
             failed = {name: value["reason"] for name, value in payload["sources"].items()
                       if value["status"] == "failed"}
             entries[day] = {"status": "failed", "stage": "capture", "failed_sources": failed,
+                            "failure_kind": "rate_limit" if any(node.get("failure_kind") == "rate_limit"
+                                                                 for node in payload["sources"].values()) else "request",
                             "duration_seconds": duration}
             break
         summary = day_summary(payload, sid, day, sources)
         write_report(evidence_path(output, day), payload)
         entries[day] = {"status": "captured", "duration_seconds": duration, **summary}
+        if progress:
+            progress(entries)
 
     completed = sum(entry["status"] in {"reused", "captured"} for entry in entries.values())
     report = {"status": "complete" if completed == len(schedule) else "incomplete",
-              "purpose": "rolling_14d_capture" if len(schedule) == 14 else "reconciliation_30d_capture",
+              "purpose": {14: "rolling_14d_capture", 30: "reconciliation_30d_capture"}.get(len(schedule), "manual_rolling_capture"),
               "timezone": "America/Los_Angeles", "sid": sid, "start_date": min(schedule).isoformat(),
               "end_date": max(schedule).isoformat(), "planned_days": len(schedule), "completed_days": completed,
               "reused_days": sum(entry["status"] == "reused" for entry in entries.values()),

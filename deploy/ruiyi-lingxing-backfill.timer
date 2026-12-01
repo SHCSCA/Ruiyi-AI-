@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll the Ruiyi pilot manual backfill queue
+
+[Timer]
+OnActiveSec=2s
+OnUnitInactiveSec=12s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

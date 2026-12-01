@@ -33,6 +33,11 @@
     .tasks p{margin:4px 0 0;color:var(--muted)}
     .tasks summary{cursor:pointer;margin-top:7px}
     .pending-dates{overflow-wrap:anywhere;font-size:14px}
+    .backfill-form{display:flex;align-items:end;flex-wrap:wrap;gap:10px 14px;margin-top:15px}
+    .backfill-form label{display:block;font-size:13px;font-weight:650;margin-bottom:3px}
+    .backfill-form input{font:inherit;min-height:40px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;color:inherit;background:var(--paper);max-width:100%}
+    .backfill-form input[type=password]{width:220px}
+    .backfill-form button[disabled]{cursor:default}
     .error{color:#862b1f}
     button{min-height:40px;padding:7px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:white;font:inherit;font-weight:650;cursor:pointer}
     button:disabled{opacity:.6;cursor:wait}
@@ -71,6 +76,19 @@
       <ul class="tasks" id="lingxing-tasks" aria-label="最近一次采集结果" hidden></ul>
       <p class="status-line" id="lingxing-message"></p>
     </section>
+    <section class="panel" aria-labelledby="backfill-title">
+      <div class="section-head"><h2 id="backfill-title">手动回刷</h2><span class="badge" id="backfill-worker" role="status">读取中</span></div>
+      <p id="backfill-hint" class="status-line">选择 1 至 14 个已结束的美西业务日。</p>
+      <form id="backfill-form" class="backfill-form" autocomplete="off" hidden>
+        <div><label for="backfill-start">开始日期（美西）</label><input id="backfill-start" type="date" required></div>
+        <div><label for="backfill-end">结束日期（美西）</label><input id="backfill-end" type="date" required></div>
+        <div><label for="backfill-key">管理员密钥</label><input id="backfill-key" type="password" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off" required></div>
+        <button id="backfill-submit" type="submit" disabled>提交回刷</button>
+        <button id="backfill-retry" type="submit" disabled hidden>继续未完成任务</button>
+      </form>
+      <p id="backfill-feedback" class="status-line" role="status" hidden></p>
+      <ul id="backfill-jobs" class="tasks" aria-label="手动回刷任务" hidden></ul>
+    </section>
   </main>
   <script>
     const $ = id => document.getElementById(id);
@@ -86,6 +104,20 @@
     const jobStates = {complete:"采集完成",incomplete:"采集未完成",failed:"任务失败",
       pending_configuration:"等待 OpenAPI 配置",record_unavailable:"结果暂不可读"};
     const failureStages = {configuration:"授权配置",authentication:"鉴权",capture:"来源采集",evidence:"证据读写"};
+    const workerStates = {ready:"可提交",pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",
+      not_configured:"回刷待接入",worker_unavailable:"回刷进程暂不可用",storage_unavailable:"任务记录暂不可读"};
+    const backfillStates = {queued:"已排队",running:"采集中",complete:"采集完成",failed:"任务失败"};
+    const failureReasons = {rate_limit:"领星限流，退避重试用尽",request:"领星请求失败",storage_or_evidence:"本地证据读写或核验失败",
+      pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",date_range:"任务日期校验失败"};
+    const sourceLabels = {sp_products:"SP 商品",sd_products:"SD 商品",sp_campaigns:"SP 活动",sd_campaigns:"SD 活动",
+      sb_campaigns:"SB 活动",sb_purchases:"SB 购买归因",sb_creative_daily:"SB 创意日报",sp_search_keywords:"SP 关键词搜索词",
+      sp_search_targets:"SP 商品投放搜索词",sp_campaign_settings:"SP 活动配置",sd_campaign_settings:"SD 活动配置",
+      sb_campaign_settings:"SB 活动配置",sb_creative_settings:"SB 创意配置"};
+    let pollBackfill, latestBackfill, retryJob, submission;
+    let pollingGeneration = 0;
+    let backfillPosting = false;
+    let backfillActive = false;
+    let backfillReady = false;
 
     function addText(parent, element, text, className) {
       const node = document.createElement(element);
@@ -157,7 +189,121 @@
       $("quota-note").textContent = `项目今日已用 ${number.format(value.quota_used)} / ${number.format(value.daily_quota)} 次。达到 ${number.format(value.warning_at)} 次预警，${number.format(value.circuit_at)} 次后仅从缓存返回。`;
     }
 
+    function backfillButtons() {
+      $("backfill-submit").disabled = !backfillReady || backfillPosting || backfillActive;
+      $("backfill-retry").disabled = $("backfill-submit").disabled;
+      $("backfill-retry").hidden = !retryJob;
+      if (retryJob) $("backfill-retry").textContent = `继续 ${retryJob.start_date} 至 ${retryJob.end_date}`;
+    }
+
+    function reportBackfill(data) {
+      latestBackfill = data.latest_closed_date;
+      const active = data.jobs.find(job => job.status === "queued" || job.status === "running");
+      backfillActive = Boolean(active);
+      backfillReady = data.operator_configured && data.worker.status === "ready";
+      retryJob = data.jobs.find(job => job.status === "failed");
+      const worker = $("backfill-worker");
+      worker.textContent = workerStates[data.worker.status] || "暂不可用";
+      worker.dataset.state = backfillReady ? "ready" : "warning";
+      $("backfill-form").hidden = !data.operator_configured;
+      $("backfill-hint").textContent = data.operator_configured ?
+        `选择 1 至 ${data.max_days} 个已结束的美西业务日，最晚 ${latestBackfill}。` : "等待管理员回刷入口配置。";
+      for (const id of ["backfill-start","backfill-end"]) $(id).max = latestBackfill;
+      if (!$("backfill-end").value) $("backfill-end").value = latestBackfill;
+      if (!$("backfill-start").value) {
+        const first = new Date(`${latestBackfill}T00:00:00Z`);
+        first.setUTCDate(first.getUTCDate() - (data.max_days - 1));
+        $("backfill-start").value = first.toISOString().slice(0,10);
+      }
+      const jobs = $("backfill-jobs");
+      jobs.replaceChildren();
+      jobs.hidden = !data.jobs.length;
+      for (const job of data.jobs) {
+        const row = document.createElement("li");
+        jobs.appendChild(row);
+        addText(row,"strong",`${job.start_date} 至 ${job.end_date} · ${backfillStates[job.status]}`);
+        addText(row,"p",`已完成 ${job.completed_days}/${job.planned_days} 天 · 本次复用 ${job.reused_days} 天 · 执行 ${job.attempts} 次`);
+        if (job.status === "running" && job.pending_dates.length) addText(row,"p",`当前待处理 ${job.pending_dates[0]}`);
+        if (job.failure_kind) {
+          const reason = [job.failure_date,failureStages[job.failure_stage],failureReasons[job.failure_kind] || "处理失败"].filter(Boolean);
+          addText(row,"p",reason.join(" · "),"error");
+          if (job.failed_sources.length) addText(row,"p",job.failed_sources.map(source => sourceLabels[source] || source).join("、"));
+        }
+        if (job.pending_dates.length) {
+          const details = document.createElement("details");
+          row.appendChild(details);
+          addText(details,"summary",`查看 ${job.pending_dates.length} 个待处理日期`);
+          addText(details,"p",job.pending_dates.join("、"),"pending-dates");
+        }
+        addText(row,"p",`更新于 ${time.format(new Date(job.updated_at))}（美西）`);
+      }
+      backfillButtons();
+    }
+
+    async function refreshBackfill() {
+      clearTimeout(pollBackfill);
+      const generation = ++pollingGeneration;
+      try {
+        const response = await fetch("/api/v1/sync/backfill",{cache:"no-store"});
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (generation === pollingGeneration) reportBackfill(data);
+      } catch {
+        if (generation === pollingGeneration) {
+          $("backfill-worker").textContent = "状态读取失败";
+          backfillReady = false;
+          backfillButtons();
+        }
+      } finally {
+        if (generation === pollingGeneration && backfillActive) pollBackfill = setTimeout(refreshBackfill,3000);
+      }
+    }
+
+    async function submitBackfill(event) {
+      event.preventDefault();
+      if (!backfillReady || backfillActive || backfillPosting) return;
+      const key = $("backfill-key");
+      const retry = event.submitter === $("backfill-retry") ? retryJob : null;
+      const first = retry?.start_date || $("backfill-start").value;
+      const last = retry?.end_date || $("backfill-end").value;
+      const feedback = $("backfill-feedback");
+      feedback.hidden = false;
+      const span = (Date.parse(last) - Date.parse(first)) / 86400000 + 1;
+      if (!Number.isInteger(span) || span < 1 || span > 14 || last > latestBackfill) {
+        feedback.textContent = "请选择 1 至 14 个连续的已结束美西业务日。";
+        return;
+      }
+      const requestScope = `${first}/${last}/${retry?.id || ""}`;
+      if (submission?.scope !== requestScope) submission = {scope:requestScope,id:crypto.randomUUID().replaceAll("-","")};
+      const payload = {start_date:first,end_date:last,request_id:submission.id};
+      if (retry) payload.retry_job_id = retry.id;
+      backfillPosting = true;
+      backfillButtons();
+      feedback.textContent = "正在提交";
+      try {
+        const response = await fetch("/api/v1/sync/backfill",{method:"POST",cache:"no-store",
+          headers:{"Content-Type":"application/json","X-Ruiyi-Backfill-Key":key.value},body:JSON.stringify(payload)});
+        const data = await response.json();
+        if (response.ok) {
+          submission = null;
+          key.value = "";
+          feedback.textContent = data.reused_request ? "已找到该次提交的任务。" : "回刷任务已提交。";
+          backfillActive = data.job.status === "queued" || data.job.status === "running";
+        } else {
+          feedback.textContent = data.detail && typeof data.detail === "string" ? data.detail :
+            data.status === "operator_required" ? "请核对管理员密钥。" : workerStates[data.status] || "回刷任务暂无法提交。";
+        }
+      } catch {
+        feedback.textContent = "提交结果暂未确认。再次提交同一日期范围会沿用这次提交编号。";
+      } finally {
+        backfillPosting = false;
+        backfillButtons();
+        refreshBackfill();
+      }
+    }
+
     async function refreshStatus() {
+      refreshBackfill();
       $("refresh").disabled = true;
       $("error").hidden = true;
       try {
@@ -183,6 +329,7 @@
     }
 
     $("refresh").addEventListener("click", refreshStatus);
+    $("backfill-form").addEventListener("submit", submitBackfill);
     refreshStatus();
   </script>
 </body>
