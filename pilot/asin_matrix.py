@@ -27,6 +27,7 @@ Issue = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,95}$")]
 Keyword = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$")]
 CATEGORY_CODES = {"花洒": "shower", "水龙头": "faucet", "浴缸龙头": "tub"}
 Category = Literal["shower", "faucet", "tub"]
+Lifecycle = Literal["NEW", "GROWTH", "MATURE", "CLEARANCE"]
 
 
 class Advertising(BaseModel):
@@ -79,6 +80,7 @@ class Metrics(BaseModel):
 
 class Child(Metrics):
     child_asin: ASIN
+    lifecycle_stage: Lifecycle = "MATURE"
     dos_state: Literal["pending_coverage", "no_sales", "calculated"]
     profit_blockers: list[Issue]
     rank_keywords: list[Keyword] = Field(default_factory=list, max_length=5)
@@ -197,7 +199,7 @@ def settlement_breakdown(profit, gross):
                                    "unclassified_adjustment": adjustment})
 
 
-def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None, *, rank_keywords):
+def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None, *, rank_keywords, lifecycle_stage):
     available = optional_units(inventory, "fba_available")
     inbound = optional_units(inventory, "fba_inbound")
     dos = optional_units(inventory, "dos_days")
@@ -232,7 +234,8 @@ def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None, *,
             gross = format(money(profit["grossProfit"], "grossProfit", nonnegative=False), ".4f")
     return Child(child_asin=asin, fba_available=available, fba_inbound=inbound, dos_days=dos, dos_state=dos_state,
                  settlement_gross_profit=gross, profit_ready=gross is not None, profit_blockers=sorted(set(blockers)),
-                 advertising=advertising, rank_keywords=rank_keywords, settlement_breakdown=settlement_breakdown(profit, gross))
+                 advertising=advertising, rank_keywords=rank_keywords, lifecycle_stage=lifecycle_stage,
+                 settlement_breakdown=settlement_breakdown(profit, gross))
 
 
 def with_all(children, field, combine):
@@ -280,6 +283,9 @@ def build(spec, inventory=None, profit=None, *, ad_evidence=None):
     rank_keywords = spec.get("rank_keywords", {})
     if not isinstance(rank_keywords, dict) or rank_keywords.keys() - scope.parent_by_child.keys():
         raise ScopeError("核心词必须绑定到试点范围内的子 ASIN")
+    stages = spec.get("lifecycle_stages", {})
+    if not isinstance(stages, dict) or stages.keys() - scope.parent_by_child.keys():
+        raise ScopeError("生命周期必须对应试点范围内的子 ASIN")
     stock = report_children(inventory, scope, sid, "v5_fba_inventory_dos")
     settlements = report_children(profit, scope, sid, "lingxing_settlement_profit_audit")
     window = settlement_window(profit, scope)
@@ -292,7 +298,8 @@ def build(spec, inventory=None, profit=None, *, ad_evidence=None):
     for parent, ids in sorted(spec["parents"].items()):
         children = [child_metrics(asin, stock.get(asin, {}), settlements.get(asin, {}), hashes_disagree,
                                   advertising_metrics(ad_totals[asin]) if ad_totals else None,
-                                  rank_keywords=rank_keywords.get(asin, [])) for asin in sorted(ids)]
+                                  rank_keywords=rank_keywords.get(asin, []), lifecycle_stage=stages.get(asin, "MATURE"))
+                    for asin in sorted(ids)]
         parent_ads = advertising_metrics({field: sum(ad_totals[asin][field] for asin in ids) for field in DAILY}) if ad_totals else None
         gross = with_all(children, "settlement_gross_profit", lambda amounts: format(sum(map(Decimal, amounts)), ".4f"))
         parents.append(Parent(parent_asin=parent, category=categories.get(parent), children=children,

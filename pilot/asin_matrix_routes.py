@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from asin_matrix import Matrix, category_code
 from asin_profiles import ProfilePatch, family_reserve, load_profiles, profile_path, profile_view, save_profile
 from assemble_reconciliation import PACIFIC
+from business_rules import below_margin, current_rules, dos_alert
 from reconcile_30d import parse_day
 from search_terms_routes import fresh_evidence, reject_cross_site
 from xiyou_rank_history import refresh_configured, refresh_daily, reports, snapshot_path
@@ -79,22 +80,54 @@ def selected_family(matrix, child_asin):
     return None, None
 
 
-def family_profiles(matrix, parent, profiles):
-    rate = matrix.category_return_rates.get(category_code(parent.category))
-    return {child.child_asin: profile_view(child, profiles.get(child.child_asin), rate) for child in parent.children}
+def child_view(child, parent, saved, rules):
+    rate = rules.category_return_rates.model_dump().get(category_code(parent.category))
+    settings = profile_view(child, saved, rate, rules.profit_targets.mature_target_acos)
+    breakdown = child.settlement_breakdown
+    income = breakdown.gross_profit_income if breakdown else None
+    supply = "normal" if child.dos_state == "no_sales" else dos_alert(child.dos_days, rules.inventory_dos_alerts)
+    return {**settings, "dos_alert": supply,
+            "below_profit_floor": below_margin(child.settlement_gross_profit, income, rules.profit_targets.min_margin)}
+
+
+def family_view(parent, profiles, rules):
+    settings = {child.child_asin: child_view(child, parent, profiles.get(child.child_asin), rules) for child in parent.children}
+    incomes = [child.settlement_breakdown.gross_profit_income if child.settlement_breakdown else None
+               for child in parent.children]
+    income = None if None in incomes else sum(map(Decimal, incomes))
+    targets = {item["over_target_acos"] for item in settings.values()}
+    supply = None
+    if parent.dos_days is not None:
+        finite_days = [child.dos_days for child in parent.children if child.dos_state == "calculated"]
+        supply = dos_alert(min(finite_days), rules.inventory_dos_alerts) if finite_days else "normal"
+    summary = {
+        **family_reserve(settings.values()), "dos_alert": supply,
+        "over_target_acos": True if True in targets else False if targets == {False} else None,
+        "below_profit_floor": below_margin(parent.settlement_gross_profit, income, rules.profit_targets.min_margin),
+    }
+    return settings, summary
+
+
+def show_alert(family, alert_filter):
+    return {"ALL": True, "LOW_STOCK": family["dos_alert"] in {"critical", "warning"},
+            "OVER_ACOS": family["over_target_acos"] is True,
+            "LOW_MARGIN": family["below_profit_floor"] is True}[alert_filter]
 
 
 @router.get("/api/v1/ads/parent-matrix")
 def parent_matrix(store_id: str | None = None, start_date: str | None = None, end_date: str | None = None,
                   category: str | None = Query(default=None, max_length=80), search: str = Query(default="", max_length=80),
-                  sort_by: Literal["dos_asc", "profit_desc", "spend_desc", "acos_desc"] = "dos_asc"):
+                  sort_by: Literal["dos_asc", "profit_desc", "spend_desc", "acos_desc"] = "dos_asc",
+                  alert_filter: Literal["ALL", "LOW_STOCK", "OVER_ACOS", "LOW_MARGIN"] = "ALL",
+                  stage: Literal["ALL", "NEW", "GROWTH", "MATURE", "CLEARANCE"] = "ALL"):
     status, matrix = scoped_matrix(store_id, start_date, end_date)
     if status != "ready":
         return matrix_response(status, parents=[], **available_window(matrix))
     window = matrix.sales_start_date, matrix.sales_end_date
     term = search.strip().upper()
-    parents = [row for row in matrix.parents if (not category or row.category == category) and (
-        not term or term in row.parent_asin or any(term in child.child_asin for child in row.children))]
+    parents = [row for row in matrix.parents if (not category or row.category == category)
+               and (stage == "ALL" or any(child.lifecycle_stage == stage for child in row.children))
+               and (not term or term in row.parent_asin or any(term in child.child_asin for child in row.children))]
     def sort_key(row):
         ads = row.advertising
         attributed_sales = Decimal(ads.ad_sales) if ads else 0
@@ -110,11 +143,13 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
         "parents": {"__all__": {"children": {"__all__": {"rank_keywords", "settlement_breakdown"}}}}
     })
     saved = load_profiles(profile_path(), matrix.store_id)
+    rules = current_rules(matrix.store_id, matrix.category_return_rates).values
     for source, parent in zip(parents, data["parents"]):
-        settings = family_profiles(matrix, source, saved)
-        parent.update(family_reserve(settings.values()))
+        settings, summary = family_view(source, saved, rules)
+        parent.update(summary)
         for child in parent["children"]:
             child.update(settings[child["child_asin"]])
+    data["parents"] = [family for family in data["parents"] if show_alert(family, alert_filter)]
     today = datetime.now(PACIFIC).date()
     days = (today - timedelta(days=offset) for offset in (3, 2, 1))
     provisional = [str(day) for day in days if window[0] <= day <= window[1]] if matrix.advertising_basis else []
@@ -161,9 +196,10 @@ def child_detail(child_asin: ChildAsin,
         return matrix_response("asin_unavailable")
     path = profile_path()
     settings = load_profiles(path, matrix.store_id).get(child.child_asin)
+    rules = current_rules(matrix.store_id, matrix.category_return_rates).values
     profile = child.model_dump(mode="json", exclude={"rank_keywords", "advertising", "settlement_breakdown"})
     profile.update(parent_asin=parent.parent_asin, category=parent.category)
-    profile.update(profile_view(child, settings, matrix.category_return_rates.get(category_code(parent.category))))
+    profile.update(child_view(child, parent, settings, rules))
     context = matrix.model_dump(mode="json", exclude={"purpose", "parents", "category_return_rates"})
     advertising = child.advertising.model_dump(mode="json") if child.advertising else None
     breakdown = child.settlement_breakdown.model_dump(mode="json") if child.settlement_breakdown else None
@@ -188,8 +224,9 @@ def edit_profile(child_asin: ChildAsin, changes: ProfilePatch, request: Request,
     if path is None:
         return matrix_response("profile_storage_pending", status_code=503)
     save_profile(path, matrix.store_id, child.child_asin, changes)
-    settings = family_profiles(matrix, parent, load_profiles(path, matrix.store_id))
-    return matrix_response("saved", profile=settings[child.child_asin], parent=family_reserve(settings.values()))
+    rules = current_rules(matrix.store_id, matrix.category_return_rates).values
+    settings, summary = family_view(parent, load_profiles(path, matrix.store_id), rules)
+    return matrix_response("saved", profile=settings[child.child_asin], parent=summary)
 
 
 @router.post("/api/v1/asins/{child_asin}/refresh-ranks")

@@ -329,9 +329,15 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 在单品页可维护变体角色、目标 ACOS 和退货预提率覆盖。用 `deploy/ruiyi-pilot-asin-profiles.conf` 配置 SQLite 私有档案库，目录 `/var/lib/ruiyi-pilot/asin-profiles` 权限为 `0700`，服务账号为 `ruiyi-pilot`。档案以已发布的店铺和子 ASIN 为键，跟随店铺保留到下次证据发布。
 
-`PATCH /api/v1/asins/{child_asin}/profile` 必填查询参数 `store_id`，可同时提交页面所用的 `start_date` 和 `end_date`。只提交需要修改的 JSON 字段。角色使用 `DRIVER`、`HARVESTER`、`NEW_TEST` 或 `NORMAL`，默认常规。两个比率用最多两位小数的百分数填写，例 `6.50` 表示 6.5%。以 `null` 清除目标 ACOS 或恢复类目默认退货预提率。需要类目默认时，在范围文件明确配置 `category_return_rates`，键使用 `shower`、`faucet` 和 `tub`。
+`PATCH /api/v1/asins/{child_asin}/profile` 必填查询参数 `store_id`，可同时提交页面所用的 `start_date` 和 `end_date`。只提交需要修改的 JSON 字段。角色使用 `DRIVER`、`HARVESTER`、`NEW_TEST` 或 `NORMAL`，默认常规。两个比率用最多两位小数的百分数填写，例 `6.50` 表示 6.5%。用 `null` 清除对应覆盖并恢复可用的店铺规则。范围文件可通过 `lifecycle_stages` 按子 ASIN 指定 `NEW`、`GROWTH`、`MATURE` 或 `CLEARANCE`，旧版摘要沿用 V5 的 `MATURE` 默认值。
 
 保存后即时更新子体档案提示和父体预计退货预提。预计退货预提属于经营测算。试点的正式利润看领星结算结果。 [退货预提及目标 ACOS](metrics.md#退货预提与目标-acos)
+
+### 店铺规则设置
+
+在私有试点的 `/rules` 维护三类卫浴预提率、搜索词规则、库存预警线、结算毛利率底线和成熟期目标 ACOS。规则需对应已发布的美国站试点店铺，同单品档案保存在私有 SQLite 库。首次保存前，从摘要中的 `category_return_rates` 读取可用初始值，其他阈值沿用 V5 示例。首次保存后以店铺持久化规则为准，发布新报表时继续沿用。品类预提率可留空，使用已确认的值配置。
+
+`GET /api/v1/rules` 读取当前店铺规则，返回完整 `rules` 和版本 `revision`。`PUT /api/v1/rules?store_id=...` 提交该完整对象。页面保存时附带 `If-Match` 版本，例如 `"0"`。版本已被其他窗口修改时返回 HTTP 412，重新读取后可核对并提交。规则应用于父子体的预警、搜索词列表、补充 ABA 后的分类及当前否词 CSV。 [运营规则口径](metrics.md#运营阈值与预警)
 
 ## 测试
 

@@ -64,13 +64,14 @@
     .profile-form{margin-top:8px}
     .profile-form button{align-self:end}
     .over-target{color:#934a32}
+    .alerts{display:block;margin-top:4px;font-size:13px;font-weight:650;color:#934a32}
     .rank-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
     [hidden]{display:none!important}
   </style>
 </head>
 <body>
   <header><div class="wrap">
-    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a></nav>
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
     <h1>父子体核验</h1>
   </div></header>
   <main class="wrap">
@@ -78,6 +79,8 @@
       <form id="filters">
         <div><label for="search">父体或子体 ASIN</label><input id="search" maxlength="80" placeholder="输入 ASIN" autocomplete="off"></div>
         <div><label for="sort">排序</label><select id="sort"><option value="dos_asc">可售天数从少到多</option><option value="profit_desc">结算毛利润从高到低</option><option value="spend_desc">广告花费从高到低</option><option value="acos_desc">统筹 ACOS 从高到低</option></select></div>
+        <div><label for="stage">生命周期</label><select id="stage"><option value="ALL">全部</option><option value="NEW">新品</option><option value="GROWTH">成长期</option><option value="MATURE">成熟期</option><option value="CLEARANCE">清仓期</option></select></div>
+        <div><label for="alert">预警</label><select id="alert"><option value="ALL">全部</option><option value="LOW_STOCK">库存不足</option><option value="OVER_ACOS">超过目标 ACOS</option><option value="LOW_MARGIN">低于毛利底线</option></select></div>
         <button id="run" type="submit">查询</button>
       </form>
       <p id="scope" class="meta" hidden></p>
@@ -98,6 +101,7 @@
     const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
     const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价"];
     const roleNames = {DRIVER:"引流",HARVESTER:"收割",NEW_TEST:"新品测试",NORMAL:"常规"};
+    const stageNames = {NEW:"新品",GROWTH:"成长期",MATURE:"成熟期",CLEARANCE:"清仓期"};
     const settlementStages = [["platform_income","平台收入"],["platform_expense","平台支出"],["total_cost","商品成本"],
       ["tax","合计税费"],["unclassified_adjustment","口径差额"]];
     const settlementDetails = [["sales","结算销售额"],["purchase_cost","采购成本"],["first_mile_cost","头程成本"],
@@ -154,6 +158,7 @@
       const summary = add(node, "summary");
       add(summary, "strong", parent.parent_asin);
       add(summary, "span", ` · ${parent.category ? parent.category + " · " : ""}${parent.children.length} 个子体`, "muted");
+      const familyAlerts = add(summary, "span", undefined, "alerts");
       const values = add(summary, "span", undefined, "parent-metrics");
       const cells = [...displayed(parent)];
       const labels = [...amounts];
@@ -176,6 +181,8 @@
       const updateFamilyReserve = result => {
         reserveValue.textContent = result.return_reserve_amount === null
           ? `${result.missing_child_reserve} 个子体待核验` : usd(result.return_reserve_amount);
+        familyAlerts.textContent = alertsFor(result).join(" · ");
+        familyAlerts.hidden = !familyAlerts.textContent;
       };
       updateFamilyReserve(parent);
       const table = add(add(node, "div", undefined, "table-wrap"), "table");
@@ -217,12 +224,20 @@
 
     const usd = value => value === null ? "待核验" : `USD ${value}`;
 
+    function alertsFor(row) {
+      const inventory = {critical:"库存高危",warning:"库存预警"}[row.dos_alert];
+      return [inventory, row.over_target_acos && "已超目标", row.below_profit_floor && "低于毛利底线"].filter(Boolean);
+    }
+
     function describeProfile(note, profile) {
       const parts = [roleNames[profile.variant_role]];
-      if (profile.target_acos !== null) parts.push(`目标 ACOS ${profile.target_acos}%`);
-      if (profile.over_target_acos) parts.push("已超目标");
-      note.textContent = parts.join(" · ");
-      note.classList.toggle("over-target", Boolean(profile.over_target_acos));
+      if (profile.effective_target_acos !== null) {
+        const prefix = profile.target_acos_source === "mature" ? "成熟期目标" : "目标";
+        parts.push(`${prefix} ACOS ${profile.effective_target_acos}%`);
+      }
+      const alerts = alertsFor(profile);
+      note.textContent = [...parts, ...alerts].join(" · ");
+      note.classList.toggle("over-target", Boolean(alerts.length));
     }
 
     function renderProfile(target, data, base, params, onSaved) {
@@ -260,7 +275,8 @@
       function display(profile) {
         const source = {override:"单品覆盖",category:"品类默认"}[profile.return_reserve_source];
         const rate = source ? `${profile.effective_return_rate}%（${source}）` : "待配置";
-        effective.textContent = `生效退货预提率 ${rate} · 预计预提 ${usd(profile.return_reserve_amount)}`;
+        const acos = profile.effective_target_acos === null ? "待配置" : `${profile.effective_target_acos}%`;
+        effective.textContent = `生效目标 ACOS ${acos} · 生效退货预提率 ${rate} · 预计预提 ${usd(profile.return_reserve_amount)}`;
         for (const [key, input] of Object.entries(inputs)) input.value = profile[key] ?? "";
         original = Object.fromEntries(Object.entries(inputs).map(([key,input]) => [key,input.value]));
       }
@@ -463,7 +479,7 @@
           return;
         }
         const profile = data.profile;
-        add(target, "p", `父 ASIN ${profile.parent_asin}${profile.category ? " · " + profile.category : ""} · 库存快照 ${data.inventory_date}（美西）`, "meta");
+        add(target, "p", `父 ASIN ${profile.parent_asin}${profile.category ? " · " + profile.category : ""} · ${stageNames[profile.lifecycle_stage]} · 库存快照 ${data.inventory_date}（美西）`, "meta");
         renderProfile(target, data, base, params, onSaved);
         metricSection(target, "FBA 库存", amounts.slice(0, 3), displayed(profile).slice(0, 3));
         renderWaterfall(target, data.settlement, data.profit_waterfall, profile);
@@ -487,7 +503,8 @@
       $("status").hidden = false;
       $("status").textContent = "读取中";
       try {
-        const params = new URLSearchParams({search:$("search").value.trim(),sort_by:$("sort").value});
+        const params = new URLSearchParams({search:$("search").value.trim(),sort_by:$("sort").value,
+          alert_filter:$("alert").value,stage:$("stage").value});
         const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store"});
         if (!response.ok) throw new Error("read failed");
         const data = await response.json();

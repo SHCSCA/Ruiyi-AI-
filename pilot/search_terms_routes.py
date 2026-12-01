@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import search_terms as terms
+from business_rules import current_rules
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "sample-search-terms.csv"
@@ -112,7 +113,7 @@ def classified(store_id, start, end, category, match_type, search, rule_cat):
     start, end = closed_period(start, end)
     rows = terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
     data = fresh_evidence(store_id, rows)
-    rules = terms.Rules()
+    rules = current_rules(store_id).values.search_term_rules.classifier()
     result = [terms.classify(row, data.get(row["keyword"]), rules) for row in rows]
     return [row for row in result if rule_cat == "ALL" or row["rule_category"] == rule_cat]
 
@@ -171,11 +172,12 @@ def enrich(body: Enrichment, request: Request):
         if row is None or item.keyword != row["keyword"] or (item.target_asin or "") != row["target_asin"]:
             raise HTTPException(422, "部分搜索词与店铺、日期或子体范围不一致")
         wanted[item.term_id] = row
+    rules = current_rules(store_id).values.search_term_rules.classifier()
     evidence, live_calls = enrich_words(store_id, [row["keyword"] for row in wanted.values()])
     items = []
     for row in wanted.values():
         result = evidence[row["keyword"]]
-        reviewed = terms.classify(row, result["data"] if result["status"] == "OK" else None, terms.Rules())
+        reviewed = terms.classify(row, result["data"] if result["status"] == "OK" else None, rules)
         items.append({**reviewed, "xiyou_status": result["status"], "xiyou_source": result["source"],
                       "xiyou_cached_snapshot": result["data"] if result["source"] == "stale" else None})
     return {"items": items, "live_calls": live_calls, "cache_hits": sum(r["cache_hit"] for r in evidence.values()),

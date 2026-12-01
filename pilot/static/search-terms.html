@@ -10,7 +10,7 @@
     body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
     header{background:#173f46;color:#f9fbf9}
     .wrap{max-width:1470px;margin:auto;padding-inline:clamp(16px,4vw,58px)}
-    nav{display:flex;align-items:center;justify-content:space-between;padding-top:23px;font-size:14px}
+    nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;padding-top:23px;font-size:14px}
     nav a{color:#dfece8;text-underline-offset:4px}
     h1{margin:28px 0 3px;line-height:1.16;font-size:clamp(29px,4vw,44px);letter-spacing:-.05em}
     header p{margin:0;padding:0 0 25px;color:#d5e7e1}
@@ -45,7 +45,7 @@
 </head>
 <body>
   <header><div class="wrap">
-    <nav><strong>锐一控股</strong><a href="/">广告日报</a><a href="/sync">同步监控</a></nav>
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
     <h1>搜索词清洗</h1>
     <p>按美西业务日复核搜索词、补充西柚 ABA 情报并导出已标记词表。</p>
   </div></header>

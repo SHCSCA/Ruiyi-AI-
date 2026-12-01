@@ -89,18 +89,22 @@ def save_profile(path, store_id, asin, changes):
         raise StorageError("无法保存单品档案") from exc
 
 
-def profile_view(child, saved, category_rate):
+def profile_view(child, saved, category_rate, mature_target=None):
     settings = saved or Profile()
     rate, target = settings.return_reserve_rate, settings.target_acos
     effective = rate if rate is not None else category_rate
+    inherited_target = mature_target if child.lifecycle_stage == "MATURE" else None
+    effective_target = target if target is not None else inherited_target
     ads = child.advertising
     reserve, exceeded = None, None
     if ads and effective is not None:
         reserve = (Decimal(ads.total_sales) * effective / 100).quantize(Decimal(".0001"), rounding=ROUND_HALF_UP)
-    if ads and target is not None and Decimal(ads.ad_sales) > 0:
-        exceeded = (Decimal(ads.spend) * 100) > (Decimal(ads.ad_sales) * target)
+    if ads and effective_target is not None and Decimal(ads.ad_sales) > 0:
+        exceeded = (Decimal(ads.spend) * 100) > (Decimal(ads.ad_sales) * effective_target)
     return {
         "variant_role": settings.variant_role, "target_acos": None if target is None else format(target, ".2f"),
+        "effective_target_acos": None if effective_target is None else format(effective_target, ".2f"),
+        "target_acos_source": "override" if target is not None else "mature" if inherited_target is not None else None,
         "return_reserve_rate": None if rate is None else format(rate, ".2f"),
         "effective_return_rate": None if effective is None else format(effective, ".2f"),
         "return_reserve_source": "override" if rate is not None else "category" if effective is not None else None,

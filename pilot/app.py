@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from asin_matrix_routes import router as asin_matrix_router
+from business_rules_routes import router as business_rules_router
 from core import StorageError, daily_report, import_csv, report_csv, select_database
 from search_terms_routes import router as search_terms_router
 from sync_status import router as sync_status_router
@@ -19,6 +20,7 @@ app = FastAPI(title="锐一 · 单店广告日报", docs_url=None, redoc_url=Non
 app.include_router(search_terms_router)
 app.include_router(sync_status_router)
 app.include_router(asin_matrix_router)
+app.include_router(business_rules_router)
 
 
 def database():

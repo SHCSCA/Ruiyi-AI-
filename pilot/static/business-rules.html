@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 规则设置</title>
+  <style>
+    :root{color-scheme:light;--ink:#172e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .wrap{max-width:1080px;margin:auto;padding-inline:clamp(15px,4vw,42px)}
+    header{padding:23px 0 26px;background:#173f46;color:#f6faf6}
+    nav,.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px 17px}
+    nav a{color:#e0eee8;text-underline-offset:4px}
+    h1{margin:21px 0 0;font-size:clamp(29px,4.4vw,43px);line-height:1.2}
+    main{padding-block:19px 40px}
+    .toolbar{justify-content:space-between;margin-bottom:10px}
+    #scope{margin:0;overflow-wrap:anywhere}
+    .meta{color:var(--muted);font-size:14px;margin:4px 0 10px}
+    #feedback{padding:10px 12px;border-radius:7px;background:var(--wash);margin:0 0 13px}
+    #feedback.error{background:#faeee8;color:#792f21}
+    .rules-grid{min-width:0;border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    section{min-width:0;border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:clamp(13px,3vw,20px)}
+    h2{font-size:18px;margin:0 0 6px}
+    .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:11px}
+    .wide{grid-column:1/-1}
+    label{display:block;margin-bottom:4px;font-weight:650;font-size:14px}
+    input,textarea,button{font:inherit;min-height:40px;padding:7px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
+    input,textarea{width:100%;min-width:0}
+    textarea{resize:vertical}
+    button{cursor:pointer;color:var(--teal);font-weight:650}
+    button.primary{background:var(--teal);color:white;border-color:var(--teal)}
+    button:disabled{opacity:.6;cursor:default}
+    .actions{margin-top:13px;display:flex;justify-content:flex-end}
+    :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
+    [hidden]{display:none!important}
+    @media(max-width:700px){.rules-grid{grid-template-columns:minmax(0,1fr)}}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a></nav>
+    <h1>规则设置</h1>
+  </div></header>
+  <main class="wrap">
+    <div class="toolbar"><p id="scope" class="meta"></p><button id="reload" type="button">重新读取</button></div>
+    <p id="feedback" role="status">读取店铺规则</p>
+    <form id="rules" hidden>
+      <fieldset id="fields" class="rules-grid" aria-label="店铺规则"></fieldset>
+      <div class="actions"><button id="save" class="primary" type="submit">保存规则</button></div>
+    </form>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const api = "/api/v1/rules";
+    const groups = [
+      {key:"category_return_rates",title:"品类退货预提率",note:"按百分数填写。留空表示该品类默认值待配置。",
+        fields:[["shower","花洒（%）","optional",0,100],["faucet","水龙头（%）","optional",0,100],["tub","浴缸龙头（%）","optional",0,100]]},
+      {key:"inventory_dos_alerts",title:"库存预警",note:"可售天数低于相应阈值时触发，高危阈值须低于预警阈值。",
+        fields:[["warn_days","预警天数","count",1],["crit_days","高危天数","count",1]]},
+      {key:"search_term_rules",title:"搜索词清洗",note:"负面词根按完整词匹配。其余搜索词按点击、ABA 排名、订单和 ACOS 复核。",
+        fields:[["click_waste","高点击无单阈值","count",1],["aba_protect","ABA 排名保护线","count",1],
+          ["accidental_orders_lt","偶然出单上限（低于）","count",1],["scale_acos_max","扩词 ACOS 上限（%）","percent",0,9999.99],
+          ["negative_roots","负面词根","roots"]]},
+      {key:"profit_targets",title:"经营目标",note:"利润底线用于领星结算毛利率预警。成熟期 ACOS 目标可被单品设置覆盖。",
+        fields:[["min_margin","最低结算毛利率（%）","percent",-9999.99,9999.99],
+          ["mature_target_acos","成熟期目标 ACOS（%）","percent",0,9999.99]]}
+    ];
+    const states = {pending_configuration:"父子体摘要路径待配置。",awaiting_data:"等待发布试点店铺范围。",
+      data_unavailable:"当前试点范围无法读取。",store_unavailable:"试点店铺范围已更新，请重新读取。",
+      rules_storage_pending:"运营规则的私有存储待配置。",version_conflict:"规则有新版本，请重新读取后再编辑。"};
+    let active;
+    const inputs = {};
+
+    function add(parent, tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      parent.appendChild(node);
+      return node;
+    }
+
+    for (const group of groups) {
+      const section = add($("fields"), "section");
+      add(section, "h2", group.title);
+      add(section, "p", group.note, "meta");
+      const slots = add(section, "div", undefined, "fields");
+      inputs[group.key] = {};
+      for (const [key,label,kind,min,max] of group.fields) {
+        const slot = add(slots, "div", undefined, kind === "roots" ? "wide" : undefined);
+        add(slot, "label", label).htmlFor = key;
+        const input = add(slot, kind === "roots" ? "textarea" : "input");
+        input.id = key;
+        inputs[group.key][key] = input;
+        if (kind === "roots") {
+          input.rows = 3;
+          input.placeholder = "用逗号或空格分隔";
+          input.maxLength = 8100;
+        } else {
+          input.type = "number";
+          input.min = min;
+          input.max = max ?? 2147483647;
+          input.step = kind === "count" ? "1" : "0.01";
+          input.required = kind !== "optional";
+          input.inputMode = kind === "count" ? "numeric" : "decimal";
+        }
+      }
+    }
+
+    function feedback(message, error = false) {
+      $("feedback").hidden = !message;
+      $("feedback").textContent = message;
+      $("feedback").classList.toggle("error", error);
+    }
+
+    function busy(waiting) {
+      $("reload").disabled = waiting;
+      $("fields").disabled = waiting || !active?.editable;
+      $("save").disabled = $("fields").disabled;
+    }
+
+    function show(data) {
+      active = data;
+      const updated = data.updated_at
+        ? new Date(data.updated_at).toLocaleString("zh-CN", {hour12:false, timeZone:"America/Los_Angeles"}) : "";
+      $("scope").textContent = `${data.store_id} · 美国站${updated ? " · 更新时间 " + updated + "（美西）" : " · 默认规则"}`;
+      for (const group of groups) {
+        for (const [key] of group.fields) {
+          const value = data.rules[group.key][key];
+          inputs[group.key][key].value = Array.isArray(value) ? value.join(", ") : value ?? "";
+        }
+      }
+      $("rules").hidden = false;
+    }
+
+    async function load() {
+      busy(true);
+      feedback("读取店铺规则");
+      try {
+        const response = await fetch(api, {cache:"no-store"});
+        const data = await response.json();
+        if (!response.ok || data.status !== "ready") {
+          active = undefined;
+          $("scope").textContent = "";
+          $("rules").hidden = true;
+          feedback(states[data.status] || "运营规则暂不可读。", true);
+          return;
+        }
+        show(data);
+        feedback(data.editable ? "" : states.rules_storage_pending, !data.editable);
+      } catch {
+        feedback("运营规则读取失败，请重试。", true);
+      } finally {
+        busy(false);
+      }
+    }
+
+    $("rules").addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!active?.editable) return;
+      if (Number($("crit_days").value) >= Number($("warn_days").value)) {
+        feedback("高危天数必须小于预警天数。", true);
+        $("crit_days").focus();
+        return;
+      }
+      const values = {};
+      for (const group of groups) {
+        values[group.key] = {};
+        for (const [key,,kind] of group.fields) {
+          const raw = inputs[group.key][key].value;
+          values[group.key][key] = kind === "roots" ? raw.split(/[,，\s]+/u).filter(Boolean) :
+            kind === "count" ? Number(raw) : raw || null;
+        }
+      }
+      busy(true);
+      feedback("正在保存规则");
+      try {
+        const params = new URLSearchParams({store_id:active.store_id});
+        const response = await fetch(`${api}?${params}`, {method:"PUT",cache:"no-store",
+          headers:{"Content-Type":"application/json","If-Match":`"${active.revision}"`},body:JSON.stringify(values)});
+        const data = await response.json();
+        if (!response.ok || data.status !== "ready") {
+          feedback(states[data.status] || "规则未能保存，请核对各项数值和词根。", true);
+          return;
+        }
+        show(data);
+        feedback("规则已保存。相关页面下次查询时使用新规则。");
+      } catch {
+        feedback("保存结果暂未确认，请重新读取核对。", true);
+      } finally {
+        busy(false);
+      }
+    });
+    $("reload").addEventListener("click", load);
+    load();
+  </script>
+</body>
+</html>
