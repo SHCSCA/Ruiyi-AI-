@@ -10,7 +10,10 @@ import sys
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, Field
 
 from mcp_check import CheckError, HTTPSClient, SERVICES, call_wrapper, catalog, tool_data, visible_header
 
@@ -36,6 +39,36 @@ DO UPDATE SET observed_at=excluded.observed_at, total_rank=excluded.total_rank,
               position=excluded.position, page_rank=excluded.page_rank
 WHERE excluded.observed_at > rank_snapshots.observed_at
 """
+
+
+class CachedRank(BaseModel):
+    day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    rank_type: Literal["organic", "advertising"]
+    rank: int = Field(gt=0)
+    position: Literal["or", "sp", "sb", "sbv"]
+    page_rank: int | None = Field(gt=0)
+
+
+class RankEvidence(BaseModel):
+    observed_at: str
+    source_days: int = Field(ge=0, le=8)
+    rows: list[CachedRank] = Field(max_length=16)
+
+
+def fetch_rank_evidence(token, asin, keyword, end):
+    snapshots, days = live_read(token, asin, keyword, end - timedelta(days=7), end)
+    return {"observed_at": datetime.now(timezone.utc).isoformat(), "source_days": days,
+            "rows": [{"day": day.isoformat(), "rank_type": rank_type, "rank": rank,
+                      "position": position, "page_rank": page}
+                     for (day, rank_type), (rank, position, page) in sorted(snapshots.items())]}
+
+
+def lookup_ranks(asin, keyword, end):
+    from xiyou_cache import cache_from_env, key_for
+
+    token = os.environ.get(SERVICE.key_env)
+    fetch = (lambda: fetch_rank_evidence(token, asin, keyword, end)) if token else None
+    return cache_from_env().lookup(key_for(asin, keyword, end), RankEvidence, fetch)
 
 
 def strict_date(value):
@@ -175,20 +208,29 @@ def main(argv=None):
             raise CheckError("rank_end_date_must_be_closed_pacific_day")
         output = {"status": "verified"}
         if args.action == "capture":
-            token = os.environ.get(SERVICE.key_env)
-            if not token:
-                print(json.dumps({"status": "pending_configuration", "required_env": SERVICE.key_env}))
-                return 2
             if not args.database.parent.is_dir() or (args.database.exists() and not args.database.is_file()):
                 raise CheckError("invalid_rank_database_path")
             if (args.database.exists() and os.name != "nt"
                     and stat.S_IMODE(args.database.stat().st_mode) & 0o077):
                 raise CheckError("rank_database_requires_private_permissions")
-            snapshots, source_days = live_read(token, asin, keyword, end - timedelta(days=7), end)
-            changed = write_snapshots(args.database, asin, keyword, snapshots, datetime.now(timezone.utc))
-            output.update(source_days=source_days, valid_snapshots=len(snapshots), rows_written=changed)
+            result = lookup_ranks(asin, keyword, end)
+            evidence = result.pop("data")
+            output.update({"cache": result})
+            if result["status"] != "OK":
+                output["status"] = result["status"]
+            if evidence is None:
+                print(json.dumps(output, ensure_ascii=False))
+                return 2 if result["status"] == "PENDING_CONFIGURATION" else 1
+            snapshots = {(strict_date(row["day"]), row["rank_type"]): (row["rank"], row["position"], row["page_rank"])
+                         for row in evidence["rows"]}
+            changed = write_snapshots(args.database, asin, keyword, snapshots,
+                                      datetime.fromisoformat(evidence["observed_at"]))
+            output.update(source_days=evidence["source_days"], valid_snapshots=len(snapshots), rows_written=changed)
         output["trends"] = report(args.database, asin, keyword, end)
     except CheckError as exc:
+        if str(exc) == "pending_xiyou_cache_configuration":
+            print(json.dumps({"status": "PENDING_CONFIGURATION", "reason": str(exc)}))
+            return 2
         print(json.dumps({"status": "failed", "reason": str(exc)}), file=sys.stderr)
         return 1
     except (OSError, http.client.HTTPException, sqlite3.Error, TypeError, ValueError, AttributeError):

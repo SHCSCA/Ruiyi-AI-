@@ -1,0 +1,99 @@
+"""Check keyword scope and cache behavior, with optional real Redis/PG integration."""
+import os
+import sys
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mcp_check import CheckError
+from xiyou_cache import ENV_KEYS, SCHEMA, XiyouCache, cache_from_env, key_for
+from xiyou_keyword import KeywordEvidence, aba_protection, read_keyword
+
+TERM = "test water tap"
+SAMPLE = {"status": 200, "data": {"total": 1, "list": [{
+    "searchTerm": TERM, "abaReport": {"reportFromDate": "2026-11-15", "reportToDate": "2026-11-21",
+                                     "weeklySearchVolume": 810, "searchFrequencyRank": 50000},
+    "costPerClick": {"value": "1.50", "minSuggestedBid": "1.10", "maxSuggestedBid": "1.80"},
+}]}}
+
+
+class KeywordSourceTest(unittest.TestCase):
+    def test_provider_rank_threshold_and_unknowns(self):
+        value = KeywordEvidence.model_validate(read_keyword([SAMPLE, SAMPLE], TERM), strict=True).model_dump()
+        self.assertEqual((value["weekly_search_volume"], value["minimum_suggested_bid"]), (810, "1.10"))
+        result = {"status": "OK", "data": value}
+        self.assertIs(aba_protection(result, 30, 0, 30, 50000), True)
+        self.assertIs(aba_protection(result, 29, 0, 30, 50000), False)
+        self.assertIs(aba_protection(result, 31, 0, 30, 49999), False)
+        self.assertIsNone(aba_protection(result, 31, None, 30, 50000))
+        self.assertIsNone(aba_protection(dict(result, status="QUOTA_EXCEEDED"), 31, 0, 30, 50000))
+        with self.assertRaisesRegex(CheckError, "out_of_scope"):
+            read_keyword([SAMPLE], "another term")
+        missing = read_keyword([{"status": 200, "data": {"total": 1, "list": [
+            {"searchTerm": TERM, "abaReport": None, "costPerClick": None}]}}], TERM)
+        self.assertIsNone(aba_protection({"status": "OK", "data": missing}, 30, 0, 30, 50000))
+
+
+@unittest.skipUnless(os.environ.get("RUIYI_XIYOU_CACHE_INTEGRATION") == "1"
+                     and all(os.environ.get(key) for key in ENV_KEYS), "requires private Redis and PostgreSQL")
+class XiyouCacheIntegrationTest(unittest.TestCase):
+    def setUp(self):
+        base = cache_from_env()
+        self.now = datetime(2026, 9, 1, 20, tzinfo=timezone.utc)
+        self.cache = XiyouCache(base.dsn, base.database, base.redis, 2, clock=lambda: self.now)
+        self.cache.initialize()
+        self.key = key_for("", uuid4().hex)
+        self.calls = 0
+
+    def fetch(self):
+        self.calls += 1
+        return read_keyword([SAMPLE], TERM)
+
+    def test_redis_postgres_expiry_and_quota_have_no_extra_live_calls(self):
+        self.now += timedelta(days=1)
+        live = self.cache.lookup(self.key, KeywordEvidence, self.fetch)
+        self.assertEqual((live["status"], live["source"], live["used_today"]), ("OK", "live", 1))
+        self.assertGreaterEqual(self.cache.redis.ttl(self.key), 86395)
+        first_timestamp = self.now
+        self.now += timedelta(hours=1)
+        redis_hit = self.cache.lookup(self.key, KeywordEvidence, self.fetch)
+        self.assertEqual((redis_hit["source"], redis_hit["used_today"]), ("redis", 1))
+        self.cache.redis.delete(self.key)
+        pg_hit = self.cache.lookup(self.key, KeywordEvidence, self.fetch)
+        self.assertEqual((pg_hit["source"], pg_hit["used_today"]), ("postgres", 1))
+        self.assertTrue(82795 <= self.cache.redis.ttl(self.key) <= 82800)
+        with closing(self.cache.connect()) as db:
+            db.execute(f"UPDATE {SCHEMA}.cache_xiyou_keyword_intel SET expires_at=%s WHERE cache_key=%s",
+                       (first_timestamp, self.key))
+        self.cache.redis.delete(self.key)
+        second = self.cache.lookup(key_for("", uuid4().hex), KeywordEvidence, self.fetch)
+        self.assertEqual(second["usage_level"], "circuit_open")
+        stale = self.cache.lookup(self.key, KeywordEvidence, self.fetch)
+        self.assertEqual((stale["status"], stale["source"], stale["used_today"]), ("QUOTA_EXCEEDED", "stale", 2))
+        self.assertEqual(stale["data"]["aba_rank"], 50000)
+        self.assertEqual(self.calls, 2)
+        self.assertEqual(self.cache.redis.get(f"xydc:quota:{self.now.date()}"), "2")
+        with closing(self.cache.connect()) as db:
+            sources = db.execute(f"SELECT source FROM {SCHEMA}.sys_mcp_usage_log WHERE cache_key=%s ORDER BY id",
+                                 (self.key,)).fetchall()
+        self.assertEqual([source for source, in sources], ["live", "redis", "postgres", "stale"])
+
+    def test_concurrent_queries_deduplicate_and_quota_survives_redis_key_loss(self):
+        self.now += timedelta(days=2)
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            values = list(pool.map(lambda _: self.cache.lookup(self.key, KeywordEvidence, self.fetch), range(5)))
+        self.assertTrue(all(result["status"] == "OK" for result in values))
+        self.assertEqual(sum(result["source"] == "live" for result in values), 1)
+        day_key = f"xydc:quota:{self.now.date()}"
+        self.cache.redis.delete(day_key)
+        one_more = self.cache.lookup(key_for("", uuid4().hex), KeywordEvidence, self.fetch)
+        self.assertEqual(one_more["used_today"], 2)
+        self.cache.redis.delete(day_key)
+        unavailable = self.cache.lookup(key_for("", uuid4().hex), KeywordEvidence, self.fetch)
+        self.assertEqual((unavailable["status"], unavailable["data"]), ("QUOTA_EXCEEDED", None))
+        self.assertEqual(self.cache.redis.get(day_key), "2")
+        self.assertEqual(self.calls, 2)

@@ -70,14 +70,26 @@ python mcp_check.py lingxing --read-shops
 
 ### 西柚日排名与 7 天变化
 
-服务端设置 `XYDC_MCP_TOKEN` 后，以下命令调用西柚日趋势并把已结束的美西业务日排名保存到私有试点库。将示例子 ASIN 和关键词换成同一个待跟踪组合。
+在服务器完成下方缓存配置并设置 `XYDC_MCP_TOKEN` 后，以下命令取得西柚日趋势，把已结束的美西业务日排名保存到私有试点库。将示例子 ASIN 和关键词换成需要跟踪的组合。
 
 ```bash
 python xiyou_rank_history.py capture --database /var/lib/ruiyi-pilot/evidence/xiyou-ranks.sqlite3 \
   --asin B0CHILD001 --keyword 'rain shower system' --end-date 2026-11-29
 ```
 
-用相同参数执行 `show` 时只读本地，适合重复查看。每轮读取期末日至七天前的 8 个自然日，按美国站、子 ASIN、关键词、业务日和排名类型保存最新有效结果。缺少确切日期的自然位或广告位时，相应的变化值留空。试点库用于第一周验证，正式应用的 PostgreSQL 历史和 Redis 24 小时缓存按 V5 数仓阶段实施。 [西柚日趋势与调用计费](https://platform.xydc.com/docs/billing)
+用相同参数执行 `show` 时只读本地，适合重复查看。每轮读取期末日至七天前的 8 个自然日，按美国站、子 ASIN、关键词、业务日和排名类型保存最新有效结果。缺少确切日期的自然位或广告位时，相应的变化值留空。缓存命中保留原采集时间，重复写入同一份证据计为零变更。试点排名历史存储于私有库，正式历史表按 V5 数仓阶段实施。 [西柚日趋势与调用计费](https://platform.xydc.com/docs/billing)
+
+### 西柚查询缓存和每日配额
+
+试点关键词与排名查询先查 Redis，再查 PostgreSQL，最后按配额直查西柚。PostgreSQL 命中会以剩余有效期回填 Redis，24 小时从直查成功时起算。试点使用独立的 `ruiyi_xiyou_pilot` 模式。通过服务器私有环境配置 `RUIYI_XIYOU_CACHE_DSN`、`RUIYI_XIYOU_CACHE_DATABASE`、`RUIYI_XIYOU_REDIS_URL` 和 `XYDC_MCP_TOKEN`。
+
+```bash
+python -m pip install -r requirements-xiyou-cache.txt
+python xiyou_keyword.py init
+python xiyou_keyword.py lookup --keyword 'shower head' --clicks 30 --ad-orders 0
+```
+
+日配额默认 1,000 次，可用 `RUIYI_XIYOU_DAILY_QUOTA` 设置。以美西日为单位，达到 80% 输出预警状态，达到 95% 后的新查询仅使用缓存。Redis 保留当日计数供观测，PostgreSQL 原子预留调用次数并记录审计，避免重启或并发使配额被重复使用。需要直查而额度已达阈值时，返回 `QUOTA_EXCEEDED` 并提供最近一份过期快照（如有）。直查失败也记录当次尝试。项目次数和西柚按工具返回的 Credits 分别核对。 [西柚 MCP 计费说明](https://platform.xydc.com/docs/billing)
 
 ## 领星 OpenAPI 单日探针
 
@@ -215,6 +227,7 @@ python lingxing_profit_audit.py --scope scope.json \
 
 ```bash
 python -m pip install -r requirements-openapi.txt
+python -m pip install -r requirements-xiyou-cache.txt
 python -m unittest discover -s tests -v
 ```
 

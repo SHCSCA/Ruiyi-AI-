@@ -82,13 +82,21 @@ class RankHistoryTest(unittest.TestCase):
         schema = {ranks.TOOL: {"required": list(names), "properties": dict.fromkeys(names, {"type": "string"})}}
         reply = {"structuredContent": payload(), "content": [{"type": "text", "text": json.dumps(payload())}]}
         args = ["--database", str(self.path), "--asin", ASIN, "--keyword", TERM, "--end-date", str(END)]
+        class SimulatedCache:
+            def lookup(self, key, model, fetch):
+                self.key = key
+                return {"status": "OK", "source": "live", "data": model.model_validate(fetch()).model_dump()}
+
+        simulated_cache = SimulatedCache()
         with (patch.dict(ranks.os.environ, {"XYDC_MCP_TOKEN": "fixture-token"}, clear=True),
+              patch("xiyou_cache.cache_from_env", return_value=simulated_cache),
               patch.object(ranks, "HTTPSClient"), patch.object(ranks, "catalog", return_value=schema),
               patch.object(ranks, "call_wrapper", return_value=reply) as call, redirect_stdout(io.StringIO()) as out):
             self.assertEqual(ranks.main(["capture", *args]), 0)
         self.assertEqual(call.call_args.args[1:3], (ranks.TOOL, {
             "country": "US", "asin": ASIN, "keyword": TERM, "start_date": str(START), "end_date": str(END)}))
         self.assertEqual(json.loads(out.getvalue())["valid_snapshots"], 5)
+        self.assertTrue(simulated_cache.key.endswith(":2026-11-29"))
         with (patch.dict(ranks.os.environ, {}, clear=True), patch.object(ranks, "HTTPSClient") as client,
               redirect_stdout(io.StringIO()) as out):
             self.assertEqual(ranks.main(["show", *args]), 0)
