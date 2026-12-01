@@ -242,7 +242,7 @@ def grouped_rows(db, store_id, start, end, category, match_type, search, *, ling
     return [dict(row) for row in result]
 
 
-def review_window(path, store_id, start, end, category, *, lingxing_keyword=None):
+def review_window(path, store_id, start, end, category, *, lingxing_keyword=None, verified_sid=None):
     """Read the queue and ingestion evidence from the same SQLite snapshot."""
     store_id = store(store_id)
     start, end = period(start, end)
@@ -254,6 +254,10 @@ def review_window(path, store_id, start, end, category, *, lingxing_keyword=None
             db.execute("BEGIN")
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
             if "search_term_daily" not in tables:
+                return [], set(), set()
+            if verified_sid is not None and ("search_term_lingxing_stores" not in tables or db.execute(
+                "SELECT 1 FROM search_term_lingxing_stores WHERE store_id=? AND sid=?", (store_id,verified_sid)
+            ).fetchone() is None):
                 return [], set(), set()
             values = (store_id, start, end)
             if lingxing_keyword is not None:
@@ -267,7 +271,7 @@ def review_window(path, store_id, start, end, category, *, lingxing_keyword=None
             observed = {row[0] for row in db.execute(
                 "SELECT DISTINCT report_date FROM search_term_daily WHERE store_id=? AND report_date BETWEEN ? AND ?", values)}
             verified = set()
-            if "search_term_lingxing_keys" in tables:
+            if verified_sid is None and "search_term_lingxing_keys" in tables:
                 verified.update(row[0] for row in db.execute(
                     "SELECT DISTINCT report_date FROM search_term_lingxing_keys WHERE store_id=? AND report_date BETWEEN ? AND ?", values))
             if "search_term_lingxing_days" in tables:

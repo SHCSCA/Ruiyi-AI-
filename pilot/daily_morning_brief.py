@@ -118,14 +118,8 @@ def brief_text(context, day, prior, metrics, alerts, ranking):
     return "\n".join(lines)
 
 
-@router.get("/api/v1/daily/morning-brief")
-def morning_brief(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL"):
-    status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
-    if status != "ready":
-        return matrix_response(status, brief_text=None, **context)
-    day = previous_business_day()
+def compose_brief(matrix, scoped, context, day, report, evidence_status):
     prior = day - timedelta(days=1)
-    evidence_status, report = load_evidence(matrix)
     children = [child.child_asin for _, child in scoped]
     current, previous = (totals(report, when, children) if report else dict.fromkeys(FIELDS) for when in (day, prior))
     metrics = snapshot_metrics(current, [previous])
@@ -140,7 +134,16 @@ def morning_brief(store_id: str | None = None, parent_asin: str = "ALL", categor
     has_content = metric_count > 0 or anomaly_status in ("ready", "partial") or compared > 0
     complete = metric_count == len(metrics) and rank_status == anomaly_status == "ready"
     status = "ready" if complete else "partial" if has_content else "awaiting_daily_evidence"
-    return matrix_response(status, **context, report_date=str(day), baseline_date=str(prior),
-                           metrics_ready=metric_count, lingxing_status=evidence_status, anomalies_status=anomaly_status,
-                           ranking={"status": rank_status, "compared_series": compared, "configured_series": total},
-                           brief_text=brief_text(context, day, prior, metrics, alerts, ranking) if has_content else None)
+    return {"status":status, **context, "report_date":str(day), "baseline_date":str(prior),
+            "metrics_ready":metric_count, "lingxing_status":evidence_status, "anomalies_status":anomaly_status,
+            "ranking":{"status":rank_status,"compared_series":compared,"configured_series":total},
+            "brief_text":brief_text(context,day,prior,metrics,alerts,ranking) if has_content else None}
+
+
+@router.get("/api/v1/daily/morning-brief")
+def morning_brief(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL"):
+    status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
+    if status != "ready":
+        return matrix_response(status, brief_text=None, **context)
+    evidence_status, report = load_evidence(matrix)
+    return matrix_response(**compose_brief(matrix,scoped,context,previous_business_day(),report,evidence_status))

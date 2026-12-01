@@ -39,11 +39,13 @@ TOKEN = "/api/v1/auth/token"
 LOGOUT = "/api/v1/auth/logout"
 ME = "/api/v1/auth/me"
 COLUMN_PREFERENCES = "/api/v1/user/preferences/columns"
+INSPECTION_PATH = "/api/v1/daily/inspection"
 STATIC = Path(__file__).resolve().parent / "static"
 ADMIN_WRITE = {("POST", "/api/v1/sync/backfill"), ("PUT", "/api/v1/rules")}
 OPERATOR_WRITE = {
     ("POST", "/api/import"), ("POST", "/api/v1/ads/search-terms/import"),
     ("POST", "/api/v1/ads/search-terms/enrich-xiyou"), ("POST", "/api/v1/ads/search-terms/mark-status"),
+    ("POST", INSPECTION_PATH),
 }
 ASIN_WRITE = re.compile(r"/api/v1/asins/[A-Za-z0-9]{10}/(profile|refresh-ranks)\Z")
 SCHEMA = """

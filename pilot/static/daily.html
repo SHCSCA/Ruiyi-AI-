@@ -29,12 +29,14 @@
     .stat h2{font-size:15px;margin:0}
     .value{display:block;font-size:clamp(20px,3.3vw,29px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
     .stat p{margin:6px 0 0}
-    #brief{margin-top:24px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+    #brief,#inspection{margin-top:24px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
     .brief-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
     .brief-head h2{margin:0;font-size:21px}
     #brief-preview{margin-top:8px}
     #brief-preview textarea{min-height:185px}
     #brief-preview summary{color:var(--teal);cursor:pointer}
+    #inspection-days{padding:0;margin:8px 0;list-style:none}
+    #inspection-negatives{color:var(--teal);text-underline-offset:3px}
     #anomalies{margin-top:24px}
     #anomalies h2{margin:0;font-size:21px}
     .anomalies{display:grid;gap:8px;padding:0;margin:10px 0 0;list-style:none}
@@ -92,6 +94,16 @@
       </details>
       <p id="brief-copied" class="meta" aria-live="polite" hidden></p>
     </section>
+    <section id="inspection" aria-labelledby="inspection-heading">
+      <div class="brief-head">
+        <h2 id="inspection-heading">运营巡检</h2>
+        <button id="inspection-save" type="button" disabled>记录已完成巡检</button>
+      </div>
+      <p id="inspection-status" class="meta" role="status">读取巡检记录</p>
+      <a id="inspection-negatives" href="/search-terms" hidden>查看当日全店否词交接</a>
+      <p id="inspection-result" class="meta" hidden></p>
+      <ul id="inspection-days" aria-label="最近三个工作日巡检记录" hidden></ul>
+    </section>
     <section id="anomalies" aria-labelledby="anomaly-heading">
       <h2 id="anomaly-heading">昨日重点异动</h2>
       <p id="anomaly-coverage" class="meta" hidden></p>
@@ -134,6 +146,7 @@
     let appliedCategory;
     let appliedStore;
     let exportScope;
+    let inspection;
 
     function add(host, tag, text, className) {
       const node = document.createElement(tag);
@@ -289,6 +302,77 @@
       return response.json();
     }
 
+    function renderInspection(data, params) {
+      const state = $("inspection-status"), link = $("inspection-negatives"), list = $("inspection-days");
+      const eligible = params.get("parent_asin") === "ALL" && params.get("category") === "ALL";
+      const statuses = {recorded:"今日巡检已记录。",
+        awaiting_publication:"等待通过对账的运营报表发布。",
+        awaiting_daily_evidence:"等待美西昨日的日报和早会简报。",
+        awaiting_search_terms:"等待美西昨日的领星搜索词日包。"};
+      const ready = data.status === "ready";
+      const evidence = data.evidence || data.record;
+      inspection = ready && eligible && data.can_record ? {store_id:data.store_id,revision:data.revision} : null;
+      $("inspection-save").disabled = !inspection;
+      state.textContent = ready ? !eligible ? "选择全部品类和父体后复核全店日报及简报。" :
+        !data.can_record ? "运营或管理员可记录本日巡检。" : "复核日报、早会简报和当日否词交接后记录巡检。" :
+        statuses[data.status] || states[data.status] || "巡检记录暂不可读。";
+      link.hidden = !ready;
+      if (ready) {
+        link.href = "/search-terms?" + new URLSearchParams({store_id:data.store_id,category:"ALL",
+          start_date:data.report_date,end_date:data.report_date,review:"negatives"});
+        const count = evidence.negative_ready ? `可交接 ${evidence.negative_ready} 条` : "无可交接否词";
+        link.textContent = `查看当日全店否词交接 · ${count} · 暂缓 ${evidence.negative_withheld} 条`;
+      }
+      list.replaceChildren();
+      list.hidden = !data.recent?.length || !data.store_id;
+      for (const item of data.recent || []) add(list,"li",item.operator_id ?
+        `${item.inspection_date} · ${item.operator_id} 已复核 ${item.report_date}` :
+        `${item.inspection_date} · 待记录`);
+      const result = $("inspection-result");
+      result.hidden = !data.qualified_dates;
+      if (data.qualified_dates) result.textContent = `已完成连续 ${data.qualified_dates.length} 个美西工作日巡检 · ${data.qualified_dates.join("、")}`;
+    }
+
+    async function loadInspection(scope, signal) {
+      const params = new URLSearchParams();
+      if (scope.has("store_id")) params.set("store_id",scope.get("store_id"));
+      inspection = null;
+      $("inspection-save").disabled = $("inspection-negatives").hidden = $("inspection-result").hidden = $("inspection-days").hidden = true;
+      $("inspection-status").textContent = "读取巡检记录";
+      try {
+        const data = await dailyData("inspection",params,signal);
+        if (!signal.aborted) renderInspection(data,scope);
+      } catch {
+        if (!signal.aborted) $("inspection-status").textContent = "巡检记录读取失败，请重新查询。";
+      }
+    }
+
+    async function recordInspection() {
+      if (!inspection) return;
+      const {signal} = request;
+      const button = $("inspection-save"), status = $("inspection-status");
+      button.disabled = true;
+      try {
+        const response = await fetch("/api/v1/daily/inspection",{method:"POST",cache:"no-store",signal,
+          headers:{"Content-Type":"application/json"},body:JSON.stringify(inspection)});
+        if (signal.aborted) return;
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (response.status === 409) {
+          inspection = null;
+          status.textContent = "巡检凭据已变化，请重新查询并复核。";
+        } else if (!response.ok) {
+          status.textContent = "巡检记录未保存，请重试。";
+        } else {
+          renderInspection(data,appliedScope);
+        }
+      } catch {
+        if (!signal.aborted) status.textContent = "巡检记录未确认，可重试。";
+      } finally {
+        if (!signal.aborted) button.disabled = !inspection;
+      }
+    }
+
     async function loadBrief(params, signal) {
       const status = $("brief-status"), button = $("brief-copy"), preview = $("brief-preview"), text = $("brief-text");
       preview.hidden = $("brief-copied").hidden = button.disabled = true;
@@ -419,6 +503,7 @@
       if (global.store_id) scope.set("store_id",global.store_id);
       appliedScope = scope;
       loadBrief(scope,signal);
+      loadInspection(scope,signal);
       loadAnomalies(scope,signal);
       loadPeriods();
       try {
@@ -447,6 +532,7 @@
     }
     $("filters").addEventListener("submit",event => {event.preventDefault(); selected = $("parent").value; load();});
     $("download-report").addEventListener("click",downloadReport);
+    $("inspection-save").addEventListener("click",recordInspection);
     $("brief-copy").addEventListener("click",() => copyText($("brief-text"),$("brief-copied"),$("brief-preview")));
     $("granularity").addEventListener("change",() => {
       PilotScope.writeLocal({granularity:$("granularity").value});

@@ -12,10 +12,20 @@ from warehouse import DSN_ENV, WarehouseUnavailable, configured_store, connect, 
 
 class PublishedMatrix(Matrix):
     _overview: OverviewEvidence = PrivateAttr()
+    _publication_sha256: str = PrivateAttr()
+    _lingxing_sid: int = PrivateAttr()
 
     @property
     def published_overview(self):
         return self._overview
+
+    @property
+    def publication_sha256(self):
+        return self._publication_sha256
+
+    @property
+    def lingxing_sid(self):
+        return self._lingxing_sid
 
 
 def publish(dsn, spec, matrix, overview, source_sha256):
@@ -60,7 +70,7 @@ def published_matrix(env):
         raise WarehouseUnavailable("PostgreSQL 运营报表驱动未就绪") from exc
     try:
         with connect(dsn) as db:
-            row = db.execute("""SELECT p.matrix,p.overview FROM public.dwd_operating_report_publication p
+            row = db.execute("""SELECT p.matrix,p.overview,p.sha256,s.sid FROM public.dwd_operating_report_publication p
                 JOIN public.dwd_store_scope s USING (store_id)
                 WHERE s.store_id=%s AND s.sid=%s AND s.scope_sha256=%s
                 ORDER BY p.end_date DESC,p.id DESC LIMIT 1""", configured_store(inputs)).fetchone()
@@ -68,6 +78,8 @@ def published_matrix(env):
             return None
         matrix = PublishedMatrix.model_validate(row[0])
         matrix._overview = OverviewEvidence.model_validate(row[1])
+        matrix._publication_sha256 = row[2]
+        matrix._lingxing_sid = row[3]
         return matrix
     except (psycopg.Error, OSError, ValueError) as exc:
         raise WarehouseUnavailable("已发布的运营报表暂不可读") from exc

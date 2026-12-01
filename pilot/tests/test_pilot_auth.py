@@ -97,7 +97,7 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(self.client.get(RULES,headers=viewer).status_code,200)
         self.assertFalse(self.client.get(QUEUE,headers=viewer).json()["can_enqueue"])
         for path in ("/api/import",TERM_API + "/import",TERM_API + "/enrich-xiyou",
-                     TERM_API + "/mark-status","/api/v1/asins/B0CHILD001/refresh-ranks",QUEUE):
+                     TERM_API + "/mark-status","/api/v1/asins/B0CHILD001/refresh-ranks","/api/v1/daily/inspection",QUEUE):
             self.assertEqual(self.client.post(path,headers=viewer,json={}).status_code,403)
         self.assertEqual(self.client.patch("/api/v1/asins/B0CHILD001/profile",headers=viewer,json={}).status_code,403)
         self.assertEqual(self.client.post(QUEUE,headers=operator,json={}).status_code,403)

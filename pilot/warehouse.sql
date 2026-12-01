@@ -168,3 +168,16 @@ CREATE TABLE IF NOT EXISTS public.dwd_operating_report_publication (
 
 CREATE INDEX IF NOT EXISTS operating_report_current
     ON public.dwd_operating_report_publication (store_id,end_date DESC,id DESC);
+
+CREATE TABLE IF NOT EXISTS public.sys_pilot_inspection (
+    store_id text NOT NULL,
+    inspection_date date NOT NULL,
+    report_date date NOT NULL CHECK (report_date = inspection_date - 1),
+    publication_sha256 text NOT NULL,
+    operator_id text NOT NULL,
+    evidence jsonb NOT NULL,
+    completed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (store_id,inspection_date),
+    FOREIGN KEY (store_id,publication_sha256)
+        REFERENCES public.dwd_operating_report_publication (store_id,sha256)
+);
