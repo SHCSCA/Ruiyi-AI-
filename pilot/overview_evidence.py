@@ -51,8 +51,7 @@ class OverviewEvidence(BaseModel):
 
 def load_ads(scope, sid, pairs, facts):
     hashes = {}
-    for csv_path, receipt_path in pairs:
-        exported, proof = csv_path.read_bytes(), receipt_path.read_bytes()
+    for exported, proof in pairs:
         document = decode_json(proof)
         header = document.get("receipt") if isinstance(document, dict) else None
         if not isinstance(header, dict):
@@ -88,13 +87,16 @@ def read_time(raw, latest):
     return time if latest is None else max(time, latest)
 
 
-def load_business(scope, sid, directory, hashes, facts):
+def load_business(scope, sid, directory, hashes, facts, *, verified_only=False):
     latest = None
     if directory is None:
         return latest
     if not directory.is_dir():
         raise ScopeError("总览日包目录不存在")
-    for path in sorted(directory.glob("lingxing-sources-*.json")):
+    paths = [directory / f"lingxing-sources-{day}.json" for day in sorted(hashes)] if verified_only else (
+        sorted(directory.glob("lingxing-sources-*.json"))
+    )
+    for path in paths:
         day = parse_day(path.stem.removeprefix("lingxing-sources-"), "日包名称")
         if day > scope.end:
             continue
@@ -185,14 +187,14 @@ def load_profit(scope, sid, report, facts):
     return window.order_status
 
 
-def build(scope_spec, ads=(), captures=None, profit=None):
+def build_from_sources(scope_spec, ads, captures, profit, *, verified_only=False):
     scope = Scope.from_json(scope_spec)
     sid = scope_spec.get("lingxing_sid")
     if type(sid) is not int or not 1 <= sid <= 2 ** 63 - 1 or scope.end >= datetime.now(PACIFIC).date():
         raise ScopeError("运营总览需要有效领星 sid 及已结束的美西日期")
     raw = defaultdict(dict)
     hashes = load_ads(scope, sid, ads, raw)
-    synced = load_business(scope, sid, captures, hashes, raw)
+    synced = load_business(scope, sid, captures, hashes, raw, verified_only=verified_only)
     state = load_profit(scope, sid, profit, raw)
     days = defaultdict(dict)
     for (day, child), values in sorted(raw.items()):
@@ -201,6 +203,11 @@ def build(scope_spec, ads=(), captures=None, profit=None):
     return OverviewEvidence(purpose="lingxing_overview_daily", store_id=scope.store, sales_start_date=scope.start,
                             sales_end_date=scope.end, parent_by_child=scope.parent_by_child, last_sync=synced,
                             settlement_status=state, facts=dict(days))
+
+
+def build(scope_spec, ads=(), captures=None, profit=None):
+    pairs = ((csv_path.read_bytes(), receipt_path.read_bytes()) for csv_path, receipt_path in ads)
+    return build_from_sources(scope_spec, pairs, captures, profit)
 
 
 def main(argv=None):

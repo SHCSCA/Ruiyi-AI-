@@ -315,6 +315,20 @@ python verify_first_week.py --scope "$PILOT_SCOPE" --first-day-capture "$PILOT_F
 
 退出码 0 表示所给领星证据通过复验。退出码 1 保存待审阅报告，列出 14 天有效记录不足、超阈值或待解释差异。退出码 2 输出失败环节。报告包含取数指纹、两轮重放记录、18 项差异和领星原件指纹，Linux 上以 `0600` 权限创建，复验时使用新文件名。领星基准的导出来源由提交记录和原件核对。该命令仅读取本地证据，服务端西柚令牌与真实查询单独核验。
 
+### 将首周核验证据发布到运营页面
+
+先将同一 SID 和父子体范围入库，再使用通过的首周报告、原 30 天日包和领星基准发布。发布命令重算 18 项对账结果，并与首周报告核对输入指纹和库存时点。追加 `--check` 可以先在本地复验。正式发布读取试点的 `RUIYI_WAREHOUSE_DSN`。
+
+```bash
+python publish_operating_reports.py --scope "$PILOT_SCOPE" \
+  --first-week-report "$PILOT_FIRST_WEEK_JSON" --captures "$PILOT_CAPTURE_DIR" \
+  --baseline "$PILOT_BASELINE_CSV"
+```
+
+首周验收使用了独立 Listing、库存快照或 SB/SBV 分摊时，发布沿用同样的 `--listing-capture`、`--stock-capture` 和 `--brand-allocation`。可用 `--profit` 加入同一库存快照的领星结算核验文件。订单数、销量件数和广告订单数分别读取对应领星字段。库存可售、DOS 和结算毛利润按实际证据显示，缺项保留待核验。
+
+父子体、运营总览和日报从同一条数仓版本读取。重复发布相同证据复用原版本，按期末选取最新版本。同一期末的后续核验可发布修订。数仓还没有通过核验的版本时，服务继续读取已有的私有报表文件。定时回刷维持原有活动和搜索词发布流程。
+
 ## 核验 FBA 可售天数
 
 用同店铺的 30 天日包、Listing 及 FBA 快照生成私有 DOS 核验 JSON。范围文件使用 `lingxing_sid`、`end_date`、`inventory_date` 和已确认的试点父子体。默认使用期末日包内的 Listing 和库存，若另外采集则分别传入 `--listing-capture` 或 `--stock-capture`。`inventory_date` 填实际库存采集的美西日期。

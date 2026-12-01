@@ -14,6 +14,7 @@ from asin_profiles import load_profiles, profile_path
 from assemble_reconciliation import PACIFIC
 from business_rules import current_rules
 from core import total_if_complete
+from operating_report_store import PublishedMatrix
 from overview_evidence import DATA_ENV, OverviewEvidence
 from overview_routes import SearchCategory
 from pilot_scope import DATE_PRESET, MODE, preset_dates
@@ -52,7 +53,7 @@ def query_period(matrix, preset, start, end, today):
     return first, last
 
 
-def load_evidence(matrix):
+def load_file_evidence():
     path = os.environ.get(DATA_ENV)
     if not path:
         return "awaiting_evidence", None
@@ -66,6 +67,16 @@ def load_evidence(matrix):
         return "awaiting_evidence", None
     except (OSError, ValueError):
         return "data_unavailable", None
+    return "ready", report
+
+
+def load_evidence(matrix):
+    if isinstance(matrix, PublishedMatrix):
+        report = matrix.published_overview
+    else:
+        status, report = load_file_evidence()
+        if report is None:
+            return status, None
     scope = {child.child_asin: parent.parent_asin for parent in matrix.parents for child in parent.children}
     if (report.store_id != matrix.store_id or report.parent_by_child != scope
             or (report.sales_start_date, report.sales_end_date) != (matrix.sales_start_date, matrix.sales_end_date)

@@ -153,3 +153,18 @@ CREATE TABLE IF NOT EXISTS public.dwd_campaign_workbench (
     updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK (end_date - start_date BETWEEN 0 AND 29)
 );
+
+CREATE TABLE IF NOT EXISTS public.dwd_operating_report_publication (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    end_date date NOT NULL,
+    sha256 text NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+    matrix jsonb NOT NULL,
+    overview jsonb NOT NULL,
+    source_sha256 jsonb NOT NULL,
+    published_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (store_id,sha256)
+);
+
+CREATE INDEX IF NOT EXISTS operating_report_current
+    ON public.dwd_operating_report_publication (store_id,end_date DESC,id DESC);

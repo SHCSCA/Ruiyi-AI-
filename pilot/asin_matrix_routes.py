@@ -13,8 +13,10 @@ from asin_matrix import Matrix, category_code
 from asin_profiles import ProfilePatch, family_reserve, load_profiles, profile_path, profile_view, save_profile
 from assemble_reconciliation import PACIFIC
 from business_rules import below_margin, current_rules, dos_alert
+from operating_report_store import published_matrix
 from reconcile_30d import parse_day
 from search_terms_routes import fresh_evidence, reject_cross_site
+from warehouse import WarehouseUnavailable
 from xiyou_rank_history import refresh_configured, refresh_daily, reports, snapshot_path
 
 ENV_FILE = "RUIYI_ASIN_MATRIX_FILE"
@@ -40,12 +42,12 @@ def page():
     return FileResponse(PAGE)
 
 
-def scoped_matrix(store_id, start_date, end_date):
-    if (start_date is None) != (end_date is None):
-        raise ValueError("开始和结束日期需同时提供")
-    requested = None if start_date is None else (parse_day(start_date, "开始日期"), parse_day(end_date, "结束日期"))
-    if requested and requested[0] > requested[1]:
-        raise ValueError("开始日期须早于或等于结束日期")
+def load_matrix():
+    try:
+        if (matrix := published_matrix(os.environ)) is not None:
+            return "ready", matrix
+    except WarehouseUnavailable:
+        return "data_unavailable", None
     path = os.environ.get(ENV_FILE)
     if not path:
         return "pending_configuration", None
@@ -59,6 +61,18 @@ def scoped_matrix(store_id, start_date, end_date):
         return "awaiting_data", None
     except (OSError, ValueError):
         return "data_unavailable", None
+    return "ready", matrix
+
+
+def scoped_matrix(store_id, start_date, end_date):
+    if (start_date is None) != (end_date is None):
+        raise ValueError("开始和结束日期需同时提供")
+    requested = None if start_date is None else (parse_day(start_date, "开始日期"), parse_day(end_date, "结束日期"))
+    if requested and requested[0] > requested[1]:
+        raise ValueError("开始日期须早于或等于结束日期")
+    status, matrix = load_matrix()
+    if matrix is None:
+        return status, None
     if store_id is not None and store_id.strip().upper() != matrix.store_id.upper():
         return "store_unavailable", None
     window = matrix.sales_start_date, matrix.sales_end_date

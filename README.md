@@ -35,7 +35,7 @@
 | 模块 | 已用技术 | 用途 |
 | --- | --- | --- |
 | 页面与 API | HTML5、原生 JavaScript、Canvas、FastAPI、Pydantic、PyJWT | 按全局店铺、品类、美西日期及订单或件数口径浏览经营页面。私有试点支持角色权限、浏览器会话及 API 令牌，父子体列设置按账号和店铺保存。 |
-| 取数与存储 | Python、PostgreSQL、SQLite、Redis | 领星回刷入仓后发布 SP/SBV 活动与搜索词。保留运营标记、私有报表凭据和排名快照，缓存西柚查询结果。 |
+| 取数与存储 | Python、PostgreSQL、SQLite、Redis | 领星回刷入仓后发布 SP/SBV 活动与搜索词。通过首周对账的数据可按同一版本供总览、日报和父子体查询。保留运营标记、报表来源凭据和排名快照，缓存西柚查询结果。 |
 | 试点调度 | systemd timer、Python、SQLite | 按美西日历提交 14 天回刷，自动与手动任务共用同一持久队列。 |
 | 校验与部署 | GitHub Actions、Linux、systemd | 检查页面和集成测试，通过后部署到测试服务器的私有服务。 |
 

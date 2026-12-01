@@ -183,13 +183,16 @@ def warehouse_inputs(env):
     return Path(scope), Path(listing), Path(assignments) if assignments else None
 
 
-def configured_store(inputs):
-    spec = read_json(inputs[0])
+def store_identity(spec):
     scope = Scope.from_json(spec)
     sid = spec.get("lingxing_sid")
     if type(sid) is not int or not 1 <= sid <= 2**63-1:
         raise ScopeError("数仓缺少有效的领星店铺 sid")
     return store(scope.store), sid, scope_fingerprint(scope)
+
+
+def configured_store(inputs):
+    return store_identity(read_json(inputs[0]))
 
 
 def publish_captures(dsn, inputs, directory, first, last, *, expected_sid=None, business_dir=None):
