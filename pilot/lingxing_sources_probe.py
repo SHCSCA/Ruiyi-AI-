@@ -1,0 +1,272 @@
+"""Read the documented report sources needed for the first-week LingXing audit."""
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+
+from lingxing_openapi_probe import (
+    FBA_PATH, LISTING_PATH, OPENAPI_ENV_KEYS, PACIFIC, REPORT_PATH, SALES_PATH,
+    SB_CAMPAIGN_PATH, SB_PURCHASED_PATH, SD_PRODUCT_PATH, SP_SEARCH_PATH,
+    OpenApi, ProbeError, integer, money, report_groups,
+)
+from private_output import private_text
+
+AD_SOURCE_PATHS = {
+    "sp_products": REPORT_PATH,
+    "sd_products": SD_PRODUCT_PATH,
+    "sb_campaigns": SB_CAMPAIGN_PATH,
+    "sb_purchases": SB_PURCHASED_PATH,
+}
+SALES_TYPES = {"sales_amount": 1, "sales_units": 2, "sales_orders": 3}
+SEARCH_TYPES = {"sp_search_keywords": "keyword", "sp_search_targets": "target"}
+SOURCE_NAMES = ("listing", *SALES_TYPES, "fba_inventory", *AD_SOURCE_PATHS, *SEARCH_TYPES)
+FBA_FIELDS = (
+    "afn_fulfillable_quantity", "afn_reserved_quantity", "afn_inbound_working_quantity",
+    "afn_inbound_shipped_quantity", "afn_inbound_receiving_quantity",
+)
+
+
+def asin(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Z0-9]{10}", value):
+        raise ProbeError("领星报表缺少有效子 ASIN")
+    return value
+
+
+def optional_count(row, field):
+    value = row.get(field)
+    return None if value is None or value == "" else integer(value, field)
+
+
+def optional_text(row, field):
+    value = row.get(field)
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ProbeError(f"领星字段 {field} 的类型与报表契约不符")
+    return value
+
+
+def listing_rows(rows, sid):
+    listings = []
+    mapping = {}
+    for row in rows:
+        if integer(row.get("sid"), "sid", minimum=1) != sid:
+            raise ProbeError("Listing 返回了其他店铺的明细")
+        child = asin(row.get("asin"))
+        parent = row.get("parent_asin")
+        if isinstance(parent, str) and re.fullmatch(r"[A-Z0-9]{10}", parent) and parent != child:
+            if child in mapping and mapping[child] != parent:
+                raise ProbeError("同一子 ASIN 的 Listing 返回了多个父 ASIN")
+            mapping[child] = parent
+        else:
+            parent = None
+        listings.append({"child_asin": child, "parent_asin": parent,
+                         "seller_sku": optional_text(row, "seller_sku"), "status": optional_count(row, "status")})
+    keys = [(r["child_asin"], r["seller_sku"]) for r in listings if r["seller_sku"]]
+    if len(set(keys)) < len(keys):
+        raise ProbeError("Listing 分页包含重复的 ASIN 与卖家 SKU")
+    return listings, {"parent_mapped_child_count": len(mapping),
+                      "unmapped_listing_rows": sum(r["parent_asin"] is None for r in listings),
+                      "missing_seller_sku_rows": sum(not r["seller_sku"] for r in listings)}
+
+
+def sales_rows(rows, sid, day, kind):
+    values = {}
+    for row in rows:
+        if row.get("r_date") != day or integer(row.get("sid"), "sid", minimum=1) != sid:
+            raise ProbeError("销售统计返回了其他店铺或日期的明细")
+        if row.get("currency_code") != "USD":
+            raise ProbeError("销售统计不是美国站美元口径")
+        child = asin(row.get("asin"))
+        if child in values:
+            raise ProbeError("ASIN 维度销售统计出现重复 ASIN")
+        value = row.get("map_value")
+        values[child] = money(value, "map_value", nonnegative=False) if kind == "sales_amount" else (
+            integer(value, "map_value")
+        )
+    return [{"child_asin": k, "value": v} for k, v in sorted(values.items())], {"currency": "USD"}
+
+
+def fba_rows(rows, sid):
+    stock = []
+    seen = set()
+    for row in rows:
+        owner = integer(row.get("sid"), "sid")
+        if owner not in {sid, 0}:
+            raise ProbeError("FBA 库存返回了其他已分配店铺的明细")
+        child = asin(row.get("asin"))
+        sku, fnsku, name, kind = (optional_text(row, field) for field in
+                                  ("seller_sku", "fnsku", "name", "storage_type_name"))
+        key = (owner, child, sku, fnsku, name, kind)
+        if key in seen:
+            raise ProbeError("FBA 库存出现重复仓库与 SKU 组合")
+        seen.add(key)
+        stock.append({"child_asin": child, "seller_sku": sku,
+                      "fnsku": fnsku, "warehouse": name,
+                      "warehouse_type": kind,
+                      "scope": "shared_pool_pending" if owner == 0 else "selected_store",
+                      **{f: optional_count(row, f) for f in FBA_FIELDS}})
+    return stock, {"shared_pool_rows": sum(r["scope"] == "shared_pool_pending" for r in stock),
+                   "missing_sellable_rows": sum(r["afn_fulfillable_quantity"] is None for r in stock),
+                   "stock_time_basis": "current_query_interval"}
+
+
+def sb_rows(rows, day, kind):
+    result = []
+    for row in rows:
+        if row.get("report_date") != day:
+            raise ProbeError("SB 报表明细的日期与请求业务日不一致")
+        campaign = optional_count(row, "campaign_id")
+        base = {"campaign_id": campaign or None, "report_date": day}
+        if kind == "sb_campaigns":
+            result.append({**base, "spend": money(row.get("cost"), "cost"),
+                           "ad_sales": money(row.get("sales"), "sales"),
+                           "ad_orders": optional_count(row, "orders"), "ad_units": optional_count(row, "units")})
+        else:
+            result.append({**base, "ad_group_id": optional_count(row, "ad_group_id") or None,
+                           "purchased_asin": asin(row.get("asin")),
+                           "attribution_type": optional_text(row, "attribution_type"),
+                           "ad_sales_14d": money(row.get("sales14d"), "sales14d"),
+                           "ad_orders_14d": optional_count(row, "orders14d"),
+                           "ad_units_14d": optional_count(row, "units_sold14d")})
+    return result, {
+        "spend_grain": "campaign_only" if kind == "sb_campaigns" else None,
+        "child_spend_mapping": "pending_provider_reconciliation",
+        "missing_campaign_rows": sum(row["campaign_id"] is None for row in result),
+        "missing_order_rows": sum(row["ad_orders" if kind == "sb_campaigns" else "ad_orders_14d"] is None
+                                  for row in result),
+    }
+
+
+def search_rows(rows, day, target_type):
+    evidence = []
+    for row in rows:
+        if row.get("report_date") != day:
+            raise ProbeError("SP 搜索词明细的日期与请求业务日不一致")
+        query = optional_text(row, "query")
+        if query is None:
+            raise ProbeError("SP 搜索词报表缺少用户搜索词")
+        evidence.append({"query": query, "target_type": target_type,
+                         "match_type": optional_text(row, "match_type"),
+                         "target_id": optional_count(row, "target_id"),
+                         "campaign_id": integer(row.get("campaign_id"), "campaign_id", minimum=1),
+                         "ad_group_id": integer(row.get("ad_group_id"), "ad_group_id", minimum=1),
+                         "clicks": integer(row.get("clicks"), "clicks"),
+                         "spend": money(row.get("cost"), "cost"), "ad_sales": money(row.get("sales"), "sales"),
+                         "ad_orders": optional_count(row, "orders"), "ad_units": optional_count(row, "units")})
+    return evidence, {"child_asin_mapping": "pending_provider_reconciliation",
+                      "missing_order_rows": sum(row["ad_orders"] is None for row in evidence),
+                      "missing_unit_rows": sum(row["ad_units"] is None for row in evidence)}
+
+
+def capture(api, token, sid, day, option):
+    if option == "listing":
+        rows = api.offset_rows(token, LISTING_PATH, {"sid": str(sid)})
+        records, details = listing_rows(rows, sid)
+    elif option in SALES_TYPES:
+        params = {"sid": sid, "event_date": day, "asin_type": 1, "type": SALES_TYPES[option]}
+        rows = api.offset_rows(token, SALES_PATH, params)
+        records, details = sales_rows(rows, sid, day, option)
+    elif option == "fba_inventory":
+        params = {"sid": str(sid), "is_cost_page": 0, "fulfillment_channel_type": "FBA",
+                  "is_hide_zero_stock": "0", "is_parant_asin_merge": "0"}
+        rows = api.offset_rows(token, FBA_PATH, params)
+        records, details = fba_rows(rows, sid)
+    elif option in SEARCH_TYPES:
+        target_type = SEARCH_TYPES[option]
+        rows = api.ad_rows(token, SP_SEARCH_PATH, sid, day, target_type=target_type)
+        records, details = search_rows(rows, day, target_type)
+    else:
+        rows = api.ad_rows(token, AD_SOURCE_PATHS[option], sid, day)
+        if option in {"sp_products", "sd_products"}:
+            ad_type = "SP" if option == "sp_products" else "SD"
+            groups, coverage = report_groups(rows, day, ad_type)
+            records = [
+                {"report_date": key[0], "ad_type": key[1], "campaign_id": key[2],
+                 "ad_group_id": key[3], "child_asin": key[4], "impressions": values[0],
+                 "clicks": values[1], "spend": values[2], "ad_orders": values[3],
+                 "ad_units": values[4], "ad_sales": values[5]} for key, values in sorted(groups.items())
+            ]
+            details = {"attribution_window_coverage": coverage,
+                       "missing_order_groups": sum(r["ad_orders"] is None for r in records)}
+        else:
+            records, details = sb_rows(rows, day, option)
+    return {"status": "records_returned" if rows else "empty_source",
+            "source_rows": len(rows), "records": records, **details}
+
+
+def collect(api, sid, day, sources, *, clock=lambda: datetime.now(PACIFIC)):
+    token = api.authenticate()
+    result = {}
+    for source in sources:
+        begin = clock()
+        try:
+            evidence = capture(api, token, sid, day, source)
+        except ProbeError as exc:
+            evidence = {"status": "failed", "reason": str(exc)}
+        except httpx.HTTPError:
+            evidence = {"status": "failed", "reason": "领星网络请求失败"}
+        evidence["collected_from"] = begin.isoformat(timespec="seconds")
+        evidence["collected_to"] = clock().isoformat(timespec="seconds")
+        result[source] = evidence
+    return {
+        "status": "partially_collected" if any(v["status"] == "failed" for v in result.values()) else "collected",
+        "purpose": "source_probe", "marketplace": "US", "currency": "USD",
+        "timezone": "America/Los_Angeles", "report_date": day, "sid": sid, "sources": result,
+    }
+
+
+def decimal_json(value):
+    if not isinstance(value, Decimal):
+        raise TypeError("Unsupported report value")
+    return format(value, "f")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--date", required=True, type=date.fromisoformat, help="已结束的美西业务日")
+    parser.add_argument("--source", action="append", choices=SOURCE_NAMES, help="选择来源，可重复")
+    parser.add_argument("--output", type=Path, help="可选，私有目录中尚未存在的证据 JSON")
+    args = parser.parse_args(argv)
+    if args.date >= datetime.now(PACIFIC).date():
+        parser.error("请选择一个已结束的美西业务日")
+    if args.output is not None and (args.output.exists() or not args.output.parent.is_dir()):
+        parser.error("证据输出目录须已存在，文件名须可用")
+
+    env = {key: os.environ.get(key) for key in OPENAPI_ENV_KEYS}
+    if missing := [name for name, value in env.items() if not value]:
+        print(json.dumps({"status": "pending_configuration", "missing": missing}))
+        return 2
+    app_id, app_secret, raw_sid = (env[key] for key in OPENAPI_ENV_KEYS)
+    try:
+        if len(app_id.encode("utf-8")) not in (16, 24, 32):
+            raise ProbeError("领星 OpenAPI 的 AppID 无法用作平台要求的签名密钥")
+        sid = integer(raw_sid, "sid", minimum=1)
+        sources = tuple(dict.fromkeys(args.source)) if args.source else SOURCE_NAMES
+        with httpx.Client(follow_redirects=False, timeout=20) as transport:
+            report = collect(OpenApi(transport, app_id, app_secret), sid, args.date.isoformat(), sources)
+        if args.output is not None:
+            with private_text(args.output) as out:
+                json.dump(report, out, ensure_ascii=False, indent=2, default=decimal_json)
+                out.write("\n")
+        summary = {**report, "sources": {key: {f: item for f, item in value.items() if f != "records"}
+                                       for key, value in report["sources"].items()}}
+        del summary["sid"]
+        print(json.dumps(summary, ensure_ascii=False))
+        return 0 if report["status"] == "collected" else 1
+    except (ProbeError, OSError, httpx.HTTPError) as exc:
+        reason = str(exc) if isinstance(exc, ProbeError) else (
+            "领星网络请求失败" if isinstance(exc, httpx.HTTPError) else "私有证据文件写入失败"
+        )
+        print(json.dumps({"status": "failed", "reason": reason}, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

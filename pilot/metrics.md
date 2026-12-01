@@ -57,6 +57,13 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 先对一个已结束的美西业务日核对字段、金额、订单与件数，再以确认的 3 个父体近 30 天数据验证销售额、广告花费、广告销售额、订单数、销量件数及 FBA 可售库存。单项误差目标 ≤1%，差异逐项注明来源和原因。基准为领星同口径报表。原始样本和对账凭证留在测试服务器的私有目录。
 
+| 对账输入 | OpenAPI 取数口径 |
+| --- | --- |
+| 父体与子体 | Listing 的 `asin` 与 `parent_asin`，保留卖家 SKU。同一子 ASIN 可有多个 SKU，父体归属须一致。 |
+| 日销售额 | ASIN 日销量统计 `asin_type=1, type=1` 的 `map_value`，校验 `sid`、美西业务日与 `USD`。总销量与总订单数分别取 `type=2`、`type=3`，各自保留。 |
+| 广告费、广告归因销售、订单与件数 | SP、SD 商品报表保留 `cost`、`sales`、`orders`、`units`，另检查 SP 的 7 天字段和 SD 的 14 天字段覆盖。SB 活动费按活动保存，购买报表分别保留 `sales14d`、`orders14d`、`units_sold14d` 和购买 ASIN。SB 子体花费进入正式对账前需按领星商品表现完成分摊核对。 |
+| FBA 可售库存 | FBA 库存明细的 `afn_fulfillable_quantity`。预留、计划入库、运输中和接收中保持独立列。共享仓 `sid=0` 暂列未归属。按相同库存采集时点对账。 |
+
 ## 西柚排名快照与 7 天变化
 
 试点实测的 `get_asin_keywords_daily` 返回 `organic`、`advertising` 及排位相关字段。关键词趋势接口的实测样本提供 `totalRank` 与 `pageRank`。自然位与广告位分别以明确带来源类型的日报记录归档。工具完整输入字段和实测结果分别保存在测试服务器的 `xydc_tools_schema.json` 和 `xiyou-rank-fields.json`。

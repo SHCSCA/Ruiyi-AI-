@@ -88,6 +88,21 @@ python lingxing_openapi_probe.py --date 2026-11-29 --store OPENAPI-CHECK \
 
 鉴权、签名、分页及 CSV 回读已用模拟响应覆盖。真实店铺授权后，按相同日期和 SP 报表口径核对领星返回基础字段以及 7 天归因字段，再扩到其他广告类型和 14 天正式回刷。[领星接入指南](https://apidoc.lingxing.com/new/guides/new-instructions/) · [领星 SP 广告商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/spProductAdReports/)
 
+### 查验多路原始报表
+
+使用与 SP 探针相同的服务端配置。下列命令采集同一店铺的 Listing 父子体、ASIN 日销售额、销量和订单量、FBA 可售库存、SP 与 SD 商品报表、SB 活动与购买归因，以及 SP 关键词和商品投放的搜索词报表。可重复追加 `--source` 只验证指定来源。
+
+```bash
+python lingxing_sources_probe.py --date 2026-11-29 \
+  --output /var/lib/ruiyi-pilot/evidence/lingxing-sources-2026-11-29.json
+```
+
+单次取令牌供各来源复用。广告报表使用游标分页，Listing、销量统计和 FBA 使用偏移量分页。终端输出各来源状态、行数和字段覆盖，证据 JSON 保存用于对账的必要明细。某个来源被拒绝或返回异常时，报告保留其他已成功来源及失败原因。授权成功且返回空表时显示 `empty_source`。
+
+Listing 和 FBA 记录实际采集时间范围，历史业务日用于销售与广告报表。FBA 使用可售字段，共享仓分开标记。SB 活动花费与购买 ASIN 的 14 天归因数据保留各自粒度，子体分摊与 SB/SBV 分类待和领星商品表现核对。SP 搜索词按关键词、商品投放分开采集，子 ASIN 映射待核对。
+
+[领星 Listing](https://apidoc.lingxing.com/new/api-docs/Sale/Listing/) · [亚马逊销量统计](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinDailyLists/) · [FBA 库存明细](https://apidoc.lingxing.com/new/api-docs/Warehouse/FBAStock_v2/) · [SD 商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/sdProductAdReports/) · [SB 活动报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignReports/) · [SB 购买归因](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaPurchasedAsinReports/) · [SP 搜索词报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/queryWordReports/)
+
 ## 对账 3 个父体的 30 天数据
 
 使用领星同店铺、同日期、美元口径的报表作为基准。按运营确认的父子体清单，把领星基准和试点结果分别整理为 UTF-8 CSV。业务日期统一为美西，库存字段填写双方同一快照时点的 FBA 可售数量。

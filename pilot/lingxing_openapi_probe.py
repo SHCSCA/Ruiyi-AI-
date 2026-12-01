@@ -23,6 +23,16 @@ from private_output import private_text
 API_ORIGIN = "https://openapi.lingxing.com"
 TOKEN_PATH = "/api/auth-server/oauth/access-token"
 REPORT_PATH = "/pb/openapi/newad/spProductAdReports"
+SD_PRODUCT_PATH = "/pb/openapi/newad/sdProductAdReports"
+SB_CAMPAIGN_PATH = "/pb/openapi/newad/hsaCampaignReports"
+SB_PURCHASED_PATH = "/pb/openapi/newad/hsaPurchasedAsinReports"
+SP_SEARCH_PATH = "/pb/openapi/newad/queryWordReports"
+LISTING_PATH = "/erp/sc/data/mws/listing"
+SALES_PATH = "/erp/sc/data/sales_report/asinDailyLists"
+FBA_PATH = "/basicOpen/openapi/storage/fbaWarehouseDetail"
+AD_REPORT_PATHS = {REPORT_PATH, SD_PRODUCT_PATH, SB_CAMPAIGN_PATH, SB_PURCHASED_PATH, SP_SEARCH_PATH}
+OFFSET_REPORT_PATHS = {LISTING_PATH, SALES_PATH, FBA_PATH}
+OPENAPI_ENV_KEYS = ("LINGXING_OPENAPI_APP_ID", "LINGXING_OPENAPI_APP_SECRET", "LINGXING_OPENAPI_SID")
 PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE_SIZE = 100
 MAX_PAGES = 1000
@@ -93,14 +103,19 @@ class OpenApi:
             raise ProbeError("领星未返回可用的 access token")
         return token
 
-    def report_page(self, token, params):
+    def report_page(self, token, path, params):
+        if path not in AD_REPORT_PATHS | OFFSET_REPORT_PATHS:
+            raise ProbeError("不支持该领星只读报表路由")
+        headers = {"Authorization": f"Bearer {token}"}
+        if path in AD_REPORT_PATHS:
+            headers["X-API-VERSION"] = "2"
         for attempt in range(3):
             timestamp = int(self.clock())
             public = {"app_key": self.app_id, "timestamp": timestamp}
             sign = signature({**params, **public, "access_token": token}, self.app_id)
-            response = self.transport.post(API_ORIGIN + REPORT_PATH, json=params,
+            response = self.transport.post(API_ORIGIN + path, json=params,
                 params={**public, "sign": sign},
-                headers={"Authorization": f"Bearer {token}", "X-API-VERSION": "2"})
+                headers=headers)
             if response.status_code != 429:
                 result = response_object(response)
                 code = provider_code(result)
@@ -113,14 +128,25 @@ class OpenApi:
         raise ProbeError("领星广告报表持续限流，请稍后重试")
 
     def product_rows(self, sid, day):
-        token = self.authenticate()
-        params = {"sid": sid, "report_date": day, "show_detail": 1, "length": PAGE_SIZE}
+        return self.ad_rows(self.authenticate(), REPORT_PATH, sid, day)
+
+    def ad_rows(self, token, path, sid, day, *, target_type=None):
+        if path not in AD_REPORT_PATHS:
+            raise ProbeError("不支持该领星广告报表路由")
+        params = {"sid": sid, "report_date": day, "length": PAGE_SIZE}
+        if path in {REPORT_PATH, SD_PRODUCT_PATH, SP_SEARCH_PATH}:
+            params["show_detail"] = 1
+        if path == SP_SEARCH_PATH:
+            if target_type not in {"keyword", "target"}:
+                raise ProbeError("SP 搜索词须明确查询关键词或商品投放")
+            params["target_type"] = target_type
         rows, cursors = [], set()
         expected = None
         for _ in range(MAX_PAGES):
-            response = self.report_page(token, params)
+            response = self.report_page(token, path, params)
             total, page = response.get("total"), response.get("data")
-            if type(total) is not int or total < 0 or not isinstance(page, list):
+            if (type(total) is not int or total < 0 or not isinstance(page, list)
+                    or any(not isinstance(row, dict) for row in page)):
                 raise ProbeError("领星未返回有效的广告报表明细和总行数")
             if expected is not None and total != expected:
                 raise ProbeError("分页期间领星报表总数发生变化，请重拉该业务日")
@@ -135,6 +161,34 @@ class OpenApi:
                 raise ProbeError("领星报表返回了重复游标")
             cursors.add(cursor)
             params["next_token"] = cursor
+        raise ProbeError("领星报表超出本次探针的最大分页范围")
+
+    def offset_rows(self, token, path, filters):
+        if path not in OFFSET_REPORT_PATHS:
+            raise ProbeError("不支持该领星偏移量报表路由")
+        rows, page_ids = [], set()
+        expected = None
+        for _ in range(MAX_PAGES):
+            params = {**filters, "offset": len(rows), "length": PAGE_SIZE}
+            response = self.report_page(token, path, params)
+            page, total = response.get("data"), response.get("total")
+            if not isinstance(page, list) or any(not isinstance(row, dict) for row in page) or (
+                total is not None and (type(total) is not int or total < 0)
+            ) or (total is None and path != SALES_PATH):
+                raise ProbeError("领星未返回有效的报表明细和分页信息")
+            if expected is not None and expected != total:
+                raise ProbeError("分页期间领星报表总数发生变化，请重拉")
+            expected = total
+            if page:
+                fingerprint = hashlib.sha256(json.dumps(page, sort_keys=True, default=str).encode()).digest()
+                if fingerprint in page_ids:
+                    raise ProbeError("领星偏移量报表重复返回了已读页面")
+                page_ids.add(fingerprint)
+            rows.extend(page)
+            if (expected is None and not page) or expected == len(rows):
+                return rows
+            if not page or (expected is not None and len(rows) > expected):
+                raise ProbeError("领星偏移量报表的返回行数与总数不一致")
         raise ProbeError("领星报表超出本次探针的最大分页范围")
 
 
@@ -153,22 +207,26 @@ def integer(value, field, *, minimum=0):
     return result
 
 
-def money(value, field):
+def money(value, field, *, nonnegative=True):
     if isinstance(value, Decimal) and value.is_finite():
         result = value
-    elif type(value) is int or isinstance(value, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
+    elif type(value) is int or isinstance(value, str) and re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value):
         result = Decimal(value)
     else:
         raise ProbeError(f"领星字段 {field} 缺失或金额格式异常")
-    if not 0 <= result < 10 ** 10 or result != result.quantize(Decimal("0.0001")):
+    if ((nonnegative and result < 0) or abs(result) >= 10 ** 10
+            or result != result.quantize(Decimal("0.0001"))):
         raise ProbeError(f"领星字段 {field} 超出日报金额精度")
     return result
 
 
-def report_groups(rows, day):
+def report_groups(rows, day, ad_type="SP"):
     """Roll up ad entities to the pilot report key with exact decimals."""
+    if ad_type not in {"SP", "SD"}:
+        raise ProbeError("活动分摊尚待核验，需保持 SB 与 SBV 的原始来源")
+    window_fields = WINDOW_FIELDS if ad_type == "SP" else ("orders_14d", "units_14d", "sales_14d")
     unique_ads, groups = set(), {}
-    coverage = dict.fromkeys(WINDOW_FIELDS, 0)
+    coverage = dict.fromkeys(window_fields, 0)
     for row in rows:
         if not isinstance(row, dict) or row.get("report_date") != day:
             raise ProbeError("领星明细日期与请求业务日不一致")
@@ -181,7 +239,7 @@ def report_groups(rows, day):
             raise ProbeError("领星明细缺少可用的推广子 ASIN")
         campaign = integer(row.get("campaign_id"), "campaign_id", minimum=1)
         group = integer(row.get("ad_group_id"), "ad_group_id", minimum=1)
-        key = (day, "SP", str(campaign), str(group), asin)
+        key = (day, ad_type, str(campaign), str(group), asin)
         metrics = []
         for field in REPORT_FIELDS:
             value = row.get(field)
@@ -195,7 +253,7 @@ def report_groups(rows, day):
             metrics = [None if old is None or new is None else old + new
                        for old, new in zip(groups[key], metrics)]
         groups[key] = metrics
-        for field in WINDOW_FIELDS:
+        for field in window_fields:
             coverage[field] += row.get(field) is not None
     for metrics in groups.values():
         for field, value in zip(REPORT_FIELDS, metrics):
@@ -236,13 +294,12 @@ def main(argv=None):
     if args.output is not None and (args.output.exists() or not args.output.parent.is_dir()):
         parser.error("CSV 输出目录须已存在，文件名须可用")
 
-    keys = ("LINGXING_OPENAPI_APP_ID", "LINGXING_OPENAPI_APP_SECRET", "LINGXING_OPENAPI_SID")
-    env = {key: os.environ.get(key) for key in keys}
+    env = {key: os.environ.get(key) for key in OPENAPI_ENV_KEYS}
     missing = [key for key, val in env.items() if not val]
     if missing:
         print(json.dumps({"status": "pending_configuration", "missing": missing}, ensure_ascii=False))
         return 2
-    app_id, app_secret, raw_sid = (env[key] for key in keys)
+    app_id, app_secret, raw_sid = (env[key] for key in OPENAPI_ENV_KEYS)
     try:
         if len(app_id.encode("utf-8")) not in (16, 24, 32):
             raise ProbeError("领星 OpenAPI 的 AppID 无法用作平台要求的签名密钥")
