@@ -1,0 +1,2808 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>锐一控股 · Amazon AI 广告智能运营工作台 V5（领星 + 西柚双 MCP 融合版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 10;
+    }
+    /* Lingxing-style segmented button group */
+    .lx-seg-group {
+      display: inline-flex;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+    }
+    .lx-seg-btn {
+      padding: 5px 10px;
+      font-size: 12px;
+      color: #475569;
+      border-right: 1px solid #e2e8f0;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      background: #ffffff;
+    }
+    .lx-seg-btn:last-child { border-right: none; }
+    .lx-seg-btn:hover { color: #1d4ed8; background: #f8fafc; }
+    .lx-seg-btn.active {
+      color: #2563eb;
+      background: #eff6ff;
+      font-weight: 600;
+      box-shadow: inset 0 0 0 1px #3b82f6;
+      position: relative;
+      z-index: 1;
+    }
+    /* Clickable Lingxing Metric Card */
+    .lx-metric-card {
+      position: relative;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      overflow: hidden;
+      user-select: none;
+    }
+    .lx-metric-card:hover {
+      background: #ffffff;
+      border-color: #cbd5e1;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    }
+    .lx-metric-card.selected {
+      background: #ffffff;
+      border-color: #cbd5e1;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+    .lx-card-stripe {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 4px;
+      border-radius: 10px 0 0 10px;
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+    .lx-metric-card.selected .lx-card-stripe {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body class="flex h-screen overflow-hidden text-[13px]">
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="mobileSidebarOverlay" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden" onclick="toggleMobileSidebar(false)"></div>
+
+  <!-- Sidebar Navigation -->
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-60 bg-slate-900 text-slate-300 flex flex-col shrink-0 border-r border-slate-800 transform -translate-x-full lg:translate-x-0 lg:static transition-transform duration-200">
+    <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">锐</div>
+        <div>
+          <div class="text-white font-bold text-sm tracking-wide">锐一 AI 广告工作台</div>
+          <div class="text-[11px] text-slate-400">Phase 1 · 领星+西柚 V5</div>
+        </div>
+      </div>
+      <button onclick="toggleMobileSidebar(false)" class="lg:hidden text-slate-400 hover:text-white p-1 text-lg">&times;</button>
+    </div>
+
+    <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <div class="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">核心经营视图</div>
+
+      <button data-tab="overview" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-left font-medium bg-teal-600/20 text-teal-300 border border-teal-500/30 transition">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+          运营总览
+        </span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-200">走势</span>
+      </button>
+
+      <button data-tab="daily" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-left font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          运营日报
+        </span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">巡检</span>
+      </button>
+
+      <button data-tab="adsdata" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-left font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+          广告与数据
+        </span>
+        <span id="navBadgeAds" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 tabular-nums">3</span>
+      </button>
+
+      <div class="px-3 pt-5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">口径与数据底座</div>
+
+      <button data-tab="rules" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-left font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+          业务口径与规则设定
+        </span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">可调参</span>
+      </button>
+
+      <button data-tab="sync" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-left font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/></svg>
+          数仓同步与对账中心
+        </span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 tabular-nums">99.6%</span>
+      </button>
+    </nav>
+
+    <div class="p-4 border-t border-slate-800 bg-slate-950/40 text-[11px] space-y-1.5">
+      <div class="flex items-center justify-between">
+        <span class="flex items-center gap-1.5 text-emerald-400 font-medium">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>领星 OpenAPI 在线
+        </span>
+        <span class="text-slate-500">PST 时区</span>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="flex items-center gap-1.5 text-orange-300 font-medium">
+          <span class="w-2 h-2 rounded-full bg-orange-400"></span>西柚 MCP 已挂载
+        </span>
+        <span class="text-slate-500">24h 缓存</span>
+      </div>
+      <div class="text-slate-400 pt-0.5">每日自动校准：今日 02:51</div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+    <!-- Top Header: Store Selector + Unified Lingxing Date Filter Bar -->
+    <header class="bg-white border-b border-slate-200 px-4 lg:px-6 py-2.5 space-y-2.5 shrink-0 z-20">
+      <!-- Row 1: Store & Tools -->
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <button onclick="toggleMobileSidebar(true)" class="lg:hidden p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+
+          <div class="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5">
+            <span class="text-slate-500 text-xs hidden sm:inline">店铺</span>
+            <select id="storeSelector" class="bg-transparent font-semibold text-slate-800 text-xs outline-none cursor-pointer">
+              <option value="US_BATH_01">🇺🇸 锐一美国站 · 主营卫浴店 (US_BATH_01)</option>
+              <option value="MULTI_RESERVED" disabled>── 多店铺汇总视角（已预留 store_id，阶段二开放）──</option>
+            </select>
+          </div>
+
+          <!-- Global Category Filter -->
+          <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5">
+            <span class="text-slate-500 text-xs hidden sm:inline">品类</span>
+            <select id="globalCategoryFilter" class="bg-transparent font-medium text-slate-800 text-xs outline-none cursor-pointer">
+              <option value="ALL">全部卫浴品类</option>
+              <option value="shower">淋浴花洒类 (Shower)</option>
+              <option value="faucet">厨房水龙头类 (Faucet)</option>
+              <option value="tub">浴缸龙头/阀芯类 (Bathtub)</option>
+            </select>
+          </div>
+
+          <!-- Lingxing + Xiyou Caliber Info Tooltip -->
+          <div class="relative group flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-help">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span>同步：02:51 PST</span>
+            <span class="w-4 h-4 rounded-full bg-slate-200 text-slate-600 inline-flex items-center justify-center font-bold text-[10px]">i</span>
+            <div class="absolute left-0 top-full mt-2 w-80 p-3 rounded-xl bg-slate-900 text-slate-100 text-[11.5px] leading-relaxed shadow-xl opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50">
+              <div class="font-semibold text-teal-300 mb-1">双源融合口径说明</div>
+              <p class="text-slate-300 mb-1.5">• <strong>内部账本（领星）</strong>：严格遵循亚马逊官方归因规则（SP 7天 / SB·SD 14天），每日凌晨滚动回刷近 14 天；图表最后 3 天虚线代表归因暂定。</p>
+              <p class="text-slate-300">• <strong>外部情报（西柚 MCP）</strong>：按需拉取 ABA 排名、月搜索量与自然/广告坑位，后端 24 小时缓存防限流。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <!-- Orders / Units Switch -->
+          <div class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200" id="metricSwitch" title="切换转化率/单量统计口径">
+            <button data-mode="orders" class="px-2.5 py-1 text-xs rounded-md bg-white text-blue-600 font-semibold shadow-sm">Orders (按单)</button>
+            <button data-mode="units" class="px-2.5 py-1 text-xs rounded-md text-slate-600 font-medium hover:text-slate-900">Units (按件)</button>
+          </div>
+
+          <button id="openMcpBtn" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition">
+            <span class="text-teal-400">✦</span> AI 双核问数 <span class="text-[10px] px-1.5 py-0.2 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">领星+西柚</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Row 2: Unified Lingxing-Style Date Filter Bar -->
+      <div class="flex items-center justify-between gap-2.5 flex-wrap pt-1.5 border-t border-slate-100">
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="lx-seg-group" id="lxDatePresets">
+            <button data-preset="today" class="lx-seg-btn">今日</button>
+            <button data-preset="yesterday" class="lx-seg-btn">昨日</button>
+            <button data-preset="7d" class="lx-seg-btn">近7天</button>
+            <button data-preset="30d" class="lx-seg-btn active">近30天</button>
+            <button data-preset="this_month" class="lx-seg-btn">本月</button>
+            <button data-preset="last_month" class="lx-seg-btn">上月</button>
+            <button data-preset="this_year" class="lx-seg-btn">今年</button>
+            <button data-preset="custom" class="lx-seg-btn">自定义</button>
+          </div>
+
+          <!-- Date Range Box with Popover -->
+          <div class="relative">
+            <button id="dateRangeDisplayBtn" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:border-blue-400 text-xs text-slate-700 font-medium tabular-nums transition">
+              <span id="dateRangeText">2026-10-31 - 2026-11-29</span>
+              <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            </button>
+            <div id="customDatePopover" class="hidden absolute left-0 top-full mt-1.5 w-72 bg-white rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3">
+              <div class="text-xs font-bold text-slate-800">自定义统计区间 (PST)</div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <label class="block text-[11px] text-slate-500 mb-1">开始日期</label>
+                  <input id="customStartInput" type="date" value="2026-10-31" class="w-full px-2 py-1 border border-slate-300 rounded text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-500 mb-1">结束日期</label>
+                  <input id="customEndInput" type="date" value="2026-11-29" class="w-full px-2 py-1 border border-slate-300 rounded text-xs" />
+                </div>
+              </div>
+              <div class="flex justify-end gap-2 pt-1">
+                <button onclick="toggleCustomDatePopover(false)" class="px-2.5 py-1 rounded border border-slate-300 text-xs text-slate-600 hover:bg-slate-50">取消</button>
+                <button onclick="applyCustomDateRange()" class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">应用区间</button>
+              </div>
+            </div>
+          </div>
+
+          <span id="realtimeBadge" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-medium">
+            <span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>领星实时接口 · 未结算数据
+          </span>
+        </div>
+
+        <div class="text-[11.5px] text-slate-500 hidden md:flex items-center gap-2 tabular-nums">
+          <span>当前跨度：<strong id="dateDaysSpan" class="text-slate-800">30 天</strong></span>
+          <span class="text-slate-300">|</span>
+          <span>已全局联动「运营总览 / 运营日报 / 广告与数据」</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Scrollable Main Area -->
+    <main class="flex-1 overflow-y-auto p-4 lg:p-6 space-y-5">
+
+      <!-- ===================================================================== -->
+      <!-- TAB 1: 运营总览                                                        -->
+      <!-- ===================================================================== -->
+      <section id="tab-overview" class="tab-panel space-y-5">
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-1">
+                业绩走势
+                <span class="text-slate-400 font-normal">›</span>
+              </h2>
+              <span class="text-xs text-slate-500 hidden sm:inline">点击下方指标卡片可自由叠加 / 隐藏走势曲线（最多同时对比 4 项）</span>
+            </div>
+
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <div class="lx-seg-group" id="chartCompareModeSwitch">
+                <button data-mode="metric" class="lx-seg-btn active">指标对比</button>
+                <button data-mode="time" class="lx-seg-btn">时间对比</button>
+              </div>
+              <button onclick="resetOverviewMetrics()" title="恢复默认指标组合" class="p-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- 8 Clickable Lingxing-Style Metric Cards -->
+          <div id="lxMetricCardsGrid" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5"></div>
+
+          <!-- Active Mode Hint & Legend Bar -->
+          <div class="flex items-center justify-between flex-wrap gap-2 pt-1 text-xs">
+            <div id="chartActiveLegend" class="flex items-center gap-4 flex-wrap"></div>
+            <div class="flex items-center gap-3 flex-wrap">
+              <span id="provisionalLegendPill" class="inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded font-medium">
+                <span class="w-3.5 h-0 border-t-2 border-dashed border-amber-600 inline-block"></span>右侧虚线段：近 3 天归因暂定 (T-3~T-1)
+              </span>
+              <span id="chartModeHint" class="text-[11px] text-slate-400">
+                指标对比模式：左轴金额 / 单量，右轴百分比 (%)
+              </span>
+            </div>
+          </div>
+
+          <!-- Trend Chart Canvas -->
+          <div class="h-64 w-full">
+            <canvas id="trendChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Bottom Grid: Action Center + Category Contribution -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">经营风险与优先待办 (Action Center)</h2>
+                <p class="text-xs text-slate-500 mt-0.5">结合领星内部利润/库存规则与西柚大词保护阈值自动巡检</p>
+              </div>
+              <button onclick="switchTab('rules')" class="text-xs font-semibold text-blue-600 hover:text-blue-800">调整规则 →</button>
+            </div>
+            <div id="actionCenterList" class="p-4 space-y-3 flex-1"></div>
+          </div>
+
+          <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">卫浴细分品类经营贡献</h2>
+                <p class="text-xs text-slate-500 mt-0.5">对比各品类销售额、广告占比与预提退货后真实利润</p>
+              </div>
+              <button onclick="switchTab('adsdata', 'matrix')" class="text-xs font-semibold text-slate-600 hover:text-slate-900">查看父体明细 →</button>
+            </div>
+            <div id="categoryContributionBody" class="p-5 space-y-4 flex-1"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 2: 运营日报                                                        -->
+      <!-- ===================================================================== -->
+      <section id="tab-daily" class="tab-panel hidden space-y-5">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-center justify-between flex-wrap gap-3">
+          <div class="flex items-center gap-3 flex-wrap">
+            <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold tabular-nums">最新结算日 T-1：2026-11-29 (周日)</span>
+            <div class="lx-seg-group" id="dailyGranularitySwitch">
+              <button data-gran="day" class="lx-seg-btn active">按日汇总</button>
+              <button data-gran="week" class="lx-seg-btn">按周汇总</button>
+              <button data-gran="month" class="lx-seg-btn">按月汇总</button>
+            </div>
+            <select id="dailyParentFilter" class="border border-slate-300 rounded-md px-2.5 py-1 text-xs bg-white text-slate-700 outline-none">
+              <option value="ALL">全部父体汇总</option>
+              <option value="P01">恒温淋浴花洒套装 (B0BATHSHW01)</option>
+              <option value="P02">抽拉式厨房水龙头 (B0BATHFCT02)</option>
+              <option value="P03">嵌入式浴缸瀑布龙头 (B0BATHTUB03)</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <div class="lx-seg-group" id="dailyCompareSwitch">
+              <button data-base="t2" class="lx-seg-btn active">对比前日 (T-2)</button>
+              <button data-base="avg7" class="lx-seg-btn">对比近7日均值</button>
+            </div>
+            <button onclick="copyMorningBrief()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
+              一键复制早会简报
+            </button>
+          </div>
+        </div>
+
+        <div id="dailyKpiGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5"></div>
+
+        <!-- Yesterday Anomaly Watchlist -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">昨日重点异动巡检（早会优先关注）</h2>
+              <p class="text-xs text-slate-500 mt-0.5">支持一键调起领星 + 西柚双 MCP 联合排查自然坑位与库存关联原因</p>
+            </div>
+            <span class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full font-medium">检测到 3 条异动</span>
+          </div>
+          <div class="divide-y divide-slate-100">
+            <div class="p-4 flex items-center justify-between flex-wrap gap-3 hover:bg-slate-50 transition">
+              <div class="flex items-start gap-3">
+                <span class="mt-0.5 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold shrink-0">库存红线</span>
+                <div>
+                  <div class="font-semibold text-slate-900">抽拉式厨房水龙头 · 拉丝不锈钢 (<span class="font-mono text-xs text-slate-500">B0FCT02STL</span>)</div>
+                  <div class="text-xs text-slate-600 mt-0.5">昨日出单 12 单，FBA 可售降至 <strong>190 件（DOS 19 天）</strong>，已跌破 20 天断货高危线；在途 500 件预计 14 天后签收。</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button onclick="askMcpDirect('厨房龙头拉丝不锈钢自然单波动，是排名掉了还是库存受限？')" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-medium">✦ 双核诊断</button>
+                <button onclick="openAsinDrawer('P02', 'B0FCT02STL')" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">利润与坑位</button>
+              </div>
+            </div>
+
+            <div class="p-4 flex items-center justify-between flex-wrap gap-3 hover:bg-slate-50 transition">
+              <div class="flex items-start gap-3">
+                <span class="mt-0.5 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold shrink-0">花费突增</span>
+                <div>
+                  <div class="font-semibold text-slate-900">恒温淋浴花洒套装 · 哑光黑 (<span class="font-mono text-xs text-slate-500">B0SHW01BLK</span>)</div>
+                  <div class="text-xs text-slate-600 mt-0.5">昨日广告花费 <strong>$368（环比 +34.2%）</strong>，CPC 升至 $1.96，主要因周末泛词流量放大且预算提前撞线（消耗率 100%）。</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button onclick="askMcpDirect('为什么恒温花洒哑光黑子体直接 ACOS 达 48%，却不能直接降价？')" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-medium">✦ MCP 归因</button>
+                <button onclick="switchTab('adsdata', 'searchterms')" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">核查搜索词</button>
+              </div>
+            </div>
+
+            <div class="p-4 flex items-center justify-between flex-wrap gap-3 hover:bg-slate-50 transition">
+              <div class="flex items-start gap-3">
+                <span class="mt-0.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold shrink-0">自然单拉升</span>
+                <div>
+                  <div class="font-semibold text-slate-900">嵌入式浴缸瀑布龙头 · 哑光黑 (<span class="font-mono text-xs text-slate-500">B0TUB03BLK</span>)</div>
+                  <div class="text-xs text-slate-600 mt-0.5">昨日自然订单环比提升 <strong>+28.5%</strong>，西柚监控显示核心长尾词自然坑位进入首页中部（P1-#6），昨日全盘 TACOS 降至 13.4%。</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button onclick="openAsinDrawer('P03', 'B0TUB03BLK')" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">查看坑位与利润</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Period Performance Log Table -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h2 id="dailyTableTitle" class="text-sm font-bold text-slate-900">按日经营明细流水（近 14 天）</h2>
+              <p class="text-xs text-slate-500 mt-0.5">支持按日 / 按周 / 按月自由汇总，数据口径与领星 ERP 保持一致</p>
+            </div>
+            <button onclick="exportDailyCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">导出当前报表 CSV</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
+                  <th id="dailyPeriodColHead" class="py-2.5 px-4 whitespace-nowrap">日期 (PST)</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">总销售额</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">总订单</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">自然单占比</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">广告花费</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">广告点击</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">CPC</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">广告订单</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">CVR</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">ACOS</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">TACOS</th>
+                  <th class="py-2.5 px-4 text-right whitespace-nowrap">贡献利润</th>
+                </tr>
+              </thead>
+              <tbody id="dailyLogBody" class="divide-y divide-slate-100 tabular-nums text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 3: 广告与数据 (Matrix + Xiyou Search Term Pool + Campaigns)         -->
+      <!-- ===================================================================== -->
+      <section id="tab-adsdata" class="tab-panel hidden space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 px-4 py-2.5 shadow-sm flex items-center justify-between flex-wrap gap-3">
+          <div class="inline-flex bg-slate-100 p-1 rounded-lg border border-slate-200 gap-1" id="adsSubTabBar">
+            <button data-subtab="matrix" class="ads-subtab-btn px-3.5 py-1.5 rounded-md text-xs font-bold bg-white text-slate-900 shadow-sm transition">
+              父子体归因与利润矩阵
+            </button>
+            <button data-subtab="searchterms" class="ads-subtab-btn px-3.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5">
+              搜索词清洗观察池
+              <span id="subTabStBadge" class="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold tabular-nums">3</span>
+            </button>
+            <button data-subtab="campaigns" class="ads-subtab-btn px-3.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5">
+              广告活动明细
+              <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px]">只读预览</span>
+            </button>
+          </div>
+          <div class="text-xs text-slate-500 tabular-nums">
+            统计区间：<strong id="adsWindowBadge" class="text-slate-800">2026-10-31 - 2026-11-29</strong>
+          </div>
+        </div>
+
+        <!-- SUB-TAB A: Parent-Child Matrix -->
+        <div id="subtab-matrix" class="ads-subpanel bg-white rounded-xl border border-slate-200 shadow-sm overflow-visible">
+          <div class="p-4 border-b border-slate-200 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">卫浴父子体归因与利润库存联动矩阵</h2>
+                <p class="text-xs text-slate-500 mt-0.5">点击父体行展开变体对比「子体直接 ACOS vs 父体统筹 ACOS」；自定义列配置自动记忆</p>
+              </div>
+              <div class="flex items-center gap-2 relative">
+                <button id="customColBtn" onclick="toggleColPopover()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-blue-400 hover:text-blue-600 text-xs font-medium text-slate-700 transition">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                  自定义列 <span class="text-[10px] text-slate-400">(已记忆)</span>
+                </button>
+                <div id="customColPopover" class="hidden absolute right-0 top-full mt-1.5 w-64 bg-white rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-2.5">
+                  <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span class="text-xs font-bold text-slate-800">自定义展示列 (本地持久化)</span>
+                    <div class="flex gap-2 text-[11px]">
+                      <button onclick="setColPreset('default')" class="text-blue-600 hover:underline">默认</button>
+                      <button onclick="setColPreset('all')" class="text-blue-600 hover:underline">全选</button>
+                    </div>
+                  </div>
+                  <div id="customColChecklist" class="space-y-1.5 text-xs text-slate-700 max-h-60 overflow-y-auto"></div>
+                </div>
+
+                <button onclick="exportParentCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">导出 CSV</button>
+              </div>
+            </div>
+
+            <!-- Filter Bar -->
+            <div class="flex items-center justify-between flex-wrap gap-3 pt-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <div class="relative">
+                  <input id="asinSearchInput" type="text" placeholder="搜索父/子 ASIN、产品名、颜色..." class="pl-8 pr-3 py-1.5 w-60 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" />
+                  <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                </div>
+
+                <select id="stageFilter" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 outline-none">
+                  <option value="ALL">生命周期：全部</option>
+                  <option value="MATURE">成熟期</option>
+                  <option value="GROWTH">成长期</option>
+                  <option value="NEW">新品期</option>
+                </select>
+
+                <div class="inline-flex gap-1.5 flex-wrap" id="alertFilterBar">
+                  <button data-alert="ALL" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-white">全部父体</button>
+                  <button data-alert="LOW_STOCK" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">低库存预警</button>
+                  <button data-alert="OVER_ACOS" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">超目标 ACOS</button>
+                  <button data-alert="LOW_MARGIN" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">低利润风险</button>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 text-xs text-slate-500">
+                <span>排序：</span>
+                <select id="sortSelect" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white text-slate-700 outline-none">
+                  <option value="spend_desc">按广告花费 (高→低)</option>
+                  <option value="profit_desc">按贡献利润 (高→低)</option>
+                  <option value="acos_desc">按父体 ACOS (高→低)</option>
+                  <option value="dos_asc">按可售天数 (低→高)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
+                  <th class="py-2.5 px-4 sticky-col bg-slate-50 min-w-[270px]">父 / 子 ASIN 及卫浴款式</th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">阶段 / 角色</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">广告花费</th>
+                  <th data-col="clicks" class="py-2.5 px-3 text-right whitespace-nowrap">点击 / CTR</th>
+                  <th data-col="cpc" class="py-2.5 px-3 text-right whitespace-nowrap">CPC</th>
+                  <th id="thVolCol" data-col="vol" class="py-2.5 px-3 text-right whitespace-nowrap">广告 Orders</th>
+                  <th data-col="cvr" class="py-2.5 px-3 text-right whitespace-nowrap">CVR</th>
+                  <th data-col="directAcos" class="py-2.5 px-3 text-right whitespace-nowrap">子体直接 ACOS</th>
+                  <th data-col="parentAcos" class="py-2.5 px-3 text-right whitespace-nowrap">父体统筹 ACOS</th>
+                  <th data-col="beAcos" class="py-2.5 px-3 text-right whitespace-nowrap">盈亏平衡 ACOS</th>
+                  <th data-col="tacos" class="py-2.5 px-3 text-right whitespace-nowrap">TACOS</th>
+                  <th data-col="reserve" class="py-2.5 px-3 text-right whitespace-nowrap">退货预提</th>
+                  <th data-col="profit" class="py-2.5 px-3 text-right whitespace-nowrap">广告后贡献利润</th>
+                  <th data-col="dos" class="py-2.5 px-3 text-right whitespace-nowrap">FBA 可售 / DOS</th>
+                  <th class="py-2.5 px-3 text-center whitespace-nowrap">操作</th>
+                </tr>
+              </thead>
+              <tbody id="parentMatrixBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SUB-TAB B: Search Terms Pool (WITH XIYOU MCP ABA & RANK ENRICHMENT) -->
+        <div id="subtab-searchterms" class="ads-subpanel hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-4 border-b border-slate-200 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  卫浴搜索词清洗观察池
+                  <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200">🍊 已融合西柚 ABA 与坑位校验</span>
+                </h2>
+                <p id="stRuleSummary" class="text-xs text-slate-500 mt-0.5"></p>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button id="btnBatchXiyou" onclick="batchEnrichXiyouTerms()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 border border-orange-300 hover:bg-orange-100 text-xs font-bold shadow-sm transition">
+                  🍊 西柚批量查词 (补全ABA/坑位)
+                </button>
+                <button onclick="batchMarkStatus('TO_NEGATE')" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 text-xs font-semibold">批量标记：待否定</button>
+                <button onclick="batchMarkStatus('TO_SCALE')" class="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold">批量标记：待扩词</button>
+                <button onclick="exportSearchTermsCsv()" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-semibold">导出已标记词表 (CSV)</button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between flex-wrap gap-3">
+              <div class="flex items-center gap-2 flex-wrap">
+                <input id="stSearchInput" type="text" placeholder="搜索客户搜索词..." class="px-3 py-1.5 w-48 border border-slate-300 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500" />
+                <select id="stMatchFilter" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700">
+                  <option value="ALL">匹配方式：全部</option>
+                  <option value="BROAD">BROAD</option>
+                  <option value="PHRASE">PHRASE</option>
+                  <option value="EXACT">EXACT</option>
+                  <option value="AUTO">AUTO</option>
+                </select>
+                <div class="inline-flex gap-1.5 flex-wrap" id="stCatFilter">
+                  <button data-cat="ALL" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-white">全部词条</button>
+                  <button data-cat="WASTE" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">高点击无单 / 无关词</button>
+                  <button data-cat="PROTECTED" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">核心大词防误杀</button>
+                  <button data-cat="ACCIDENTAL" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">偶然出单 (B2B拦截)</button>
+                  <button data-cat="SCALE" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">高转化扩词机会</button>
+                </div>
+              </div>
+              <span class="text-xs text-slate-500">点击「🔍 查词」可调取西柚 24h 缓存校验 ABA 排名防止误否核心词</span>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
+                  <th class="py-2.5 px-3 w-10 text-center"><input type="checkbox" id="stCheckAll" /></th>
+                  <th class="py-2.5 px-3">客户搜索词 (Search Term)</th>
+                  <th class="py-2.5 px-3">归属父体 / 匹配</th>
+                  <th class="py-2.5 px-3 text-right">点击</th>
+                  <th class="py-2.5 px-3 text-right">花费</th>
+                  <th class="py-2.5 px-3 text-right">Orders / Units</th>
+                  <th class="py-2.5 px-3 text-right">CVR / ACOS</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap text-orange-800 bg-orange-50/60">ABA 排名 / 月搜索量</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap text-orange-800 bg-orange-50/60">当前自然位 / 广告位</th>
+                  <th class="py-2.5 px-3">规则自动判定</th>
+                  <th class="py-2.5 px-3 text-center">运营复核状态</th>
+                </tr>
+              </thead>
+              <tbody id="stTableBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SUB-TAB C: Campaign List Preview -->
+        <div id="subtab-campaigns" class="ads-subpanel hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">SP / SB 广告活动明细（第一阶段只读监控 · 阶段二开放调价）</h2>
+              <p class="text-xs text-slate-500 mt-0.5">同步领星广告活动结构，联动全局日期区间查看花费、转化与预算消耗率</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="campTypeFilter" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 outline-none">
+                <option value="ALL">全部活动类型</option>
+                <option value="SP">SP 商品推广</option>
+                <option value="SBV">SBV 品牌视频</option>
+              </select>
+              <span class="text-xs px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-medium">阶段二开放审批调价</span>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
+                  <th class="py-2.5 px-4">广告活动名称 (Campaign)</th>
+                  <th class="py-2.5 px-3">类型 / 投放</th>
+                  <th class="py-2.5 px-3 text-right">日预算</th>
+                  <th class="py-2.5 px-3 text-right">昨日预算消耗</th>
+                  <th class="py-2.5 px-3 text-right">区间花费</th>
+                  <th class="py-2.5 px-3 text-right">广告销售额</th>
+                  <th class="py-2.5 px-3 text-right">ACOS</th>
+                  <th class="py-2.5 px-3 text-center">状态</th>
+                </tr>
+              </thead>
+              <tbody id="campaignTableBody" class="divide-y divide-slate-100 tabular-nums text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 4: 业务口径与规则设定                                              -->
+      <!-- ===================================================================== -->
+      <section id="tab-rules" class="tab-panel hidden space-y-5">
+        <div class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm max-w-4xl">
+          <div class="flex items-center justify-between flex-wrap gap-3 border-b border-slate-200 pb-4 mb-5">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">卫浴类目业务口径与双源预警规则设定中心</h2>
+              <p class="text-xs text-slate-500 mt-1">对应后端表 <code>cfg_business_rules</code>。修改并保存后，将<strong>实时重算</strong>利润、库存红线与西柚大词防误杀分类。</p>
+            </div>
+            <button onclick="saveRules()" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm transition">
+              保存规则并实时重算
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+              <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">1. 卫浴细分品类预提退货率 (%)</h3>
+              <p class="text-[11.5px] text-slate-500">解决卫浴售后安装退货滞后问题，用于测算真实的广告后贡献利润。</p>
+              <div class="space-y-2.5 pt-1">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">恒温/淋浴花洒类 (Shower)</label>
+                  <div class="flex items-center gap-1"><input id="ruleRetShower" type="number" step="0.5" value="6.5" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">%</span></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">厨房/面盆水龙头 (Faucet)</label>
+                  <div class="flex items-center gap-1"><input id="ruleRetFaucet" type="number" step="0.5" value="5.8" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">%</span></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">浴缸龙头/阀芯类 (Bathtub)</label>
+                  <div class="flex items-center gap-1"><input id="ruleRetTub" type="number" step="0.5" value="7.2" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">%</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+              <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">2. 搜索词清洗与西柚大词保护阈值</h3>
+              <p class="text-[11.5px] text-slate-500">结合西柚 ABA 排名防止误否高客单核心词，同时隔离 B2B 偶然批采单。</p>
+              <div class="space-y-2.5 pt-1">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">高点击无单判定阈值 (Clicks ≥)</label>
+                  <div class="flex items-center gap-1"><input id="ruleClickWaste" type="number" value="30" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">次</span></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-orange-800">🍊 核心大词 ABA 排名保护线 (≤)</label>
+                  <div class="flex items-center gap-1"><input id="ruleAbaProtect" type="number" step="5000" value="50000" class="w-24 px-2 py-1 border border-orange-300 rounded text-right text-xs bg-white font-semibold" /><span class="text-xs text-slate-500">名</span></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">偶然出单隔离线 (Orders &lt;)</label>
+                  <div class="flex items-center gap-1"><input id="ruleAccidental" type="number" value="2" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">单</span></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">高转化扩词 ACOS 上限 (≤)</label>
+                  <div class="flex items-center gap-1"><input id="ruleScaleAcos" type="number" value="28" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">%</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+              <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">3. 库存可售天数 (DOS) 预警红线</h3>
+              <p class="text-[11.5px] text-slate-500">结合美西海运补货周期，提前提醒运营控制广告扩量。</p>
+              <div class="space-y-2.5 pt-1">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">低库存关注预警线 (DOS &lt;)</label>
+                  <div class="flex items-center gap-1"><input id="ruleDosWarn" type="number" value="30" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">天</span></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">断货高危红线 (DOS &lt;)</label>
+                  <div class="flex items-center gap-1"><input id="ruleDosCrit" type="number" value="20" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">天</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+              <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">4. 利润底线与生命周期目标</h3>
+              <p class="text-[11.5px] text-slate-500">用于高亮贡献利润率跌破底线的父体。</p>
+              <div class="space-y-2.5 pt-1">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">全店最低贡献利润率底线</label>
+                  <div class="flex items-center gap-1"><input id="ruleMinMargin" type="number" value="12" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">%</span></div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-medium text-slate-700">成熟期父体默认目标 ACOS</label>
+                  <div class="flex items-center gap-1"><input id="ruleTargetAcosMature" type="number" value="35" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">%</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 5: 数仓同步与对账中心 (INCLUDING XIYOU 24H CACHE POOL)             -->
+      <!-- ===================================================================== -->
+      <section id="tab-sync" class="tab-panel hidden space-y-5">
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div class="text-xs font-bold text-slate-800 mb-1">1. 领星 OpenAPI 14天滚动校准</div>
+            <p class="text-xs text-slate-600 leading-relaxed">每日 02:30 (PST) 自动执行 T-1 增量 + <strong>近 14 天归因校准</strong>，保障财务与广告数字 100% 同步。</p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div class="text-xs font-bold text-slate-800 mb-1">2. 每日快照留痕 (dwd_ads_snapshot)</div>
+            <p class="text-xs text-slate-600 leading-relaxed">已沉淀 <strong>30 天</strong> 不可篡改状态切片，完整保留每日真实业务状态，为阶段三回测提供零偏差基准。</p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div class="text-xs font-bold text-slate-800 mb-1">3. 多店铺预留状态 (store_id)</div>
+            <p class="text-xs text-slate-600 leading-relaxed">当前激活：<code>US_BATH_01</code>。全库表已建立联合分区键，新增店铺仅需在 <code>dim_store</code> 配置授权。</p>
+          </div>
+          <!-- Fusion Point 4: Xiyou 24h Cache Monitor Card -->
+          <div class="bg-orange-50/40 rounded-xl border border-orange-200 p-4 shadow-sm tabular-nums">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-bold text-orange-900">4. 西柚 MCP 情报缓存池 (Redis 24h)</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-semibold">防限流保护</span>
+            </div>
+            <p class="text-xs text-slate-700 leading-relaxed">
+              今日总查询：<strong id="syncXyTotal">48</strong> 次（直调 <strong id="syncXyLive" class="text-orange-700">12</strong> / 缓存命中 <strong id="syncXyCache" class="text-emerald-700">36</strong>）<br/>
+              缓存命中率：<strong id="syncXyHitRate" class="text-emerald-700">75.0%</strong> ｜ 剩余额度：<strong id="syncXyQuota" class="text-slate-900">988 / 1,000</strong>
+            </p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">数仓同步任务与双源对账监控</h2>
+              <p class="text-xs text-slate-500 mt-0.5">目标：核心指标与领星 ERP 对账准确率 ≥ 99%，西柚外部情报 24h TTL 幂等缓存</p>
+            </div>
+            <button id="btnManualSync" onclick="triggerManualBackfill()" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
+              ↻ 手动触发 14 天回刷校验
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
+                  <th class="py-2.5 px-4">同步任务模块</th>
+                  <th class="py-2.5 px-3">目标数仓 / 缓存表</th>
+                  <th class="py-2.5 px-3">校准 / 缓存策略</th>
+                  <th class="py-2.5 px-3">最近更新时间 (PST)</th>
+                  <th class="py-2.5 px-3">影响行数 / 键数</th>
+                  <th class="py-2.5 px-3">对账与质量校验</th>
+                  <th class="py-2.5 px-3 text-center">状态</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 tabular-nums text-xs">
+                <tr>
+                  <td class="py-3 px-4 font-semibold text-slate-800">SP/SB 广告活动与推广商品报表</td>
+                  <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dwd_ads_daily</code></td>
+                  <td class="py-3 px-3">近 14 天滚动校准</td>
+                  <td class="py-3 px-3">今日 02:42:18</td>
+                  <td class="py-3 px-3">14,820</td>
+                  <td class="py-3 px-3 text-emerald-600 font-semibold">99.6%（差异：实时点击延迟）</td>
+                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">成功</span></td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-semibold text-slate-800">搜索词明细报表 (Search Term)</td>
+                  <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dwd_search_term_daily</code></td>
+                  <td class="py-3 px-3">近 14 天滚动校准</td>
+                  <td class="py-3 px-3">今日 02:51:04</td>
+                  <td class="py-3 px-3">38,412</td>
+                  <td class="py-3 px-3 text-emerald-600 font-semibold">99.4%</td>
+                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">成功</span></td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-semibold text-slate-800">业务报表与 FBA 库存快照</td>
+                  <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dwd_business_inventory</code></td>
+                  <td class="py-3 px-3">T-1 增量 + 实时库存</td>
+                  <td class="py-3 px-3">今日 03:05:11</td>
+                  <td class="py-3 px-3">2,140</td>
+                  <td class="py-3 px-3 text-emerald-600 font-semibold">100.0%</td>
+                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">成功</span></td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-4 font-semibold text-slate-800">父子体成本与退货预提维表</td>
+                  <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dim_asin_hierarchy</code></td>
+                  <td class="py-3 px-3">财务锁定 + 变更同步</td>
+                  <td class="py-3 px-3">昨日 18:00:00</td>
+                  <td class="py-3 px-3">42</td>
+                  <td class="py-3 px-3 text-emerald-600 font-semibold">100.0%</td>
+                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">已核验</span></td>
+                </tr>
+                <tr class="bg-orange-50/30">
+                  <td class="py-3 px-4 font-semibold text-orange-900">🍊 西柚 MCP 词库与坑位情报缓存</td>
+                  <td class="py-3 px-3"><code class="bg-orange-100/70 text-orange-900 px-1.5 py-0.5 rounded">redis:xydc_kw_rank</code></td>
+                  <td class="py-3 px-3">按需触发 + 24h TTL 缓存</td>
+                  <td id="syncXyLastTime" class="py-3 px-3">今日 14:20:05</td>
+                  <td id="syncXyKeyCount" class="py-3 px-3">48 词条</td>
+                  <td class="py-3 px-3 text-emerald-600 font-semibold">100.0%（JSON Schema 强校验）</td>
+                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 font-semibold">缓存正常</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ================= ASIN PROFIT WATERFALL + XIYOU TOP 5 RANK DRAWER ================= -->
+  <div id="asinDrawerOverlay" class="fixed inset-0 bg-slate-900/40 hidden z-40"></div>
+  <aside id="asinDrawer" class="fixed top-0 right-0 h-full w-[500px] max-w-[95vw] bg-white shadow-2xl border-l border-slate-200 z-50 transform translate-x-full transition-transform duration-200 flex flex-col">
+    <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+      <div>
+        <div id="drawerAsinTitle" class="font-bold text-sm">单品利润拆解、坑位监控与调参</div>
+        <div id="drawerAsinSub" class="text-[11px] text-slate-400 mt-0.5">ASIN: -</div>
+      </div>
+      <button onclick="closeAsinDrawer()" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-5 space-y-4">
+      <!-- 1. Profit Waterfall -->
+      <div class="bg-slate-50 rounded-xl p-4 border border-slate-200">
+        <div class="text-xs font-bold text-slate-800 mb-3">1. 广告后贡献利润拆解（领星财务与广告口径）</div>
+        <div id="waterfallList" class="space-y-2 text-xs tabular-nums"></div>
+      </div>
+
+      <!-- 2. Fusion Point 2: Xiyou Top 5 Core Keyword Rank Monitor -->
+      <div class="bg-orange-50/50 rounded-xl p-4 border border-orange-200 space-y-2.5">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <div class="text-xs font-bold text-orange-950 flex items-center gap-1.5">
+              <span>🍊</span> 2. 西柚核心词坑位监控 (Top 5 核心词)
+            </div>
+            <div id="drawerRankSyncMeta" class="text-[10.5px] text-orange-700/80 mt-0.5">数据来源：xydc-mcp (24h 缓存命中)</div>
+          </div>
+          <button id="btnRefreshRank" onclick="refreshDrawerRanks()" class="px-2.5 py-1 rounded-lg bg-white border border-orange-300 hover:bg-orange-100 text-orange-800 text-[11px] font-semibold shadow-sm transition">
+            ↻ 刷新坑位 (24h缓存)
+          </button>
+        </div>
+
+        <div class="overflow-x-auto bg-white rounded-lg border border-orange-200/80">
+          <table class="w-full text-left border-collapse text-[11.5px] tabular-nums">
+            <thead>
+              <tr class="bg-orange-50/80 border-b border-orange-100 text-slate-600 font-semibold">
+                <th class="py-2 px-2.5">核心关键词</th>
+                <th class="py-2 px-2 text-right">ABA / 月搜</th>
+                <th class="py-2 px-2 text-right">自然坑位 (7日)</th>
+                <th class="py-2 px-2.5 text-right">广告坑位</th>
+              </tr>
+            </thead>
+            <tbody id="drawerKeywordRankBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 3. Editable Profile Form -->
+      <div class="bg-white rounded-xl p-4 border border-slate-200 space-y-3">
+        <div class="text-xs font-bold text-slate-800">3. 单品经营参数覆盖（PATCH /api/v1/asins/{asin}/profile）</div>
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label class="block text-slate-500 mb-1">目标 ACOS (%)</label>
+            <input id="editTargetAcos" type="number" step="0.5" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">预提退货率 (%)</label>
+            <input id="editReturnRate" type="number" step="0.5" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">变体角色</label>
+            <select id="editRole" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white">
+              <option value="引流变体">引流变体 (承担大词)</option>
+              <option value="收割变体">收割变体 (跨变体成交)</option>
+              <option value="新品测试">新品测试</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">当前 FBA 可售 / 在途</label>
+            <div id="drawerInvInfo" class="px-2.5 py-1.5 bg-slate-100 rounded-lg text-slate-700 font-medium">-</div>
+          </div>
+        </div>
+        <button onclick="saveAsinOverride()" class="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition">
+          保存单品参数并重算父体利润
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= FUSION POINT 3: DUAL MCP ASSISTANT DRAWER ================= -->
+  <div id="mcpOverlay" class="fixed inset-0 bg-slate-900/40 hidden z-40"></div>
+  <aside id="mcpDrawer" class="fixed top-0 right-0 h-full w-[450px] max-w-[95vw] bg-white shadow-2xl border-l border-slate-200 z-50 transform translate-x-full transition-transform duration-200 flex flex-col">
+    <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+      <div>
+        <div class="font-bold text-sm flex items-center gap-1.5">
+          <span class="text-teal-400">✦</span> AI 双核问数 <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">领星 + 西柚</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-0.5">内部财务库存 (lingxing-mcp) × 外部词库坑位 (xydc-mcp)</div>
+      </div>
+      <button onclick="toggleMcp(false)" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+    </div>
+
+    <div id="mcpChatBody" class="flex-1 overflow-y-auto p-4 bg-slate-50 space-y-3 text-xs">
+      <div class="bg-white border border-slate-200 rounded-xl p-3 text-slate-700 leading-relaxed">
+        您好！我已同时挂载 <strong>⚡ 领星 MCP</strong>（查内部账本/库存/搜索词表现）与 <strong>🍊 西柚 MCP</strong>（查 ABA 排名/坑位变动/竞品反查）。点击下方场景即可体验双源联合诊断：
+      </div>
+    </div>
+
+    <div class="p-3 bg-white border-t border-slate-200 space-y-1.5">
+      <div class="text-[11px] text-slate-400 flex items-center justify-between">
+        <span>快捷诊断场景：</span>
+        <span class="text-[10px] text-orange-600 font-medium">支持双 MCP 路由拼接</span>
+      </div>
+      <button class="mcp-quick w-full text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-orange-50/60 border border-slate-200 hover:border-orange-300 text-xs text-slate-700 transition" data-q="浴缸瀑布龙头核心词点35次没出单，西柚看要不要否定？">1. [双核] 浴缸龙头词点35次无单，西柚看要不要否定？</button>
+      <button class="mcp-quick w-full text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-orange-50/60 border border-slate-200 hover:border-orange-300 text-xs text-slate-700 transition" data-q="反查花洒核心竞品词库，对比我们近30天词表找出漏投词？">2. [双核] 反查花洒竞品出单词，对比找出漏投机会词？</button>
+      <button class="mcp-quick w-full text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-orange-50/60 border border-slate-200 hover:border-orange-300 text-xs text-slate-700 transition" data-q="厨房龙头拉丝不锈钢自然单波动，是排名掉了还是库存受限？">3. [双核] 厨房龙头自然单波动，是掉坑位还是库存受限？</button>
+      <button class="mcp-quick w-full text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-teal-50/60 border border-slate-200 hover:border-teal-300 text-xs text-slate-700 transition" data-q="为什么恒温花洒哑光黑子体直接 ACOS 达 48%，却不能直接降价？">4. [单核] 恒温花洒哑光黑直接 ACOS 48%，为何不能降价？</button>
+    </div>
+
+    <div class="p-3 bg-white border-t border-slate-200 flex gap-2">
+      <input id="mcpInput" type="text" placeholder="输入自然语言问题（自动路由领星/西柚）..." class="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500" />
+      <button id="mcpSendBtn" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold">发送</button>
+    </div>
+  </aside>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-200 z-50"></div>
+
+  <script>
+    // ================= LINGXING DATE PRESET ENGINE =================
+    const DATE_PRESETS = {
+      today:      { label: '今日',   start: '2026-11-30', end: '2026-11-30', days: 1,   scale: 0.024, realtime: true,  points: 12 },
+      yesterday:  { label: '昨日',   start: '2026-11-29', end: '2026-11-29', days: 1,   scale: 0.036, realtime: false, points: 24 },
+      '7d':       { label: '近7天',  start: '2026-11-23', end: '2026-11-29', days: 7,   scale: 0.24,  realtime: false, points: 7  },
+      '30d':      { label: '近30天', start: '2026-10-31', end: '2026-11-29', days: 30,  scale: 1.0,   realtime: false, points: 30 },
+      this_month: { label: '本月',   start: '2026-11-01', end: '2026-11-30', days: 30,  scale: 0.99,  realtime: true,  points: 30 },
+      last_month: { label: '上月',   start: '2026-10-01', end: '2026-10-31', days: 31,  scale: 1.04,  realtime: false, points: 31 },
+      this_year:  { label: '今年',   start: '2026-01-01', end: '2026-11-30', days: 334, scale: 10.6,  realtime: true,  points: 11 }
+    };
+
+    const LX_METRICS = [
+      { key: 'volume',  label: '订单/销量', color: '#6366f1', unit: 'count', axis: 'y',  tip: '当前模式下展示广告与自然总订单量或销量' },
+      { key: 'sales',   label: '销售额',     color: '#22c55e', unit: 'money', axis: 'y',  tip: '全店总销售额 (自然订单 + 广告订单)' },
+      { key: 'spend',   label: '广告花费',   color: '#0284c7', unit: 'money', axis: 'y',  tip: 'SP / SB / SD 全渠道广告总花费' },
+      { key: 'adSales', label: '广告销售额', color: '#8b5cf6', unit: 'money', axis: 'y',  tip: '亚马逊官方归因口径下的广告成交额' },
+      { key: 'acos',    label: 'ACOS',       color: '#f43f5e', unit: 'pct',   axis: 'y1', tip: '父体统筹口径：广告花费 ÷ 广告销售额' },
+      { key: 'reserve', label: '退款/预提',  color: '#64748b', unit: 'money', axis: 'y',  tip: '按卫浴细分类目退货率预提的售后准备金' },
+      { key: 'profit',  label: '贡献利润',   color: '#0d9488', unit: 'money', axis: 'y',  tip: '扣减采购、FBA费用、退货预提及广告花费后的净贡献利润' },
+      { key: 'tacos',   label: 'TACOS',      color: '#f59e0b', unit: 'pct',   axis: 'y1', tip: '全店广告占比：广告总花费 ÷ 店铺总销售额' }
+    ];
+
+    const MATRIX_COLS = [
+      { key: 'clicks',     label: '点击 / CTR',    defaultOn: false },
+      { key: 'cpc',        label: 'CPC 单次点击',  defaultOn: false },
+      { key: 'vol',        label: '广告单量/销量', defaultOn: true  },
+      { key: 'cvr',        label: '转化率 (CVR)',  defaultOn: true  },
+      { key: 'directAcos', label: '子体直接 ACOS', defaultOn: true  },
+      { key: 'parentAcos', label: '父体统筹 ACOS', defaultOn: true  },
+      { key: 'beAcos',     label: '盈亏平衡 ACOS', defaultOn: false },
+      { key: 'tacos',      label: 'TACOS 占比',    defaultOn: true  },
+      { key: 'reserve',    label: '退货预提金',    defaultOn: false },
+      { key: 'profit',     label: '广告后贡献利润',defaultOn: true  },
+      { key: 'dos',        label: 'FBA 可售 / DOS',defaultOn: true  }
+    ];
+
+    const COL_STORAGE_KEY = 'ry_ads_visible_cols_v5';
+
+    function loadPersistedCols() {
+      try {
+        const raw = localStorage.getItem(COL_STORAGE_KEY);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr) && arr.length > 0) return new Set(arr);
+        }
+      } catch (e) {}
+      return new Set(MATRIX_COLS.filter(c => c.defaultOn).map(c => c.key));
+    }
+
+    function persistCols(setObj) {
+      try {
+        localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(Array.from(setObj)));
+      } catch (e) {}
+    }
+
+    let state = {
+      activeTab: 'overview',
+      adsSubTab: 'matrix',
+      datePreset: '30d',
+      dateStart: '2026-10-31',
+      dateEnd: '2026-11-29',
+      days: 30,
+      scale: 1.0,
+      realtime: false,
+      globalCategory: 'ALL',
+      metricMode: 'orders',
+      chartCompareMode: 'metric',
+      selectedMetrics: ['sales', 'spend', 'acos'],
+      primaryTimeMetric: 'sales',
+      dailyGranularity: 'day',
+      dailyParent: 'ALL',
+      dailyCompare: 't2',
+      visibleCols: loadPersistedCols(),
+      search: '',
+      stage: 'ALL',
+      alertFilter: 'ALL',
+      sortBy: 'spend_desc',
+      stSearch: '',
+      stMatch: 'ALL',
+      stCat: 'ALL',
+      campType: 'ALL',
+      expanded: new Set(['P01']),
+      editingTarget: null
+    };
+
+    let rules = {
+      retShower: 6.5,
+      retFaucet: 5.8,
+      retTub: 7.2,
+      clickWaste: 30,
+      abaProtect: 50000,
+      accidentalOrdersLt: 2,
+      scaleAcosMax: 28,
+      dosWarn: 30,
+      dosCrit: 20,
+      minMargin: 12,
+      targetAcosMature: 35
+    };
+
+    // Xiyou 24h cache telemetry state
+    let xiyouStats = {
+      liveCalls: 12,
+      cacheHits: 36,
+      dailyQuota: 1000,
+      lastUpdated: '今日 14:20:05'
+    };
+
+    function recordXiyouUsage(liveCount, cacheCount) {
+      xiyouStats.liveCalls += liveCount;
+      xiyouStats.cacheHits += cacheCount;
+      const now = new Date();
+      xiyouStats.lastUpdated = `今日 ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+      renderSyncStats();
+    }
+
+    function renderSyncStats() {
+      const total = xiyouStats.liveCalls + xiyouStats.cacheHits;
+      const hitRate = total > 0 ? (xiyouStats.cacheHits / total * 100).toFixed(1) : '0.0';
+      const remain = Math.max(0, xiyouStats.dailyQuota - xiyouStats.liveCalls);
+      const elTotal = document.getElementById('syncXyTotal');
+      if (!elTotal) return;
+      elTotal.textContent = total;
+      document.getElementById('syncXyLive').textContent = xiyouStats.liveCalls;
+      document.getElementById('syncXyCache').textContent = xiyouStats.cacheHits;
+      document.getElementById('syncXyHitRate').textContent = hitRate + '%';
+      document.getElementById('syncXyQuota').textContent = `${remain.toLocaleString()} / ${xiyouStats.dailyQuota.toLocaleString()}`;
+      document.getElementById('syncXyLastTime').textContent = xiyouStats.lastUpdated;
+      document.getElementById('syncXyKeyCount').textContent = `${total} 词条`;
+    }
+
+    // Base 30-day realistic bathroom dataset + Top 5 Xiyou Keyword Ranks per Child ASIN
+    let parentsData = [
+      {
+        id: 'P01',
+        parentAsin: 'B0BATHSHW01',
+        name: '恒温淋浴花洒套装 (12寸顶喷 · 3色)',
+        category: 'shower',
+        categoryLabel: '淋浴花洒类',
+        stage: 'MATURE',
+        stageLabel: '成熟期',
+        targetAcos: 35,
+        children: [
+          {
+            asin: 'B0SHW01BLK', variant: '哑光黑 (Matte Black)', color: '#1e293b', role: '引流变体',
+            totalSales: 48200, adSales: 18500, spend: 8900, impr: 182000, clicks: 1690, orders: 142, units: 155,
+            cogsRate: 0.28, feeRate: 0.30, returnRateOverride: null, fbaAvail: 610, fbaInbound: 400, dailyUnits: 9.8,
+            topKeywords: [
+              { kw: 'rain shower system matte black', aba: 11420, searchVol: 68500, orgRank: 'P1-#5', delta: +3, spRank: 'P1-#2' },
+              { kw: 'thermostatic shower faucet set', aba: 18900, searchVol: 41200, orgRank: 'P1-#8', delta: +2, spRank: 'P1-#3' },
+              { kw: '12 inch rain shower head combo', aba: 26300, searchVol: 29400, orgRank: 'P1-#11', delta: -1, spRank: 'P1-#4' },
+              { kw: 'black bathroom shower fixtures', aba: 34100, searchVol: 21800, orgRank: 'P2-#3', delta: +5, spRank: 'P1-#6' },
+              { kw: 'shower system with valve black', aba: 44800, searchVol: 16200, orgRank: 'P2-#7', delta: 0, spRank: 'P1-#8' }
+            ]
+          },
+          {
+            asin: 'B0SHW01NCK', variant: '拉丝镍 (Brushed Nickel)', color: '#94a3b8', role: '收割变体',
+            totalSales: 31400, adSales: 12150, spend: 2600, impr: 64000, clicks: 495, orders: 88, units: 98,
+            cogsRate: 0.27, feeRate: 0.30, returnRateOverride: null, fbaAvail: 340, fbaInbound: 300, dailyUnits: 6.6,
+            topKeywords: [
+              { kw: 'brushed nickel shower system', aba: 14800, searchVol: 52100, orgRank: 'P1-#7', delta: +4, spRank: 'P1-#3' },
+              { kw: 'nickel rain shower faucet set', aba: 29500, searchVol: 24600, orgRank: 'P1-#12', delta: +2, spRank: 'P1-#5' },
+              { kw: 'thermostatic shower mixer nickel', aba: 41200, searchVol: 17300, orgRank: 'P2-#2', delta: -2, spRank: 'P1-#7' },
+              { kw: '12 inch shower head brushed nickel', aba: 53600, searchVol: 12900, orgRank: 'P2-#6', delta: +1, spRank: 'P2-#1' },
+              { kw: 'bathroom shower kit with handheld', aba: 61200, searchVol: 10800, orgRank: 'P2-#9', delta: +3, spRank: 'P2-#3' }
+            ]
+          },
+          {
+            asin: 'B0SHW01GLD', variant: '拉丝金 (Brushed Gold)', color: '#d97706', role: '收割变体',
+            totalSales: 13200, adSales: 5240, spend: 1300, impr: 31000, clicks: 251, orders: 38, units: 41,
+            cogsRate: 0.29, feeRate: 0.30, returnRateOverride: null, fbaAvail: 155, fbaInbound: 200, dailyUnits: 3.1,
+            topKeywords: [
+              { kw: 'brushed gold shower system', aba: 19200, searchVol: 39800, orgRank: 'P1-#9', delta: +6, spRank: 'P1-#4' },
+              { kw: 'gold rain shower head set', aba: 31800, searchVol: 22400, orgRank: 'P1-#14', delta: +2, spRank: 'P1-#6' },
+              { kw: 'brass thermostatic shower valve', aba: 48900, searchVol: 14100, orgRank: 'P2-#5', delta: -1, spRank: 'P2-#2' },
+              { kw: 'luxury gold bathroom fixtures', aba: 67400, searchVol: 9600, orgRank: 'P2-#11', delta: +1, spRank: 'P2-#4' },
+              { kw: 'gold shower trim kit with valve', aba: 79200, searchVol: 7800, orgRank: 'P3-#2', delta: 0, spRank: 'P2-#6' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'P02',
+        parentAsin: 'B0BATHFCT02',
+        name: '抽拉式厨房水龙头 (高弧不锈钢 · 2色)',
+        category: 'faucet',
+        categoryLabel: '厨房水龙头类',
+        stage: 'GROWTH',
+        stageLabel: '成长期',
+        targetAcos: 38,
+        children: [
+          {
+            asin: 'B0FCT02STL', variant: '拉丝不锈钢 (Stainless)', color: '#cbd5e1', role: '引流变体',
+            totalSales: 38900, adSales: 14850, spend: 6120, impr: 145000, clicks: 1340, orders: 132, units: 162,
+            cogsRate: 0.26, feeRate: 0.31, returnRateOverride: null, fbaAvail: 190, fbaInbound: 500, dailyUnits: 10.2,
+            topKeywords: [
+              { kw: 'pull down kitchen faucet', aba: 4820, searchVol: 142000, orgRank: 'P1-#11', delta: -2, spRank: 'P1-#5' },
+              { kw: 'kitchen sink faucet stainless steel', aba: 9650, searchVol: 84300, orgRank: 'P1-#9', delta: -1, spRank: 'P1-#4' },
+              { kw: 'high arc kitchen faucet with sprayer', aba: 17400, searchVol: 46900, orgRank: 'P1-#7', delta: +1, spRank: 'P1-#3' },
+              { kw: 'single handle kitchen tap brushed', aba: 28900, searchVol: 25100, orgRank: 'P1-#13', delta: -3, spRank: 'P1-#6' },
+              { kw: 'modern kitchen sink mixer tap', aba: 43200, searchVol: 16800, orgRank: 'P2-#4', delta: 0, spRank: 'P2-#1' }
+            ]
+          },
+          {
+            asin: 'B0FCT02GRY', variant: '枪灰色 (Gunmetal)', color: '#475569', role: '收割变体',
+            totalSales: 16800, adSales: 7230, spend: 2300, impr: 58000, clicks: 520, orders: 54, units: 62,
+            cogsRate: 0.27, feeRate: 0.31, returnRateOverride: null, fbaAvail: 142, fbaInbound: 200, dailyUnits: 4.3,
+            topKeywords: [
+              { kw: 'gunmetal grey kitchen faucet', aba: 38400, searchVol: 18900, orgRank: 'P1-#4', delta: +3, spRank: 'P1-#2' },
+              { kw: 'dark grey pull down sink faucet', aba: 54200, searchVol: 12400, orgRank: 'P1-#8', delta: +2, spRank: 'P1-#3' },
+              { kw: 'matte grey kitchen sprayer faucet', aba: 71500, searchVol: 8900, orgRank: 'P1-#12', delta: +1, spRank: 'P1-#5' },
+              { kw: 'stainless steel grey kitchen tap', aba: 88900, searchVol: 6500, orgRank: 'P2-#3', delta: -1, spRank: 'P2-#2' },
+              { kw: 'commercial style grey sink faucet', aba: 104200, searchVol: 5100, orgRank: 'P2-#7', delta: +2, spRank: 'P2-#4' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'P03',
+        parentAsin: 'B0BATHTUB03',
+        name: '嵌入式浴缸瀑布龙头 (黄铜阀芯 · 2色)',
+        category: 'tub',
+        categoryLabel: '浴缸龙头/阀芯类',
+        stage: 'NEW',
+        stageLabel: '新品期',
+        targetAcos: 42,
+        children: [
+          {
+            asin: 'B0TUB03BLK', variant: '哑光黑 (Matte Black)', color: '#0f172a', role: '新品测试',
+            totalSales: 24500, adSales: 7900, spend: 3650, impr: 89000, clicks: 720, orders: 61, units: 64,
+            cogsRate: 0.30, feeRate: 0.31, returnRateOverride: null, fbaAvail: 310, fbaInbound: 0, dailyUnits: 4.4,
+            topKeywords: [
+              { kw: 'waterfall bathtub faucet wall mount', aba: 24800, searchVol: 31200, orgRank: 'P1-#6', delta: +8, spRank: 'P1-#2' },
+              { kw: 'matte black roman tub faucet', aba: 32600, searchVol: 22900, orgRank: 'P1-#10', delta: +5, spRank: 'P1-#3' },
+              { kw: 'wall mount tub filler black brass', aba: 46100, searchVol: 15400, orgRank: 'P1-#14', delta: +4, spRank: 'P1-#4' },
+              { kw: 'waterfall tub spout with valve', aba: 59800, searchVol: 11200, orgRank: 'P2-#2', delta: +6, spRank: 'P1-#7' },
+              { kw: 'modern soaking tub faucet black', aba: 74300, searchVol: 8400, orgRank: 'P2-#8', delta: +2, spRank: 'P2-#2' }
+            ]
+          },
+          {
+            asin: 'B0TUB03CRM', variant: '镀铬亮银 (Chrome)', color: '#e2e8f0', role: '新品测试',
+            totalSales: 13420, adSales: 3900, spend: 1600, impr: 41000, clicks: 330, orders: 27, units: 28,
+            cogsRate: 0.29, feeRate: 0.31, returnRateOverride: null, fbaAvail: 195, fbaInbound: 0, dailyUnits: 2.3,
+            topKeywords: [
+              { kw: 'chrome waterfall tub faucet', aba: 39400, searchVol: 18100, orgRank: 'P1-#13', delta: +3, spRank: 'P1-#4' },
+              { kw: 'wall mount bathtub filler chrome', aba: 52100, searchVol: 13500, orgRank: 'P2-#4', delta: +2, spRank: 'P1-#6' },
+              { kw: 'polished chrome roman tub mixer', aba: 68900, searchVol: 9200, orgRank: 'P2-#9', delta: +1, spRank: 'P2-#3' },
+              { kw: 'brass valve bathtub spout chrome', aba: 84500, searchVol: 6800, orgRank: 'P3-#1', delta: 0, spRank: 'P2-#5' },
+              { kw: 'wide waterfall bath tap chrome', aba: 97200, searchVol: 5400, orgRank: 'P3-#5', delta: +2, spRank: 'P2-#8' }
+            ]
+          }
+        ]
+      }
+    ];
+
+    // Search Terms Dataset:
+    // Pre-enrich ST1 and ST3 so user sees enriched columns immediately;
+    // Leave ST4 ("waterfall bathtub faucet wall mount brass", 35 clicks, 0 orders, ABA #24,800) un-enriched
+    // so clicking "查词" or "西柚批量查词" immediately demonstrates rescuing a high-click core keyword!
+    let searchTerms = [
+      {
+        id: 'ST1', term: 'rv outdoor shower kit', parent: '恒温淋浴花洒套装', category: 'shower', match: 'BROAD',
+        clicks: 42, spend: 78.4, orders: 0, units: 0, adSales: 0, irrelevant: true, status: 'PENDING',
+        xiyouEnriched: true, abaRank: 64200, searchVol: 11800, orgRank: '无排名', spRank: 'P2-#9', fromCache: true
+      },
+      {
+        id: 'ST2', term: 'commercial hotel kitchen faucet bulk', parent: '抽拉式厨房水龙头', category: 'faucet', match: 'PHRASE',
+        clicks: 18, spend: 34.2, orders: 1, units: 8, adSales: 560, irrelevant: false, status: 'PENDING',
+        xiyouEnriched: false, abaRank: 118500, searchVol: 4200, orgRank: 'P2-#11', spRank: 'P1-#7', fromCache: false
+      },
+      {
+        id: 'ST3', term: 'matte black rain shower system thermostatic', parent: '恒温淋浴花洒套装', category: 'shower', match: 'BROAD',
+        clicks: 96, spend: 168.0, orders: 14, units: 15, adSales: 781, irrelevant: false, status: 'TO_SCALE',
+        xiyouEnriched: true, abaRank: 11420, searchVol: 68500, orgRank: 'P1-#5', spRank: 'P1-#2', fromCache: true
+      },
+      {
+        id: 'ST4', term: 'waterfall bathtub faucet wall mount brass', parent: '嵌入式浴缸瀑布龙头', category: 'tub', match: 'EXACT',
+        clicks: 35, spend: 66.5, orders: 0, units: 0, adSales: 0, irrelevant: false, status: 'PENDING',
+        xiyouEnriched: false, abaRank: 24800, searchVol: 31200, orgRank: 'P1-#14', spRank: 'P1-#4', fromCache: false
+      },
+      {
+        id: 'ST5', term: 'pull down kitchen faucet brushed nickel', parent: '抽拉式厨房水龙头', category: 'faucet', match: 'EXACT',
+        clicks: 64, spend: 112.0, orders: 9, units: 10, adSales: 485, irrelevant: false, status: 'REVIEWED',
+        xiyouEnriched: false, abaRank: 8940, searchVol: 92400, orgRank: 'P1-#8', spRank: 'P1-#3', fromCache: true
+      },
+      {
+        id: 'ST6', term: 'cheap plastic bathroom tap', parent: '嵌入式浴缸瀑布龙头', category: 'tub', match: 'AUTO',
+        clicks: 26, spend: 39.0, orders: 0, units: 0, adSales: 0, irrelevant: true, status: 'TO_NEGATE',
+        xiyouEnriched: false, abaRank: 245000, searchVol: 1900, orgRank: '无排名', spRank: 'P3-#4', fromCache: false
+      }
+    ];
+
+    const campaignsData = [
+      { name: 'SP_Shower_BLK_Core_Exact', typeCode: 'SP', type: 'SP · 手动精准', category: 'shower', budget: 220, spendYesterday: 220, spend30: 5420, sales30: 14650, status: '投放中' },
+      { name: 'SP_Shower_BLK_Broad_Traffic', typeCode: 'SP', type: 'SP · 手动广泛', category: 'shower', budget: 150, spendYesterday: 148, spend30: 3480, sales30: 6850, status: '预算偏紧' },
+      { name: 'SP_Faucet_STL_Auto_Discovery', typeCode: 'SP', type: 'SP · 自动投放', category: 'faucet', budget: 180, spendYesterday: 142, spend30: 4120, sales30: 11900, status: '低库存关注' },
+      { name: 'SB_BrandVideo_KitchenFaucet', typeCode: 'SBV', type: 'SBV · 品牌视频', category: 'faucet', budget: 120, spendYesterday: 98, spend30: 3150, sales30: 9880, status: '投放中' },
+      { name: 'SP_Tub_Waterfall_Launch_Exact', typeCode: 'SP', type: 'SP · 新品攻坚', category: 'tub', budget: 140, spendYesterday: 118, spend30: 3650, sales30: 8420, status: '投放中' }
+    ];
+
+    // Base 14-day daily logs (T-1 = 2026-11-29)
+    const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    const baseDailyLogs = [];
+    (function initDailyLogs() {
+      const baseDate = new Date(2026, 10, 30);
+      const seedSales = [6840, 6420, 6190, 5880, 6510, 6720, 6340, 5920, 6150, 6480, 6290, 5760, 6080, 6210];
+      const seedSpend = [965,  882,  860,  815,  910,  940,  890,  835,  868,  912,  875,  805,  842,  865];
+      const seedClicks= [528,  496,  482,  465,  510,  522,  501,  472,  488,  505,  490,  458,  474,  486];
+      const seedAdOrd = [52,   50,   49,   46,   51,   54,   50,   47,   48,   52,   49,   45,   47,   48];
+      const seedTotOrd= [136,  128,  124,  118,  131,  135,  127,  119,  123,  129,  125,  115,  121,  124];
+      for (let i = 0; i < 14; i++) {
+        const d = new Date(baseDate);
+        d.setDate(baseDate.getDate() - (i + 1));
+        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        baseDailyLogs.push({
+          dateStr, weekday: weekdays[d.getDay()],
+          sales: seedSales[i], spend: seedSpend[i], clicks: seedClicks[i],
+          adOrders: seedAdOrd[i], totalOrders: seedTotOrd[i]
+        });
+      }
+    })();
+
+    // ================= CORE CALCULATIONS =================
+    function getCategoryReturnRate(cat) {
+      if (cat === 'shower') return rules.retShower;
+      if (cat === 'faucet') return rules.retFaucet;
+      return rules.retTub;
+    }
+
+    function computeChildMetrics(c, parentCat, scale) {
+      const totalSales = c.totalSales * scale;
+      const adSales = c.adSales * scale;
+      const spend = c.spend * scale;
+      const impr = Math.max(10, Math.round(c.impr * scale));
+      const clicks = Math.max(1, Math.round(c.clicks * scale));
+      const orders = Math.max(1, Math.round(c.orders * scale));
+      const units = Math.max(1, Math.round(c.units * scale));
+      const ctr = impr > 0 ? (clicks / impr * 100) : 0;
+      const cpc = clicks > 0 ? (spend / clicks) : 0;
+      const cvr = clicks > 0 ? (orders / clicks * 100) : 0;
+      const directAcos = adSales > 0 ? (spend / adSales * 100) : 0;
+      const retRate = c.returnRateOverride !== null ? c.returnRateOverride : getCategoryReturnRate(parentCat);
+      const cogs = totalSales * c.cogsRate;
+      const fees = totalSales * c.feeRate;
+      const retReserve = totalSales * (retRate / 100);
+      const preAdProfit = totalSales - cogs - fees - retReserve;
+      const breakEvenAcos = totalSales > 0 ? (preAdProfit / totalSales * 100) : 0;
+      const postAdProfit = preAdProfit - spend;
+      const postAdMargin = totalSales > 0 ? (postAdProfit / totalSales * 100) : 0;
+      const dos = c.dailyUnits > 0 ? Math.round(c.fbaAvail / c.dailyUnits) : 999;
+
+      return {
+        ...c, totalSales, adSales, spend, impr, clicks, orders, units,
+        ctr, cpc, cvr, directAcos, retRate, cogs, fees, retReserve,
+        preAdProfit, breakEvenAcos, postAdProfit, postAdMargin, dos
+      };
+    }
+
+    function computeParents(ignoreGlobalCat = false) {
+      const scale = state.scale;
+      return parentsData
+        .filter(p => ignoreGlobalCat || state.globalCategory === 'ALL' || p.category === state.globalCategory)
+        .map(p => {
+          const children = p.children.map(c => computeChildMetrics(c, p.category, scale));
+          const totalSales = children.reduce((s, c) => s + c.totalSales, 0);
+          const adSales = children.reduce((s, c) => s + c.adSales, 0);
+          const spend = children.reduce((s, c) => s + c.spend, 0);
+          const impr = children.reduce((s, c) => s + c.impr, 0);
+          const clicks = children.reduce((s, c) => s + c.clicks, 0);
+          const orders = children.reduce((s, c) => s + c.orders, 0);
+          const units = children.reduce((s, c) => s + c.units, 0);
+          const retReserve = children.reduce((s, c) => s + c.retReserve, 0);
+          const preAdProfit = children.reduce((s, c) => s + c.preAdProfit, 0);
+          const postAdProfit = children.reduce((s, c) => s + c.postAdProfit, 0);
+          const fbaAvail = children.reduce((s, c) => s + c.fbaAvail, 0);
+          const fbaInbound = children.reduce((s, c) => s + c.fbaInbound, 0);
+          const minDos = Math.min(...children.map(c => c.dos));
+
+          const parentAcos = adSales > 0 ? (spend / adSales * 100) : 0;
+          const tacos = totalSales > 0 ? (spend / totalSales * 100) : 0;
+          const breakEvenAcos = totalSales > 0 ? (preAdProfit / totalSales * 100) : 0;
+          const postAdMargin = totalSales > 0 ? (postAdProfit / totalSales * 100) : 0;
+          const ctr = impr > 0 ? (clicks / impr * 100) : 0;
+          const cpc = clicks > 0 ? (spend / clicks) : 0;
+          const cvr = clicks > 0 ? (orders / clicks * 100) : 0;
+
+          const targetAcos = p.stage === 'MATURE' ? rules.targetAcosMature : p.targetAcos;
+          const alerts = [];
+          if (minDos < rules.dosWarn) alerts.push('LOW_STOCK');
+          if (parentAcos > targetAcos) alerts.push('OVER_ACOS');
+          if (postAdMargin < rules.minMargin) alerts.push('LOW_MARGIN');
+
+          return {
+            ...p, targetAcos, children, totalSales, adSales, spend, impr, clicks,
+            orders, units, retReserve, preAdProfit, postAdProfit, postAdMargin,
+            fbaAvail, fbaInbound, minDos, parentAcos, tacos, breakEvenAcos,
+            ctr, cpc, cvr, alerts
+          };
+        });
+    }
+
+    function fmtMoney(v) {
+      const sign = v < 0 ? '-' : '';
+      return sign + '$' + Math.abs(Math.round(v)).toLocaleString('en-US');
+    }
+
+    function fmtMetricVal(metricKey, val) {
+      const m = LX_METRICS.find(x => x.key === metricKey);
+      if (!m) return val;
+      if (m.unit === 'money') return fmtMoney(val);
+      if (m.unit === 'pct') return val.toFixed(1) + '%';
+      return Math.round(val).toLocaleString('en-US');
+    }
+
+    // ================= TAB 1: LINGXING CARDS + CHART (WITH PROVISIONAL DASHED LINE) =================
+    let trendChartInstance = null;
+
+    function getOverviewSummary(computed) {
+      const sales = computed.reduce((s, p) => s + p.totalSales, 0);
+      const adSales = computed.reduce((s, p) => s + p.adSales, 0);
+      const spend = computed.reduce((s, p) => s + p.spend, 0);
+      const profit = computed.reduce((s, p) => s + p.postAdProfit, 0);
+      const reserve = computed.reduce((s, p) => s + p.retReserve, 0);
+      const adOrders = computed.reduce((s, p) => s + p.orders, 0);
+      const adUnits = computed.reduce((s, p) => s + p.units, 0);
+      const volume = state.metricMode === 'orders' ? Math.round(adOrders * 2.55) : Math.round(adUnits * 2.58);
+      const acos = adSales > 0 ? (spend / adSales * 100) : 0;
+      const tacos = sales > 0 ? (spend / sales * 100) : 0;
+      return { volume, sales, spend, adSales, acos, reserve, profit, tacos };
+    }
+
+    function renderLxMetricCards(summary) {
+      const grid = document.getElementById('lxMetricCardsGrid');
+      const deltas = {
+        volume: '+6.2%', sales: '+8.4%', spend: '+4.1%', adSales: '+9.2%',
+        acos: '-1.6%', reserve: '+2.3%', profit: '+11.5%', tacos: '-0.6%'
+      };
+      const goodNegative = new Set(['spend', 'acos', 'reserve', 'tacos']);
+
+      grid.innerHTML = LX_METRICS.map(m => {
+        const isSelected = state.chartCompareMode === 'metric'
+          ? state.selectedMetrics.includes(m.key)
+          : state.primaryTimeMetric === m.key;
+        const val = summary[m.key];
+        const deltaStr = deltas[m.key];
+        const isNeg = deltaStr.startsWith('-');
+        const isGood = goodNegative.has(m.key) ? isNeg : !isNeg;
+        const deltaCls = isGood ? 'text-emerald-600' : 'text-rose-500';
+        const label = m.key === 'volume' ? (state.metricMode === 'orders' ? '总订单量' : '总销量') : m.label;
+
+        return `
+          <div onclick="toggleMetricCard('${m.key}')" class="lx-metric-card ${isSelected ? 'selected' : ''}" title="${m.tip}">
+            <div class="lx-card-stripe" style="background:${m.color}"></div>
+            <div class="flex items-center justify-between text-[11.5px] text-slate-500">
+              <span class="font-medium truncate">${label}</span>
+              <span class="w-3.5 h-3.5 rounded-full border border-slate-300 text-[9px] inline-flex items-center justify-center text-slate-400 shrink-0">i</span>
+            </div>
+            <div class="text-[17px] font-bold text-slate-900 mt-1.5 tabular-nums truncate">${fmtMetricVal(m.key, val)}</div>
+            <div class="flex items-center justify-between mt-1.5 text-[10.5px] tabular-nums">
+              <span class="text-slate-400">环比</span>
+              <span class="font-semibold ${deltaCls}">${deltaStr}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleMetricCard(key) {
+      if (state.chartCompareMode === 'time') {
+        state.primaryTimeMetric = key;
+        renderOverview();
+        return;
+      }
+      const idx = state.selectedMetrics.indexOf(key);
+      if (idx >= 0) {
+        if (state.selectedMetrics.length === 1) {
+          showToast('至少保留 1 项走势指标');
+          return;
+        }
+        state.selectedMetrics.splice(idx, 1);
+      } else {
+        if (state.selectedMetrics.length >= 4) {
+          showToast('为保持图表清晰，最多同时对比 4 项指标');
+          return;
+        }
+        state.selectedMetrics.push(key);
+      }
+      renderOverview();
+    }
+
+    function resetOverviewMetrics() {
+      state.chartCompareMode = 'metric';
+      state.selectedMetrics = ['sales', 'spend', 'acos'];
+      syncCompareSwitchUI();
+      renderOverview();
+      showToast('已恢复默认指标对比（销售额 / 广告花费 / ACOS）');
+    }
+
+    function generateSeriesData(summary) {
+      let labels = [];
+      let count = 30;
+      const preset = state.datePreset;
+      let hasProvisionalTail = false;
+
+      if (preset === 'today' || preset === 'yesterday') {
+        count = preset === 'today' ? 12 : 24;
+        for (let h = 0; h < count; h++) labels.push(`${String(h).padStart(2, '0')}:00`);
+      } else if (preset === 'this_year') {
+        count = 11;
+        for (let m = 1; m <= 11; m++) labels.push(`2026-${String(m).padStart(2, '0')}`);
+      } else {
+        count = Math.max(2, Math.min(state.days, 31));
+        hasProvisionalTail = (preset !== 'last_month' && count >= 5);
+        const endDate = new Date(state.dateEnd + 'T00:00:00');
+        for (let i = count - 1; i >= 0; i--) {
+          const d = new Date(endDate);
+          d.setDate(endDate.getDate() - i);
+          labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
+        }
+      }
+
+      const currentSeries = {};
+      const prevSeries = {};
+      LX_METRICS.forEach(m => {
+        const baseAvg = m.unit === 'pct' ? summary[m.key] : (summary[m.key] / count);
+        const curArr = [];
+        const preArr = [];
+        for (let i = 0; i < count; i++) {
+          const wave = Math.sin(i * 0.65 + m.key.length) * 0.14 + Math.cos(i * 0.3) * 0.06;
+          const prevWave = Math.sin((i + 2) * 0.6 + m.key.length) * 0.13 - 0.07;
+          const cVal = Math.max(0.1, baseAvg * (1 + wave));
+          const pVal = Math.max(0.1, baseAvg * (1 + prevWave));
+          curArr.push(m.unit === 'pct' ? Number(cVal.toFixed(1)) : Math.round(cVal));
+          preArr.push(m.unit === 'pct' ? Number(pVal.toFixed(1)) : Math.round(pVal));
+        }
+        currentSeries[m.key] = curArr;
+        prevSeries[m.key] = preArr;
+      });
+      return { labels, currentSeries, prevSeries, hasProvisionalTail };
+    }
+
+    function renderTrendChart(summary) {
+      const canvas = document.getElementById('trendChart');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const { labels, currentSeries, prevSeries, hasProvisionalTail } = generateSeriesData(summary);
+
+      const provPill = document.getElementById('provisionalLegendPill');
+      if (provPill) provPill.classList.toggle('hidden', !hasProvisionalTail);
+
+      // Fix 1: Dashed line segment + subtle background shade for last 3 days (T-3 ~ T-1)
+      const provStartIndex = hasProvisionalTail ? labels.length - 3 : 9999;
+
+      const provisionalZonePlugin = {
+        id: 'provisionalZone',
+        beforeDatasetsDraw(chart) {
+          if (!hasProvisionalTail) return;
+          const { ctx, chartArea: { top, bottom, right }, scales: { x } } = chart;
+          const startX = x.getPixelForValue(provStartIndex - 0.5);
+          ctx.save();
+          ctx.fillStyle = 'rgba(254, 243, 199, 0.42)';
+          ctx.fillRect(startX, top, right - startX, bottom - top);
+          ctx.fillStyle = '#b45309';
+          ctx.font = '600 10px Inter, sans-serif';
+          ctx.fillText('归因暂定', startX + 6, top + 14);
+          ctx.restore();
+        }
+      };
+
+      let datasets = [];
+      let hasLeftAxis = false;
+      let hasRightAxis = false;
+      const legendBox = document.getElementById('chartActiveLegend');
+      const hintBox = document.getElementById('chartModeHint');
+
+      if (state.chartCompareMode === 'metric') {
+        const activeMeta = state.selectedMetrics.map(k => LX_METRICS.find(m => m.key === k));
+        datasets = activeMeta.map(m => {
+          if (m.axis === 'y') hasLeftAxis = true;
+          else hasRightAxis = true;
+          return {
+            label: m.label + (m.unit === 'pct' ? ' (%)' : (m.unit === 'money' ? ' ($)' : '')),
+            data: currentSeries[m.key],
+            borderColor: m.color,
+            backgroundColor: m.color + '18',
+            borderWidth: 2.2,
+            pointRadius: labels.length > 20 ? 2.5 : 3.5,
+            pointHoverRadius: 5,
+            pointBackgroundColor: ctx => (hasProvisionalTail && ctx.dataIndex >= provStartIndex) ? '#ffffff' : m.color,
+            pointBorderColor: m.color,
+            pointBorderWidth: ctx => (hasProvisionalTail && ctx.dataIndex >= provStartIndex) ? 2 : 1,
+            segment: {
+              borderDash: ctx => (hasProvisionalTail && ctx.p1DataIndex >= provStartIndex) ? [5, 4] : undefined
+            },
+            tension: 0.35,
+            fill: activeMeta.length <= 2 && m.axis === 'y',
+            yAxisID: m.axis
+          };
+        });
+
+        legendBox.innerHTML = activeMeta.map(m => `
+          <span class="inline-flex items-center gap-1.5 text-slate-700 font-medium">
+            <span class="w-3 h-1 rounded-full inline-block" style="background:${m.color}"></span>${m.label}
+          </span>
+        `).join('');
+        hintBox.textContent = '指标对比模式：点击上方卡片可自由勾选 / 取消指标';
+      } else {
+        const m = LX_METRICS.find(x => x.key === state.primaryTimeMetric) || LX_METRICS[1];
+        if (m.axis === 'y') hasLeftAxis = true;
+        else hasRightAxis = true;
+
+        datasets = [
+          {
+            label: `${m.label} · 本期 (${state.dateStart} ~ ${state.dateEnd})`,
+            data: currentSeries[m.key],
+            borderColor: m.color,
+            backgroundColor: m.color + '20',
+            borderWidth: 2.5,
+            pointRadius: 3,
+            pointBackgroundColor: ctx => (hasProvisionalTail && ctx.dataIndex >= provStartIndex) ? '#ffffff' : m.color,
+            segment: {
+              borderDash: ctx => (hasProvisionalTail && ctx.p1DataIndex >= provStartIndex) ? [5, 4] : undefined
+            },
+            tension: 0.35,
+            fill: true,
+            yAxisID: m.axis
+          },
+          {
+            label: `${m.label} · 上期环比`,
+            data: prevSeries[m.key],
+            borderColor: '#94a3b8',
+            backgroundColor: 'transparent',
+            borderWidth: 1.8,
+            borderDash: [4, 4],
+            pointRadius: 2,
+            tension: 0.35,
+            fill: false,
+            yAxisID: m.axis
+          }
+        ];
+
+        legendBox.innerHTML = `
+          <span class="inline-flex items-center gap-1.5 text-slate-800 font-semibold">
+            <span class="w-3.5 h-1 rounded-full inline-block" style="background:${m.color}"></span>${m.label}（本期）
+          </span>
+          <span class="inline-flex items-center gap-1.5 text-slate-500 font-medium">
+            <span class="w-3.5 h-0.5 border-t-2 border-dashed border-slate-400 inline-block"></span>上期环比周期
+          </span>
+        `;
+        hintBox.textContent = '时间对比模式：点击上方任意卡片可切换当前对比的指标';
+      }
+
+      if (trendChartInstance) trendChartInstance.destroy();
+      trendChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                afterTitle(items) {
+                  if (hasProvisionalTail && items.length && items[0].dataIndex >= provStartIndex) {
+                    return '⚠ 近 3 天归因暂定数据（随次日校准收敛）';
+                  }
+                  return '';
+                }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10.5 }, color: '#64748b' } },
+            y: {
+              display: hasLeftAxis,
+              position: 'left',
+              grid: { color: '#f1f5f9' },
+              ticks: { font: { size: 10.5 }, color: '#64748b' }
+            },
+            y1: {
+              display: hasRightAxis,
+              position: 'right',
+              grid: { drawOnChartArea: !hasLeftAxis, color: '#f1f5f9' },
+              ticks: { font: { size: 10.5 }, color: '#64748b', callback: v => v + '%' }
+            }
+          }
+        },
+        plugins: [provisionalZonePlugin]
+      });
+    }
+
+    function renderOverview() {
+      const computed = computeParents();
+      const summary = getOverviewSummary(computed);
+      renderLxMetricCards(summary);
+      renderTrendChart(summary);
+
+      // Action Center
+      let lowStockVariants = [];
+      let overAcosParents = [];
+      computed.forEach(p => {
+        if (p.parentAcos > p.targetAcos) overAcosParents.push(p);
+        p.children.forEach(c => { if (c.dos < rules.dosWarn) lowStockVariants.push({ parent: p, child: c }); });
+      });
+
+      const actionBox = document.getElementById('actionCenterList');
+      const actions = [];
+      lowStockVariants.forEach(({ parent, child }) => {
+        const isCrit = child.dos < rules.dosCrit;
+        actions.push(`
+          <div class="p-3.5 rounded-xl border ${isCrit ? 'bg-rose-50/60 border-rose-200' : 'bg-amber-50/60 border-amber-200'} flex items-center justify-between flex-wrap gap-3">
+            <div class="flex items-start gap-2.5">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold ${isCrit ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'} shrink-0">${isCrit ? '断货高危' : '库存预警'}</span>
+              <div>
+                <div class="font-semibold text-slate-900">${parent.name} · ${child.variant}</div>
+                <div class="text-xs text-slate-600 mt-0.5">当前 FBA 可售 ${child.fbaAvail} 件（可售 <strong>${child.dos} 天</strong>），在途 ${child.fbaInbound} 件，建议暂停广告扩量。</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="askMcpDirect('厨房龙头拉丝不锈钢自然单波动，是排名掉了还是库存受限？')" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800">✦ 双核诊断</button>
+              <button onclick="jumpToAdsWithFilter('LOW_STOCK')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold hover:border-blue-500">去处理 →</button>
+            </div>
+          </div>
+        `);
+      });
+
+      overAcosParents.forEach(p => {
+        actions.push(`
+          <div class="p-3.5 rounded-xl border bg-amber-50/40 border-amber-200 flex items-center justify-between flex-wrap gap-3">
+            <div class="flex items-start gap-2.5">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800 shrink-0">ACOS 偏高</span>
+              <div>
+                <div class="font-semibold text-slate-900">${p.name}</div>
+                <div class="text-xs text-slate-600 mt-0.5">父体统筹 ACOS <strong>${p.parentAcos.toFixed(1)}%</strong>（目标 ≤${p.targetAcos}%），区间花费 ${fmtMoney(p.spend)}，建议核查引流变体泛词。</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="askMcpDirect('为什么恒温花洒哑光黑子体直接 ACOS 达 48%，却不能直接降价？')" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800">✦ MCP 归因</button>
+              <button onclick="jumpToAdsWithFilter('OVER_ACOS')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold hover:border-blue-500">看矩阵 →</button>
+            </div>
+          </div>
+        `);
+      });
+
+      const pendingStCount = searchTerms.filter(s => s.status === 'PENDING' && (state.globalCategory === 'ALL' || s.category === state.globalCategory)).length;
+      if (pendingStCount > 0) {
+        actions.push(`
+          <div class="p-3.5 rounded-xl border bg-orange-50/40 border-orange-200 flex items-center justify-between flex-wrap gap-3">
+            <div class="flex items-start gap-2.5">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-orange-100 text-orange-800 shrink-0">🍊 待查词校验</span>
+              <div>
+                <div class="font-semibold text-slate-900">搜索词清洗观察池有 ${pendingStCount} 条待复核词条</div>
+                <div class="text-xs text-slate-600 mt-0.5">支持一键调取西柚 ABA 排名，自动隔离前 ${rules.abaProtect.toLocaleString()} 名核心大词防止误否。</div>
+              </div>
+            </div>
+            <button onclick="switchTab('adsdata', 'searchterms')" class="px-2.5 py-1 rounded-lg bg-white border border-orange-300 text-orange-800 text-[11px] font-semibold hover:bg-orange-50 shrink-0">去查词清洗 →</button>
+          </div>
+        `);
+      }
+
+      actionBox.innerHTML = actions.length
+        ? actions.join('')
+        : `<div class="py-10 text-center text-emerald-600 font-medium text-xs">当前筛选范围内所有父体指标健康，暂无高危预警。</div>`;
+
+      // Category Contribution
+      const catBox = document.getElementById('categoryContributionBody');
+      const sumSales = computed.reduce((s, p) => s + p.totalSales, 0);
+      const sumProfit = computed.reduce((s, p) => s + p.postAdProfit, 0);
+      const catColors = { shower: 'bg-teal-600', faucet: 'bg-blue-600', tub: 'bg-indigo-500' };
+      catBox.innerHTML = computed.map(p => {
+        const salesPct = sumSales > 0 ? (p.totalSales / sumSales * 100) : 0;
+        const profitPct = sumProfit > 0 ? Math.max(0, (p.postAdProfit / sumProfit * 100)) : 0;
+        return `
+          <div class="space-y-1.5 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-800">${p.categoryLabel} <span class="font-normal text-slate-400">(${p.stageLabel})</span></span>
+              <span class="tabular-nums font-bold text-emerald-600">贡献利润 ${fmtMoney(p.postAdProfit)} <span class="text-[11px] font-normal text-slate-400">(${p.postAdMargin.toFixed(1)}%)</span></span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+              <div class="h-full rounded-full ${catColors[p.category] || 'bg-teal-500'}" style="width: ${salesPct.toFixed(1)}%"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+              <span>销售额 ${fmtMoney(p.totalSales)} (占 ${salesPct.toFixed(1)}%)</span>
+              <span>花费 ${fmtMoney(p.spend)} · TACOS ${p.tacos.toFixed(1)}% · 利润占 ${profitPct.toFixed(0)}%</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ================= TAB 2: DAILY REPORT =================
+    function getDailyParentFactor() {
+      if (state.dailyParent === 'P01') return 0.50;
+      if (state.dailyParent === 'P02') return 0.30;
+      if (state.dailyParent === 'P03') return 0.20;
+      if (state.globalCategory === 'shower') return 0.50;
+      if (state.globalCategory === 'faucet') return 0.30;
+      if (state.globalCategory === 'tub') return 0.20;
+      return 1.0;
+    }
+
+    function enrichLogRow(label, subLabel, sales, totalOrders, spend, clicks, adOrders, isLatest = false) {
+      const adSales = Math.round(adOrders * 133.5);
+      const orgShare = totalOrders > 0 ? ((totalOrders - adOrders) / totalOrders * 100) : 0;
+      const cpc = clicks > 0 ? (spend / clicks) : 0;
+      const cvr = clicks > 0 ? (adOrders / clicks * 100) : 0;
+      const acos = adSales > 0 ? (spend / adSales * 100) : 0;
+      const tacos = sales > 0 ? (spend / sales * 100) : 0;
+      const profit = Math.round(sales * 0.355 - spend);
+      return { label, subLabel, sales, totalOrders, orgShare, spend, clicks, cpc, adOrders, cvr, acos, tacos, profit, isLatest };
+    }
+
+    function renderDailyReport() {
+      const factor = getDailyParentFactor();
+      const scaledDays = baseDailyLogs.map((d, idx) => enrichLogRow(
+        d.dateStr, d.weekday,
+        Math.round(d.sales * factor),
+        Math.max(1, Math.round(d.totalOrders * factor)),
+        Math.round(d.spend * factor),
+        Math.max(1, Math.round(d.clicks * factor)),
+        Math.max(1, Math.round(d.adOrders * factor)),
+        idx === 0
+      ));
+
+      const yest = scaledDays[0];
+      const prev = scaledDays[1];
+      const avg7 = {
+        sales: scaledDays.slice(1, 8).reduce((s, d) => s + d.sales, 0) / 7,
+        totalOrders: scaledDays.slice(1, 8).reduce((s, d) => s + d.totalOrders, 0) / 7,
+        spend: scaledDays.slice(1, 8).reduce((s, d) => s + d.spend, 0) / 7,
+        orgShare: scaledDays.slice(1, 8).reduce((s, d) => s + d.orgShare, 0) / 7,
+        cpc: scaledDays.slice(1, 8).reduce((s, d) => s + d.cpc, 0) / 7,
+        cvr: scaledDays.slice(1, 8).reduce((s, d) => s + d.cvr, 0) / 7
+      };
+      const base = state.dailyCompare === 't2' ? prev : avg7;
+      const baseLabel = state.dailyCompare === 't2' ? '较前日' : '较7日均';
+
+      function deltaBadge(curr, ref, invertGood = false) {
+        const pct = ref > 0 ? ((curr - ref) / ref * 100) : 0;
+        const sign = pct >= 0 ? '+' : '';
+        const isGood = invertGood ? pct <= 0 : pct >= 0;
+        const cls = isGood ? 'text-emerald-700 bg-emerald-50' : 'text-rose-700 bg-rose-50';
+        return `<span class="text-[10.5px] font-semibold px-1.5 py-0.5 rounded ${cls} tabular-nums">${sign}${pct.toFixed(1)}%</span>`;
+      }
+
+      const cards = [
+        { title: '昨日总销售额', val: fmtMoney(yest.sales), sub: `${baseLabel} ${fmtMoney(base.sales)}`, badge: deltaBadge(yest.sales, base.sales) },
+        { title: '昨日总订单', val: yest.totalOrders + ' 单', sub: `${baseLabel} ${Math.round(base.totalOrders)} 单`, badge: deltaBadge(yest.totalOrders, base.totalOrders) },
+        { title: '昨日广告花费', val: fmtMoney(yest.spend), sub: `${baseLabel} ${fmtMoney(base.spend)}`, badge: deltaBadge(yest.spend, base.spend, true) },
+        { title: '自然订单占比', val: yest.orgShare.toFixed(1) + '%', sub: `${baseLabel} ${base.orgShare.toFixed(1)}%`, badge: deltaBadge(yest.orgShare, base.orgShare) },
+        { title: '平均点击成本 (CPC)', val: '$' + yest.cpc.toFixed(2), sub: `${baseLabel} $${base.cpc.toFixed(2)}`, badge: deltaBadge(yest.cpc, base.cpc, true) },
+        { title: '广告转化率 (CVR)', val: yest.cvr.toFixed(1) + '%', sub: `${baseLabel} ${base.cvr.toFixed(1)}%`, badge: deltaBadge(yest.cvr, base.cvr) }
+      ];
+
+      document.getElementById('dailyKpiGrid').innerHTML = cards.map(c => `
+        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+          <div class="flex items-center justify-between text-[11.5px] text-slate-500">
+            <span>${c.title}</span>
+            ${c.badge}
+          </div>
+          <div class="text-xl font-bold text-slate-900 mt-1.5 tabular-nums">${c.val}</div>
+          <div class="text-[11px] text-slate-400 mt-1.5 tabular-nums">${c.sub}</div>
+        </div>
+      `).join('');
+
+      let rows = [];
+      const titleEl = document.getElementById('dailyTableTitle');
+      const colEl = document.getElementById('dailyPeriodColHead');
+
+      if (state.dailyGranularity === 'day') {
+        titleEl.textContent = '按日经营明细流水（近 14 天）';
+        colEl.textContent = '日期 (PST)';
+        rows = scaledDays;
+      } else if (state.dailyGranularity === 'week') {
+        titleEl.textContent = '按周经营汇总趋势（近 6 周）';
+        colEl.textContent = '统计周期 (周)';
+        const weekSpecs = [
+          { lbl: 'W48 (11/23 - 11/29)', mult: 7.2, latest: true },
+          { lbl: 'W47 (11/16 - 11/22)', mult: 6.9, latest: false },
+          { lbl: 'W46 (11/09 - 11/15)', mult: 6.7, latest: false },
+          { lbl: 'W45 (11/02 - 11/08)', mult: 6.5, latest: false },
+          { lbl: 'W44 (10/26 - 11/01)', mult: 6.8, latest: false },
+          { lbl: 'W43 (10/19 - 10/25)', mult: 6.4, latest: false }
+        ];
+        rows = weekSpecs.map((w, i) => enrichLogRow(
+          w.lbl, w.latest ? '本周' : '',
+          Math.round(6250 * w.mult * factor),
+          Math.round(126 * w.mult * factor),
+          Math.round(885 * w.mult * factor * (1 - i * 0.01)),
+          Math.round(492 * w.mult * factor),
+          Math.round(50 * w.mult * factor),
+          w.latest
+        ));
+      } else {
+        titleEl.textContent = '按月经营汇总趋势（近 6 个月）';
+        colEl.textContent = '统计月份';
+        const monthSpecs = [
+          { lbl: '2026-11', mult: 30.0, latest: true },
+          { lbl: '2026-10', mult: 31.2, latest: false },
+          { lbl: '2026-09', mult: 28.4, latest: false },
+          { lbl: '2026-08', mult: 29.8, latest: false },
+          { lbl: '2026-07', mult: 31.5, latest: false },
+          { lbl: '2026-06', mult: 27.6, latest: false }
+        ];
+        rows = monthSpecs.map((m, i) => enrichLogRow(
+          m.lbl, m.latest ? '本月' : '',
+          Math.round(6214 * m.mult * factor),
+          Math.round(125 * m.mult * factor),
+          Math.round(882 * m.mult * factor * (1 + i * 0.012)),
+          Math.round(490 * m.mult * factor),
+          Math.round(49.5 * m.mult * factor),
+          m.latest
+        ));
+      }
+
+      document.getElementById('dailyLogBody').innerHTML = rows.map(d => `
+        <tr class="${d.isLatest ? 'bg-blue-50/40 font-medium' : 'bg-white'} hover:bg-slate-50 transition">
+          <td class="py-2.5 px-4 whitespace-nowrap text-slate-800">
+            <span class="font-semibold">${d.label}</span>
+            ${d.subLabel ? `<span class="ml-1.5 text-[11px] text-slate-400">${d.subLabel}</span>` : ''}
+            ${d.isLatest ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px] font-bold">最新</span>' : ''}
+          </td>
+          <td class="py-2.5 px-3 text-right font-semibold text-slate-900">${fmtMoney(d.sales)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${d.totalOrders.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${d.orgShare.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-right font-medium text-slate-800">${fmtMoney(d.spend)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${d.clicks.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">$${d.cpc.toFixed(2)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${d.adOrders.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${d.cvr.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-right font-medium ${d.acos > rules.targetAcosMature ? 'text-amber-600' : 'text-slate-800'}">${d.acos.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${d.tacos.toFixed(1)}%</td>
+          <td class="py-2.5 px-4 text-right font-semibold text-emerald-600">${fmtMoney(d.profit)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function copyMorningBrief() {
+      const factor = getDailyParentFactor();
+      const d = baseDailyLogs[0];
+      const sales = Math.round(d.sales * factor);
+      const spend = Math.round(d.spend * factor);
+      const orders = Math.round(d.totalOrders * factor);
+      const brief = [
+        `【锐一美国卫浴店 · 运营早会简报 (${d.dateStr} PST)】`,
+        `1. 昨日大盘：总销售额 ${fmtMoney(sales)} ｜ 总订单 ${orders} 单 ｜ 广告花费 ${fmtMoney(spend)}`,
+        `2. 重点关注（领星+西柚双源巡检）：`,
+        `   - [库存红线] 厨房龙头拉丝不锈钢(B0FCT02STL)仅剩 19 天可售，建议控量保自然位；`,
+        `   - [花费突增] 恒温花洒哑光黑(B0SHW01BLK)昨日花费环比 +34.2%，需核查广泛匹配词表；`,
+        `   - [坑位拉升] 浴缸瀑布龙头哑光黑(B0TUB03BLK)西柚监控自然坑位升至 P1-#6，自然单环比 +28.5%。`
+      ].join('\n');
+
+      const textarea = document.createElement('textarea');
+      textarea.value = brief;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('早会简报已复制到剪贴板，可直接粘贴至钉钉 / 飞书 / 微信群');
+      } catch (e) {
+        showToast('复制失败，请手动复制报表内容');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    // ================= TAB 3: MATRIX + XIYOU ENRICHED SEARCH TERMS =================
+    function renderCustomColChecklist() {
+      const box = document.getElementById('customColChecklist');
+      box.innerHTML = MATRIX_COLS.map(c => `
+        <label class="flex items-center justify-between px-2 py-1 rounded hover:bg-slate-50 cursor-pointer">
+          <span>${c.label}</span>
+          <input type="checkbox" ${state.visibleCols.has(c.key) ? 'checked' : ''} onchange="toggleMatrixCol('${c.key}', this.checked)" class="rounded text-blue-600 focus:ring-blue-500" />
+        </label>
+      `).join('');
+    }
+
+    function toggleColPopover(force) {
+      const pop = document.getElementById('customColPopover');
+      if (typeof force === 'boolean') pop.classList.toggle('hidden', !force);
+      else pop.classList.toggle('hidden');
+    }
+
+    function toggleMatrixCol(colKey, checked) {
+      if (checked) state.visibleCols.add(colKey);
+      else state.visibleCols.delete(colKey);
+      persistCols(state.visibleCols);
+      applyColVisibility();
+    }
+
+    function setColPreset(mode) {
+      if (mode === 'all') {
+        state.visibleCols = new Set(MATRIX_COLS.map(c => c.key));
+      } else {
+        state.visibleCols = new Set(MATRIX_COLS.filter(c => c.defaultOn).map(c => c.key));
+      }
+      persistCols(state.visibleCols);
+      renderCustomColChecklist();
+      applyColVisibility();
+      showToast(mode === 'all' ? '已展示全部财务与广告列（已保存偏好）' : '已恢复默认经营列（已保存偏好）');
+    }
+
+    function applyColVisibility() {
+      document.querySelectorAll('#subtab-matrix [data-col]').forEach(el => {
+        const key = el.getAttribute('data-col');
+        el.classList.toggle('hidden', !state.visibleCols.has(key));
+      });
+    }
+
+    function renderParentMatrix() {
+      const computed = computeParents();
+      document.getElementById('adsWindowBadge').textContent = `${state.dateStart} - ${state.dateEnd}`;
+      document.getElementById('thVolCol').textContent = state.metricMode === 'orders' ? '广告 Orders' : '广告 Units';
+
+      let filtered = computed.filter(p => {
+        if (state.stage !== 'ALL' && p.stage !== state.stage) return false;
+        if (state.alertFilter !== 'ALL' && !p.alerts.includes(state.alertFilter)) return false;
+        if (state.search.trim()) {
+          const q = state.search.toLowerCase();
+          const hitParent = p.parentAsin.toLowerCase().includes(q) || p.name.toLowerCase().includes(q);
+          const hitChild = p.children.some(c => c.asin.toLowerCase().includes(q) || c.variant.toLowerCase().includes(q));
+          if (!hitParent && !hitChild) return false;
+        }
+        return true;
+      });
+
+      filtered.sort((a, b) => {
+        if (state.sortBy === 'spend_desc') return b.spend - a.spend;
+        if (state.sortBy === 'profit_desc') return b.postAdProfit - a.postAdProfit;
+        if (state.sortBy === 'acos_desc') return b.parentAcos - a.parentAcos;
+        if (state.sortBy === 'dos_asc') return a.minDos - b.minDos;
+        return 0;
+      });
+
+      const tbody = document.getElementById('parentMatrixBody');
+      tbody.innerHTML = '';
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="15" class="py-8 text-center text-slate-400">当前筛选条件下无匹配的卫浴父体</td></tr>`;
+        applyColVisibility();
+        return;
+      }
+
+      filtered.forEach(p => {
+        const isOpen = state.expanded.has(p.id);
+        const vol = state.metricMode === 'orders' ? p.orders : p.units;
+        const acosOver = p.parentAcos > p.targetAcos;
+        const marginLow = p.postAdMargin < rules.minMargin;
+        const dosColor = p.minDos < rules.dosCrit ? 'bg-rose-100 text-rose-700' : (p.minDos < rules.dosWarn ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700');
+
+        const tr = document.createElement('tr');
+        tr.className = 'bg-white hover:bg-slate-50/90 transition cursor-pointer';
+        tr.innerHTML = `
+          <td class="py-3 px-4 sticky-col bg-white border-r border-slate-100">
+            <div class="flex items-start gap-2">
+              <span class="mt-0.5 w-5 h-5 rounded border border-slate-300 bg-slate-50 flex items-center justify-center text-slate-600 font-bold shrink-0">${isOpen ? '−' : '+'}</span>
+              <div>
+                <div class="font-bold text-slate-900 leading-snug">${p.name}</div>
+                <div class="text-[11px] text-slate-400 font-mono mt-0.5">Parent: ${p.parentAsin}</div>
+              </div>
+            </div>
+          </td>
+          <td class="py-3 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium text-[11px]">${p.stageLabel}</span></td>
+          <td class="py-3 px-3 text-right font-semibold text-slate-900">${fmtMoney(p.spend)}</td>
+          <td data-col="clicks" class="py-3 px-3 text-right text-slate-600">${p.clicks.toLocaleString()} / ${p.ctr.toFixed(1)}%</td>
+          <td data-col="cpc" class="py-3 px-3 text-right text-slate-600">$${p.cpc.toFixed(2)}</td>
+          <td data-col="vol" class="py-3 px-3 text-right font-semibold text-slate-900">${vol.toLocaleString()}</td>
+          <td data-col="cvr" class="py-3 px-3 text-right text-slate-700">${p.cvr.toFixed(1)}%</td>
+          <td data-col="directAcos" class="py-3 px-3 text-right text-slate-400 text-xs">展开看变体</td>
+          <td data-col="parentAcos" class="py-3 px-3 text-right">
+            <div class="font-bold ${acosOver ? 'text-amber-600' : 'text-slate-900'}">${p.parentAcos.toFixed(1)}%</div>
+            <div class="text-[10px] text-slate-400">目标 ≤${p.targetAcos}%</div>
+          </td>
+          <td data-col="beAcos" class="py-3 px-3 text-right text-slate-600">${p.breakEvenAcos.toFixed(1)}%</td>
+          <td data-col="tacos" class="py-3 px-3 text-right font-semibold text-teal-700">${p.tacos.toFixed(1)}%</td>
+          <td data-col="reserve" class="py-3 px-3 text-right text-slate-500">-${fmtMoney(p.retReserve)}</td>
+          <td data-col="profit" class="py-3 px-3 text-right">
+            <div class="font-bold ${marginLow ? 'text-rose-600' : 'text-emerald-600'}">${fmtMoney(p.postAdProfit)}</div>
+            <div class="text-[10px] ${marginLow ? 'text-rose-500' : 'text-slate-400'}">净率 ${p.postAdMargin.toFixed(1)}%</div>
+          </td>
+          <td data-col="dos" class="py-3 px-3 text-right whitespace-nowrap">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${dosColor}">最低 ${p.minDos} 天</span>
+            <div class="text-[10px] text-slate-400 mt-0.5">可售 ${p.fbaAvail} / 在途 ${p.fbaInbound}</div>
+          </td>
+          <td class="py-3 px-3 text-center whitespace-nowrap">
+            <div class="inline-flex items-center gap-1.5">
+              <button onclick="event.stopPropagation(); askMcpDirect('分析父体 ${p.name} (${p.parentAsin}) 在 ${state.dateStart}~${state.dateEnd} 的广告与利润表现')" class="px-2 py-1 rounded bg-slate-900 text-white hover:bg-slate-800 text-[10.5px] font-medium">✦ 诊断</button>
+              <span class="text-[11px] text-blue-600 font-semibold">${isOpen ? '收起' : '展开'}</span>
+            </div>
+          </td>
+        `;
+        tr.addEventListener('click', () => {
+          if (state.expanded.has(p.id)) state.expanded.delete(p.id);
+          else state.expanded.add(p.id);
+          renderParentMatrix();
+        });
+        tbody.appendChild(tr);
+
+        if (isOpen) {
+          p.children.forEach(c => {
+            const cVol = state.metricMode === 'orders' ? c.orders : c.units;
+            const roleBadge = c.role === '引流变体'
+              ? 'bg-sky-50 text-sky-700 border border-sky-200'
+              : (c.role === '收割变体' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600');
+            const cDosClass = c.dos < rules.dosCrit ? 'text-rose-600 font-bold' : (c.dos < rules.dosWarn ? 'text-amber-600 font-bold' : 'text-slate-700');
+
+            const cTr = document.createElement('tr');
+            cTr.className = 'bg-slate-50/80 hover:bg-blue-50/40 transition';
+            cTr.innerHTML = `
+              <td class="py-2.5 px-4 pl-10 sticky-col bg-slate-50 border-r border-slate-100">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0" style="background:${c.color}"></span>
+                  <div>
+                    <div class="font-medium text-slate-800">${c.variant}</div>
+                    <div class="text-[11px] text-slate-400 font-mono">${c.asin}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] font-medium ${roleBadge}">${c.role}</span></td>
+              <td class="py-2.5 px-3 text-right text-slate-700">${fmtMoney(c.spend)}</td>
+              <td data-col="clicks" class="py-2.5 px-3 text-right text-slate-500">${c.clicks.toLocaleString()} / ${c.ctr.toFixed(1)}%</td>
+              <td data-col="cpc" class="py-2.5 px-3 text-right text-slate-500">$${c.cpc.toFixed(2)}</td>
+              <td data-col="vol" class="py-2.5 px-3 text-right text-slate-700">${cVol.toLocaleString()}</td>
+              <td data-col="cvr" class="py-2.5 px-3 text-right text-slate-600">${c.cvr.toFixed(1)}%</td>
+              <td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold ${c.directAcos > 45 ? 'text-amber-600' : 'text-emerald-600'}">${c.directAcos.toFixed(1)}%</td>
+              <td data-col="parentAcos" class="py-2.5 px-3 text-right text-slate-400 text-[11px]">归入父体 (${p.parentAcos.toFixed(1)}%)</td>
+              <td data-col="beAcos" class="py-2.5 px-3 text-right text-slate-500">${c.breakEvenAcos.toFixed(1)}%</td>
+              <td data-col="tacos" class="py-2.5 px-3 text-right text-slate-400">-</td>
+              <td data-col="reserve" class="py-2.5 px-3 text-right text-slate-500">-${fmtMoney(c.retReserve)} (${c.retRate}%)</td>
+              <td data-col="profit" class="py-2.5 px-3 text-right font-medium text-slate-800">${fmtMoney(c.postAdProfit)}</td>
+              <td data-col="dos" class="py-2.5 px-3 text-right">
+                <span class="${cDosClass}">${c.dos} 天</span>
+                <div class="text-[10px] text-slate-400">${c.fbaAvail} / +${c.fbaInbound}</div>
+              </td>
+              <td class="py-2.5 px-3 text-center">
+                <button onclick="openAsinDrawer('${p.id}', '${c.asin}')" class="px-2.5 py-1 rounded bg-white border border-slate-300 hover:border-orange-400 hover:text-orange-700 text-[11px] font-semibold text-slate-700 shadow-sm">
+                  利润 / 坑位 / 调参
+                </button>
+              </td>
+            `;
+            tbody.appendChild(cTr);
+          });
+        }
+      });
+
+      applyColVisibility();
+    }
+
+    // Fusion Point 1: Upgraded Rule Engine with Xiyou ABA Protection
+    function classifySearchTerm(st) {
+      const acos = st.adSales > 0 ? (st.spend / st.adSales * 100) : 999;
+      if (st.irrelevant) {
+        return { cat: 'WASTE', label: '无关词 · 建议否定', cls: 'bg-rose-50 text-rose-700 border border-rose-200' };
+      }
+      if (st.orders === 0 && st.clicks >= rules.clickWaste) {
+        // Check if Xiyou MCP enriched this term and ABA rank is within core protection threshold
+        if (st.xiyouEnriched && st.abaRank <= rules.abaProtect) {
+          return {
+            cat: 'PROTECTED',
+            label: `核心大词 · 控价观察 (防误杀)`,
+            cls: 'bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold'
+          };
+        }
+        return {
+          cat: 'WASTE',
+          label: `高点击无单 (≥${rules.clickWaste}次)`,
+          cls: 'bg-rose-50 text-rose-700 border border-rose-200'
+        };
+      }
+      if (st.orders > 0 && st.orders < rules.accidentalOrdersLt) {
+        const b2b = st.units >= 3 ? ' · B2B批采拦截' : '';
+        return { cat: 'ACCIDENTAL', label: `偶然出单 (Orders<${rules.accidentalOrdersLt}${b2b})`, cls: 'bg-amber-50 text-amber-800 border border-amber-200' };
+      }
+      if (st.orders >= 3 && acos <= rules.scaleAcosMax) {
+        return { cat: 'SCALE', label: `高转化扩词 (ACOS≤${rules.scaleAcosMax}%)`, cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200' };
+      }
+      return { cat: 'NORMAL', label: '正常观察中', cls: 'bg-slate-100 text-slate-600' };
+    }
+
+    function renderSearchTerms() {
+      const scale = Math.max(0.15, state.scale);
+      document.getElementById('stRuleSummary').textContent =
+        `当前规则（${state.dateStart} ~ ${state.dateEnd}）：高点击无单 ≥ ${rules.clickWaste} 次 ｜ 西柚核心大词保护 ABA ≤ ${rules.abaProtect.toLocaleString()} ｜ 偶然出单 Orders < ${rules.accidentalOrdersLt}`;
+
+      const statusMap = {
+        PENDING: { text: '待复核', cls: 'bg-slate-100 text-slate-600' },
+        TO_NEGATE: { text: '已标：待否定', cls: 'bg-rose-100 text-rose-700 font-semibold' },
+        TO_SCALE: { text: '已标：待扩词', cls: 'bg-emerald-100 text-emerald-700 font-semibold' },
+        REVIEWED: { text: '已复核保留', cls: 'bg-blue-50 text-blue-700' }
+      };
+
+      const scaledRows = searchTerms
+        .filter(st => state.globalCategory === 'ALL' || st.category === state.globalCategory)
+        .map(st => {
+          const clicks = Math.max(1, Math.round(st.clicks * scale));
+          const spend = st.spend * scale;
+          const orders = st.orders === 0 ? 0 : (st.id === 'ST2' ? 1 : Math.max(1, Math.round(st.orders * scale)));
+          const units = st.units === 0 ? 0 : (st.id === 'ST2' ? 8 : Math.max(1, Math.round(st.units * scale)));
+          const adSales = st.adSales === 0 ? 0 : (st.id === 'ST2' ? 560 : st.adSales * scale);
+          const computedSt = { ...st, clicks, spend, orders, units, adSales };
+          return { ...computedSt, meta: classifySearchTerm(computedSt) };
+        });
+
+      const pendingCount = scaledRows.filter(r => r.status === 'PENDING').length;
+      document.getElementById('navBadgeAds').textContent = pendingCount;
+      document.getElementById('subTabStBadge').textContent = pendingCount;
+
+      const filtered = scaledRows.filter(st => {
+        if (state.stCat !== 'ALL' && st.meta.cat !== state.stCat) return false;
+        if (state.stMatch !== 'ALL' && st.match !== state.stMatch) return false;
+        if (state.stSearch.trim() && !st.term.toLowerCase().includes(state.stSearch.toLowerCase())) return false;
+        return true;
+      });
+
+      document.getElementById('stTableBody').innerHTML = filtered.map(st => {
+        const cvr = st.clicks > 0 ? (st.orders / st.clicks * 100).toFixed(1) + '%' : '0.0%';
+        const acos = st.adSales > 0 ? (st.spend / st.adSales * 100).toFixed(1) + '%' : '∞';
+        const stBadge = statusMap[st.status];
+
+        // Xiyou enriched cells
+        let abaCellHtml = '';
+        let rankCellHtml = '';
+        if (st.xiyouEnriched) {
+          const isTopAba = st.abaRank <= rules.abaProtect;
+          abaCellHtml = `
+            <div class="font-semibold ${isTopAba ? 'text-indigo-700' : 'text-slate-800'}">#${st.abaRank.toLocaleString()}</div>
+            <div class="text-[10.5px] text-slate-400">月搜 ${st.searchVol.toLocaleString()}</div>
+          `;
+          rankCellHtml = `
+            <div class="font-medium text-slate-800">自然 ${st.orgRank}</div>
+            <div class="text-[10.5px] text-slate-400">广告 ${st.spRank}</div>
+          `;
+        } else {
+          abaCellHtml = `
+            <button onclick="enrichSingleSearchTerm('${st.id}')" class="px-2 py-1 rounded bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[11px] font-semibold transition">
+              🔍 查词
+            </button>
+          `;
+          rankCellHtml = `<span class="text-[11px] text-slate-400">待查词补全</span>`;
+        }
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 text-center"><input type="checkbox" class="st-chk" value="${st.id}" /></td>
+            <td class="py-2.5 px-3 font-semibold text-slate-900">${st.term}</td>
+            <td class="py-2.5 px-3 text-xs text-slate-600">${st.parent} <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono">${st.match}</span></td>
+            <td class="py-2.5 px-3 text-right">${st.clicks.toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right">$${st.spend.toFixed(1)}</td>
+            <td class="py-2.5 px-3 text-right"><strong class="text-slate-900">${st.orders}</strong> / <span class="text-slate-500">${st.units}</span></td>
+            <td class="py-2.5 px-3 text-right">
+              <div>${cvr}</div>
+              <div class="text-[10.5px] text-slate-400">ACOS ${acos}</div>
+            </td>
+            <td class="py-2.5 px-3 text-right bg-orange-50/20">${abaCellHtml}</td>
+            <td class="py-2.5 px-3 text-right bg-orange-50/20">${rankCellHtml}</td>
+            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] font-medium ${st.meta.cls}">${st.meta.label}</span></td>
+            <td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-[11px] ${stBadge.cls}">${stBadge.text}</span></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function enrichSingleSearchTerm(stId) {
+      const st = searchTerms.find(x => x.id === stId);
+      if (!st) return;
+      st.xiyouEnriched = true;
+      recordXiyouUsage(st.fromCache ? 0 : 1, st.fromCache ? 1 : 0);
+      renderSearchTerms();
+      const rescued = (st.orders === 0 && st.clicks >= rules.clickWaste && !st.irrelevant && st.abaRank <= rules.abaProtect);
+      if (rescued) {
+        showToast(`🍊 西柚查词完成：ABA #${st.abaRank.toLocaleString()} 属核心大词，已自动转为「控价观察 (防误杀)」！`);
+      } else {
+        showToast(`🍊 已通过西柚 ${st.fromCache ? '24h 缓存' : 'MCP 接口'} 补全「${st.term}」ABA 与坑位数据`);
+      }
+    }
+
+    function batchEnrichXiyouTerms() {
+      const checked = Array.from(document.querySelectorAll('.st-chk:checked')).map(el => el.value);
+      const targets = checked.length > 0
+        ? searchTerms.filter(st => checked.includes(st.id) && !st.xiyouEnriched)
+        : searchTerms.filter(st => !st.xiyouEnriched);
+
+      if (targets.length === 0) {
+        showToast('当前列表所有搜索词均已补全西柚 ABA 与坑位情报');
+        return;
+      }
+
+      const btn = document.getElementById('btnBatchXiyou');
+      btn.disabled = true;
+      btn.textContent = '🍊 正在查询西柚 MCP...';
+
+      setTimeout(() => {
+        let live = 0;
+        let cache = 0;
+        let rescuedCount = 0;
+        targets.forEach(st => {
+          st.xiyouEnriched = true;
+          if (st.fromCache) cache++;
+          else live++;
+          if (st.orders === 0 && st.clicks >= rules.clickWaste && !st.irrelevant && st.abaRank <= rules.abaProtect) {
+            rescuedCount++;
+          }
+        });
+        recordXiyouUsage(live, cache);
+        btn.disabled = false;
+        btn.textContent = '🍊 西柚批量查词 (补全ABA/坑位)';
+        renderSearchTerms();
+        showToast(`🍊 批量补全 ${targets.length} 词（缓存命中 ${cache} / 直调 ${live}），拦截误否核心大词 ${rescuedCount} 条！`);
+      }, 450);
+    }
+
+    function renderCampaigns() {
+      const scale = state.scale;
+      const filtered = campaignsData.filter(c => {
+        if (state.globalCategory !== 'ALL' && c.category !== state.globalCategory) return false;
+        if (state.campType !== 'ALL' && c.typeCode !== state.campType) return false;
+        return true;
+      });
+      document.getElementById('campaignTableBody').innerHTML = filtered.map(c => {
+        const sp = c.spend30 * scale;
+        const sa = c.sales30 * scale;
+        const acos = sa > 0 ? (sp / sa * 100) : 0;
+        const util = Math.min(100, Math.round(c.spendYesterday / c.budget * 100));
+        const statusCls = c.status === '投放中'
+          ? 'bg-emerald-50 text-emerald-700'
+          : (c.status === '低库存关注' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800');
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-4 font-semibold text-slate-900 font-mono text-[12px]">${c.name}</td>
+            <td class="py-3 px-3 text-slate-600">${c.type}</td>
+            <td class="py-3 px-3 text-right">$${c.budget}</td>
+            <td class="py-3 px-3 text-right">
+              <span class="font-semibold ${util >= 95 ? 'text-amber-600' : 'text-slate-700'}">${util}%</span>
+              <span class="text-[10.5px] text-slate-400 ml-1">($${c.spendYesterday})</span>
+            </td>
+            <td class="py-3 px-3 text-right font-semibold text-slate-900">${fmtMoney(sp)}</td>
+            <td class="py-3 px-3 text-right text-slate-700">${fmtMoney(sa)}</td>
+            <td class="py-3 px-3 text-right font-semibold ${acos > rules.targetAcosMature ? 'text-amber-600' : 'text-emerald-600'}">${acos.toFixed(1)}%</td>
+            <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusCls}">${c.status}</span></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function batchMarkStatus(newStatus) {
+      const checked = Array.from(document.querySelectorAll('.st-chk:checked')).map(el => el.value);
+      if (checked.length === 0) return showToast('请先勾选至少一条搜索词');
+      searchTerms.forEach(st => { if (checked.includes(st.id)) st.status = newStatus; });
+      renderSearchTerms();
+      renderOverview();
+      showToast(`已批量标记 ${checked.length} 条搜索词`);
+    }
+
+    // ================= FUSION POINT 2: ASIN DRAWER WITH XIYOU TOP 5 RANK MONITOR =================
+    function renderDrawerKeywordRanks(child, sourceText = '数据来源：xydc-mcp (Redis 24h 缓存命中)') {
+      document.getElementById('drawerRankSyncMeta').textContent = sourceText;
+      const tbody = document.getElementById('drawerKeywordRankBody');
+      const kws = child.topKeywords || [];
+      tbody.innerHTML = kws.map(item => {
+        let deltaHtml = `<span class="text-slate-400 ml-1">0</span>`;
+        if (item.delta > 0) deltaHtml = `<span class="text-emerald-600 font-bold ml-1">+${item.delta}↑</span>`;
+        else if (item.delta < 0) deltaHtml = `<span class="text-rose-600 font-bold ml-1">${item.delta}↓</span>`;
+
+        return `
+          <tr class="hover:bg-orange-50/30">
+            <td class="py-2 px-2.5 font-medium text-slate-800">${item.kw}</td>
+            <td class="py-2 px-2 text-right">
+              <div class="font-semibold text-slate-800">#${item.aba.toLocaleString()}</div>
+              <div class="text-[10px] text-slate-400">${item.searchVol.toLocaleString()}/月</div>
+            </td>
+            <td class="py-2 px-2 text-right font-semibold text-slate-900">${item.orgRank}${deltaHtml}</td>
+            <td class="py-2 px-2.5 text-right text-slate-600 font-medium">${item.spRank}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openAsinDrawer(parentId, childAsin) {
+      const computed = computeParents(true);
+      const parent = computed.find(p => p.id === parentId);
+      const child = parent.children.find(c => c.asin === childAsin);
+      state.editingTarget = { parentId, childAsin };
+
+      document.getElementById('drawerAsinTitle').textContent = `${parent.name} — ${child.variant}`;
+      document.getElementById('drawerAsinSub').textContent = `Child ASIN: ${child.asin} ｜ Parent: ${parent.parentAsin} ｜ 区间：${state.dateStart} ~ ${state.dateEnd}`;
+
+      const rows = [
+        { label: '总销售额 (Total Sales)', val: fmtMoney(child.totalSales), cls: 'font-bold text-slate-900' },
+        { label: '(-) 采购与头程成本 (COGS)', val: '-' + fmtMoney(child.cogs), cls: 'text-slate-600' },
+        { label: '(-) 亚马逊佣金与 FBA 履约费', val: '-' + fmtMoney(child.fees), cls: 'text-slate-600' },
+        { label: `(-) 预提退货准备金 (${child.retRate}%)`, val: '-' + fmtMoney(child.retReserve), cls: 'text-amber-700 font-medium' },
+        { label: '= 广告前贡献利润 (盈亏平衡 ACOS ' + child.breakEvenAcos.toFixed(1) + '%)', val: fmtMoney(child.preAdProfit), cls: 'font-semibold text-slate-800 border-t border-slate-200 pt-2' },
+        { label: '(-) 广告总花费 (Ad Spend)', val: '-' + fmtMoney(child.spend), cls: 'text-rose-600' },
+        { label: `= 广告后贡献利润 (净率 ${child.postAdMargin.toFixed(1)}%)`, val: fmtMoney(child.postAdProfit), cls: 'font-bold text-emerald-600 text-sm border-t border-slate-300 pt-2' }
+      ];
+      document.getElementById('waterfallList').innerHTML = rows.map(r => `
+        <div class="flex justify-between items-center ${r.cls}">
+          <span>${r.label}</span><span>${r.val}</span>
+        </div>
+      `).join('');
+
+      recordXiyouUsage(0, 1);
+      renderDrawerKeywordRanks(child, '数据来源：xydc-mcp (Redis 24h 缓存命中 · 0 额度消耗)');
+
+      document.getElementById('editTargetAcos').value = parent.targetAcos;
+      document.getElementById('editReturnRate').value = child.retRate;
+      document.getElementById('editRole').value = child.role;
+      document.getElementById('drawerInvInfo').textContent = `可售 ${child.fbaAvail} ｜ 在途 ${child.fbaInbound} ｜ DOS ${child.dos}天`;
+
+      document.getElementById('asinDrawerOverlay').classList.remove('hidden');
+      document.getElementById('asinDrawer').classList.remove('translate-x-full');
+    }
+
+    function refreshDrawerRanks() {
+      if (!state.editingTarget) return;
+      const btn = document.getElementById('btnRefreshRank');
+      btn.disabled = true;
+      btn.textContent = '↻ 正在拉取西柚实时坑位...';
+
+      setTimeout(() => {
+        const p = parentsData.find(x => x.id === state.editingTarget.parentId);
+        const c = p.children.find(x => x.asin === state.editingTarget.childAsin);
+        if (c && c.topKeywords && c.topKeywords.length > 0) {
+          c.topKeywords[0].delta += 1;
+        }
+        recordXiyouUsage(1, 0);
+        btn.disabled = false;
+        btn.textContent = '↻ 刷新坑位 (24h缓存)';
+        renderDrawerKeywordRanks(c, `数据来源：xydc-mcp 刚刷新 (${xiyouStats.lastUpdated} · 已写入 24h 缓存)`);
+        showToast(`🍊 已通过西柚 MCP 刷新 ${c.asin} 核心词自然/广告坑位`);
+      }, 420);
+    }
+
+    function closeAsinDrawer() {
+      document.getElementById('asinDrawerOverlay').classList.add('hidden');
+      document.getElementById('asinDrawer').classList.add('translate-x-full');
+    }
+    document.getElementById('asinDrawerOverlay').addEventListener('click', closeAsinDrawer);
+
+    function saveAsinOverride() {
+      if (!state.editingTarget) return;
+      const p = parentsData.find(x => x.id === state.editingTarget.parentId);
+      const c = p.children.find(x => x.asin === state.editingTarget.childAsin);
+      p.targetAcos = parseFloat(document.getElementById('editTargetAcos').value) || p.targetAcos;
+      c.returnRateOverride = parseFloat(document.getElementById('editReturnRate').value);
+      c.role = document.getElementById('editRole').value;
+      closeAsinDrawer();
+      renderAll();
+      showToast(`已更新 ${c.asin} 参数，全盘利润与 ACOS 状态已实时重算`);
+    }
+
+    // ================= RULES & SYNC =================
+    function saveRules() {
+      rules.retShower = parseFloat(document.getElementById('ruleRetShower').value) || 6.5;
+      rules.retFaucet = parseFloat(document.getElementById('ruleRetFaucet').value) || 5.8;
+      rules.retTub = parseFloat(document.getElementById('ruleRetTub').value) || 7.2;
+      rules.clickWaste = parseInt(document.getElementById('ruleClickWaste').value, 10) || 30;
+      rules.abaProtect = parseInt(document.getElementById('ruleAbaProtect').value, 10) || 50000;
+      rules.accidentalOrdersLt = parseInt(document.getElementById('ruleAccidental').value, 10) || 2;
+      rules.scaleAcosMax = parseFloat(document.getElementById('ruleScaleAcos').value) || 28;
+      rules.dosWarn = parseInt(document.getElementById('ruleDosWarn').value, 10) || 30;
+      rules.dosCrit = parseInt(document.getElementById('ruleDosCrit').value, 10) || 20;
+      rules.minMargin = parseFloat(document.getElementById('ruleMinMargin').value) || 12;
+      rules.targetAcosMature = parseFloat(document.getElementById('ruleTargetAcosMature').value) || 35;
+
+      renderAll();
+      showToast('规则已保存至 cfg_business_rules，全站利润与西柚大词防误杀阈值已实时重算！');
+    }
+
+    function triggerManualBackfill() {
+      const btn = document.getElementById('btnManualSync');
+      btn.disabled = true;
+      btn.textContent = '正在执行近 14 天校准...';
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = '↻ 手动触发 14 天回刷校验';
+        showToast('领星 OpenAPI 近 14 天校准完成，抽样对账准确率 99.6%');
+      }, 900);
+    }
+
+    function exportParentCsv() { showToast('已生成《卫浴父子体利润库存报表.csv》（模拟导出）'); }
+    function exportSearchTermsCsv() { showToast('已导出含 ABA 排名的已标记搜索词 CSV（模拟导出）'); }
+    function exportDailyCsv() { showToast('已导出当前粒度运营汇总报表 CSV（模拟导出）'); }
+
+    // ================= FUSION POINT 3: DUAL MCP ASSISTANT =================
+    function toggleMcp(open) {
+      document.getElementById('mcpOverlay').classList.toggle('hidden', !open);
+      document.getElementById('mcpDrawer').classList.toggle('translate-x-full', !open);
+    }
+    document.getElementById('openMcpBtn').addEventListener('click', () => toggleMcp(true));
+    document.getElementById('mcpOverlay').addEventListener('click', () => toggleMcp(false));
+
+    function askMcpDirect(question) {
+      toggleMcp(true);
+      sendMcpQuery(question);
+    }
+
+    function sendMcpQuery(q) {
+      if (!q.trim()) return;
+      const body = document.getElementById('mcpChatBody');
+      body.innerHTML += `<div class="bg-slate-800 text-white rounded-xl p-3 ml-8">${q}</div>`;
+      body.scrollTop = body.scrollHeight;
+
+      setTimeout(() => {
+        let traces = [
+          { src: 'lx', cmd: `lingxing_mcp.query_store_summary(store_id="US_BATH_01", range="${state.dateStart}~${state.dateEnd}")` }
+        ];
+        let ans = `已核查试点店铺（区间 ${state.dateStart} ~ ${state.dateEnd}）：全盘 TACOS 表现稳健，建议优先关注低库存变体控量与高花费词清洗。`;
+
+        if (q.includes('35次') || q.includes('浴缸龙头词') || q.includes('否定')) {
+          traces = [
+            { src: 'lx', cmd: `lingxing_mcp.get_search_term_metrics(term="waterfall bathtub faucet wall mount brass", window="${state.days}d")` },
+            { src: 'xy', cmd: `xydc_mcp.query_keyword_aba_rank(keyword="waterfall bathtub faucet wall mount brass", marketplace="US")` }
+          ];
+          ans = `<strong>结论：切勿直接否定！</strong><br/>1. <strong>领星内部数据</strong>：该词近 30 天点击 35 次、花费 $66.5 暂未出单；<br/>2. <strong>西柚外部情报</strong>：该词美国站 ABA 排名高达 <strong>#24,800</strong>（月搜索量 31,200），且产品自然位已爬升至 <strong>第1页第14位 (P1-#14)</strong>。卫浴大词决策周期长，建议保留精准匹配并适度下调竞价 15% 控成本观察。`;
+          recordXiyouUsage(0, 1);
+        } else if (q.includes('竞品') || q.includes('漏投')) {
+          traces = [
+            { src: 'xy', cmd: `xydc_mcp.reverse_asin_traffic_keywords(competitor_asin="B09COMPETITOR", top_n=20)` },
+            { src: 'lx', cmd: `lingxing_mcp.diff_existing_keywords(parent_asin="B0BATHSHW01")` }
+          ];
+          ans = `<strong>发现 3 个高潜力漏投精准词：</strong><br/>通过西柚反查花洒类目头部竞品流量结构，并与领星现有投放词库比对，发现 <code>dual rain shower head with handheld</code>（ABA #16,400，月搜 49,000）与 <code>brass thermostatic shower valve kit</code>（ABA #28,100）我们尚未建立精准匹配活动，建议纳入下周拓词测试。`;
+          recordXiyouUsage(1, 0);
+        } else if (q.includes('自然单波动') || q.includes('厨房龙头')) {
+          traces = [
+            { src: 'lx', cmd: `lingxing_mcp.check_fba_dos_and_organic(asin="B0FCT02STL")` },
+            { src: 'xy', cmd: `xydc_mcp.get_asin_keyword_ranks(asin="B0FCT02STL", top_k=5)` }
+          ];
+          ans = `<strong>主因是库存受限而非排名崩盘：</strong><br/>1. <strong>西柚坑位监控</strong>：核心大词 <code>pull down kitchen faucet</code> 自然位稳定在 P1-#11（仅小幅波动 2 位），外部流量基本盘健康；<br/>2. <strong>领星库存监控</strong>：该 SKU 可售仅剩 <strong>190 件（DOS 19 天）</strong>，系统已触发防断货控量，待 500 件在途签收后再恢复放量。`;
+          recordXiyouUsage(0, 1);
+        } else if (q.includes('48%') || q.includes('B0BATHSHW01')) {
+          traces = [
+            { src: 'lx', cmd: `lingxing_mcp.get_parent_attribution(parent_asin="B0BATHSHW01", range="${state.dateStart}~${state.dateEnd}")` }
+          ];
+          ans = `恒温花洒哑光黑（B0SHW01BLK）承担了父体 69.5% 的大词点击。虽直接 ACOS 为 48.1%，但拉动了拉丝镍（21.4%）与拉丝金（24.8%）跨变体转化，父体统筹 ACOS 仅 35.7%，整体贡献利润丰厚，切勿直接降价。`;
+        }
+
+        const traceHtml = traces.map(t => {
+          if (t.src === 'xy') {
+            return `<div class="text-[10.5px] font-mono bg-orange-50 text-orange-800 border border-orange-200 px-2 py-1 rounded break-all">🍊 西柚 MCP: ${t.cmd}</div>`;
+          }
+          return `<div class="text-[10.5px] font-mono bg-slate-100 text-slate-600 border border-slate-200 px-2 py-1 rounded break-all">⚡ 领星 MCP: ${t.cmd}</div>`;
+        }).join('');
+
+        body.innerHTML += `
+          <div class="bg-white border border-slate-200 rounded-xl p-3 mr-4 space-y-2 shadow-sm">
+            <div class="space-y-1">${traceHtml}</div>
+            <div class="text-slate-700 leading-relaxed pt-0.5">${ans}</div>
+          </div>
+        `;
+        body.scrollTop = body.scrollHeight;
+      }, 300);
+    }
+
+    document.querySelectorAll('.mcp-quick').forEach(btn => btn.addEventListener('click', () => sendMcpQuery(btn.dataset.q)));
+    document.getElementById('mcpSendBtn').addEventListener('click', () => {
+      const inp = document.getElementById('mcpInput');
+      sendMcpQuery(inp.value);
+      inp.value = '';
+    });
+    document.getElementById('mcpInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { sendMcpQuery(e.target.value); e.target.value = ''; }
+    });
+
+    // ================= DATE FILTER HANDLERS =================
+    function applyDatePreset(presetKey) {
+      if (presetKey === 'custom') {
+        toggleCustomDatePopover(true);
+        return;
+      }
+      const p = DATE_PRESETS[presetKey];
+      if (!p) return;
+      state.datePreset = presetKey;
+      state.dateStart = p.start;
+      state.dateEnd = p.end;
+      state.days = p.days;
+      state.scale = p.scale;
+      state.realtime = p.realtime;
+
+      document.querySelectorAll('#lxDatePresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === presetKey));
+      updateDateDisplayUI();
+      renderAll();
+    }
+
+    function toggleCustomDatePopover(force) {
+      const pop = document.getElementById('customDatePopover');
+      if (typeof force === 'boolean') pop.classList.toggle('hidden', !force);
+      else pop.classList.toggle('hidden');
+    }
+
+    function applyCustomDateRange() {
+      const s = document.getElementById('customStartInput').value;
+      const e = document.getElementById('customEndInput').value;
+      if (!s || !e || s > e) {
+        showToast('请选择有效的起止日期（开始日期需早于结束日期）');
+        return;
+      }
+      const diffDays = Math.max(1, Math.round((new Date(e) - new Date(s)) / 86400000) + 1);
+      state.datePreset = 'custom';
+      state.dateStart = s;
+      state.dateEnd = e;
+      state.days = diffDays;
+      state.scale = Number((diffDays / 30).toFixed(3));
+      state.realtime = (e === '2026-11-30');
+
+      document.querySelectorAll('#lxDatePresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === 'custom'));
+      toggleCustomDatePopover(false);
+      updateDateDisplayUI();
+      renderAll();
+      showToast(`已应用自定义区间：${s} 至 ${e}（共 ${diffDays} 天）`);
+    }
+
+    function updateDateDisplayUI() {
+      document.getElementById('dateRangeText').textContent = `${state.dateStart} - ${state.dateEnd}`;
+      document.getElementById('dateDaysSpan').textContent = `${state.days} 天`;
+      document.getElementById('customStartInput').value = state.dateStart;
+      document.getElementById('customEndInput').value = state.dateEnd;
+      document.getElementById('realtimeBadge').classList.toggle('hidden', !state.realtime);
+    }
+
+    document.querySelectorAll('#lxDatePresets button').forEach(btn => {
+      btn.addEventListener('click', () => applyDatePreset(btn.dataset.preset));
+    });
+    document.getElementById('dateRangeDisplayBtn').addEventListener('click', () => toggleCustomDatePopover());
+
+    document.addEventListener('click', e => {
+      const datePop = document.getElementById('customDatePopover');
+      const dateBtn = document.getElementById('dateRangeDisplayBtn');
+      const customBtn = document.querySelector('#lxDatePresets button[data-preset="custom"]');
+      if (!datePop.classList.contains('hidden') && !datePop.contains(e.target) && !dateBtn.contains(e.target) && !customBtn.contains(e.target)) {
+        toggleCustomDatePopover(false);
+      }
+
+      const colPop = document.getElementById('customColPopover');
+      const colBtn = document.getElementById('customColBtn');
+      if (colPop && !colPop.classList.contains('hidden') && !colPop.contains(e.target) && !colBtn.contains(e.target)) {
+        toggleColPopover(false);
+      }
+    });
+
+    // ================= NAVIGATION & CONTROLS =================
+    function toggleMobileSidebar(open) {
+      document.getElementById('sidebar').classList.toggle('-translate-x-full', !open);
+      document.getElementById('mobileSidebarOverlay').classList.toggle('hidden', !open);
+    }
+
+    function switchTab(tabId, subTabId = null) {
+      state.activeTab = tabId;
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      const panel = document.getElementById('tab-' + tabId);
+      if (panel) panel.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        const active = b.dataset.tab === tabId;
+        b.className = active
+          ? 'nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-left font-medium bg-teal-600/20 text-teal-300 border border-teal-500/30 transition'
+          : 'nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-left font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition';
+      });
+
+      if (tabId === 'adsdata' && subTabId) switchAdsSubTab(subTabId);
+      if (tabId === 'overview') setTimeout(() => renderOverview(), 50);
+      toggleMobileSidebar(false);
+    }
+
+    function switchAdsSubTab(subId) {
+      state.adsSubTab = subId;
+      document.querySelectorAll('.ads-subpanel').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById('subtab-' + subId);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.ads-subtab-btn').forEach(b => {
+        const active = b.dataset.subtab === subId;
+        b.classList.toggle('bg-white', active);
+        b.classList.toggle('text-slate-900', active);
+        b.classList.toggle('font-bold', active);
+        b.classList.toggle('shadow-sm', active);
+        b.classList.toggle('text-slate-600', !active);
+        b.classList.toggle('font-medium', !active);
+      });
+    }
+
+    function jumpToAdsWithFilter(alertKey) {
+      state.alertFilter = alertKey;
+      document.querySelectorAll('#alertFilterBar button').forEach(b => {
+        const active = b.dataset.alert === alertKey;
+        b.className = active
+          ? 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-white'
+          : 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200';
+      });
+      switchTab('adsdata', 'matrix');
+      renderParentMatrix();
+    }
+
+    function syncCompareSwitchUI() {
+      document.querySelectorAll('#chartCompareModeSwitch button').forEach(b => {
+        b.classList.toggle('active', b.dataset.mode === state.chartCompareMode);
+      });
+    }
+
+    document.querySelectorAll('.nav-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+    document.querySelectorAll('.ads-subtab-btn').forEach(btn => btn.addEventListener('click', () => switchAdsSubTab(btn.dataset.subtab)));
+
+    document.getElementById('globalCategoryFilter').addEventListener('change', e => {
+      state.globalCategory = e.target.value;
+      renderAll();
+    });
+
+    document.querySelectorAll('#chartCompareModeSwitch button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.chartCompareMode = btn.dataset.mode;
+        syncCompareSwitchUI();
+        renderOverview();
+      });
+    });
+
+    document.querySelectorAll('#metricSwitch button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#metricSwitch button').forEach(b => b.className = 'px-2.5 py-1 text-xs rounded-md text-slate-600 font-medium hover:text-slate-900');
+        btn.className = 'px-2.5 py-1 text-xs rounded-md bg-white text-blue-600 font-semibold shadow-sm';
+        state.metricMode = btn.dataset.mode;
+        renderOverview();
+        renderParentMatrix();
+      });
+    });
+
+    document.querySelectorAll('#dailyGranularitySwitch button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#dailyGranularitySwitch button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.dailyGranularity = btn.dataset.gran;
+        renderDailyReport();
+      });
+    });
+
+    document.getElementById('dailyParentFilter').addEventListener('change', e => {
+      state.dailyParent = e.target.value;
+      renderDailyReport();
+    });
+
+    document.querySelectorAll('#dailyCompareSwitch button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#dailyCompareSwitch button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.dailyCompare = btn.dataset.base;
+        renderDailyReport();
+      });
+    });
+
+    document.getElementById('asinSearchInput').addEventListener('input', e => { state.search = e.target.value; renderParentMatrix(); });
+    document.getElementById('stageFilter').addEventListener('change', e => { state.stage = e.target.value; renderParentMatrix(); });
+    document.getElementById('sortSelect').addEventListener('change', e => { state.sortBy = e.target.value; renderParentMatrix(); });
+    document.querySelectorAll('#alertFilterBar button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#alertFilterBar button').forEach(b => b.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200');
+        btn.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-white';
+        state.alertFilter = btn.dataset.alert;
+        renderParentMatrix();
+      });
+    });
+
+    document.getElementById('stSearchInput').addEventListener('input', e => { state.stSearch = e.target.value; renderSearchTerms(); });
+    document.getElementById('stMatchFilter').addEventListener('change', e => { state.stMatch = e.target.value; renderSearchTerms(); });
+    document.querySelectorAll('#stCatFilter button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#stCatFilter button').forEach(b => b.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600');
+        btn.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-white';
+        state.stCat = btn.dataset.cat;
+        renderSearchTerms();
+      });
+    });
+    document.getElementById('stCheckAll').addEventListener('change', e => {
+      document.querySelectorAll('.st-chk').forEach(c => c.checked = e.target.checked);
+    });
+    document.getElementById('campTypeFilter').addEventListener('change', e => {
+      state.campType = e.target.value;
+      renderCampaigns();
+    });
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0');
+      setTimeout(() => t.classList.add('opacity-0'), 3000);
+    }
+
+    function renderAll() {
+      renderOverview();
+      renderDailyReport();
+      renderParentMatrix();
+      renderSearchTerms();
+      renderCampaigns();
+      renderSyncStats();
+    }
+
+    // Initial Boot
+    renderCustomColChecklist();
+    updateDateDisplayUI();
+    renderAll();
+  </script>
+</body>
+</html>

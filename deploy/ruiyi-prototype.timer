@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a validated Ruiyi prototype release
+
+[Timer]
+OnActiveSec=5s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

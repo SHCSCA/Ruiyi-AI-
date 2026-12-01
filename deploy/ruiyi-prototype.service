@@ -1,0 +1,20 @@
+[Unit]
+Description=Publish the Ruiyi prototype after GitHub CI succeeds
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ruiyi-deploy
+Group=ruiyi-deploy
+ExecStart=/usr/bin/python3 /usr/local/libexec/ruiyi-publish-prototype.py
+TimeoutStartSec=90
+Environment=GIT_TERMINAL_PROMPT=0
+StateDirectory=ruiyi-prototype
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/www/wwwroot/ruiyi.shcai.top
+UMask=0027
