@@ -430,6 +430,10 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 用新版 `assemble_reconciliation.py` 重新生成广告 CSV 和取数凭据，再用 `overview_evidence.py` 生成逐日证据。`ad_clicks` 是可选的子体广告点击字段。领星 SB/SBV 有点击时，在已核验的分摊 CSV 逐子体保留 `ad_clicks`，已确认零点击显式填 0。旧 CSV 和证据文件可继续读取，缺的点击或自然单字段显示待取证。 [运营日报口径](metrics.md#运营日报快照)
 
+在日报选择「下载日报 CSV」，按屏幕上的店铺、品类、父 ASIN 和美西业务日导出逐子体明细。文件使用带 BOM 的 UTF-8，金额是美元并保留四位小数。总订单、总件数、广告订单和广告件数分列。缺少证据的字段留空，并列在 `missing_fields`。已确认的零值保留。旧报表证据缺广告件数时，重新生成逐日证据后即可显示该列。
+
+`GET /api/v1/daily/export` 接受 `store_id`、`category`、`parent_asin` 和 `report_date`。省略日期时跟随日报最近可用的已结束业务日。页面下载时携带快照返回的 `export_revision` 作为 `revision`，若同日同范围的 CSV 内容已变，返回 HTTP 409，刷新日报后可下载。所选日期和范围没有可用明细时返回 HTTP 404。
+
 昨日异动 `GET /api/v1/daily/anomalies` 跟随店铺、品类和父体筛选，固定用美西昨日及其前一日。接口返回可判定子体数、实际库存快照日、已触发异动的证据及 `drawer_id`。`ready` 表示所选子体的三个指标均可判定，`partial` 表示有证据的部分已核验，`awaiting_daily_evidence` 表示当前没有可判定数据。每项异动可打开单品详情并复制领星与西柚诊断提问。提问按需人工提交，页面加载读取已发布的证据。 [异动判定公式](metrics.md#昨日重点异动)
 
 经营流水 `GET /api/v1/daily/period-logs` 支持同样的店铺、品类和父体筛选。`granularity=day|week|month` 分别默认 14 天、6 周和 6 个月。`limit` 可分别指定 1–366 天、1–52 周或 1–12 个月。以美西昨日为截止倒序排列，保留无证据的周期和每项指标的 `covered_days`。`period_to_date` 标记进行中的自然周或自然月，`provisional` 标记有近三日广告数据。`profit_basis` 返回领星结算字段、已核验结算区间和交易状态。 [经营流水口径](metrics.md#日周月经营流水)

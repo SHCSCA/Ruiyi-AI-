@@ -1,5 +1,6 @@
 """Exercise verified publication from raw captures through the existing operating APIs."""
 from contextlib import redirect_stdout
+import csv
 from datetime import timedelta
 from decimal import Decimal
 import io
@@ -104,5 +105,12 @@ class OperatingReportPostgresTest(unittest.TestCase):
                 daily = client.get("/api/v1/daily/snapshot",params={"metric_mode":mode}).json()
                 self.assertEqual((daily["status"],daily["report_date"]),("ready",str(week.scope.end)))
                 self.assertEqual(next(item["value"] for item in daily["metrics"] if item["metric"] == mode),count)
+            exported = client.get("/api/v1/daily/export",params={"store_id":week.scope.store,
+                "report_date":daily["report_date"],"revision":daily["export_revision"]})
+            self.assertEqual(exported.status_code,200)
+            rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"),newline="")))
+            sold = next(row for row in rows if row["child_asin"] == first_week.fixture.CHILD)
+            self.assertEqual((sold["total_orders"],sold["total_units"],sold["ad_orders"],sold["ad_units"]),
+                             ("2","4","1","3"))
             self.assertEqual(client.get("/api/v1/ads/parent-matrix",
                                        params={"store_id":"OTHER-STORE"}).json()["status"],"store_unavailable")

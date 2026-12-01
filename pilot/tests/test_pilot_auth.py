@@ -58,7 +58,7 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(page.status_code,303)
         self.assertEqual(page.headers["location"],"/login?next=%2Foverview%3Fcategory%3Dshower")
         self.assertEqual(self.client.get(page.headers["location"]).status_code,200)
-        for path in ("/api/v1/overview/summary-cards","/api/daily","/sample.csv","/pilot-scope.js"):
+        for path in ("/api/v1/overview/summary-cards","/api/v1/daily/export","/api/daily","/sample.csv","/pilot-scope.js"):
             denied = self.client.get(path)
             self.assertEqual((denied.status_code,denied.headers["cache-control"]),(401,"no-store"))
         with patch.dict(os.environ,{KEY_ENV:""}):

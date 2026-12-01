@@ -75,7 +75,7 @@ class OverviewEvidenceTest(unittest.TestCase):
             self.assertEqual(data.facts[case.first][CHILD], DailyFact(total_sales="10.0201",spend="3.2510",ad_sales="18.0110",
                                                                      total_orders=3,total_units=8,gross_profit="0.0000",
                                                                      gross_profit_income="0.0000",natural_orders=2,ad_orders=5,
-                                                                     ad_clicks=22))
+                                                                     ad_units=11,ad_clicks=22))
             self.assertEqual(data.facts[case.scope.end][CHILD].gross_profit, "-1.2500")
             self.assertEqual(data.facts[case.scope.end][CHILD].gross_profit_income, "42.5000")
             self.assertIsNone(data.facts[case.first]["B0CHILD002"].total_orders)

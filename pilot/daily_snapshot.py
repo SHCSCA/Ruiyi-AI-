@@ -1,19 +1,21 @@
 """Read the latest scoped operations snapshot and compare complete source periods."""
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Query
+from fastapi.responses import FileResponse, Response
 
 from asin_matrix import category_code, ratio
 from asin_matrix_routes import available_window, matrix_response, scoped_matrix
 from assemble_reconciliation import PACIFIC
+from daily_export import daily_csv
 from overview_metrics import load_evidence, total_if_complete
 from overview_routes import SearchCategory
 from pilot_scope import MODE
-from reconcile_30d import ASIN
+from reconcile_30d import ASIN, parse_day
 
 PAGE = Path(__file__).resolve().parent / "static" / "daily.html"
 METRIC_INPUTS = {
@@ -117,18 +119,23 @@ def daily_scope(store_id, parent_asin, category):
     return ("ready" if children else "scope_empty"), matrix, children, context
 
 
+def scoped_report(store_id, parent_asin, category):
+    status, matrix, children, context = daily_scope(store_id, parent_asin, category)
+    if status != "ready":
+        return status, matrix, children, context, None
+    status, report = load_evidence(matrix)
+    return status, matrix, children, context, report
+
+
 @router.get("/api/v1/daily/snapshot")
 def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
                    compare_base: Literal["t2", "avg7"] = "t2", metric_mode: MODE = "orders"):
-    status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
+    status, matrix, scoped, context, report = scoped_report(store_id, parent_asin, category)
     if "store_id" in context:
         context["compare_base"] = compare_base
-    if status != "ready":
-        return matrix_response(status, **context)
-    children = [child.child_asin for _, child in scoped]
-    status, report = load_evidence(matrix)
     if report is None:
         return matrix_response(status, **context)
+    children = [child.child_asin for _, child in scoped]
     expected_day = previous_business_day()
     day = latest_observed(report, min(expected_day, matrix.sales_end_date))
     if day is None:
@@ -140,9 +147,35 @@ def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", catego
     dates = [first + timedelta(days=offset) for offset in range(length)]
     current = totals(report, day, children)
     data = snapshot_metrics(current, [totals(report, baseline, children) for baseline in dates], metric_mode)
+    exported = daily_csv(report, day, scoped, context)
     return matrix_response(
         "ready", **context, report_date=str(day), expected_date=str(expected_day), lag_days=(expected_day-day).days,
         baseline_start_date=str(first), baseline_end_date=str(dates[-1]), baseline_days=length,
         provisional=expected_day - timedelta(days=2) <= day and current["spend"] is not None,
         child_count=len(children), metric_mode=metric_mode, metrics=data,
+        export_revision=sha256(exported).hexdigest() if exported is not None else None,
     )
+
+
+@router.get("/api/v1/daily/export")
+def export_daily(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
+                 report_date: str | None = None, revision: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None):
+    status, matrix, scoped, context, report = scoped_report(store_id, parent_asin, category)
+    if report is None:
+        unavailable = status in {"pending_configuration", "data_unavailable", "evidence_scope_mismatch"}
+        return matrix_response(status, status_code=503 if unavailable else 404, **context)
+    cutoff = min(previous_business_day(), matrix.sales_end_date)
+    day = latest_observed(report, cutoff) if report_date is None else parse_day(report_date, "导出业务日")
+    if day is not None and day > cutoff:
+        return matrix_response("date_unavailable", status_code=404, **context)
+    exported = daily_csv(report, day, scoped, context) if day is not None else None
+    digest = sha256(exported).hexdigest() if exported is not None else None
+    if revision is not None and revision != digest:
+        return matrix_response("export_changed", status_code=409, **context)
+    if exported is None:
+        return matrix_response("awaiting_daily_evidence", status_code=404, **context)
+    parts = [context["store_id"], str(day), *(context[key] for key in ("category", "parent_asin") if context[key] != "ALL")]
+    filename = "operations-" + "-".join(parts) + ".csv"
+    return Response(exported, media_type="text/csv", headers={
+        "Cache-Control":"no-store", "Content-Disposition":f'attachment; filename="{filename}"', "ETag":f'"{digest}"',
+    })

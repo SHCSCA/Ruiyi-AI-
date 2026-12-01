@@ -33,6 +33,7 @@ class DailyFact(BaseModel):
     total_units: Quantity | None = None
     natural_orders: Quantity | None = None
     ad_orders: Quantity | None = None
+    ad_units: Quantity | None = None
     ad_clicks: Quantity | None = None
     gross_profit: Amount | None = None
     gross_profit_income: Amount | None = None
@@ -70,6 +71,7 @@ def load_ads(scope, sid, pairs, facts):
         for key, amounts in details.items():
             facts[key].update({field: format(amounts[field], ".4f") for field in AD_FIELDS})
             facts[key]["ad_orders"] = int(amounts["ad_orders"])
+            facts[key]["ad_units"] = int(amounts["ad_units"])
             if amounts[AD_CLICKS] is not None:
                 facts[key]["ad_clicks"] = int(amounts[AD_CLICKS])
     return hashes

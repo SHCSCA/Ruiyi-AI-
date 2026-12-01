@@ -1,4 +1,6 @@
 """Exercise scoped morning snapshots and distinguish missing and zero denominators."""
+import csv
+import io
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -11,6 +13,7 @@ from overview_evidence import DATA_ENV, DailyFact
 from xiyou_rank_history import RANK_DB_ENV, write_snapshots
 
 API = "/api/v1/daily/snapshot"
+EXPORT = "/api/v1/daily/export"
 ANOMALIES = "/api/v1/daily/anomalies"
 PERIODS = "/api/v1/daily/period-logs"
 BRIEF = "/api/v1/daily/morning-brief"
@@ -104,6 +107,41 @@ class DailySnapshotTest(unittest.TestCase):
         ledger = self.client.get(PERIODS,params={**self.params,"metric_mode":"units","limit":2}).json()
         self.assertEqual(ledger["metric_mode"],"units")
         self.assertEqual((ledger["items"][0]["units"],ledger["items"][1]["units"]),(None,84))
+
+    def test_export_preserves_same_scope_source_quantities_and_revision(self):
+        self.seed()
+        first = self.source.facts[self.date][FIRST]
+        first.total_units, first.ad_units, first.gross_profit = 0, 8, "-1.25"
+        self.source.facts[self.date][SECOND].total_orders = None
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+        order_view = self.client.get(API,params=self.params).json()
+        units_view = self.client.get(API,params={**self.params,"metric_mode":"units"}).json()
+        self.assertEqual(order_view["export_revision"],units_view["export_revision"])
+        params = {**self.params,"report_date":order_view["report_date"],"revision":order_view["export_revision"]}
+        download = self.client.get(EXPORT,params=params)
+        self.assertEqual((download.status_code,download.headers["cache-control"]),(200,"no-store"))
+        self.assertEqual(download.headers["etag"],f'"{order_view["export_revision"]}"')
+        self.assertIn(f'{self.date}-shower-B0PARENT01.csv"',download.headers["content-disposition"])
+        self.assertTrue(download.content.startswith(b"\xef\xbb\xbf"))
+        rows = list(csv.DictReader(io.StringIO(download.content.decode("utf-8-sig"),newline="")))
+        self.assertEqual([row["child_asin"] for row in rows],[FIRST,SECOND])
+        present, sparse = rows
+        self.assertEqual((present["report_date"],present["parent_asin"],present["currency"],present["timezone"]),
+                         (str(self.date),"B0PARENT01","USD",PACIFIC.key))
+        self.assertEqual([present[key] for key in ("total_orders","total_units","ad_orders","ad_units","gross_profit")],
+                         ["25","0","5","8","-1.2500"])
+        self.assertEqual((sparse["total_orders"],sparse["total_units"],sparse["ad_units"],sparse["natural_orders"]),
+                         ("","","",""))
+        self.assertIn("ad_units",sparse["missing_fields"].split("|"))
+        self.assertNotIn("total_units",present["missing_fields"].split("|"))
+        empty = self.client.get(EXPORT,params={"category":"faucet"})
+        self.assertEqual((empty.status_code,empty.json()["status"]),(404,"awaiting_daily_evidence"))
+        future = self.client.get(EXPORT,params={**self.params,"report_date":"2026-12-01"})
+        self.assertEqual((future.status_code,future.json()["status"]),(404,"date_unavailable"))
+        first.ad_units = 9
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+        changed = self.client.get(EXPORT,params=params)
+        self.assertEqual((changed.status_code,changed.json()["status"]),(409,"export_changed"))
 
     def test_anomalies_check_exact_thresholds_use_live_stock_rule_and_open_child(self):
         self.seed()

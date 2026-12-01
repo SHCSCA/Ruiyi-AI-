@@ -20,6 +20,7 @@
     select,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
     button{cursor:pointer;color:white;background:var(--teal);border-color:var(--teal);font-weight:650}
     button:disabled{opacity:.6;cursor:default}
+    #download-report{color:var(--teal);background:var(--paper)}
     :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
     .meta{color:var(--muted);font-size:14px;margin:10px 0 0;overflow-wrap:anywhere}
     .status{padding:10px 12px;border-radius:7px;background:var(--wash);margin:13px 0 9px}
@@ -72,8 +73,10 @@
       <div><label for="parent">父 ASIN</label><select id="parent"><option value="ALL">全部父体</option></select></div>
       <div><label for="comparison">对比基准</label><select id="comparison"><option value="t2">前一日</option><option value="avg7">此前 7 日均值</option></select></div>
       <button id="query" type="submit">查询日报</button>
+      <button id="download-report" type="button" disabled>下载日报 CSV</button>
     </form>
     <p id="scope" class="meta" hidden></p>
+    <p id="download-feedback" class="meta" role="status" hidden></p>
     <p id="status" class="status" role="status">读取日报</p>
     <section id="cards" class="cards" aria-label="六项核心指标" hidden></section>
     <section id="brief" aria-labelledby="brief-heading">
@@ -130,6 +133,7 @@
     let appliedScope;
     let appliedCategory;
     let appliedStore;
+    let exportScope;
 
     function add(host, tag, text, className) {
       const node = document.createElement(tag);
@@ -168,6 +172,9 @@
       const provisional = data.provisional ? " · 广告归因待稳定" : "";
       scope.textContent = `${data.store_id} · 最新可用业务日 ${data.report_date}（美西）${lag}${provisional} · 对比 ${data.baseline_start_date}${data.baseline_end_date === data.baseline_start_date ? "" : " 至 " + data.baseline_end_date}`;
       scope.hidden = false;
+      if (data.export_revision) exportScope = {store_id:data.store_id, report_date:data.report_date,
+        category:data.category, parent_asin:data.parent_asin, revision:data.export_revision};
+      $("download-report").disabled = !exportScope;
       const negatives = $("brief-negatives");
       negatives.href = "/search-terms?" + new URLSearchParams({store_id:data.store_id,
         start_date:data.report_date,end_date:data.report_date,category:data.category,review:"negatives"});
@@ -189,6 +196,42 @@
         } else if (item.baseline === null) add(stat,"p","基准分母为零","meta");
       }
       cards.hidden = false;
+    }
+
+    async function downloadReport() {
+      if (!exportScope) return;
+      const button = $("download-report"), feedback = $("download-feedback");
+      const {signal} = request;
+      button.disabled = true;
+      feedback.hidden = false;
+      feedback.textContent = "正在准备日报 CSV";
+      try {
+        const response = await fetch("/api/v1/daily/export?" + new URLSearchParams(exportScope), {cache:"no-store",signal});
+        if (signal.aborted) return;
+        if (response.status === 409) {
+          exportScope = null;
+          feedback.textContent = "日报明细已更新，请点击「查询日报」刷新后再下载。";
+          return;
+        }
+        if (!response.ok) {
+          feedback.textContent = response.status === 404 ? "所选范围暂无可下载的当日报表。" : "日报下载失败，请稍后重试。";
+          return;
+        }
+        const blob = await response.blob();
+        if (signal.aborted) return;
+        const file = URL.createObjectURL(blob);
+        const link = add(document.body,"a");
+        link.href = file;
+        link.download = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") || "")?.[1] || "operations.csv";
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(file),1000);
+        feedback.textContent = "已生成日报 CSV。";
+      } catch {
+        if (!signal.aborted) feedback.textContent = "日报下载失败，请稍后重试。";
+      } finally {
+        if (!signal.aborted) button.disabled = !exportScope;
+      }
     }
 
     function anomalyDetail(item, currency) {
@@ -363,6 +406,8 @@
       status.hidden = false;
       status.textContent = "读取日报";
       $("query").disabled = true;
+      exportScope = null;
+      $("download-report").disabled = $("download-feedback").hidden = true;
       $("brief-negatives").hidden = true;
       const global = PilotScope.get();
       if (appliedCategory && (appliedCategory !== global.category || appliedStore !== global.store_id)) selected = "ALL";
@@ -401,6 +446,7 @@
       }
     }
     $("filters").addEventListener("submit",event => {event.preventDefault(); selected = $("parent").value; load();});
+    $("download-report").addEventListener("click",downloadReport);
     $("brief-copy").addEventListener("click",() => copyText($("brief-text"),$("brief-copied"),$("brief-preview")));
     $("granularity").addEventListener("change",() => {
       PilotScope.writeLocal({granularity:$("granularity").value});
