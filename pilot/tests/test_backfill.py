@@ -198,5 +198,5 @@ class BackfillTest(unittest.TestCase):
         daily = [body for route,body in fake.calls if route == SALES_PATH]
         self.assertEqual((len(daily),{body["type"] for body in daily}),(28,{1,3}))
         self.assertTrue(publish.call_args.kwargs["business_dir"].is_dir())
-        audit.assert_called_once_with("fixture-dsn",42,END,client)
+        audit.assert_called_once_with("fixture-dsn",42,END,client,scheduled_job_id=job["id"])
         self.assertEqual(state(self.path)["jobs"][0]["status"],"complete")

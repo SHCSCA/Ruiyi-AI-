@@ -125,6 +125,19 @@ def state(path):
     return {"worker": service, "jobs": jobs, "scheduled": scheduled,"failure_alerts":[dict(row) for row in alerts]}
 
 
+def scheduled_jobs(path, first, last):
+    if not path.exists():
+        return {}
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        db.row_factory = sqlite3.Row
+        if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='scheduled_day'").fetchone() is None:
+            return {}
+        return {row["business_date"]:dict(row) for row in db.execute("""
+            SELECT s.business_date,j.id,j.status,j.start_date,j.end_date,j.completed_days
+            FROM scheduled_day s JOIN jobs j ON j.id=s.job_id
+            WHERE s.business_date BETWEEN ? AND ? ORDER BY s.business_date""", (str(first),str(last)))}
+
+
 def submit(path, first, last, request_id, retry_job_id, *, as_of=None):
     start, end = str(first), str(last)
     with write_db(path) as db:

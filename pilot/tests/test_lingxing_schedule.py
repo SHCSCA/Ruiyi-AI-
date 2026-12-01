@@ -66,7 +66,10 @@ class ScheduleTest(unittest.TestCase):
         for attempt, delay in ((1,5),(2,15),(3,None)):
             self.assertEqual(job["attempts"],attempt)
             with patch("lingxing_backfill_queue.stamp", return_value=start.isoformat()):
-                report_progress(self.db,job["id"],0,0,pending,result="failed",failure=("capture",str(self.start),"rate_limit",[]))
+                failure = ("workbench",None,"search_term_publish",[]) if attempt == 1 else (
+                    "capture",str(self.start),"rate_limit",[],
+                )
+                report_progress(self.db,job["id"],0,0,pending,result="failed",failure=failure)
             if delay is None:
                 self.assertEqual(schedule_tick(self.db,"ready",start+timedelta(hours=1)),"failed")
                 break

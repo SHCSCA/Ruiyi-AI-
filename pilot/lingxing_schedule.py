@@ -8,7 +8,7 @@ from warehouse import warehouse_inputs, warehouse_status
 
 RUN_AT = time(2, 30)
 RETRY_AFTER = (timedelta(minutes=5), timedelta(minutes=15))
-RETRYABLE = {"rate_limit", "request", "storage_or_evidence", "warehouse_publish", "audit_publish"}
+RETRYABLE = {"rate_limit", "request", "storage_or_evidence", "warehouse_publish", "search_term_publish", "audit_publish"}
 
 
 def scheduled_at(day):
@@ -18,6 +18,12 @@ def scheduled_at(day):
         if resolved.astimezone(timezone.utc).astimezone(PACIFIC).replace(tzinfo=None) == wall:
             return resolved
         wall += timedelta(minutes=1)
+
+
+def latest_due_day(now):
+    now = now.astimezone(PACIFIC)
+    today = now.date()
+    return today if now.astimezone(timezone.utc) >= scheduled_at(today).astimezone(timezone.utc) else today-timedelta(days=1)
 
 
 def readiness(env, openapi_status, sid):
@@ -70,7 +76,7 @@ def schedule_tick(path, availability, now):
     now = now.astimezone(PACIFIC)
     today = now.date()
     due = scheduled_at(today)
-    started = now.astimezone(timezone.utc) >= due.astimezone(timezone.utc)
+    started = latest_due_day(now) == today
     next_at = scheduled_at(today + timedelta(days=1)) if started else due
     with write_db(path) as db:
         status = availability

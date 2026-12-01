@@ -45,6 +45,9 @@
     .audit-table th,.audit-table td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
     .audit-table th:first-child{text-align:left}
     .audit-table tbody tr:last-child > *{border-bottom:0}
+    .audit-periods{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    .audit-periods button{background:var(--paper);color:var(--accent)}
+    .audit-periods button[aria-pressed="true"]{background:var(--accent);color:#fff}
     .error{color:#862b1f}
     button{min-height:40px;padding:7px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:white;font:inherit;font-weight:650;cursor:pointer}
     button:disabled{opacity:.6;cursor:wait}
@@ -83,9 +86,21 @@
       <ul class="tasks" id="lingxing-tasks" aria-label="最近一次采集结果" hidden></ul>
       <p class="status-line" id="lingxing-message"></p>
     </section>
+    <section class="panel" aria-labelledby="continuity-title">
+      <div class="section-head"><h2 id="continuity-title">回刷与快照连续性</h2><span class="badge" id="continuity-state" role="status">读取中</span></div>
+      <p id="continuity-window" class="status-line"></p>
+      <div id="continuity-table" class="audit-table" role="region" aria-label="最近七次计划回刷" tabindex="0" hidden>
+        <table><thead><tr><th scope="col">调度日（美西）</th><th scope="col">14 天回刷</th><th scope="col">每日快照</th></tr></thead>
+          <tbody id="continuity-rows"></tbody></table>
+      </div>
+    </section>
     <section class="panel" aria-labelledby="audit-title">
-      <div class="section-head"><h2 id="audit-title">30 天抽样对账</h2><span class="badge" id="audit-state" role="status">读取中</span></div>
-      <p id="audit-window" class="status-line"></p>
+      <h2 id="audit-title">7 天与 30 天抽样对账</h2>
+      <div class="audit-periods" role="group" aria-label="对账区间">
+        <button type="button" id="audit-7" aria-pressed="false" aria-controls="audit-window audit-table">7 天</button>
+        <button type="button" id="audit-30" aria-pressed="true" aria-controls="audit-window audit-table">30 天</button>
+      </div>
+      <p id="audit-window" class="status-line" role="status"></p>
       <div id="audit-table" class="audit-table" role="region" aria-label="抽样对账指标，可横向滚动" tabindex="0" hidden>
         <table aria-label="抽样对账指标"><thead><tr><th scope="col">指标</th><th scope="col">数仓</th><th scope="col">领星</th><th scope="col">差额</th><th scope="col">误差率</th><th scope="col">准确率</th><th scope="col">结果</th></tr></thead>
           <tbody id="audit-rows"></tbody></table>
@@ -138,7 +153,7 @@
       warehouse_publish:"数仓发布失败，已采日包可复用",search_term_publish:"数仓已提交，搜索词待重新发布",
       snapshot_window_elapsed:"已过当日快照窗口",audit_publish:"对账记录暂不可写"};
     const auditLabels = {spend:"广告花费",ad_sales:"广告归因销售额",total_sales:"总销售额",total_orders:"商品订单数合计"};
-    const auditStates = {awaiting_first_audit:"等待首次对账",pending_configuration:"对账待接入",audit_unavailable:"对账记录暂不可读",
+    const auditStates = {awaiting_first_audit:"等待首次对账",awaiting_scope:"等待试点范围",pending_configuration:"对账待接入",audit_unavailable:"对账记录暂不可读",
       awaiting_coverage:"等待完整证据",provider_unavailable:"领星基准暂不可用",passed:"对账通过",difference:"发现差异"};
     const auditReasons = {local_days_missing:"数仓日期待补",reference_field_missing:"领星字段待补",zero_reference_nonzero_local:"领星为零，数仓有值",
       above_threshold:"误差超过 1%",within_threshold:"误差在 1% 内"};
@@ -147,6 +162,8 @@
       sp_search_targets:"SP 商品投放搜索词",sp_campaign_settings:"SP 活动配置",sd_campaign_settings:"SD 活动配置",
       sb_campaign_settings:"SB 活动配置",sb_creative_settings:"SB 创意配置"};
     let pollBackfill, latestBackfill, retryJob, submission;
+    let auditWindow = 30;
+    let latestAudit;
     let pollingGeneration = 0;
     let backfillPosting = false;
     let backfillActive = false;
@@ -228,13 +245,40 @@
       $("quota-note").textContent = `项目今日已用 ${number.format(value.quota_used)} / ${number.format(value.daily_quota)} 次。达到 ${number.format(value.warning_at)} 次预警，${number.format(value.circuit_at)} 次后仅从缓存返回。`;
     }
 
+    function showContinuity(value) {
+      if (!value) return;
+      const labels = {verified:"连续 7 天通过",gaps:"存在缺口",awaiting_today:"等待今日回刷",awaiting_scope:"等待试点范围",
+        pending_configuration:"等待同步配置",unavailable:"连续性记录暂不可读"};
+      const snapshots = {saved:"已关联快照",unlinked:"已保存，关联待核验",invalid_manifest:"快照凭据不完整",missing:"缺少快照"};
+      const badge = $("continuity-state");
+      badge.textContent = labels[value.status] || "状态待更新";
+      badge.dataset.state = value.status === "verified" ? "ready" : "warning";
+      $("continuity-window").textContent = value.verified_days === null ? "" :
+        `${value.store_id} · ${value.start_date} 至 ${value.end_date}（美西） · 已核验 ${value.verified_days}/${value.required_days} 天`;
+      const rows = $("continuity-rows");
+      rows.replaceChildren();
+      $("continuity-table").hidden = !value.days.length;
+      for (const item of value.days) {
+        const row = document.createElement("tr");
+        rows.appendChild(row);
+        addText(row,"th",item.schedule_date).scope = "row";
+        const job = item.verified ? "已核验" : item.backfill_status === "complete" ? "完成凭据待核验" : backfillStates[item.backfill_status];
+        addText(row,"td",job || "缺少任务");
+        addText(row,"td",snapshots[item.snapshot_status]);
+      }
+    }
+
     function showAudit(value) {
-      const latest = value?.latest;
-      const status = latest?.status || value?.status || "pending_configuration";
-      const badge = $("audit-state");
-      badge.textContent = auditStates[status] || "状态待更新";
-      badge.dataset.state = status === "passed" ? "ready" : "warning";
-      $("audit-window").textContent = latest ? `${latest.store_id} · ${latest.start_date} 至 ${latest.end_date}（美西）` : "详细结果会随已核验的数仓覆盖入档。";
+      latestAudit = value;
+      const live = {7:value?.weekly,30:value?.latest};
+      for (const days of [7,30]) {
+        const button = $(`audit-${days}`);
+        const status = live[days]?.status || (value?.status === "recorded" ? "awaiting_first_audit" : value?.status);
+        button.textContent = `${days} 天 · ${auditStates[status] || "状态待更新"}`;
+        button.setAttribute("aria-pressed",String(days === auditWindow));
+      }
+      const latest = live[auditWindow];
+      $("audit-window").textContent = latest ? `${latest.store_id} · ${latest.start_date} 至 ${latest.end_date}（美西）` : "";
       const rows = $("audit-rows");
       rows.replaceChildren();
       $("audit-table").hidden = !latest?.checks.length;
@@ -246,16 +290,16 @@
           const suffix = field.endsWith("_pct") ? "%" : "";
           addText(row,"td",item[field] === null ? "—" : `${item[field]}${suffix}`);
         }
-        const reason = item.reason === "local_days_missing" ? `数仓覆盖 ${item.covered_days}/30 天` : auditReasons[item.reason];
+        const reason = item.reason === "local_days_missing" ? `数仓覆盖 ${item.covered_days}/${auditWindow} 天` : auditReasons[item.reason];
         addText(row,"td",reason || "待核验");
       }
       const alerts = $("audit-alerts");
       alerts.replaceChildren();
-      alerts.hidden = !value?.alerts.length;
+      alerts.hidden = !value?.alerts?.length;
       for (const item of value?.alerts || []) {
         const row = document.createElement("li");
         alerts.appendChild(row);
-        addText(row,"strong",`${item.end_date} · ${auditLabels[item.metric]}差异告警`);
+        addText(row,"strong",`${item.end_date} · ${item.window_days || 30} 天 · ${auditLabels[item.metric]}差异告警`);
         addText(row,"p",auditReasons[item.details.reason]);
       }
     }
@@ -415,6 +459,7 @@
         showXiyou(data.xiyou);
         showLingxing(data.lingxing,data.warehouse);
         showAudit(data.audit);
+        showContinuity(data.continuity);
       } catch {
         $("xiyou-state").textContent = "读取失败";
         $("xiyou-state").dataset.state = "";
@@ -432,6 +477,12 @@
 
     $("refresh").addEventListener("click", refreshStatus);
     $("backfill-form").addEventListener("submit", submitBackfill);
+    for (const days of [7,30]) {
+      $(`audit-${days}`).addEventListener("click", () => {
+        auditWindow = days;
+        showAudit(latestAudit);
+      });
+    }
     refreshStatus();
   </script>
 </body>

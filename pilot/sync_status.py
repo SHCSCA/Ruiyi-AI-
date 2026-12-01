@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from backfill_routes import backfill_status
 from lingxing_sync_log import DIR_ENV, latest_captures
 from mcp_check import CheckError, visible_header
+from sync_continuity import continuity_status
 from warehouse import warehouse_status
 from warehouse_audit import audit_status
 
@@ -64,5 +65,5 @@ def status():
     lingxing = {**lingxing_status(), "snapshot_days": warehouse["snapshot_days"]}
     return JSONResponse({"timezone": PACIFIC.key, "business_date": day,
                          "lingxing": lingxing, "warehouse": warehouse, "audit": audit_status(os.environ),
-                         "backfill": backfill_status(),
+                         "continuity": continuity_status(os.environ), "backfill": backfill_status(),
                          "xiyou": xiyou}, headers={"Cache-Control": "no-store"})

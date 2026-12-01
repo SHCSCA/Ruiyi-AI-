@@ -77,6 +77,9 @@ CREATE TABLE IF NOT EXISTS public.dwd_ads_snapshot_manifest (
     PRIMARY KEY (store_id, snapshot_date)
 );
 
+ALTER TABLE public.dwd_ads_snapshot_manifest ADD COLUMN IF NOT EXISTS scheduled_job_id text
+    CHECK (scheduled_job_id ~ '^[a-f0-9]{32}$');
+
 CREATE TABLE IF NOT EXISTS public.dwd_ads_snapshot (
     store_id text NOT NULL,
     snapshot_date date NOT NULL,
@@ -119,6 +122,16 @@ CREATE TABLE IF NOT EXISTS public.sys_sync_audit_alert (
     details jsonb NOT NULL,
     PRIMARY KEY (store_id,end_date,metric),
     FOREIGN KEY (store_id,end_date) REFERENCES public.sys_sync_audit_log
+);
+
+CREATE TABLE IF NOT EXISTS public.sys_sync_weekly_audit_log (
+    LIKE public.sys_sync_audit_log INCLUDING DEFAULTS INCLUDING INDEXES,
+    FOREIGN KEY (store_id) REFERENCES public.dwd_store_scope
+);
+
+CREATE TABLE IF NOT EXISTS public.sys_sync_weekly_audit_alert (
+    LIKE public.sys_sync_audit_alert INCLUDING DEFAULTS INCLUDING INDEXES,
+    FOREIGN KEY (store_id,end_date) REFERENCES public.sys_sync_weekly_audit_log
 );
 
 CREATE TABLE IF NOT EXISTS public.sys_user_preferences (

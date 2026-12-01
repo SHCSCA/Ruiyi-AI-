@@ -1,14 +1,17 @@
 """Check independent report scope, discrepancy math and durable audit alerts."""
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+import json
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from test_assemble_reconciliation import CHILD, source
+from test_assemble_reconciliation import CHILD, SPEC, source
 from assemble_reconciliation import PACIFIC
 from lingxing_openapi_probe import PRODUCT_PERFORMANCE_PATH
 from reconcile_30d import ScopeError
-from warehouse import DSN_ENV, connect, initialize
+from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV, WarehouseUnavailable, configured_store, connect, initialize
 from warehouse_audit import audit_job, audit_status, comparison, lingxing_period
 from warehouse_capture import store_sales_fact
 
@@ -21,12 +24,18 @@ DSN = os.environ.get("RUIYI_AUDIT_INTEGRATION_DSN")
 class Provider:
     def __init__(self):
         self.requests = []
+        self.tokens = 0
 
     def authenticate(self):
+        self.tokens += 1
         return "fixture-token"
 
     def offset_rows(self, token, path, params):
         self.requests.append((token,path,params))
+        if params["start_date"] == str(END-timedelta(days=6)):
+            return [{"sids":[SID],"asins":[{"sid":SID,"asin":CHILD}],"currency_code":"USD","amount":"700",
+                     "order_items":14,"ads_sp_cost":"42","ads_sd_cost":"14","shared_ads_sb_cost":"10","shared_ads_sbv_cost":"4",
+                     "ads_sp_sales":"410","ads_sd_sales":"140","shared_ads_sb_sales":"95","shared_ads_sbv_sales":"45"}]
         return [{"sids":[SID],"asins":[{"sid":SID,"asin":CHILD}],"currency_code":"USD","amount":"0",
                  "order_items":60,"ads_sp_cost":"180","ads_sd_cost":"60","shared_ads_sb_cost":"40","shared_ads_sbv_cost":"20",
                  "ads_sp_sales":"1800","ads_sd_sales":"600","shared_ads_sb_sales":"400","shared_ads_sbv_sales":"100",
@@ -72,29 +81,62 @@ class AuditPostgresTest(unittest.TestCase):
             initialize(db)
         api = Provider()
         store = "FIXTURE-AUDIT"
+        root = Path(self.enterContext(TemporaryDirectory()))
+        scope, listing = root/"scope.json", root/"listing.json"
+        scope.write_text(json.dumps({**SPEC,"store_id":store,"lingxing_sid":SID}),encoding="utf-8")
+        listing.write_text("{}",encoding="utf-8")
+        env = {DSN_ENV:DSN,SCOPE_ENV:str(scope),LISTING_ENV:str(listing)}
         with connect(DSN) as db,db.cursor() as cursor:
-            cursor.execute("INSERT INTO public.dwd_store_scope VALUES (%s,%s,%s)",(store,SID,"a"*64))
+            cursor.execute("INSERT INTO public.dwd_store_scope VALUES (%s,%s,%s)",configured_store((scope,listing)))
+            cursor.execute("""INSERT INTO public.sys_sync_audit_log(store_id,end_date,result) VALUES (%s,%s,%s::jsonb)""",
+                           (store,END-timedelta(days=1),'{"status":"passed"}'))
             dates = [FIRST+timedelta(days=offset) for offset in range(30)]
-            for day in dates[:-1]:
+            for day in dates[1:-1]:
                 self.fill_day(cursor,store,day)
-        waiting = audit_job(DSN,SID,END,api)
+        self.assertEqual(audit_status(env)["latest"]["window_days"],30)
+        waiting = audit_job(DSN,SID,END,api)["windows"][30]
         self.assertEqual(waiting["status"],"awaiting_coverage")
-        self.assertEqual({row["covered_days"] for row in waiting["checks"]},{29})
+        self.assertEqual({row["covered_days"] for row in waiting["checks"]},{28})
         self.assertEqual(api.requests,[])
+        self.assertEqual(api.tokens,0)
         with connect(DSN) as db,db.cursor() as cursor:
             self.fill_day(cursor,store,END)
-        report = audit_job(DSN,SID,END,api)
+        partial = audit_job(DSN,SID,END,api)["windows"]
+        self.assertEqual(partial[7]["status"],"difference")
+        self.assertEqual(partial[30]["status"],"awaiting_coverage")
+        self.assertEqual([call[2]["start_date"] for call in api.requests],[str(END-timedelta(days=6))])
+        self.assertEqual(api.tokens,1)
+        with connect(DSN) as db,db.cursor() as cursor:
+            self.fill_day(cursor,store,FIRST)
+            cursor.execute("""INSERT INTO public.dwd_ads_snapshot_manifest
+                           (store_id,snapshot_date,start_date,end_date,day_sources) VALUES (%s,%s,%s,%s,'{}')""",
+                           (store,END+timedelta(days=1),END-timedelta(days=13),END))
+        api.requests.clear()
+        results = audit_job(DSN,SID,END,api,scheduled_job_id="a"*32)["windows"]
+        report = results[30]
         self.assertEqual(report["status"],"difference")
+        self.assertEqual([call[2]["start_date"] for call in api.requests],[str(END-timedelta(days=6)),str(FIRST)])
+        self.assertEqual(api.tokens,2)
+        self.assertNotEqual(results[7]["reference_sha256"],report["reference_sha256"])
         checks = {row["metric"]:row for row in report["checks"]}
         self.assertEqual((Decimal(checks["spend"]["local"]),checks["spend"]["status"]),(Decimal(300),"passed"))
         self.assertEqual(Decimal(checks["ad_sales"]["local"]),Decimal(3000))
         self.assertEqual(checks["total_sales"]["reason"],"zero_reference_nonzero_local")
         self.assertEqual(checks["total_orders"]["status"],"passed")
-        self.assertEqual(audit_job(DSN,SID,END,api),report)
-        found = audit_status({DSN_ENV:DSN})
+        self.assertEqual(audit_job(DSN,SID,END,api,scheduled_job_id="a"*32)["windows"],results)
+        with self.assertRaisesRegex(WarehouseUnavailable,"关联"):
+            audit_job(DSN,SID,END,api,scheduled_job_id="b"*32)
+        with connect(DSN) as db:
+            self.assertEqual(db.execute("SELECT scheduled_job_id FROM public.dwd_ads_snapshot_manifest WHERE store_id=%s",
+                                        (store,)).fetchone(),("a"*32,))
+        found = audit_status(env)
         self.assertEqual(found["latest"]["status"],"difference")
-        self.assertEqual({item["metric"] for item in found["alerts"]},{"ad_sales","total_sales"})
-        self.assertEqual(len(found["alerts"]),2)
+        self.assertEqual(found["weekly"]["status"],"difference")
+        self.assertEqual({(item["window_days"],item["metric"]) for item in found["alerts"]},
+                         {(7,"ad_sales"),(30,"ad_sales"),(30,"total_sales")})
+        self.assertEqual(len(found["alerts"]),3)
+        scope.write_text(json.dumps({**SPEC,"store_id":store,"lingxing_sid":SID+1}),encoding="utf-8")
+        self.assertEqual(audit_status(env)["status"],"awaiting_first_audit")
 
     @staticmethod
     def fill_day(cursor,store,day):

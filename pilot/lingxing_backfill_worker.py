@@ -66,7 +66,7 @@ def execute_job(path, runs, job, api, sid, *, warehouse_env=None):
             failure = publish_job(output, min(schedule), end, sid, warehouse_env, scheduled_for, business)
             if not failure and scheduled_for:
                 try:
-                    audit_job(warehouse_env[DSN_ENV],sid,end,api)
+                    audit_job(warehouse_env[DSN_ENV],sid,end,api,scheduled_job_id=job["id"])
                 except WarehouseUnavailable:
                     failure = ("audit", None, "audit_publish", [])
             if failure:
