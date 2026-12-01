@@ -1,5 +1,6 @@
 """Expose manual backfill state and accept authenticated operator requests."""
 import hmac
+from datetime import timedelta
 import os
 from pathlib import Path
 import re
@@ -70,10 +71,11 @@ def enqueue(values: BackfillRequest, request: Request):
     if not OPERATOR_KEY.fullmatch(supplied) or not hmac.compare_digest(supplied, expected):
         return matrix_response("operator_required", status_code=403)
     first, last = parse_day(values.start_date, "回刷开始日期"), parse_day(values.end_date, "回刷结束日期")
-    if not 1 <= (last - first).days + 1 <= MAX_DAYS or last > previous_business_day():
+    latest = previous_business_day()
+    if not 1 <= (last - first).days + 1 <= MAX_DAYS or last > latest:
         raise ValueError("仅支持 1 至 14 个连续的已结束美西业务日")
     try:
-        job, flag = submit(Path(path), first, last, values.request_id, values.retry_job_id)
+        job, flag = submit(Path(path), first, last, values.request_id, values.retry_job_id, as_of=latest + timedelta(days=1))
     except BackfillConflict as exc:
         return matrix_response("conflict", status_code=409, detail=str(exc))
     except (OSError, sqlite3.Error):

@@ -11,6 +11,7 @@ import httpx
 from lingxing_backfill_queue import DB_ENV, RUNS_ENV, claim, heartbeat, report_progress
 from lingxing_capture_batch import plan, run_batch, write_report
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, integer
+from lingxing_schedule import readiness, schedule_tick
 from warehouse import DSN_ENV, WarehouseUnavailable, publish_captures, warehouse_inputs
 
 
@@ -57,23 +58,36 @@ def execute_job(path, runs, job, api, sid, *, warehouse_env=None):
         failed = next(((key, item) for key, item in report["days"].items() if item["status"] == "failed"), None)
         failure = None if failed is None else (failed[1]["stage"], failed[0], failed[1].get("failure_kind", "request"),
                                               sorted(failed[1].get("failed_sources", {})))
-        if result == "complete" and warehouse_env and warehouse_env.get(DSN_ENV) and (inputs := warehouse_inputs(warehouse_env)):
-            try:
-                publication = publish_captures(warehouse_env[DSN_ENV], inputs, output, min(schedule), end, expected_sid=sid)
-            except (OSError, ValueError, ProbeError, WarehouseUnavailable):
-                result, failure = "failed", ("warehouse", None, "warehouse_publish", [])
-            else:
-                try:
-                    write_report(output / f"warehouse-attempt-{uuid4().hex}.json", publication)
-                except OSError:
-                    print("Warehouse committed; local attempt summary could not be saved.", file=sys.stderr)
+        if result == "complete":
+            failure = publish_job(output, min(schedule), end, sid, warehouse_env, job.get("scheduled_for"))
+            if failure:
+                result = "failed"
     report_progress(path, job["id"], completed, reused, pending, result=result, failure=failure)
+
+
+def publish_job(output, first, end, sid, env, scheduled_for):
+    if not env or not env.get(DSN_ENV) or not (inputs := warehouse_inputs(env)):
+        return ("warehouse", None, "warehouse_publish", []) if scheduled_for else None
+    try:
+        publication = publish_captures(env[DSN_ENV], inputs, output, first, end, expected_sid=sid)
+    except (OSError, ValueError, ProbeError, WarehouseUnavailable):
+        return "warehouse", None, "warehouse_publish", []
+    try:
+        write_report(output / f"warehouse-attempt-{uuid4().hex}.json", publication)
+    except OSError:
+        print("Warehouse committed; local attempt summary could not be saved.", file=sys.stderr)
+    if scheduled_for and publication["snapshot"].get("snapshot_date") != scheduled_for:
+        return "warehouse", None, "snapshot_window_elapsed", []
+    return None
 
 
 def work(path, runs, env):
     status, settings = openapi_settings(env)
     heartbeat(path, status)
-    job = claim(path)
+    now = datetime.now(PACIFIC)
+    available = readiness(env, status, settings[-1] if settings else None)
+    schedule_tick(path, available, now)
+    job = claim(path, schedule_day=now.date(), scheduled_allowed=available == "ready")
     if job is None:
         return
     if settings is None:

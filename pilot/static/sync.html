@@ -38,6 +38,8 @@
     .backfill-form input{font:inherit;min-height:40px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;color:inherit;background:var(--paper);max-width:100%}
     .backfill-form input[type=password]{width:220px}
     .backfill-form button[disabled]{cursor:default}
+    .scheduled{margin:14px 0;padding:10px 12px;background:var(--wash);border-radius:7px}
+    .scheduled h3{font-size:16px;margin:0}
     .error{color:#862b1f}
     button{min-height:40px;padding:7px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:white;font:inherit;font-weight:650;cursor:pointer}
     button:disabled{opacity:.6;cursor:wait}
@@ -78,6 +80,11 @@
     </section>
     <section class="panel" aria-labelledby="backfill-title">
       <div class="section-head"><h2 id="backfill-title">手动回刷</h2><span class="badge" id="backfill-worker" role="status">读取中</span></div>
+      <section id="scheduled" class="scheduled" aria-labelledby="scheduled-title" hidden>
+        <div class="section-head"><h3 id="scheduled-title">自动回刷 · 美西每天 02:30</h3><span id="scheduled-state" class="badge" role="status"></span></div>
+        <p id="scheduled-next" class="status-line"></p>
+        <p id="scheduled-last" class="status-line" hidden></p>
+      </section>
       <p id="backfill-hint" class="status-line">选择 1 至 14 个已结束的美西业务日。</p>
       <form id="backfill-form" class="backfill-form" autocomplete="off" hidden>
         <div><label for="backfill-start">开始日期（美西）</label><input id="backfill-start" type="date" required></div>
@@ -107,9 +114,11 @@
     const workerStates = {ready:"可提交",pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",
       not_configured:"回刷待接入",worker_unavailable:"回刷进程暂不可用",storage_unavailable:"任务记录暂不可读"};
     const backfillStates = {queued:"已排队",running:"采集中",complete:"采集完成",failed:"任务失败"};
+    const scheduledStates = {disabled:"未启用",waiting_time:"等待计划时间",waiting_queue:"等待当前任务结束",waiting_retry:"等待重试",
+      awaiting_scope:"等待试点范围",invalid_scope:"试点范围待核对",warehouse_unavailable:"数仓暂不可用"};
     const failureReasons = {rate_limit:"领星限流，退避重试用尽",request:"领星请求失败",storage_or_evidence:"本地证据读写或核验失败",
       pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",date_range:"任务日期校验失败",
-      warehouse_publish:"数仓发布失败，已采日包可复用"};
+      warehouse_publish:"数仓发布失败，已采日包可复用",snapshot_window_elapsed:"已过当日快照窗口"};
     const sourceLabels = {sp_products:"SP 商品",sd_products:"SD 商品",sp_campaigns:"SP 活动",sd_campaigns:"SD 活动",
       sb_campaigns:"SB 活动",sb_purchases:"SB 购买归因",sb_creative_daily:"SB 创意日报",sp_search_keywords:"SP 关键词搜索词",
       sp_search_targets:"SP 商品投放搜索词",sp_campaign_settings:"SP 活动配置",sd_campaign_settings:"SD 活动配置",
@@ -202,12 +211,27 @@
       if (retryJob) $("backfill-retry").textContent = `继续 ${retryJob.start_date} 至 ${retryJob.end_date}`;
     }
 
+    function showScheduled(scheduled) {
+      $("scheduled").hidden = !scheduled;
+      if (!scheduled) return;
+      const state = $("scheduled-state");
+      state.textContent = scheduledStates[scheduled.status] || workerStates[scheduled.status] || backfillStates[scheduled.status] || "状态待更新";
+      state.dataset.state = scheduled.status === "complete" || scheduled.status === "waiting_time" ? "ready" : "warning";
+      $("scheduled-next").hidden = scheduled.status === "disabled";
+      $("scheduled-next").textContent = `下次计划 ${time.format(new Date(scheduled.next_at))}（美西） · 回刷此前 14 个已结束业务日`;
+      const previous = scheduled.last_job;
+      const detail = $("scheduled-last");
+      detail.hidden = !previous;
+      if (previous) detail.textContent = `最近一次 ${previous.scheduled_for} · ${backfillStates[previous.status]} · 已完成 ${previous.completed_days}/${previous.planned_days} 天`;
+    }
+
     function reportBackfill(data) {
       latestBackfill = data.latest_closed_date;
       const active = data.jobs.find(job => job.status === "queued" || job.status === "running");
       backfillActive = Boolean(active);
       backfillReady = data.operator_configured && data.worker.status === "ready";
-      retryJob = data.jobs.find(job => job.status === "failed");
+      retryJob = data.jobs.find(job => job.status === "failed" && (!job.scheduled_for || job.scheduled_for > latestBackfill));
+      showScheduled(data.scheduled);
       const worker = $("backfill-worker");
       worker.textContent = workerStates[data.worker.status] || "暂不可用";
       worker.dataset.state = backfillReady ? "ready" : "warning";
@@ -227,7 +251,7 @@
       for (const job of data.jobs) {
         const row = document.createElement("li");
         jobs.appendChild(row);
-        addText(row,"strong",`${job.start_date} 至 ${job.end_date} · ${backfillStates[job.status]}`);
+        addText(row,"strong",`${job.start_date} 至 ${job.end_date} · ${backfillStates[job.status]}${job.scheduled_for ? " · 自动回刷" : ""}`);
         addText(row,"p",`已完成 ${job.completed_days}/${job.planned_days} 天 · 本次复用 ${job.reused_days} 天 · 执行 ${job.attempts} 次`);
         if (job.status === "running" && job.pending_dates.length) addText(row,"p",`当前待处理 ${job.pending_dates[0]}`);
         if (job.failure_kind) {

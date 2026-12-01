@@ -1,4 +1,4 @@
-"""Persistent single-store queue for idempotent manual LingXing backfill."""
+"""Persistent single-store queue for idempotent LingXing backfill."""
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import json
@@ -8,6 +8,7 @@ from uuid import uuid4
 DB_ENV = "RUIYI_LINGXING_BACKFILL_DB"
 RUNS_ENV = "RUIYI_LINGXING_BACKFILL_RUNS_DIR"
 OPERATOR_ENV = "RUIYI_LINGXING_BACKFILL_OPERATOR_FILE"
+SCHEDULE_ENV = "RUIYI_LINGXING_SCHEDULED_BACKFILL"
 MAX_DAYS = 14
 ACTIVE = "status IN ('queued','running')"
 SCHEMA = """
@@ -27,6 +28,14 @@ CREATE TABLE IF NOT EXISTS requests (
 );
 CREATE TABLE IF NOT EXISTS worker (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1), status TEXT NOT NULL, observed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS scheduled_day (
+    business_date TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL UNIQUE REFERENCES jobs(id)
+);
+CREATE TABLE IF NOT EXISTS scheduler (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), status TEXT NOT NULL,
+    business_date TEXT NOT NULL, next_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 """
 
@@ -56,6 +65,15 @@ def visible(row):
     return result
 
 
+def add_job(db, first, last):
+    job_id, when = uuid4().hex, stamp()
+    count = (last - first).days + 1
+    pending = json.dumps([str(first + timedelta(days=offset)) for offset in range(count)])
+    db.execute("""INSERT INTO jobs(id,start_date,end_date,status,planned_days,pending_dates,created_at,updated_at)
+                  VALUES (?,?,?,'queued',?,?,?,?)""", (job_id, str(first), str(last), count, pending, when, when))
+    return job_id
+
+
 def worker_state(row, *, last_progress=None):
     if row is None:
         return {"status": "worker_unavailable", "observed_at": None}
@@ -76,17 +94,27 @@ def state(path):
         db.row_factory = sqlite3.Row
         if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='jobs'").fetchone() is None:
             return {"worker": worker_state(None), "jobs": []}
-        rows = db.execute(f"SELECT * FROM jobs ORDER BY ({ACTIVE}) DESC, updated_at DESC, id DESC LIMIT 8").fetchall()
+        has_scheduler = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='scheduler'").fetchone()
+        selected = "SELECT j.*, s.business_date AS scheduled_for FROM jobs j LEFT JOIN scheduled_day s ON s.job_id=j.id" if has_scheduler else "SELECT *, NULL AS scheduled_for FROM jobs"
+        rows = db.execute(f"{selected} ORDER BY ({ACTIVE}) DESC, updated_at DESC, id DESC LIMIT 8").fetchall()
         worker = db.execute("SELECT status, observed_at FROM worker WHERE singleton=1").fetchone()
+        observed = db.execute("SELECT status,business_date,next_at,updated_at FROM scheduler WHERE singleton=1").fetchone() if has_scheduler else None
+        last = db.execute("""SELECT j.*,s.business_date AS scheduled_for FROM scheduled_day s JOIN jobs j ON j.id=s.job_id
+                             ORDER BY s.business_date DESC LIMIT 1""").fetchone() if has_scheduler else None
     last_progress = next((row["updated_at"] for row in rows if row["status"] == "running"), None)
-    return {"worker": worker_state(worker, last_progress=last_progress),
-            "jobs": [visible(row) for row in rows]}
+    jobs = [visible(row) for row in rows]
+    for job in jobs:
+        if job["scheduled_for"] is None:
+            job.pop("scheduled_for")
+    service = worker_state(worker, last_progress=last_progress)
+    scheduled = {**dict(observed), "last_job": visible(last) if last is not None else None} if observed is not None else None
+    if scheduled is not None and service["status"] == "worker_unavailable" and scheduled["status"] != "disabled":
+        scheduled["status"] = "worker_unavailable"
+    return {"worker": service, "jobs": jobs, "scheduled": scheduled}
 
 
-def submit(path, first, last, request_id, retry_job_id):
+def submit(path, first, last, request_id, retry_job_id, *, as_of=None):
     start, end = str(first), str(last)
-    count = (last - first).days + 1
-    pending = json.dumps([str(first + timedelta(days=offset)) for offset in range(count)])
     with write_db(path) as db:
         previous = db.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone()
         if previous is not None:
@@ -94,6 +122,11 @@ def submit(path, first, last, request_id, retry_job_id):
                 raise BackfillConflict("该提交编号已用于另一项回刷")
             row = db.execute("SELECT * FROM jobs WHERE id=?", (previous["job_id"],)).fetchone()
             return visible(row), True
+
+        if retry_job_id and as_of is not None and db.execute(
+            "SELECT 1 FROM scheduled_day WHERE job_id=? AND business_date<?", (retry_job_id,str(as_of))
+        ).fetchone() is not None:
+            raise BackfillConflict("原定时窗口已结束，请按相同日期范围创建手动回刷")
 
         active = db.execute(f"SELECT * FROM jobs WHERE {ACTIVE}").fetchone()
         if active is not None:
@@ -106,9 +139,7 @@ def submit(path, first, last, request_id, retry_job_id):
             if status != "ready":
                 return None, status
             if retry_job_id is None:
-                job_id, when = uuid4().hex, stamp()
-                db.execute("""INSERT INTO jobs(id,start_date,end_date,status,planned_days,pending_dates,created_at,updated_at)
-                              VALUES (?,?,?,'queued',?,?,?,?)""", (job_id, start, end, count, pending, when, when))
+                job_id = add_job(db, first, last)
             else:
                 job_id = retry_job_id
                 updated = db.execute("""UPDATE jobs SET status='queued',updated_at=?,failure_stage=NULL,failure_date=NULL,
@@ -129,13 +160,22 @@ def heartbeat(path, service_status):
                    (service_status, stamp()))
 
 
-def claim(path):
+def claim(path, *, schedule_day=None, scheduled_allowed=True):
     with write_db(path) as db:
-        row = db.execute(f"SELECT id FROM jobs WHERE {ACTIVE}").fetchone()
+        row = db.execute(f"""SELECT j.id,s.business_date AS scheduled_for FROM jobs j
+                             LEFT JOIN scheduled_day s ON s.job_id=j.id WHERE {ACTIVE}""").fetchone()
         if row is None:
             return None
+        if row["scheduled_for"] is not None:
+            if schedule_day is not None and row["scheduled_for"] < str(schedule_day):
+                db.execute("""UPDATE jobs SET status='failed',updated_at=?,failure_stage='warehouse',failure_date=NULL,
+                              failure_kind='snapshot_window_elapsed',failed_sources='[]' WHERE id=?""", (stamp(),row["id"]))
+                return None
+            if not scheduled_allowed:
+                return None
         db.execute("UPDATE jobs SET status='running',attempts=attempts+1,updated_at=? WHERE id=?", (stamp(), row["id"]))
-        return visible(db.execute("SELECT * FROM jobs WHERE id=?", (row["id"],)).fetchone())
+        return visible(db.execute("""SELECT j.*,s.business_date AS scheduled_for FROM jobs j
+                                      LEFT JOIN scheduled_day s ON s.job_id=j.id WHERE j.id=?""", (row["id"],)).fetchone())
 
 
 def report_progress(path, job_id, completed, reused, pending, *, result="running", failure=None):
