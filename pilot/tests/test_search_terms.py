@@ -101,3 +101,74 @@ class SearchTermsTest(unittest.TestCase):
         result = self.search(store_id="STORE01", end_date="2026-11-30")["shower head"]
         self.assertEqual((result["clicks"], result["ad_orders"], result["ad_units"], result["reason"]),
                          (70, None, 4, "unknown_orders"))
+
+    def test_negative_preview_download_recomputes_marks_and_aba_evidence(self):
+        self.assertEqual(self.ingest(self.sample, "DEMO", "sample").status_code, 200)
+        ids = [row["term_id"] for row in self.search().values()]
+        self.client.post(API + "/mark-status", json={"store_id": "DEMO", "ops_status": "TO_NEGATE", "term_ids": ids})
+        result = self.client.get(API + "/negative-preview", params=SCOPE)
+        self.assertEqual(result.headers["cache-control"], "no-store")
+        preview = result.json()
+        self.assertTrue(preview["demo"])
+        self.assertEqual((preview["ready_count"], preview["withheld_count"]), (2, 5))
+        self.assertEqual(preview["withheld_by_reason"], {"rule_changed": 3, "aba_protected": 1, "aba_pending": 1})
+        params = {**SCOPE, "view": "negative-handoff", "revision": preview["revision"]}
+        download = self.client.get(API + "/export", params=params)
+        self.assertEqual(download.headers["cache-control"], "no-store")
+        self.assertIn("negative-keywords-demo-", download.headers["content-disposition"])
+        self.assertTrue(download.content.startswith(bytes((239, 187, 191))))
+        exported = list(csv.DictReader(io.StringIO(download.content.decode("utf-8-sig"))))
+        self.assertEqual({row["Keyword text"] for row in exported}, {"outdoor shower hose", "bathroom filler extension"})
+        self.assertEqual({row["Match type"] for row in exported}, {"Negative exact"})
+        filler = next(row for row in exported if row["Keyword text"] == "bathroom filler extension")
+        self.assertEqual((filler["Campaign ID"], filler["Ad Group ID"], filler["aba_rank"]), ("SAMPLE-2", "G2", "88000"))
+        with patch("search_terms_routes.fresh_evidence", return_value={}):
+            self.assertEqual(self.client.get(API + "/export", params=params).status_code, 409)
+            newer = self.client.get(API + "/negative-preview", params=SCOPE).json()
+            self.assertEqual(newer["ready_count"], 1)
+        self.assertEqual(self.client.get(API + "/export", params={**params, "category": "faucet"}).status_code, 409)
+        self.client.post(API + "/mark-status", json={"store_id": "DEMO", "ops_status": "UNMARKED", "term_ids": ids})
+        self.assertEqual(self.client.get(API + "/export", params=params).status_code, 409)
+        empty = self.client.get(API + "/negative-preview", params=SCOPE).json()
+        self.assertEqual((empty["ready_count"], empty["withheld_count"]), (0, 0))
+        self.assertEqual(self.client.get(API + "/export", params={**params, "revision": empty["revision"]}).status_code, 409)
+
+    def test_negative_handoff_uses_ad_group_scope_across_source_matches_and_preserves_ids(self):
+        campaign, group = "90071992547409931234", "90071992547409939876"
+        scope = {**SCOPE, "store_id": "STORE01"}
+        source = [
+            (campaign, group, "B0DEMO0001", "shower", "EXACT", "Outdoor   hose", 0),
+            (campaign, group, "B0DEMO0002", "faucet", "BROAD", "outdoor hose", 0),
+            (campaign, group, "B0DEMO0001", "shower", "EXACT", "shower filler", 0),
+            (campaign, group, "B0DEMO0002", "faucet", "BROAD", "shower filler", 2),
+            (campaign, group, "B0DEMO0001", "shower", "EXACT", "B012345678", 0),
+            (campaign, group, "", "shower", "EXACT", "plastic hose", 0),
+            (campaign, group, "B0DEMO0001", "shower", "EXACT", "plastic/a", 0),
+            ("manual-campaign", group, "B0DEMO0001", "shower", "EXACT", "cheap hose", 0),
+        ]
+        doc = io.StringIO(newline="")
+        writer = csv.writer(doc)
+        writer.writerow(self.sample.decode().splitlines()[0].split(","))
+        for camp, ad_group, asin, category, match, phrase, orders in source:
+            writer.writerow(("STORE01", DAY, camp, ad_group, asin, category, match, phrase, 35, orders, orders, "10.00", "0"))
+        self.assertEqual(self.ingest(doc.getvalue().encode(), "STORE01", "upload").status_code, 200)
+        all_rows = self.client.get(API, params=scope).json()["items"]
+        self.client.post(API + "/mark-status", json={"store_id": "STORE01", "ops_status": "TO_NEGATE",
+                                                   "term_ids": [row["term_id"] for row in all_rows]})
+        knowledge = {"shower filler": {"aba_rank": 88000}, "B012345678": {"aba_rank": 88000}}
+        with patch("search_terms_routes.fresh_evidence", return_value=knowledge):
+            current = self.client.get(API + "/negative-preview", params=scope).json()
+            self.assertEqual((current["ready_count"], current["source_term_count"]), (1, 2))
+            self.assertEqual(set(current["items"][0]["target_asins"]), {"B0DEMO0001", "B0DEMO0002"})
+            self.assertEqual(current["items"][0]["keyword"].lower(), "outdoor hose")
+            narrowed = {**scope, "category": "shower", "match_type": "EXACT"}
+            result = self.client.get(API + "/negative-preview", params=narrowed).json()
+            self.assertEqual(result["ready_count"], 1)
+            self.assertEqual(result["withheld_by_reason"], {"conflicting_group_evidence": 1, "product_target": 1,
+                                                            "unconfirmed_child": 1, "keyword_format": 1,
+                                                            "unconfirmed_ad_group": 1})
+            exported = self.client.get(API + "/export", params={**narrowed, "view": "negative-handoff",
+                                                                 "revision": result["revision"]})
+        exported, = csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig")))
+        self.assertEqual((exported["Campaign ID"], exported["Ad Group ID"]), (campaign, group))
+        self.assertEqual((exported["store_id"], exported["start_date"], exported["end_date"]), ("STORE01", DAY, DAY))

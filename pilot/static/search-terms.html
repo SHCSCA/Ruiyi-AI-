@@ -42,6 +42,12 @@
     .tag.PROTECTED{background:#e2efdf;color:#23522d}.tag.WASTE{background:#f7eadc;color:#874917}
     .tag.SCALE{background:#e4f0f7;color:#264e67}.tag.ACCIDENTAL{background:#f3edf9;color:#5e407c}
     .pager{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:10px;color:var(--muted)}
+    #negative-panel{margin:12px 0;overflow-wrap:anywhere}
+    #negative-panel h2{font-size:18px;margin:0}
+    #negative-scope,#negative-summary{margin:6px 0;color:var(--muted)}
+    #negative-panel ul{padding-left:22px;margin:6px 0}
+    #negative-panel details{margin:9px 0}
+    #negative-panel summary{font-weight:650;cursor:pointer}
     @media(max-width:720px){.field{flex:1;min-width:126px}.field input,.field select{max-width:none}.push{margin-left:0}}
   </style>
 </head>
@@ -76,8 +82,17 @@
       <select id="mark" aria-label="复核状态"><option value="REVIEWED">已复核</option><option value="TO_NEGATE">待否定</option><option value="TO_SCALE">待扩词</option><option value="UNMARKED">清除标记</option></select>
       <button id="apply" type="button">批量标记</button>
       <a id="export" class="button push" href="#">导出已标记词表</a>
+      <button id="preview-negatives" type="button">预览否定词 CSV</button>
     </div>
     <p id="status" aria-live="polite"></p>
+    <section id="negative-panel" class="panel" aria-labelledby="negative-heading" hidden>
+      <h2 id="negative-heading">否定词交接</h2>
+      <p id="negative-scope"></p>
+      <p id="negative-summary" role="status"></p>
+      <details id="negative-ready" open><summary>可导出条目</summary><ul></ul></details>
+      <details id="negative-withheld"><summary>暂缓原因</summary><ul></ul></details>
+      <button id="download-negatives" class="primary" type="button">下载否定词 CSV</button>
+    </section>
     <div class="table-wrap">
       <table><thead><tr>
         <th class="left"><input id="select-all" type="checkbox" aria-label="选择当前页"></th>
@@ -92,9 +107,14 @@
     const endpoint = "/api/v1/ads/search-terms";
     const labels = {WASTE:"待复核",PROTECTED:"核心词保护",ACCIDENTAL:"偶然出单",SCALE:"扩词机会",NORMAL:"观察"};
     const reasons = {negative_root:"命中负面词根",high_click_no_order:"高点击无单",unknown_orders:"订单数待补全"};
+    const holds = {aba_protected:"命中 ABA 核心词保护",aba_pending:"等待有效 ABA 证据",
+      rule_changed:"当前规则未判定为可否定",unconfirmed_child:"子体归属待确认",unconfirmed_ad_group:"活动或广告组 ID 待确认",
+      product_target:"该词为 ASIN，可按商品投放复核",keyword_format:"字词格式超出 Amazon 关键词要求",
+      conflicting_group_evidence:"同广告组内存在相反的投放证据"};
     const marks = {REVIEWED:"已复核",TO_NEGATE:"待否定",TO_SCALE:"待扩词",UNMARKED:"—"};
     const selected = new Set();
     let rows = [], page = 1, pages = 1, busy = false, current = null, snapshots = new Map();
+    let negative = null;
     function filters() {
       return {store_id:$("store").value.trim(),start_date:$("start").value,end_date:$("end").value,
         category:$("category").value,match_type:$("match").value,rule_cat:$("rule").value,search:$("search").value.trim(),
@@ -121,6 +141,8 @@
       $("select-all").disabled = busy || !rows.length;
       $("select-all").checked = rows.length > 0 && selected.size === rows.length;
       $("select-all").indeterminate = selected.size > 0 && selected.size < rows.length;
+      $("preview-negatives").disabled = busy || !current;
+      $("download-negatives").disabled = busy || !negative?.ready_count;
     }
     function cell(tr, text, className) {
       const td = tr.insertCell(); td.textContent = text ?? "—";
@@ -166,9 +188,12 @@
       current = params; rows = data.items; page = data.page; pages = Math.max(1, Math.ceil(data.total / data.page_size));
       if (page > pages) return load(params,pages,message,cached);
       snapshots = cached;
+      negative = null;
+      $("negative-panel").hidden = true;
       selected.clear();
       $("export").href = endpoint + "/export?" + new URLSearchParams(params);
       $("export").hidden = params.pending_only;
+      $("preview-negatives").hidden = params.pending_only;
       render(data.total);
       notify(message || (params.store_id.toUpperCase() === "DEMO" ? "正在查看样例店铺。" : "已加载搜索词。"));
     }
@@ -177,6 +202,62 @@
       busy = true; buttons();
       try { await action(); } catch (error) { notify(error.message, true); }
       finally { busy = false; buttons(); }
+    }
+    function negativeParams() {
+      const params = new URLSearchParams(current);
+      params.delete("pending_only");
+      return params;
+    }
+    function previewList(id, items, total, describe) {
+      const details = $(id);
+      details.hidden = !total;
+      const list = details.querySelector("ul");
+      list.replaceChildren();
+      for (const item of items) {
+        const line = document.createElement("li");
+        line.textContent = describe(item);
+        list.append(line);
+      }
+      if (total > items.length) {
+        const more = document.createElement("li");
+        more.textContent = `另有 ${total - items.length} 条`;
+        list.append(more);
+      }
+    }
+    async function previewNegatives() {
+      negative = null;
+      $("negative-panel").hidden = true;
+      const data = await (await request(endpoint + "/negative-preview?" + negativeParams(), {cache:"no-store"})).json();
+      negative = data;
+      $("negative-scope").textContent = `${data.demo ? "样例店铺" : data.store_id} · 美西 ${data.start_date} 至 ${data.end_date} · 广告组精准否定`;
+      $("negative-summary").textContent = `可导出 ${data.ready_count} 条 · 暂缓 ${data.withheld_count} 条`;
+      previewList("negative-ready", data.items, data.ready_count, item =>
+        `${item.keyword} · ${item.campaign_id} / ${item.ad_group_id} · ABA ${item.aba_rank ?? "—"}`);
+      previewList("negative-withheld", data.withheld, data.withheld_count, item =>
+        `${item.keyword} · ${item.campaign_id} / ${item.ad_group_id} · ${holds[item.reason]}`);
+      $("negative-panel").hidden = false;
+    }
+    async function downloadNegatives() {
+      const params = negativeParams();
+      params.set("view", "negative-handoff");
+      params.set("revision", negative.revision);
+      try {
+        const response = await request(endpoint + "/export?" + params, {cache:"no-store"});
+        const file = URL.createObjectURL(await response.blob());
+        const link = document.createElement("a");
+        link.href = file;
+        const sample = negative.demo ? "-demo" : "";
+        link.download = `negative-keywords${sample}-${negative.start_date}-${negative.end_date}.csv`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(file), 1000);
+        notify(`已下载 ${negative.ready_count} 条否定词。`);
+      } catch (error) {
+        negative = null;
+        $("negative-panel").hidden = true;
+        throw error;
+      }
     }
     async function upload(file, source) {
       const params = filters();
@@ -223,6 +304,8 @@
     $("prev").onclick = () => work(() => load(current,page-1));
     $("next").onclick = () => work(() => load(current,page+1));
     $("export").onclick = e => { if (!current || busy) e.preventDefault(); };
+    $("preview-negatives").onclick = () => work(previewNegatives);
+    $("download-negatives").onclick = () => work(downloadNegatives);
     const linked = new URLSearchParams(location.search);
     for (const [key,id] of [["store_id","store"],["start_date","start"],["end_date","end"]]) {
       if (linked.has(key)) $(id).value = linked.get(key);
@@ -231,7 +314,10 @@
       $("category").value = linked.get("category");
     }
     $("pending").checked = linked.get("pending_only") === "true";
-    work(() => load(filters()));
+    work(async () => {
+      await load(filters());
+      if (linked.get("review") === "negatives" && !current.pending_only) await previewNegatives();
+    });
   </script>
 </body>
 </html>

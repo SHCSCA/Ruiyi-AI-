@@ -80,6 +80,7 @@
       <div class="brief-head">
         <h2 id="brief-heading">早会简报</h2>
         <button id="brief-copy" type="button" disabled>复制早会简报</button>
+        <a id="brief-negatives" href="/search-terms" hidden>复核当日品类否定词</a>
       </div>
       <p id="brief-status" class="meta" role="status">整理早会简报</p>
       <details id="brief-preview" hidden>
@@ -163,6 +164,10 @@
       const provisional = data.provisional ? " · 广告归因待稳定" : "";
       scope.textContent = `${data.store_id} · 最新可用业务日 ${data.report_date}（美西）${lag}${provisional} · 对比 ${data.baseline_start_date}${data.baseline_end_date === data.baseline_start_date ? "" : " 至 " + data.baseline_end_date}`;
       scope.hidden = false;
+      const negatives = $("brief-negatives");
+      negatives.href = "/search-terms?" + new URLSearchParams({store_id:data.store_id,
+        start_date:data.report_date,end_date:data.report_date,category:data.category,review:"negatives"});
+      negatives.hidden = false;
       const cards = $("cards");
       cards.replaceChildren();
       for (const item of data.metrics) {
@@ -354,6 +359,7 @@
       status.hidden = false;
       status.textContent = "读取日报";
       $("query").disabled = true;
+      $("brief-negatives").hidden = true;
       const scope = new URLSearchParams({category:$("category").value,parent_asin:selected});
       if (linked.has("store_id")) scope.set("store_id",linked.get("store_id"));
       appliedScope = scope;

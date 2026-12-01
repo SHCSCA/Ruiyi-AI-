@@ -111,6 +111,12 @@ python xiyou_keyword.py lookup --keyword 'shower head' --clicks 30 --ad-orders 0
 
 试点词表和复核状态存入服务端私有文件，可通过 `RUIYI_SEARCH_TERM_DB` 指定。接口为 `/api/v1/ads/search-terms`，另提供 `/import`、`/enrich-xiyou`、`/mark-status`、`/export`。导出的候选词表供人工复核。
 
+#### 否定词交接
+
+在运营日报选择「复核当日品类否定词」，可带入店铺、品类和日报显示的美西业务日。搜索词页按筛选条件标记「待否定」，再点「预览否定词 CSV」。预览显示可交接的广告组精准否定条数、暂缓原因和 ABA 排名。下载时重新计算规则和缓存证据。预览结果变化后需要刷新再下载。演示店铺的下载文件名带 `-demo`。
+
+`GET /api/v1/ads/search-terms/negative-preview` 返回可导出及暂缓的预览、完整计数与 `revision`。带同一组筛选条件和 `revision` 调用 `GET /api/v1/ads/search-terms/export?view=negative-handoff`，可流式下载 UTF-8 CSV。CSV 含 `Campaign ID`、`Ad Group ID`、`Keyword text`、`Match type` 及试点日期、子体、ABA 和来源行数。运营可将对应字段填入 Amazon Ads 下载的 Sponsored Products 批量表，活动和广告组 ID 按文本读取以保留全部位数。 [否定词交接口径](metrics.md#sp-否定词交接) · [Amazon Ads 批量表说明](https://advertising.amazon.com/API/docs/en-us/bulksheets/2-0/understand-bulksheets-data)
+
 #### 以领星日包回刷工作台
 
 用同一家美国站试点店铺的范围 JSON 和已采集的 `lingxing-sources-YYYY-MM-DD.json`。例如在 `pilot` 目录执行以下命令。`--database` 与试点服务的 `RUIYI_SEARCH_TERM_DB` 使用同一私有路径。命令将各日输入摘要、原始条数、待确认条数和新增、更新、移除、无变化的计数输出到标准输出，可重定向到服务端私有日志。

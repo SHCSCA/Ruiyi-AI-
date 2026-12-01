@@ -5,12 +5,13 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import search_terms as terms
 from business_rules import current_rules
+from negative_handoff import prepare
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "sample-search-terms.csv"
@@ -112,11 +113,15 @@ def classified(store_id, start, end, category, match_type, search, rule_cat, *, 
         raise ValueError("规则筛选无效")
     start, end = closed_period(start, end)
     rows = terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
-    data = fresh_evidence(store_id, rows)
-    rules = current_rules(store_id).values.search_term_rules.classifier()
-    result = [terms.classify(row, data.get(row["keyword"]), rules) for row in rows]
+    result = classify_rows(store_id, rows)
     return [row for row in result if (rule_cat == "ALL" or row["rule_category"] == rule_cat)
             and (not pending_only or terms.pending_review(row))]
+
+
+def classify_rows(store_id, rows):
+    data = fresh_evidence(store_id, rows)
+    rules = current_rules(store_id).values.search_term_rules.classifier()
+    return [terms.classify(row, data.get(row["keyword"]), rules) for row in rows]
 
 
 def reject_cross_site(request):
@@ -191,10 +196,41 @@ def mark(body: MarkRequest, request: Request):
     return {"updated": terms.change_marks(db_path(), body.store_id, body.term_ids, body.ops_status)}
 
 
+def negative_handoff(store_id, start, end, category, match_type, rule_cat, search):
+    if category not in ("ALL", *terms.CATEGORIES) or match_type not in ("ALL", *terms.MATCH_TYPES) or (
+            rule_cat not in ("ALL", *terms.RULES)):
+        raise ValueError("搜索词筛选无效")
+    store_id = terms.store(store_id)
+    start, end = closed_period(start, end)
+    # A negative applies to the ad group even when the screen shows one source match type or child.
+    rows = classify_rows(store_id, terms.aggregate(db_path(), store_id, start, end))
+    return prepare(rows, store_id=store_id, start=start, end=end, category=category,
+                   match_type=match_type, rule_cat=rule_cat, search=search.strip())
+
+
+@router.get(API + "/negative-preview")
+def negative_preview(store_id: str, start_date: str | None = None, end_date: str | None = None,
+                     category: str = "ALL", match_type: str = "ALL", rule_cat: str = "ALL", search: str = ""):
+    result = negative_handoff(store_id, start_date, end_date, category, match_type, rule_cat, search)
+    return JSONResponse(result.preview(), headers={"Cache-Control": "no-store"})
+
+
 @router.get(API + "/export")
 def export(store_id: str, start_date: str | None = None, end_date: str | None = None, category: str = "ALL",
            match_type: str = "ALL", rule_cat: str = "ALL", search: str = "",
-           view: Literal["marked", "negative"] = "marked"):
+           view: Literal["marked", "negative", "negative-handoff"] = "marked",
+           revision: str | None = Query(None, pattern=r"^[0-9a-f]{64}$")):
+    if view == "negative-handoff":
+        result = negative_handoff(store_id, start_date, end_date, category, match_type, rule_cat, search)
+        if revision != result.revision:
+            raise HTTPException(409, "否词证据或标记已变化，请刷新预览。")
+        if not result.items:
+            raise HTTPException(409, "当前范围没有可导出的否定词。")
+        demo = "-demo" if result.scope["demo"] else ""
+        filename = f'negative-keywords{demo}-{result.scope["start_date"]}-{result.scope["end_date"]}.csv'
+        return StreamingResponse(result.csv(), media_type="text/csv",
+                                 headers={"Cache-Control": "no-store",
+                                          "Content-Disposition": f'attachment; filename="{filename}"'})
     items = classified(store_id, start_date, end_date, category, match_type, search, rule_cat)
     return Response(terms.export_terms(items, view == "negative"), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="search-term-review.csv"'})
