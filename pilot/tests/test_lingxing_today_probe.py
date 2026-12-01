@@ -123,9 +123,10 @@ class TodayTest(unittest.TestCase):
 @unittest.skipUnless(os.environ.get(cache.REDIS_ENV),"requires isolated Redis")
 class TodayCacheTest(unittest.TestCase):
     def test_requested_hours_use_the_verified_scope_and_expire_after_five_minutes(self):
-        children = (CHILD,"B0CHILD002","B0CHILD003")
-        spec = {"store_id":"FIXTURE-TODAY","end_date":"2026-11-29","parents":{
-            "B0PARENT01":[children[0]],"B0PARENT02":[children[1]],"B0PARENT03":[children[2]],
+        children = tuple(f"B0CHILD{index:03d}" for index in range(1,7))
+        spec = {"store_id":"FIXTURE-TODAY","lingxing_sid":42,"end_date":"2026-11-29",
+                "parent_categories":{"B0PARENT01":"花洒"},"parents":{
+            "B0PARENT01":list(children[:2]),"B0PARENT02":list(children[2:4]),"B0PARENT03":list(children[4:]),
         }}
         matrix = PublishedMatrix.model_validate(build(spec).model_dump())
         matrix._lingxing_sid = 42
@@ -177,12 +178,15 @@ class TodayCacheTest(unittest.TestCase):
                 response = client.get("/api/v1/overview/today")
                 report = response.json()
                 self.assertEqual((report["status"],report["provisional"],report["expires_in_seconds"]),("ready",True,300))
-                self.assertEqual(report["sales"],{"total_sales":None,"total_orders":3,"total_units":9})
+                self.assertEqual(report["sales"],{"total_sales":None,"total_orders":6,"total_units":18})
                 self.assertEqual([row["hour"] for row in report["hours"]],[2])
                 self.assertEqual(report["sp"]["totals"]["spend"],"0.5000")
                 self.assertIsNone(report["sp"]["totals"]["ad_orders"])
+                filtered = client.get("/api/v1/overview/today?category=shower").json()
+                self.assertEqual(filtered["sales"],{"total_sales":"20.0500","total_orders":2,"total_units":6})
+                self.assertEqual(filtered["child_count"],2)
                 self.assertNotIn("fixture-secret", response.text)
-                self.assertEqual(calls,[api.TOKEN_PATH,*[api.ASIN_HOUR_PATH]*3,api.SP_TARGET_HOUR_PATH])
+                self.assertEqual(calls,[api.TOKEN_PATH,*[api.ASIN_HOUR_PATH]*len(children),api.SP_TARGET_HOUR_PATH])
                 self.assertIn(redis.ttl(key),{299,300})
                 now.now.return_value += timedelta(seconds=300)
                 self.assertEqual(client.get("/api/v1/overview/today").json()["status"],"refreshing")
