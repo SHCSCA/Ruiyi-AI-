@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from core import MONEY_SCALE, StorageError, _date, _identifier, _metric
 
-MATCH_TYPES = ("EXACT", "PHRASE", "BROAD", "AUTO")
+MATCH_TYPES = ("EXACT", "PHRASE", "BROAD", "AUTO", "UNKNOWN")
 CATEGORIES = ("shower", "faucet", "tub")
 MARKS = ("TO_NEGATE", "TO_SCALE", "REVIEWED", "UNMARKED")
 RULES = ("WASTE", "PROTECTED", "ACCIDENTAL", "SCALE", "NORMAL")
@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS search_term_daily (
 CREATE TABLE IF NOT EXISTS search_term_marks (
     store_id TEXT NOT NULL, term_id TEXT NOT NULL, ops_status TEXT NOT NULL,
     PRIMARY KEY (store_id, term_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS search_term_lingxing_stores (
+    store_id TEXT PRIMARY KEY, sid INTEGER NOT NULL UNIQUE
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS search_term_lingxing_keys (
+    store_id TEXT NOT NULL, report_date TEXT NOT NULL, term_id TEXT NOT NULL,
+    PRIMARY KEY (store_id, report_date, term_id)
 ) WITHOUT ROWID;
 """
 UPSERT = """
@@ -91,7 +98,7 @@ def classify(row, evidence, rules):
             "acos_percentage": None if acos is None else format(acos.quantize(Decimal(".01"), rounding=ROUND_HALF_UP), "f"),
             "b2b_bulk_flag": label == "ACCIDENTAL" and units is not None and units >= 3,
             "rule_category": label, "reason": reason, "aba_review_pending": pending,
-            "negative_export_ready": label == "WASTE" and not pending,
+            "negative_export_ready": label == "WASTE" and not pending and bool(row["target_asin"]),
             "xiyou_enriched": rank is not None, "aba_rank": rank,
             "weekly_search_volume": evidence.get("weekly_search_volume") if evidence else None}
 
@@ -125,7 +132,7 @@ def normalized_row(row, store_id):
     if (asin and not re.fullmatch(r"[A-Z0-9]{10}", asin)) or (category and category not in CATEGORIES):
         raise ValueError("子 ASIN 或品类格式不符合试点范围")
     if match_type not in MATCH_TYPES:
-        raise ValueError("匹配方式须为 EXACT、PHRASE、BROAD 或 AUTO")
+        raise ValueError("匹配方式须为 EXACT、PHRASE、BROAD、AUTO 或 UNKNOWN")
     payload = json.dumps([campaign, group, asin, match_type, keyword], ensure_ascii=False, separators=(",", ":"))
     term_id = hashlib.sha256(payload.encode()).hexdigest()
     metrics = tuple(None if key == "ad_units" and not row[key].strip() else _metric(key, row[key].strip())
@@ -152,8 +159,47 @@ def import_terms(path, content, store_id):
     if not entries:
         raise ValueError("搜索词报表缺少明细记录")
     with closing(connection(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if any(db.execute("SELECT 1 FROM search_term_lingxing_keys WHERE (store_id, report_date, term_id) = (?, ?, ?)",
+                          key).fetchone() for key in entries):
+            raise ValueError("CSV 与领星日包管理的搜索词重复，须通过领星日包更新")
         db.executemany(UPSERT, entries.values())
     return {"rows": len(entries), "store_id": store_id}
+
+
+def replace_lingxing_days(path, store_id, sid, days):
+    changes = {}
+    with closing(connection(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        bound = db.execute("SELECT store_id, sid FROM search_term_lingxing_stores WHERE store_id=? OR sid=?",
+                           (store_id, sid)).fetchall()
+        if bound and any(tuple(row) != (store_id, sid) for row in bound):
+            raise ValueError("试点店铺与已入库的领星 sid 绑定不一致")
+        db.execute("INSERT OR IGNORE INTO search_term_lingxing_stores VALUES (?, ?)", (store_id, sid))
+        for day, entries in days.items():
+            prior = {}
+            for row in db.execute("""
+                SELECT d.*, k.term_id IS NOT NULL AS owned
+                FROM search_term_daily AS d LEFT JOIN search_term_lingxing_keys AS k
+                  USING (store_id, report_date, term_id)
+                WHERE d.store_id=? AND d.report_date=?
+            """, (store_id, day)):
+                term = row["term_id"]
+                if row["owned"]:
+                    prior[term] = tuple(row)[:-1]
+                elif term in entries:
+                    raise ValueError(f"{day} 的领星日包与已手工上传的条目重复，未替换该批数据")
+            removed = [(store_id, day, term) for term in prior.keys() - entries.keys()]
+            added = entries.keys() - prior.keys()
+            updated = [entry for term, entry in entries.items() if term in prior and prior[term] != entry]
+            db.executemany("DELETE FROM search_term_lingxing_keys WHERE (store_id,report_date,term_id)=(?,?,?)", removed)
+            db.executemany("DELETE FROM search_term_daily WHERE (store_id,report_date,term_id)=(?,?,?)", removed)
+            db.executemany(UPSERT, [*(entries[term] for term in added), *updated])
+            db.executemany("INSERT INTO search_term_lingxing_keys VALUES (?, ?, ?)",
+                           [(store_id, day, term) for term in added])
+            changes[day] = {"inserted": len(added), "updated": len(updated), "removed": len(removed),
+                            "unchanged": len(entries) - len(added) - len(updated)}
+    return changes
 
 
 def aggregate(path, store_id, start, end, category="ALL", match_type="ALL", search=""):

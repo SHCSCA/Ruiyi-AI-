@@ -93,11 +93,24 @@ python xiyou_keyword.py lookup --keyword 'shower head' --clicks 30 --ad-orders 0
 
 ### 搜索词清洗工作台
 
-从试点日报页进入搜索词清洗，或打开试点服务的 `/search-terms`。可先加载内置样例。真实数据使用与样例同列的 UTF-8 CSV，按店铺和已结束的美西业务日上传。活动、广告组、子 ASIN、匹配方式和搜索词组成跨日复核键。来源尚未确认子 ASIN 或品类时可留空。相同业务日记录可覆盖重传，复核标记单独保存。
+从试点日报页进入搜索词清洗，或打开试点服务的 `/search-terms`。可先加载内置样例。手工导入使用与样例同列的 UTF-8 CSV，按店铺和已结束的美西业务日上传。活动、广告组、子 ASIN、匹配方式和搜索词组成跨日复核键。来源尚未确认子 ASIN 或品类时可留空。相同业务日的手工记录可覆盖重传，复核标记单独保存。
 
 可按日期、品类、匹配方式及规则筛选，批量查词、标记并导出已标记的词表。每次可选最多 20 条，重复关键词合并查词，已缓存的关键词跳过直查，剩余词每组最多 10 个。访问列表和导出均只读已有情报。高点击无单的词若仍缺可用 ABA 值，即使已标为待否定，也会显示暂缓导出。过期 ABA 快照可查看，规则继续显示待核实。样例使用本地演示情报。正式店铺的取证仍以真实领星 OpenAPI 和西柚服务端配置为准。
 
 试点词表和复核状态存入服务端私有文件，可通过 `RUIYI_SEARCH_TERM_DB` 指定。接口为 `/api/v1/ads/search-terms`，另提供 `/import`、`/enrich-xiyou`、`/mark-status`、`/export`。导出的候选词表供人工复核。
+
+#### 以领星日包回刷工作台
+
+用同一家美国站试点店铺的范围 JSON 和已采集的 `lingxing-sources-YYYY-MM-DD.json`。例如在 `pilot` 目录执行以下命令。`--database` 与试点服务的 `RUIYI_SEARCH_TERM_DB` 使用同一私有路径。命令将各日输入摘要、原始条数、待确认条数和新增、更新、移除、无变化的计数输出到标准输出，可重定向到服务端私有日志。
+
+```sh
+python import_lingxing_search_terms.py --scope "$PILOT_SCOPE" --captures "$PILOT_CAPTURE_DIR" \
+  --database "$RUIYI_SEARCH_TERM_DB" --end-date "$PILOT_PACIFIC_END_DATE" --days 14
+```
+
+支持 1、14 和 30 个连续的闭合业务日。每个日包须同时包含成功采集的 SP 关键词和商品投放或关键词组搜索词来源，成功且为空的报表可清除旧的领星日记录。缺包、店铺不符或重复明细会拒绝整批。同日只替换此前由领星日包写入的明细，手工上传与领星日包的相同复核键发生冲突时会明确拒绝覆盖。相同键的复核标记会保留，首次回刷后店铺标识与领星 `sid` 固定绑定。
+
+已核验的子体归属可通过 `--target-mapping` 传入。文件包含店铺 `sid` 及 `assignments` 列表。每项包含 `campaign_id`、`ad_group_id`、`target_type`（`keyword` 或 `target`）、`target_id`、`child_asin`、核验依据 `evidence`，以及可选 `category`（`shower`、`faucet` 或 `tub`）。仅接受试点范围中的子体，归属依据须覆盖整个导入区间。先按活动和广告组查看未确认的记录，页面会标注「子体待确认」并暂缓否定词导出。核验后回刷会按子体生成新的复核键，须在新键上复核。
 
 ## 领星 OpenAPI 单日探针
 

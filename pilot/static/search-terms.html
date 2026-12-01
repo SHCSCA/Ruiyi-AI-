@@ -57,7 +57,7 @@
         <div class="field"><label for="end">结束日期</label><input id="end" type="date" value="2026-11-29" required></div>
         <div class="field"><label for="search">搜索词</label><input id="search" placeholder="关键词"></div>
         <div class="field"><label for="category">品类</label><select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
-        <div class="field"><label for="match">匹配</label><select id="match"><option value="ALL">全部匹配</option><option>EXACT</option><option>PHRASE</option><option>BROAD</option><option>AUTO</option></select></div>
+        <div class="field"><label for="match">匹配</label><select id="match"><option value="ALL">全部匹配</option><option>EXACT</option><option>PHRASE</option><option>BROAD</option><option>AUTO</option><option value="UNKNOWN">匹配待确认</option></select></div>
         <div class="field"><label for="rule">规则</label><select id="rule"><option value="ALL">全部规则</option><option value="PROTECTED">核心词保护</option><option value="WASTE">无关或高点击无单</option><option value="ACCIDENTAL">偶然出单</option><option value="SCALE">扩词机会</option><option value="NORMAL">观察</option></select></div>
         <button class="primary" type="submit" id="query">查询</button>
       </form>
@@ -135,8 +135,8 @@
         box.setAttribute("aria-label", "选择 " + row.keyword);
         box.onchange = () => { if (box.checked) selected.add(row.term_id); else selected.delete(row.term_id); buttons(); };
         cell(tr, "", "left").appendChild(box);
-        sub(cell(tr,row.keyword,"left term"), [row.campaign_id,row.ad_group_id,row.target_asin].filter(Boolean).join(" · "));
-        cell(tr,row.match_type,"left");
+        sub(cell(tr,row.keyword,"left term"), [row.campaign_id,row.ad_group_id,row.target_asin || "子体待确认"].join(" · "));
+        cell(tr,row.match_type === "UNKNOWN" ? "待确认" : row.match_type,"left");
         for (const field of ["clicks","ad_orders","ad_units","spend","ad_sales"]) cell(tr,row[field]);
         cell(tr,row.acos_percentage === null ? null : row.acos_percentage + "%");
         const snapshot = snapshots.get(row.term_id);
