@@ -1,4 +1,4 @@
-"""Verify a pilot store or read one closed SP product-report day through LingXing OpenAPI."""
+"""Check LingXing OpenAPI connectivity, authorized stores or one closed SP product-report day."""
 import argparse
 import base64
 import csv
@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from core import KEY_FIELDS, METRIC_FIELDS
+from lingxing_sync_log import DIR_ENV, journal_connection
 from private_output import private_text
 
 API_ORIGIN = "https://openapi.lingxing.com"
@@ -359,15 +360,42 @@ def us_sellers(rows):
     return sorted(result, key=lambda item: item["sid"])
 
 
+def check_connection(directory):
+    code = None
+    try:
+        with httpx.Client(follow_redirects=False,timeout=httpx.Timeout(8,connect=6)) as transport:
+            code = transport.head(API_ORIGIN + "/").status_code
+        status = "reachable"
+    except httpx.ConnectTimeout:
+        status = "connect_timeout"
+    except httpx.HTTPError:
+        status = "network_error"
+    try:
+        result = journal_connection(directory,status,code)
+    except OSError:
+        print(json.dumps({"status":"status_write_failed","connection_status":status,"http_status":code}),file=sys.stderr)
+        return 2
+    print(json.dumps(result))
+    return 0 if status == "reachable" else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--date", type=date.fromisoformat, help="已结束的美西业务日 YYYY-MM-DD")
     mode.add_argument("--list-us-stores", action="store_true", help="查询领星 OpenAPI 已授权的美国站 SID 候选")
+    mode.add_argument("--check-connection", action="store_true", help="检查领星 HTTPS 响应，无需应用凭据")
     parser.add_argument("--store", help="日报中独立的试点标识，写 CSV 时必填")
     parser.add_argument("--output", type=Path, help="可选，私有目录中尚未存在的 CSV 或店铺摘要 JSON")
+    parser.add_argument("--status-dir", type=Path, help="已存在的私有同步状态目录，用于 HTTPS 检查")
     args = parser.parse_args(argv)
 
+    if args.check_connection:
+        if args.output is not None or args.store is not None:
+            parser.error("HTTPS 检查仅使用 --status-dir 写入同步状态")
+        return check_connection(args.status_dir or os.environ.get(DIR_ENV))
+    if args.status_dir is not None:
+        parser.error("--status-dir 仅用于 HTTPS 检查")
     if args.date is not None and args.date >= datetime.now(PACIFIC).date():
         parser.error("请选择一个已结束的美西业务日")
     if args.list_us_stores and args.store is not None:

@@ -165,6 +165,34 @@ class BatchTest(unittest.TestCase):
                          [{"kind": "rolling_14d_capture", "status": "record_unavailable"}])
         self.assertNotIn("untrusted-record-text", corrupted.text)
 
+    def test_connection_check_records_only_transport_summary_for_the_monitor(self):
+        def handler(request):
+            self.assertEqual((request.method,str(request.url)),("HEAD",api.API_ORIGIN+"/"))
+            self.assertNotIn("Authorization",request.headers)
+            self.assertEqual(request.content,b"")
+            if self.limited_date:
+                raise httpx.ConnectTimeout("private-transport-error",request=request)
+            return httpx.Response(403,content=b"private-provider-response")
+
+        with patch.dict(os.environ,{DIR_ENV:str(self.output)},clear=True), TestClient(app) as client:
+            for status,code,exit_code in (("connect_timeout",None,1),("reachable",403,0)):
+                self.limited_date = code is None
+                transport = httpx.Client(transport=httpx.MockTransport(handler),follow_redirects=False)
+                with patch.object(api.httpx,"Client",return_value=transport), redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(api.main(["--check-connection"]),exit_code)
+                expected = json.loads(out.getvalue())
+                result = client.get("/api/v1/sync/status")
+                actual = result.json()["lingxing"]
+                self.assertEqual(actual["connection"],expected)
+                self.assertEqual((actual["connection"]["status"],actual["connection"]["http_status"]),(status,code))
+                self.assertEqual((actual["status"],actual["tasks"]),("awaiting_capture",[]))
+                self.assertNotIn("private-",out.getvalue()+result.text)
+            newest = max(self.output.iterdir())
+            newest.write_text('{"reason":"private-untrusted-state"}',encoding="utf-8")
+            broken = client.get("/api/v1/sync/status")
+            self.assertEqual(broken.json()["lingxing"]["connection"]["status"],"record_unavailable")
+            self.assertNotIn("private-untrusted-state",broken.text)
+
     def test_thirty_day_cli_writes_compatible_daily_files_and_one_snapshot(self):
         code, result = self.cli(30)
         self.assertEqual((code, result["status"], result["completed_days"]), (0, "complete", 30))

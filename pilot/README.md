@@ -153,6 +153,15 @@ curl -4fsS --max-time 12 https://toolbox.lingxing.com/api/getIp
 curl -4sSI --connect-timeout 10 --max-time 15 https://openapi.lingxing.com/
 ```
 
+要把 HTTPS 检查结果写入同步监控，在服务器当前已部署版本的 `pilot` 目录中执行以下命令。检查使用试点服务账号与 Python 环境，发送一次无凭据的 HTTPS HEAD 请求。页面显示最近一次检查时间和 HTTP 状态或网络失败原因。访问同步页面只读已存结果。
+
+```bash
+sudo -u ruiyi-pilot /opt/ruiyi-pilot/.venv/bin/python lingxing_openapi_probe.py \
+  --check-connection --status-dir /var/lib/ruiyi-pilot/lingxing-status
+```
+
+退出码 0 表示已收到 HTTPS 响应，1 表示连接超时或网络请求失败，2 表示状态记录写入失败。收到 HTTP 4xx 或 5xx 仍证明 HTTPS 已连通，应用权限以实际获取令牌结果为准。
+
 应用凭据和白名单就绪后，可先核对 OpenAPI 授权的美国站店铺。此步仅需 `LINGXING_OPENAPI_APP_ID` 和 `LINGXING_OPENAPI_APP_SECRET`。摘要显示美国站店铺数和其中可用的广告店铺数。提供 `--output` 后，SID、名称及授权状态写入私有 JSON。再用运营确认的店铺设置单日探针中的 `LINGXING_OPENAPI_SID`。 [领星 OpenAPI 店铺列表及 SID](https://apidoc.lingxing.com/new/api-docs/BasicData/SellerLists/)
 
 ```bash

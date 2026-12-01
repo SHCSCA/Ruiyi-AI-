@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
 from backfill_routes import backfill_status
-from lingxing_sync_log import DIR_ENV, latest_captures
+from lingxing_sync_log import DIR_ENV, latest_status
 from mcp_check import CheckError, visible_header
 from sync_continuity import continuity_status
 from warehouse import warehouse_status
@@ -21,12 +21,14 @@ router = APIRouter()
 
 def lingxing_status():
     directory = os.environ.get(DIR_ENV)
-    result = {"status": "not_scheduled", "tasks": [], "snapshot_days": None}
+    connection = {"status":"not_checked","checked_at":None,"http_status":None}
+    result = {"status": "not_scheduled", "tasks": [], "snapshot_days": None, "connection":connection}
     if directory:
         try:
-            result["tasks"] = latest_captures(directory)
+            result["tasks"], result["connection"] = latest_status(directory)
         except OSError:
             result["status"] = "journal_unavailable"
+            connection["status"] = "record_unavailable"
         else:
             result["status"] = "capture_history" if result["tasks"] else "awaiting_capture"
     return result

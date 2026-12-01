@@ -50,7 +50,8 @@ class KeywordSourceTest(unittest.TestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.headers["cache-control"], "no-store")
         self.assertEqual(result.json()["xiyou"], {"status": "pending_configuration"})
-        self.assertEqual(result.json()["lingxing"], {"status": "not_scheduled", "tasks": [], "snapshot_days": None})
+        self.assertEqual(result.json()["lingxing"], {"status": "not_scheduled", "tasks": [], "snapshot_days": None,
+            "connection":{"status":"not_checked","http_status":None,"checked_at":None}})
 
 
 @unittest.skipUnless(os.environ.get("RUIYI_XIYOU_CACHE_INTEGRATION") == "1"

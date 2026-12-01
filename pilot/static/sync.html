@@ -83,6 +83,7 @@
     </section>
     <section class="panel" aria-labelledby="lingxing-title">
       <div class="section-head"><h2 id="lingxing-title">领星 OpenAPI 同步</h2><span class="badge" id="lingxing-state" role="status">读取中</span></div>
+      <p class="status-line" id="lingxing-connection"></p>
       <ul class="tasks" id="lingxing-tasks" aria-label="最近一次采集结果" hidden></ul>
       <p class="status-line" id="lingxing-message"></p>
     </section>
@@ -182,6 +183,11 @@
     function showLingxing(value, warehouse) {
       $("lingxing-state").textContent = ({not_scheduled:"采集日志待接入",awaiting_capture:"等待首次采集",
         capture_history:"最近采集结果",journal_unavailable:"采集日志暂不可读"})[value.status] || "读取失败";
+      const connection = value.connection;
+      const connectionLabel = {reachable:`已收到 HTTP ${connection?.http_status}`,connect_timeout:"连接超时",
+        network_error:"网络请求失败",not_checked:"尚未检查",record_unavailable:"记录暂不可读"};
+      const checked = connection?.checked_at ? ` · ${time.format(new Date(connection.checked_at))}（美西）` : "";
+      $("lingxing-connection").textContent = `最近 HTTPS 检查 · ${connectionLabel[connection?.status] || "状态待更新"}${checked}`;
       if (warehouse?.status === "awaiting_scope") $("lingxing-message").textContent = "试点数仓已连接，等待已核验的店铺范围和 Listing 证据。";
       else if (warehouse?.status === "warehouse_unavailable") $("lingxing-message").textContent = "暂时无法读取数仓状态。";
       else if (value.snapshot_days === null) $("lingxing-message").textContent = "暂无数仓每日快照记录。";
@@ -467,6 +473,7 @@
         $("xiyou-message").hidden = true;
         $("xiyou-metrics").hidden = true;
         $("lingxing-state").textContent = "读取失败";
+        $("lingxing-connection").textContent = "";
         $("lingxing-message").textContent = "";
         $("lingxing-tasks").hidden = true;
         $("error").textContent = "同步状态读取失败，可点击刷新重试。";

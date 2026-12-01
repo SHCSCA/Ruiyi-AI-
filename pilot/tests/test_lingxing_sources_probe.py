@@ -16,7 +16,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import lingxing_openapi_probe as sp
 import lingxing_sources_probe as probe
-from lingxing_sync_log import DIR_ENV, latest_captures
+from lingxing_sync_log import DIR_ENV, latest_status
 
 
 DAY = "2026-11-29"
@@ -254,7 +254,9 @@ class SourcesProbeTest(unittest.TestCase):
             with (patch.dict(os.environ, {DIR_ENV: folder}, clear=True), patch.object(probe.httpx, "Client") as transport,
                   redirect_stdout(io.StringIO()) as out):
                 self.assertEqual(probe.main(["--date", "2000-01-01"]), 2)
-            event, = latest_captures(folder)
+            events, connection = latest_status(folder)
+            event, = events
+            self.assertEqual(connection["status"],"not_checked")
         self.assertEqual(event["status"], "pending_configuration")
         self.assertEqual(event["sources_requested"], len(probe.SOURCE_NAMES))
         self.assertIsNone(event["sources_completed"])
