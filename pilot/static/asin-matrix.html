@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 父子体核验</title>
+  <style>
+    :root{--ink:#162c30;--muted:#526768;--line:#cddad7;--paper:#fff;--wash:#edf5f1;--bg:#f1f4f0}
+    *{box-sizing:border-box}
+    body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .wrap{max-width:1150px;margin:auto;padding-inline:clamp(16px,4vw,48px)}
+    header{padding:24px 0 29px;background:#173f46;color:#f6faf6}
+    nav{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px}
+    nav a{color:#e0eee8;text-underline-offset:4px}
+    h1{margin:22px 0 0;font-size:clamp(31px,4.7vw,43px);line-height:1.2}
+    main{padding-block:22px 40px}
+    .panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:clamp(15px,3vw,22px)}
+    form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+    form div{flex:1;min-width:140px}
+    label{display:block;font-weight:650;margin:0 0 5px;font-size:13px}
+    input,select,button{min-height:40px;border:1px solid #a9bab5;border-radius:6px;padding:6px 11px;font:inherit}
+    input,select{width:100%;min-width:0;background:white;color:inherit}
+    button{background:#135653;color:white;font-weight:650;cursor:pointer}
+    button:disabled{opacity:.6}
+    :focus-visible{outline:3px solid #cf8d24;outline-offset:3px}
+    .meta{margin:12px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+    .status{margin:14px 0 0;padding:11px 14px;border-radius:6px;background:var(--wash);color:#264c41}
+    .families{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:16px}
+    details{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:9px}
+    summary{cursor:pointer;padding:14px 16px;overflow-wrap:anywhere}
+    summary::marker{color:#135653}
+    .parent-metrics{margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px 14px}
+    .metric-label,.muted{color:var(--muted);font-size:13px}
+    .metric-label,.metric-value{display:block}
+    .metric-value{font-weight:650}
+    .pending{color:var(--muted);font-weight:500}
+    .table-wrap{max-width:100%;overflow:auto;border-top:1px solid var(--line)}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th,td{padding:9px 12px;text-align:right;vertical-align:top;border-bottom:1px solid #e7eeeb;white-space:nowrap}
+    th{background:var(--wash)}
+    th:first-child,td:first-child{text-align:left}
+    td small{display:block;white-space:normal;text-align:left;min-width:130px;color:var(--muted)}
+    [hidden]{display:none!important}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a></nav>
+    <h1>父子体核验</h1>
+  </div></header>
+  <main class="wrap">
+    <section class="panel" aria-label="筛选父子体">
+      <form id="filters">
+        <div><label for="search">父体或子体 ASIN</label><input id="search" maxlength="80" placeholder="输入 ASIN" autocomplete="off"></div>
+        <div><label for="sort">排序</label><select id="sort"><option value="dos_asc">可售天数从少到多</option><option value="profit_desc">结算毛利润从高到低</option></select></div>
+        <button id="run" type="submit">查询</button>
+      </form>
+      <p id="scope" class="meta" hidden></p>
+      <p id="settlement" class="meta" hidden></p>
+    </section>
+    <p id="status" class="status" role="status">读取中</p>
+    <section id="families" class="families" aria-label="父子体库存与结算" hidden></section>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const number = new Intl.NumberFormat("zh-CN");
+    const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
+    const states = {pending_configuration:"父子体摘要路径待配置。",awaiting_data:"等待试点范围与领星核验报告。",
+      data_unavailable:"当前摘要无法读取。",store_unavailable:"没有该店铺的核验摘要。",range_unavailable:"没有该日期范围的核验摘要。"};
+    const blockers = {profit_evidence_unavailable:"结算报告待接入",unverified_fba_inventory:"可售库存待核实",
+      inventory_snapshot_mismatch:"库存快照待对齐",missing_settlement_rows:"结算记录待补",
+      no_verified_sold_units:"售出件数待核实",missing_sold_units:"售出件数待补",
+      missing_cgUnitPrice:"采购成本待补",nonpositive_cgUnitPrice:"采购成本待核对",
+      missing_cgTransportUnitCosts:"头程成本待补",nonpositive_cgTransportUnitCosts:"头程成本待核对",
+      missing_fba_delivery_fee:"FBA 履约费待补",missing_multichannel_delivery_fee:"多渠道履约费待补",
+      missing_platform_fee:"平台费用待补",missing_gross_profit:"领星毛利润待补",settlement_not_ready:"结算证据待核验"};
+
+    function add(parent, tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function displayed(row) {
+      const noSales = row.dos_state === "no_sales" ||
+        row.children?.some(item => item.dos_days === row.dos_days && item.dos_state === "no_sales");
+      const supply = row.dos_days === null ? "待核验" : noSales ? "99+ 天" : `${number.format(row.dos_days)} 天`;
+      return [row.fba_available, row.fba_inbound].map(value => value === null ? "待核验" : number.format(value))
+        .concat(supply, row.profit_ready ? `USD ${row.settlement_gross_profit}` : "待核验");
+    }
+
+    function renderFamily(parent) {
+      const node = add($("families"), "details");
+      const summary = add(node, "summary");
+      add(summary, "strong", parent.parent_asin);
+      add(summary, "span", ` · ${parent.category ? parent.category + " · " : ""}${parent.children.length} 个子体`, "muted");
+      const values = add(summary, "span", undefined, "parent-metrics");
+      displayed(parent).forEach((value, idx) => {
+        const stat = add(values, "span");
+        add(stat, "span", amounts[idx], "metric-label");
+        add(stat, "span", value, value === "待核验" ? "metric-value pending" : "metric-value");
+      });
+      const table = add(add(node, "div", undefined, "table-wrap"), "table");
+      const head = add(add(table, "thead"), "tr");
+      ["子 ASIN", ...amounts].forEach(label => {add(head, "th", label).scope = "col";});
+      const body = add(table, "tbody");
+      for (const child of parent.children) {
+        const row = add(body, "tr");
+        add(row, "td", child.child_asin);
+        const cells = displayed(child).map(value => add(row, "td", value, value === "待核验" ? "pending" : undefined));
+        if (!child.profit_ready) add(cells[3], "small", [...new Set(child.profit_blockers.map(code => blockers[code] || "结算明细待核验"))].join("、"));
+      }
+    }
+
+    async function load() {
+      $("run").disabled = true;
+      $("families").replaceChildren();
+      for (const id of ["families", "scope", "settlement"]) $(id).hidden = true;
+      $("status").hidden = false;
+      $("status").textContent = "读取中";
+      try {
+        const params = new URLSearchParams({search:$("search").value.trim(),sort_by:$("sort").value});
+        const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store"});
+        if (!response.ok) throw new Error("read failed");
+        const data = await response.json();
+        if (data.status !== "ready") {$("status").textContent = states[data.status] || "父子体摘要暂不可读。"; return;}
+        $("scope").textContent = `${data.store_id} · 销量窗口 ${data.sales_start_date} 至 ${data.sales_end_date} · 库存快照 ${data.inventory_date}（美西）`;
+        $("scope").hidden = false;
+        const profit = data.settlement;
+        $("settlement").textContent = profit ? `领星结算 ${profit.start_date} 至 ${profit.end_date} · ${profit.order_status === "Disbursed" ? "已发放" : "含预结算"}` : "等待领星结算报告。";
+        $("settlement").hidden = false;
+        $("status").hidden = Boolean(data.parents.length);
+        $("status").textContent = "未找到符合查询的父子体。";
+        data.parents.forEach(renderFamily);
+        $("families").hidden = !data.parents.length;
+      } catch {
+        $("status").textContent = "父子体摘要读取失败，请重试。";
+      } finally {
+        $("run").disabled = false;
+      }
+    }
+
+    $("filters").addEventListener("submit", event => {event.preventDefault(); load();});
+    load();
+  </script>
+</body>
+</html>

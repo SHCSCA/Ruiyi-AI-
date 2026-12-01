@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from assemble_reconciliation import check_listing, collect_stock, read_json, records, source_scope
+from assemble_reconciliation import capture_with_digest, check_listing, collect_stock, read_json, records
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, PROFIT_MSKU_PATH, OpenApi, ProbeError, integer, money
 from lingxing_sources_probe import decimal_json, optional_count, optional_text
 from private_output import private_text
@@ -204,18 +204,20 @@ def main(argv=None):
         if categories is not None and (not isinstance(categories, dict) or categories.keys() != spec["parents"].keys()
                 or any(not isinstance(name, str) or not name.strip() for name in categories.values())):
             raise ScopeError("退货子类目配置须给每个试点父体填写有效类目")
-        listing = source_scope(read_json(args.listing_capture), sid)
+        listing, listing_hash = capture_with_digest(args.listing_capture, sid)
         mskus = pilot_mskus(scope, listing)
-        stock = source_scope(read_json(args.stock_capture), sid) if args.stock_capture else listing
-        stock = stock if args.stock_capture or "fba_inventory" in stock else None
+        stock, stock_hash = capture_with_digest(args.stock_capture, sid) if args.stock_capture else (
+            (listing, listing_hash) if "fba_inventory" in listing else (None, None)
+        )
         quantities, unavailable = inventory_evidence(scope, stock)
         with httpx.Client(follow_redirects=False, timeout=20) as transport:
             api = OpenApi(transport, app_id, app_secret)
             rows, windows = settlement_rows(api, sid, mskus, scope.end, args.days, args.order_status)
         children, by_category = group_results(scope, mskus, rows, quantities, unavailable, categories or {})
-        report = {"purpose": "lingxing_settlement_profit_audit", "date_basis": "settlement_date",
+        report = {"purpose": "lingxing_settlement_profit_audit", "date_basis": "settlement_date", "store_id": scope.store,
                   "timezone": "America/Los_Angeles", "currency": "USD", "sid": sid,
                   "order_status": args.order_status, "windows": windows, "inventory_date": scope.inventory_date.isoformat(),
+                  "source_sha256": {"listing": listing_hash, "stock": stock_hash},
                   "children": children, "category_results": by_category, "source_rows": rows}
         with private_text(args.output) as out:
             json.dump(report, out, ensure_ascii=False, indent=2, default=decimal_json)

@@ -13,7 +13,7 @@ fi
 export PATH="$pg:$PATH" PYTHONDONTWRITEBYTECODE=1
 cd -- "$repo"
 
-for page in pilot/static/index.html pilot/static/search-terms.html pilot/static/sync.html; do
+for page in pilot/static/index.html pilot/static/search-terms.html pilot/static/sync.html pilot/static/asin-matrix.html; do
   "$python" scripts/check_prototype.py "$page"
 done
 bash -n deploy/install-pilot-xiyou-cache.sh

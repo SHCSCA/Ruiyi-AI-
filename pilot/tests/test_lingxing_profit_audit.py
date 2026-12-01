@@ -115,6 +115,9 @@ class ProfitAuditTest(unittest.TestCase):
         self.assertEqual(sum(req.url.path == api.TOKEN_PATH for req in self.calls), 1)
         self.assertEqual(len(self.calls), 7)
         report = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(report["store_id"], SCOPE["store_id"])
+        source_hash = hashlib.sha256(self.listing_path.read_bytes()).hexdigest()
+        self.assertEqual(report["source_sha256"], {"listing": source_hash, "stock": source_hash})
         windows = [tuple(date.fromisoformat(w[key]) for key in ("start_date", "end_date")) for w in report["windows"]]
         self.assertEqual(str(windows[0][0]), "2026-09-01")
         self.assertTrue(all((end - start).days == 29 for start, end in windows))

@@ -73,6 +73,8 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 - **广告费分摊**记录所选报表的广告费来源、分摊方法和核算时间。产品表现的广告归因与结算利润的实际费用来自不同报表，两套数据各自对应来源口径。
 - **退货率**在领星新版利润报表按可售退货件数与不可售退货件数的合计，除以 FBA、FBM 与多渠道售出件数的合计。账户专用字段与公式设置待真实报表回读后标注。V5 原型的退货预提与贡献利润属于估算口径，若后续启用会作为独立指标列出。
 
+父子体核验页显示结算报表的 `grossProfit`。子体金额取已核验的结算行毛利润之和，包含领星保留的正负号。父体金额在全部子体可用时相加。页面标注结算区间和交易状态，销量与库存各用自身的日期口径。库存快照归属或金额核对未通过时，结算毛利润待核验。 [领星新版 MSKU 利润报表](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/)
+
 当前 MCP 账号的利润报表配置查询返回权限不足。账号实际启用的费用项目、各项分摊配置和计算时间口径仍待核验。
 
 [领星利润报表及可配置公式](https://www.lingxing.com/help/article/ProfitStatementnew1) · [领星利润报表时间口径](https://www.lingxing.com/help/article/ProfitStatementnew) · [领星交易明细公式核对](https://www.lingxing.com/help/article/Formulacheck)
