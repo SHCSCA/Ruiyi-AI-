@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 同步监控</title>
+  <style>
+    :root{color-scheme:light;--ink:#162c30;--muted:#526768;--line:#cddad7;--accent:#135653;--paper:#fff;--bg:#f1f4f0;--wash:#ecf4f0}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .wrap{max-width:1150px;margin:0 auto;padding-inline:clamp(16px,4vw,48px)}
+    header{background:#173f46;color:#f6faf6;padding:24px 0 30px}
+    nav{display:flex;gap:12px 18px;flex-wrap:wrap;align-items:center}
+    nav a{color:#dcebe5;text-underline-offset:4px}
+    h1{margin:22px 0 0;font-size:clamp(30px,5vw,43px);line-height:1.2}
+    h2{font-size:19px;margin:0}
+    main{padding-block:22px 40px}
+    .toolbar,.section-head{display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap}
+    .toolbar{margin-bottom:16px}
+    .panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:clamp(16px,3vw,24px);margin-bottom:14px}
+    .muted{color:var(--muted);margin:0}
+    .badge{border-radius:4px;padding:3px 8px;background:#eef1ed;color:#3c514c;font-size:13px}
+    .badge[data-state="ready"]{background:#e2f1e8;color:#23543e}
+    .badge[data-state="warning"],.badge[data-state="circuit_open"]{background:#fbecdb;color:#755019}
+    .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(153px,1fr));gap:10px;margin:17px 0 12px}
+    .stats div{background:var(--wash);border-radius:7px;padding:10px 12px}
+    dt{color:var(--muted);font-size:13px}
+    dd{margin:4px 0 0;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .status-line{margin:12px 0 0;color:var(--muted)}
+    .error{color:#862b1f}
+    button{min-height:40px;padding:7px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:white;font:inherit;font-weight:650;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}
+    :focus-visible{outline:3px solid #cf8d24;outline-offset:3px}
+    [hidden]{display:none!important}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/">广告日报</a><a href="/search-terms">搜索词清洗</a></nav>
+    <h1>同步监控</h1>
+  </div></header>
+  <main class="wrap">
+    <div class="toolbar"><p class="muted" id="business-date">美西业务日</p><button id="refresh" type="button">刷新状态</button></div>
+    <p id="error" class="error" role="status" hidden></p>
+    <section class="panel" aria-labelledby="xiyou-title">
+      <div class="section-head"><h2 id="xiyou-title">西柚查询与缓存</h2><span class="badge" id="xiyou-state" role="status">读取中</span></div>
+      <p id="xiyou-message" class="status-line" hidden></p>
+      <div id="xiyou-metrics" hidden>
+        <dl class="stats">
+          <div><dt>今日查询条目</dt><dd id="total_queries"></dd></div>
+          <div><dt>直连尝试</dt><dd id="live_calls"></dd></div>
+          <div><dt>有效缓存命中</dt><dd id="cache_hits"></dd></div>
+          <div><dt>缓存命中率</dt><dd id="cache_hit_rate_percent"></dd></div>
+          <div><dt>项目剩余日配额</dt><dd id="remaining_daily_quota"></dd></div>
+          <div><dt>距缓存模式的剩余直连次数</dt><dd id="remaining_before_circuit"></dd></div>
+          <div><dt>配额拦截条目</dt><dd id="quota_blocked"></dd></div>
+          <div><dt>返回过期快照</dt><dd id="stale_served"></dd></div>
+        </dl>
+        <p class="status-line">最后成功刷新（美西） <time id="last_refresh"></time></p>
+        <p class="status-line" id="quota-note"></p>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="lingxing-title">
+      <div class="section-head"><h2 id="lingxing-title">领星 OpenAPI 同步</h2><span class="badge" id="lingxing-state" role="status">读取中</span></div>
+      <p class="status-line" id="lingxing-message"></p>
+    </section>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const number = new Intl.NumberFormat("zh-CN");
+    const time = new Intl.DateTimeFormat("zh-CN", {timeZone:"America/Los_Angeles", dateStyle:"medium", timeStyle:"short"});
+    const messages = {
+      pending_configuration:"等待服务端接入西柚缓存。",
+      invalid_configuration:"西柚缓存配置无效，请联系管理员。",
+      missing_dependencies:"等待服务端安装西柚缓存依赖。",
+      cache_backend_unavailable:"暂时无法读取西柚缓存记录，请稍后刷新。"
+    };
+
+    function showXiyou(value) {
+      const ready = value.status === "ready";
+      const level = value.usage_level;
+      const state = $("xiyou-state");
+      state.dataset.state = ready && level !== "normal" ? level : value.status;
+      state.textContent = ready ? ({normal:"可读取",warning:"配额预警",circuit_open:"仅缓存"}[level]) : "待就绪";
+      const message = ready ? (value.live_configured ? "" : "西柚直连等待授权配置。") : messages[value.status];
+      $("xiyou-message").textContent = message || "";
+      $("xiyou-message").hidden = !message;
+      $("xiyou-metrics").hidden = !ready;
+      if (!ready) return;
+      for (const id of ["total_queries", "live_calls", "cache_hits", "remaining_daily_quota",
+                        "remaining_before_circuit", "quota_blocked", "stale_served"]) {
+        $(id).textContent = number.format(value[id]);
+      }
+      $("cache_hit_rate_percent").textContent = value.cache_hit_rate_percent === null ? "暂无记录" :
+        number.format(value.cache_hit_rate_percent) + "%";
+      const refresh = $("last_refresh");
+      refresh.textContent = value.last_refresh_at ? time.format(new Date(value.last_refresh_at)) : "暂无记录";
+      if (value.last_refresh_at) refresh.dateTime = value.last_refresh_at;
+      else refresh.removeAttribute("datetime");
+      $("quota-note").textContent = `项目今日已用 ${number.format(value.quota_used)} / ${number.format(value.daily_quota)} 次。达到 ${number.format(value.warning_at)} 次预警，${number.format(value.circuit_at)} 次后仅从缓存返回。`;
+    }
+
+    async function refreshStatus() {
+      $("refresh").disabled = true;
+      $("error").hidden = true;
+      try {
+        const response = await fetch("/api/v1/sync/status", {cache:"no-store"});
+        if (!response.ok) throw new Error("请求未完成");
+        const data = await response.json();
+        $("business-date").textContent = `美西业务日 ${data.business_date}`;
+        showXiyou(data.xiyou);
+        $("lingxing-state").textContent = data.lingxing.status === "not_scheduled" ? "定时任务待接入" : "查看日志";
+        $("lingxing-message").textContent = data.lingxing.snapshot_days === null ? "暂无每日快照记录。" :
+          `每日快照已沉淀 ${number.format(data.lingxing.snapshot_days)} 天。`;
+      } catch {
+        $("xiyou-state").textContent = "读取失败";
+        $("xiyou-state").dataset.state = "";
+        $("xiyou-message").hidden = true;
+        $("xiyou-metrics").hidden = true;
+        $("lingxing-state").textContent = "读取失败";
+        $("lingxing-message").textContent = "";
+        $("error").textContent = "同步状态读取失败，可点击刷新重试。";
+        $("error").hidden = false;
+      } finally {
+        $("refresh").disabled = false;
+      }
+    }
+
+    $("refresh").addEventListener("click", refreshStatus);
+    refreshStatus();
+  </script>
+</body>
+</html>

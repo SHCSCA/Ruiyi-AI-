@@ -38,6 +38,9 @@ DDL = (
         status TEXT NOT NULL,
         live_attempt BOOLEAN NOT NULL
     )""",
+    f"CREATE INDEX IF NOT EXISTS mcp_usage_day ON {SCHEMA}.sys_mcp_usage_log (business_date)",
+    f"""CREATE INDEX IF NOT EXISTS mcp_usage_latest_refresh ON {SCHEMA}.sys_mcp_usage_log (observed_at DESC)
+        WHERE source='live' AND status='OK'""",
 )
 
 
@@ -189,7 +192,7 @@ class XiyouCache:
                 with db.transaction():
                     for index, (key, value) in enumerate(models.items()):
                         self.save_live(db, key, value, expiry)
-                        self.audit(db, key, now, "live", "OK", live=index == 0)
+                        self.audit(db, key, now, "live", "OK", live=index == 0, observed_at=received)
                 for key, value in models.items():
                     self.redis_set(key, value, expiry, received)
                     outcomes[key] = self.outcome("OK", "live", value, reserved)
@@ -214,6 +217,30 @@ class XiyouCache:
         row = db.execute(f"SELECT attempts FROM {SCHEMA}.quota_days WHERE business_date=%s", (day,)).fetchone()
         return row[0] if row else 0
 
+    def telemetry(self):
+        now = self.clock()
+        day = now.astimezone(PACIFIC).date()
+        with closing(self.connect()) as db:
+            values = db.execute(f"""
+                SELECT COALESCE((SELECT attempts FROM {SCHEMA}.quota_days WHERE business_date=%s), 0),
+                       COUNT(*), COUNT(*) FILTER (WHERE live_attempt),
+                       COUNT(*) FILTER (WHERE source IN ('redis', 'postgres') AND status='OK'),
+                       COUNT(*) FILTER (WHERE source='stale'),
+                       COUNT(*) FILTER (WHERE status='QUOTA_EXCEEDED'),
+                       (SELECT MAX(observed_at) FROM {SCHEMA}.sys_mcp_usage_log WHERE source='live' AND status='OK')
+                FROM {SCHEMA}.sys_mcp_usage_log WHERE business_date=%s
+            """, (day, day)).fetchone()
+        used, total, live, hits, stale, blocked, refresh = values
+        return {
+            "business_date": day.isoformat(), "total_queries": total, "live_calls": live, "cache_hits": hits,
+            "cache_hit_rate_percent": round(hits * 100 / total, 2) if total else None,
+            "stale_served": stale, "quota_blocked": blocked,
+            "quota_used": used, "daily_quota": self.quota, "remaining_daily_quota": max(0, self.quota - used),
+            "remaining_before_circuit": max(0, self.stop_at - used), "warning_at": self.alert_at,
+            "circuit_at": self.stop_at, "usage_level": self.usage_level(used),
+            "last_refresh_at": refresh.astimezone(timezone.utc).isoformat() if refresh else None,
+        }
+
     def reserve(self, db, day):
         reserved = db.execute(f"""
             INSERT INTO {SCHEMA}.quota_days AS quota (business_date, attempts) VALUES (%s, 1)
@@ -225,19 +252,21 @@ class XiyouCache:
             return reserved[0]
         return None
 
-    def outcome(self, status, source, value, used, audit=True):
-        level = None if used is None else ("circuit_open" if used >= self.stop_at else
+    def usage_level(self, used):
+        return None if used is None else ("circuit_open" if used >= self.stop_at else
                                           "warning" if used >= self.alert_at else "normal")
+
+    def outcome(self, status, source, value, used, audit=True):
         return {"status": status, "source": source, "data": None if value is None else value.model_dump(mode="json"),
                 "cache_hit": source in {"redis", "postgres"}, "used_today": used, "daily_quota": self.quota,
-                "warning_at": self.alert_at, "circuit_at": self.stop_at, "usage_level": level,
+                "warning_at": self.alert_at, "circuit_at": self.stop_at, "usage_level": self.usage_level(used),
                 "audit_recorded": audit}
 
-    def audit(self, db, key, now, source, status, live=False):
+    def audit(self, db, key, now, source, status, live=False, *, observed_at=None):
         db.execute(f"""INSERT INTO {SCHEMA}.sys_mcp_usage_log
                         (business_date, observed_at, cache_key, source, status, live_attempt)
                         VALUES (%s, %s, %s, %s, %s, %s)""",
-                   (now.astimezone(PACIFIC).date(), now, key, source, status, live))
+                   (now.astimezone(PACIFIC).date(), observed_at or now, key, source, status, live))
 
     def redis_hit(self, key, now, value):
         try:
@@ -288,7 +317,7 @@ class XiyouCache:
         expiry = received + TTL
         with db.transaction():
             self.save_live(db, key, observed, expiry)
-            self.audit(db, key, now, "live", "OK", live=True)
+            self.audit(db, key, now, "live", "OK", live=True, observed_at=received)
         self.redis_set(key, observed, expiry, received)
         return self.outcome("OK", "live", observed, self.usage(db, day))
 

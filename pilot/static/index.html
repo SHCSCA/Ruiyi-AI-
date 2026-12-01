@@ -17,8 +17,8 @@
     .brand{display:flex;align-items:center;gap:13px;padding-top:27px;font-weight:700}
     .mark{width:29px;height:29px;display:grid;grid-template-columns:repeat(3,4px);gap:3px;align-items:end;justify-content:center;padding-bottom:6px;background:var(--accent);border-radius:6px}
     .mark i{display:block;background:#18454a;height:7px}.mark i:nth-child(2){height:14px}.mark i:nth-child(3){height:11px}
-    .context{margin-left:auto;color:#d0e2dd;font-size:13px;font-weight:500}
-    .context a{color:#e3f1ed;margin-left:10px;text-underline-offset:4px}
+    .context{margin-left:auto;display:flex;justify-content:flex-end;gap:6px 10px;flex-wrap:wrap;color:#d0e2dd;font-size:13px;font-weight:500}
+    .context a{color:#e3f1ed;text-underline-offset:4px;white-space:nowrap}
     .mast h1{margin:33px 0 3px;font-size:clamp(30px,5vw,46px);line-height:1.18;letter-spacing:-.05em}
     .mast p{margin:0;padding:5px 0 31px;color:#d5e7e1}
     main{padding-block:27px 42px}
@@ -68,7 +68,7 @@
 <body>
   <header class="mast">
     <div class="wrap">
-      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>锐一控股</span><span class="context">Amazon 美国站 · 单店试点 <a href="/search-terms">搜索词清洗</a></span></div>
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>锐一控股</span><nav class="context" aria-label="试点导航"><span>Amazon 美国站 · 单店试点</span><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a></nav></div>
       <h1>广告日报</h1>
       <p>按美西业务日核对广告活动、广告组和 ASIN 的投放表现。</p>
     </div>

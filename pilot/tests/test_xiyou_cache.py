@@ -6,9 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
+from fastapi.testclient import TestClient
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app import app
 from mcp_check import CheckError
 from xiyou_cache import ENV_KEYS, SCHEMA, XiyouCache, cache_from_env, key_for
 from xiyou_keyword import KeywordEvidence, aba_protection, read_keyword
@@ -36,6 +40,17 @@ class KeywordSourceTest(unittest.TestCase):
         missing = read_keyword([{"status": 200, "data": {"total": 1, "list": [
             {"searchTerm": TERM, "abaReport": None, "costPerClick": None}]}}], TERM)
         self.assertIsNone(aba_protection({"status": "OK", "data": missing}, 30, 0, 30, 50000))
+
+    def test_private_monitor_exposes_pending_state_without_provider_configuration(self):
+        with patch.dict(os.environ, {}, clear=True), TestClient(app) as client:
+            page = client.get("/sync")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("西柚查询与缓存", page.text)
+            result = client.get("/api/v1/sync/status")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["cache-control"], "no-store")
+        self.assertEqual(result.json()["xiyou"], {"status": "pending_configuration"})
+        self.assertEqual(result.json()["lingxing"], {"status": "not_scheduled", "tasks": [], "snapshot_days": None})
 
 
 @unittest.skipUnless(os.environ.get("RUIYI_XIYOU_CACHE_INTEGRATION") == "1"
@@ -118,3 +133,34 @@ class XiyouCacheIntegrationTest(unittest.TestCase):
             audit = db.execute(f"SELECT COUNT(*) FROM {SCHEMA}.sys_mcp_usage_log WHERE cache_key = ANY(%s) AND live_attempt",
                                ([self.key, other],)).fetchone()
         self.assertEqual(audit, (1,))
+
+    def test_monitor_counts_batch_quota_and_refresh_without_calling_upstream(self):
+        self.now = datetime(2026, 9, 11, 6, 59, 50, tzinfo=timezone.utc)
+        other = key_for("", uuid4().hex)
+        requests = []
+
+        def fetch(keys):
+            requests.append(keys)
+            self.now += timedelta(seconds=3)
+            return {key: read_keyword([SAMPLE], TERM) for key in keys}
+
+        self.cache.lookup_many([self.key, other], KeywordEvidence, fetch)
+        refresh = self.now.isoformat()
+        self.cache.lookup_many([self.key, other], KeywordEvidence, fetch)
+        self.cache.lookup(key_for("", uuid4().hex), KeywordEvidence, self.fetch)
+        self.cache.lookup(key_for("", uuid4().hex), KeywordEvidence, self.fetch)
+        with patch("xiyou_cache.cache_from_env", return_value=self.cache), TestClient(app) as client:
+            response = client.get("/api/v1/sync/status")
+            data = response.json()["xiyou"]
+            self.assertEqual(data["business_date"], "2026-09-10")
+            self.assertEqual((data["total_queries"], data["live_calls"], data["cache_hits"], data["quota_blocked"]),
+                             (6, 2, 2, 1))
+            self.assertEqual((data["cache_hit_rate_percent"], data["quota_used"], data["remaining_daily_quota"],
+                              data["remaining_before_circuit"], data["usage_level"]), (33.33, 2, 0, 0, "circuit_open"))
+            self.assertEqual(data["last_refresh_at"], refresh)
+            self.now += timedelta(seconds=12)
+            next_day = client.get("/api/v1/sync/status").json()["xiyou"]
+        self.assertEqual((next_day["business_date"], next_day["quota_used"], next_day["total_queries"],
+                          next_day["last_refresh_at"]), ("2026-09-11", 0, 0, refresh))
+        self.assertIsNone(next_day["cache_hit_rate_percent"])
+        self.assertEqual((self.calls, len(requests)), (1, 1))

@@ -1,0 +1,48 @@
+"""Read local pilot synchronization and cache status without provider calls."""
+import os
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter
+from fastapi.responses import FileResponse, JSONResponse
+
+from mcp_check import CheckError, visible_header
+
+PACIFIC = ZoneInfo("America/Los_Angeles")
+PAGE = Path(__file__).resolve().parent / "static" / "sync.html"
+router = APIRouter()
+
+
+def xiyou_status():
+    if not os.environ.get("RUIYI_XIYOU_CACHE_DSN"):
+        return {"status": "pending_configuration"}
+    try:
+        import psycopg
+        from xiyou_cache import cache_from_env
+    except ImportError:
+        return {"status": "missing_dependencies"}
+    try:
+        cache = cache_from_env()
+    except CheckError as exc:
+        status = "pending_configuration" if str(exc) == "pending_xiyou_cache_configuration" else "invalid_configuration"
+        return {"status": status}
+    try:
+        metrics = cache.telemetry()
+    except (CheckError, psycopg.Error):
+        return {"status": "cache_backend_unavailable"}
+    return {"status": "ready", "live_configured": visible_header(os.environ.get("XYDC_MCP_TOKEN")), **metrics}
+
+
+@router.get("/sync")
+def page():
+    return FileResponse(PAGE)
+
+
+@router.get("/api/v1/sync/status")
+def status():
+    xiyou = xiyou_status()
+    day = xiyou.get("business_date") or datetime.now(PACIFIC).date().isoformat()
+    return JSONResponse({"timezone": PACIFIC.key, "business_date": day,
+                         "lingxing": {"status": "not_scheduled", "tasks": [], "snapshot_days": None},
+                         "xiyou": xiyou}, headers={"Cache-Control": "no-store"})

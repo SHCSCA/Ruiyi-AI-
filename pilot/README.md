@@ -91,6 +91,10 @@ python xiyou_keyword.py lookup --keyword 'shower head' --clicks 30 --ad-orders 0
 
 日配额默认 1,000 次，可用 `RUIYI_XIYOU_DAILY_QUOTA` 设置。以美西日为单位，达到 80% 输出预警状态，达到 95% 后的新查询仅使用缓存。Redis 保留当日计数供观测，PostgreSQL 原子预留调用次数并记录审计，避免重启或并发使配额被重复使用。需要直查而额度已达阈值时，返回 `QUOTA_EXCEEDED` 并提供最近一份过期快照（如有）。直查失败也记录当次尝试。项目次数和西柚按工具返回的 Credits 分别核对。 [西柚 MCP 计费说明](https://platform.xydc.com/docs/billing)
 
+从试点日报进入 `/sync` 可查看当日西柚请求、缓存、直连和最后成功刷新时间。`GET /api/v1/sync/status` 只读试点 PostgreSQL 的审计记录。查询条目按实际处理的关键词或日期计数，批量查词的一次上游尝试计一次直连。有审计记录的有效 Redis 和 PostgreSQL 命中进入命中率分子，过期快照与配额拦截分别计数。没有查询时命中率留空。项目日配额和达到熔断前的剩余直连次数分别展示，页内刷新不会调用西柚。领星定时任务、日志和快照由后续正式同步接入。
+
+试点已有 10 次相同美国站关键词的串行直连样本，P50 为 702 ms，P95 为 798 ms，该轮观测到的账户已用 Credits 增量为 0。样本摘要保存在测试服务器私有目录的 `xiyou-keyword-latency.json`。西柚 `get_account_credit_quota` 可查看账户周或月周期额度、已用、剩余及重置时间。平台的请求频率上限和拒绝状态需独立验证。 [西柚账户额度工具](https://platform.xydc.com/docs/billing)
+
 ### 搜索词清洗工作台
 
 从试点日报页进入搜索词清洗，或打开试点服务的 `/search-terms`。可先加载内置样例。手工导入使用与样例同列的 UTF-8 CSV，按店铺和已结束的美西业务日上传。活动、广告组、子 ASIN、匹配方式和搜索词组成跨日复核键。来源尚未确认子 ASIN 或品类时可留空。相同业务日的手工记录可覆盖重传，复核标记单独保存。
