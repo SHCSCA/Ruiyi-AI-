@@ -176,6 +176,18 @@ python reconcile_30d.py --scope scope.json --baseline lingxing-baseline.csv \
 
 退出码 0 表示输入完整、18 项阈值均通过且差异已填写原因。退出码 1 表示存在超阈值项或待解释项，2 表示输入或文件错误。报告存放在私有目录并记录三个输入的 SHA-256。对账结果对应第一周的基准对账项，完整放行依照核验清单中仍适用的其他条件。
 
+## 核验成本、退款和 90 天退货率
+
+复用试点范围文件及同店铺的 Listing 证据，按父子体和卖家 MSKU 查询领星新版结算利润报表。默认取期末及之前共 90 个美西结算日，拆为三个 30 天闭区间。可用 `--days 1` 先做单日验证。默认筛选已发放交易，领星基准使用含预结算时，可显式指定 `--order-status DisbursedAndPreSettled`。父体按细分类目汇总时，在范围文件加入 `parent_categories`，例如 `{"B0PARENT01":"花洒","B0PARENT02":"水龙头","B0PARENT03":"浴缸龙头"}`。
+
+```bash
+python lingxing_profit_audit.py --scope scope.json \
+  --listing-capture /var/lib/ruiyi-pilot/evidence/captures/lingxing-sources-2026-11-29.json \
+  --output /var/lib/ruiyi-pilot/evidence/profit-settlement-90d.json
+```
+
+单独采集库存时，通过 `--stock-capture` 指向同店铺证据。私有结果记录采购与头程均价、费用、退款、退货件数、销量和领星返回的毛利润与利润率。汇总按试点子体和已指定的类目生成。覆盖不足的指标留空，`profit_ready` 与阻断原因逐子体记录。测试或程序成功退出仅代表取证完成，正式指标还需与同交易状态、同日期范围及币种的领星报表核对。 [领星新版 MSKU 利润报表接口](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/) · [成本与退货计算说明](metrics.md#结算成本与90天实际退货)
+
 ## 测试
 
 ```bash

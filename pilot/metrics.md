@@ -64,6 +64,21 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 [领星利润报表及可配置公式](https://www.lingxing.com/help/article/ProfitStatementnew1) · [领星利润报表时间口径](https://www.lingxing.com/help/article/ProfitStatementnew) · [领星交易明细公式核对](https://www.lingxing.com/help/article/Formulacheck)
 
+### 结算成本与90天实际退货
+
+取证限定试点店铺、美国站、美元、结算日和同一交易状态。MSKU 由试点子体的 Listing 证据确认。利润报表按结算日、MSKU、子 ASIN 和延时状态校验唯一性。结算金额保持领星返回的精度和正负号。 [领星新版 MSKU 利润报表接口](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/)
+
+| 指标 | 领星字段与算法 |
+| --- | --- |
+| 采购与头程成本 | 单件采购与头程取结算报表的期间均价 `cgUnitPrice` 与 `cgTransportUnitCosts`。总额取 `cgPriceTotal`、`cgTransportCostsTotal`，另保留采购和头程成本明细标记。领星帮助文档说明默认成本按相应数量乘产品采购价或目的国默认头程核算。当前取证展示报表均价。产品主档默认值、成本中心计价与账号实际配置须按同一报表进一步核验。 |
+| 平台费和 FBA 发货费 | 分别保留 `platformFee`、`fbaDeliveryFee` 与多渠道 `mcFbaDeliveryFee`。 |
+| 销售收入退款 | 使用有符号的 `totalSalesRefunds`，另保留 FBA/FBM 销售退款、费用退款 `totalFeeRefunds` 和退款件数 `refundsQuantity`。类目收入退款为底层记录同字段求和。 |
+| 实际退货率 | 分子为 `fbaReturnsSaleableQuantity + fbaReturnsUnsaleableQuantity`，分母为 `fbaSalesQuantity + fbmSalesQuantity + mcFbaFulfillmentFeesQuantity`。跨日及跨 MSKU 先分别求和，再相除并乘 100%，最后保留 4 位百分比小数。零销量、缺字段或试点 MSKU 无返回时相应汇总率留空。 |
+| 毛利润和毛利率 | 日明细保留 `grossProfit`、`grossProfitIncome`、`grossRate` 原值。完整记录的毛利润可汇总，汇总毛利率待核对领星账号实际采用的收入项。 |
+| 可用性检查 | 子体缺同日可售库存、未取得任何可核实销量、销售记录的采购或头程均价缺失或非正数、相关费用缺失或领星利润缺字段时，标记 `profit_ready=false`。数值为 0 的已核实库存保留为 0。 |
+
+[领星费用与退货口径](https://www.lingxing.com/help/article/ProfitStatementnew1) · [领星产品主档与默认头程字段](https://apidoc.lingxing.com/new/api-docs/Product/ProductDetails/) · [领星 FBA 成本计价流水](https://apidoc.lingxing.com/new/api-docs/Finance/CostStream/)
+
 ## 一期对账
 
 先对一个已结束的美西业务日核对字段、金额、订单与件数，再以确认的 3 个父体近 30 天数据验证销售额、广告花费、广告销售额、订单数、销量件数及 FBA 可售库存。单项误差目标 ≤1%，差异逐项注明来源和原因。基准为领星同口径报表。原始样本和对账凭证留在测试服务器的私有目录。

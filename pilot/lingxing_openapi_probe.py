@@ -37,12 +37,13 @@ SP_SEARCH_PATH = "/pb/openapi/newad/queryWordReports"
 LISTING_PATH = "/erp/sc/data/mws/listing"
 SALES_PATH = "/erp/sc/data/sales_report/asinDailyLists"
 FBA_PATH = "/basicOpen/openapi/storage/fbaWarehouseDetail"
+PROFIT_MSKU_PATH = "/bd/profit/report/open/report/msku/list"
 AD_REPORT_PATHS = {REPORT_PATH, SD_PRODUCT_PATH, SP_CAMPAIGN_PATH, SD_CAMPAIGN_PATH,
                    SB_CAMPAIGN_PATH, SB_PURCHASED_PATH, SP_SEARCH_PATH}
 AD_SETTINGS_PATHS = {SP_CAMPAIGN_SETTINGS_PATH, SD_CAMPAIGN_SETTINGS_PATH,
                      SB_CAMPAIGN_SETTINGS_PATH, SB_CREATIVE_SETTINGS_PATH}
 AD_V2_PATHS = AD_REPORT_PATHS | (AD_SETTINGS_PATHS - {SB_CREATIVE_SETTINGS_PATH})
-OFFSET_REPORT_PATHS = {LISTING_PATH, SALES_PATH, FBA_PATH, SB_CREATIVE_REPORT_PATH}
+OFFSET_REPORT_PATHS = {LISTING_PATH, SALES_PATH, FBA_PATH, SB_CREATIVE_REPORT_PATH, PROFIT_MSKU_PATH}
 OPENAPI_ENV_KEYS = ("LINGXING_OPENAPI_APP_ID", "LINGXING_OPENAPI_APP_SECRET", "LINGXING_OPENAPI_SID")
 PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE_SIZE = 100
@@ -64,7 +65,7 @@ class RateLimitError(ProbeError):
 
 def signature(parameters, app_id):
     source = "&".join(
-        f"{key}={json.dumps(value, ensure_ascii=False) if value is None else value}"
+        f"{key}={value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(',', ':'))}"
         for key, value in sorted(parameters.items())
         if value != ""
     )
@@ -206,6 +207,11 @@ class OpenApi:
         for _ in range(MAX_PAGES):
             params = {**filters, "offset": len(rows), "length": PAGE_SIZE}
             response = self.report_page(token, path, params)
+            if path == PROFIT_MSKU_PATH:
+                response = response.get("data")
+                if not isinstance(response, dict):
+                    raise ProbeError("领星利润报表缺少嵌套分页数据")
+                response = {"data": response.get("records"), "total": response.get("total")}
             page, total = response.get("data"), response.get("total")
             if not isinstance(page, list) or any(not isinstance(row, dict) for row in page) or (
                 total is not None and (type(total) is not int or total < 0)
