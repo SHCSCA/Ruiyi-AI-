@@ -324,6 +324,18 @@ python reconcile_30d.py --scope "$PILOT_SCOPE" --baseline "$PILOT_BASELINE_CSV" 
 
 退出码 0 表示 18 项数值均在阈值内且所见差异有说明。退出码 1 表示超阈值或有待解释差异，2 表示输入或文件错误。报告记录基准、试点结果和范围的 SHA-256。指定取数凭据时，还会核对实际 CSV 的指纹、试点映射及 30 个日包的来源指纹清单。仅核对到库存日期时，报告标注 `date_only`，正式验收仍须用领星原始库存证据核实共同快照时点。
 
+### 首次真实接入检查
+
+| 顺序 | 检查内容 | 通过凭据 |
+| --- | --- | --- |
+| 1 | 从测试服务器以试点服务账号执行 `lingxing_openapi_probe.py --check-connection --status-dir /var/lib/ruiyi-pilot/lingxing-status`。确认服务器实际出口 IP 已加入领星应用白名单。 | 同步监控保存的 HTTPS 状态和检查时刻。应用授权以步骤 2 的实际取令牌结果核验。 |
+| 2 | 把 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 写入服务器私有 `/etc/ruiyi-pilot/lingxing-openapi.env`，运行 `--list-us-stores`。 | OpenAPI 返回的美国站店铺及广告授权状态保存在私有文件。领星 MCP 的广告授权店铺列表可供运营核对候选。 |
+| 3 | 运营确认一家美国站试点店铺和三个父体，每个父体至少两个子 ASIN。在同一服务端配置里填写 `LINGXING_OPENAPI_SID`，写入该店的 `scope.json` 和 `listing.json`。 | `/var/lib/ruiyi-pilot/warehouse-source/` 下的两份文件通过 SID、店铺和父子体映射校验。 |
+| 4 | 采集一个已结束的美西业务日、两轮独立的 14 天日包和同一期末的 30 天日包。另取领星同口径报表及共同的 FBA 库存时点。 | `verify_first_week.py` 读回三组原始证据，生成对账和差异说明。通过后由 `publish_operating_reports.py` 发布试点日报与总览。 |
+| 5 | 通过服务器私有 `/etc/ruiyi-pilot/xiyou-token.env` 提供已轮换的西柚令牌，再用确认的试点关键词、子 ASIN 做直连与重复读取。 | 响应字段、缓存命中、调用计数及用量记录可核对。 |
+
+按领星报表计算正式指标，差异记录具体字段、周期和原因。算法和字段映射见 [指标字典](metrics.md)。发布后应保存连续 7 天的回刷与快照凭据，以及 3 个工作日的运营巡检记录。
+
 ### 合并首周领星核验证据
 
 单日多路探针、两轮独立回刷、30 天取数及领星基准导出齐备后，用同一个试点范围生成首周报告。两轮 14 天回刷与 30 天对账使用同一期末。单日探针可选任意已结束的美西业务日，店铺与 Listing 须覆盖同一批试点父子体。
