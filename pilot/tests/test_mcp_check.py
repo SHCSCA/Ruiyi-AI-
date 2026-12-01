@@ -218,6 +218,55 @@ class MCPCheckTests(unittest.TestCase):
         result, _ = self.run_check([reply(5, {"protocolVersion": "2024-11-05"})])
         self.assertEqual(result["reason"], "wrong_reply_id")
 
+    def test_transport_blocks_unknown_tools_and_nested_writes_before_connecting(self):
+        lingxing = mcp.HTTPSClient(mcp.SERVICES["lingxing"], "fake-test-key", 3)
+        xiyou = mcp.HTTPSClient(mcp.SERVICES["xiyou"], "fake-test-token", 3)
+        blocked = [
+            (lingxing, "action", {"tool_id": "ad_campaign_update", "parameters": {}}),
+            (lingxing, "action", {"tool_id": "ad_auth_shops", "params": {"tool_id": "ad_campaign_update"}}),
+            (lingxing, "action", {"tool_id": "ad_auth_shops", "toolId": "ad_campaign_update"}),
+            (lingxing, "action", {"tool_id": "ad_campaign_product_report", "parameters": {}}),
+            (lingxing, "search", {"tool_ids": ["ad_auth_shops", "ad_campaign_update"]}),
+            (lingxing, "get_keyword_info", {"country": "US", "keywords": ["shower head"]}),
+            (xiyou, "get_unregistered_tool", {}),
+            (xiyou, "update_keyword_bid", {}),
+            (xiyou, "action", {"tool_id": "ad_auth_shops"}),
+            (xiyou, "get_keyword_info", {"country": "US", "keywords": [{"tool_id": "update_keyword_bid"}]}),
+            (xiyou, "get_account_credit_quota", {"params": {"tool": "update_keyword_bid"}}),
+        ]
+        with patch.object(mcp.http.client, "HTTPSConnection") as network:
+            for client, name, args in blocked:
+                with self.subTest(name=name, args=args), self.assertRaisesRegex(mcp.CheckError, "mcp_tool_not_allowlisted"):
+                    mcp.call_wrapper(client, name, args, 7)
+            for message in (
+                {"jsonrpc": "2.0", "id": 7, "method": "resources/write", "params": {}},
+                {"jsonrpc": "2.0", "id": 7, "method": "tools/list", "params": {"name": "action"}},
+                [{"jsonrpc": "2.0", "id": 7, "method": "tools/list", "params": {}}],
+            ):
+                with self.subTest(message=message), self.assertRaisesRegex(mcp.CheckError, "mcp_method_not_allowlisted"):
+                    lingxing.post(message)
+            unknown = mcp.Service("elsewhere.invalid", "/mcp", "NO_ENV", "Authorization")
+            with self.assertRaisesRegex(mcp.CheckError, "mcp_service_not_allowlisted"):
+                mcp.HTTPSClient(unknown, "fake-key", 3)
+            network.assert_not_called()
+
+    def test_vetted_xiyou_requests_pass_with_exact_provider_arguments(self):
+        actions = [
+            ("get_keyword_info", {"country": "US", "keywords": ["shower head", "bath tap"]}),
+            ("get_asin_keyword_rank_trends", {"country": "US", "asin": "B0CHILD001", "keyword": "bath tap",
+                                             "start_date": "2026-11-22", "end_date": "2026-11-29"}),
+            ("get_account_credit_quota", {}),
+        ]
+        server = OfflineServer([reply(idx, {"structuredContent": {"status": 200}}) for idx in range(10, 13)])
+        with (patch.object(mcp.http.client, "HTTPSConnection", server.connect),
+              patch.object(mcp.ssl, "create_default_context")):
+            client = mcp.HTTPSClient(mcp.SERVICES["xiyou"], "fake-test-token", 3)
+            for idx, (name, args) in enumerate(actions, 10):
+                self.assertEqual(mcp.call_wrapper(client, name, args, idx)["structuredContent"]["status"], 200)
+        self.assertEqual([call[4]["params"] for call in server.calls],
+                         [{"name": name, "arguments": args} for name, args in actions])
+        self.assertTrue(all(call[0] == "mcp.xydc.com" for call in server.calls))
+
 
 if __name__ == "__main__":
     unittest.main()

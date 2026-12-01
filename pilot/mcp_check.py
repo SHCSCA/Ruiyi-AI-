@@ -31,6 +31,13 @@ SUPPORTED_VERSIONS = {PROTOCOL, "2025-03-26", "2024-11-05"}
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_PAGES = 64
 BUSINESS_IDS = ("ad_auth_shops", "ad_campaign_product_report")
+LINGXING_ACTION_IDS = ("ad_auth_shops",)
+XIYOU_INPUTS = {
+    "get_keyword_info": frozenset(("country", "keywords")),
+    "get_asin_keyword_rank_trends": frozenset(("country", "asin", "keyword", "start_date", "end_date")),
+    "get_account_credit_quota": frozenset(),
+}
+XIYOU_CONTEXT_FIELDS = frozenset(("intent_summary", "user_task"))
 
 
 class CheckError(Exception):
@@ -103,6 +110,10 @@ class HTTPSClient:
     """The service table is the sole destination source. HTTPSConnection never redirects."""
 
     def __init__(self, service, credential, timeout):
+        if service not in SERVICES.values():
+            raise CheckError("mcp_service_not_allowlisted")
+        if not visible_header(credential):
+            raise CheckError("invalid_credential_format")
         self.service = service
         self.timeout = timeout
         self.headers = {
@@ -112,6 +123,7 @@ class HTTPSClient:
         }
 
     def post(self, message):
+        require_readonly_request(self.service, message)
         connection = http.client.HTTPSConnection(
             self.service.host, timeout=self.timeout, context=ssl.create_default_context()
         )
@@ -193,6 +205,68 @@ IDENTIFIER_KEYS = {"id", "toolid", "toolname", "tool", "action", "actionid", "ac
                    "apiid", "apiname", "apicode", "method", "name"}
 SEARCH_KEYS = IDENTIFIER_KEYS | {"keyword", "keywords", "query", "q", "toolids", "toolnames"}
 PAYLOAD_KEYS = {"params", "parameters", "arguments", "input", "payload", "data"}
+
+
+def lingxing_call_allowed(name, args):
+    if name not in ("search", "action"):
+        return False
+    searching = name == "search"
+    known_ids = BUSINESS_IDS if searching else LINGXING_ACTION_IDS
+    aliases = SEARCH_KEYS if searching else IDENTIFIER_KEYS
+    fields = {normalized(key): value for key, value in args.items()}
+    if len(fields) != len(args):
+        return False
+    identifiers = fields.keys() & aliases
+    if len(identifiers) != 1:
+        return False
+    identity = fields.pop(next(iter(identifiers)))
+    if searching and isinstance(identity, list) and len(identity) == 1:
+        identity = identity[0]
+    if not isinstance(identity, str) or identity not in known_ids:
+        return False
+    if not fields:
+        return True
+    return not searching and len(fields) == 1 and all(key in PAYLOAD_KEYS and value == {} for key, value in fields.items())
+
+
+def xiyou_call_allowed(name, args):
+    required = XIYOU_INPUTS.get(name)
+    if required is None or not required <= args.keys() <= required | XIYOU_CONTEXT_FIELDS:
+        return False
+    for key, value in args.items():
+        if key == "keywords":
+            if not isinstance(value, list) or not value or not all(isinstance(word, str) and word.strip() for word in value):
+                return False
+        elif not isinstance(value, str) or (key in required and not value.strip()):
+            return False
+    return "country" not in required or args["country"] == "US"
+
+
+def require_readonly_request(service, message):
+    """Reject unknown RPC methods and nested write operations before opening a socket."""
+    if service not in SERVICES.values():
+        raise CheckError("mcp_service_not_allowlisted")
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+        raise CheckError("mcp_method_not_allowlisted")
+    method = message.get("method")
+    if method == "notifications/initialized" and message.keys() == {"jsonrpc", "method"}:
+        return
+    params = message.get("params")
+    if (message.keys() != {"jsonrpc", "id", "method", "params"} or type(message.get("id")) is not int
+            or not isinstance(params, dict)):
+        raise CheckError("mcp_method_not_allowlisted")
+    if method == "initialize" and params.keys() == {"protocolVersion", "capabilities", "clientInfo"}:
+        return
+    if method == "tools/list" and (not params or (params.keys() == {"cursor"} and isinstance(params["cursor"], str))):
+        return
+    if method != "tools/call" or params.keys() != {"name", "arguments"}:
+        raise CheckError("mcp_method_not_allowlisted")
+    name, args = params["name"], params["arguments"]
+    if not isinstance(name, str) or not isinstance(args, dict) or any(not isinstance(key, str) for key in args):
+        raise CheckError("mcp_tool_not_allowlisted")
+    allowed = (lingxing_call_allowed(name, args) if service == SERVICES["lingxing"] else xiyou_call_allowed(name, args))
+    if not allowed:
+        raise CheckError("mcp_tool_not_allowlisted")
 
 
 def wrapper_args(schema, business_id, *, search):

@@ -68,6 +68,8 @@ python mcp_check.py lingxing --read-shops
 
 前者核验服务握手、工具目录及参数字段。后续命令查领星的授权店铺和推广商品报告参数。现场工具定义匹配后，最后一条查询授权店铺。项目分别记录 sid 候选与广告 profile_id，由运营选定试点。无法识别接口字段时输出 pending_contract。退出码 0 为指定检查通过，1 为失败，2 为配置或字段待核验。西柚已验证关键词 ABA、ASIN 自然位和广告位字段，现场契约归档在测试机私有目录。
 
+试点的出站 MCP 客户端在建立 HTTPS 连接前检查服务地址、RPC 方法、真实工具名和入参字段。领星允许通过 `search` 查已登记的授权店铺或推广商品报表契约，通过 `action` 只执行已核验的无参授权店铺查询。西柚允许 `get_keyword_info`、`get_asin_keyword_rank_trends` 和 `get_account_credit_quota`。写入工具、未登记的工具、复合或嵌套的工具指令会在试点服务器内拒绝。V5 后续增加的路由按真实工具契约逐项登记，工具目录中出现的名称仍需通过出站检查。
+
 ### 西柚日排名与 7 天变化
 
 在服务器完成下方缓存配置并设置 `XYDC_MCP_TOKEN` 后，以下命令取得西柚日趋势，把已结束的美西业务日排名保存到私有试点库。将示例子 ASIN 和关键词换成需要跟踪的组合。
@@ -99,7 +101,7 @@ python xiyou_keyword.py lookup --keyword 'shower head' --clicks 30 --ad-orders 0
 
 从与服务器版本匹配的代码发布目录执行 `bash deploy/install-pilot-xiyou-cache.sh`。脚本使用测试机现有的 PostgreSQL 和 Redis 可执行文件，初始化独立数据库，再接入试点应用。重复执行会复用已有数据并重新核验状态。应用配置由 `/etc/ruiyi-pilot/xiyou-cache.env` 提供。已轮换的西柚 `XYDC_MCP_TOKEN` 通过可选的 `/etc/ruiyi-pilot/xiyou-token.env` 注入，该文件由管理员私下配置并限管理员读取。缓存和监控可以先运行，缓存缺失时的自动直连等服务端令牌就绪后使用。
 
-试点已有 10 次相同美国站关键词的串行直连样本，P50 为 702 ms，P95 为 798 ms，该轮观测到的账户已用 Credits 增量为 0。样本摘要保存在测试服务器私有目录的 `xiyou-keyword-latency.json`。西柚 `get_account_credit_quota` 可查看账户周或月周期额度、已用、剩余及重置时间。平台的请求频率上限和拒绝状态需独立验证。 [西柚账户额度工具](https://platform.xydc.com/docs/billing)
+试点已有 10 次相同美国站关键词的串行直连样本，P50 为 702 ms，P95 为 798 ms，该轮观测到的账户已用 Credits 增量为 0。样本摘要保存在测试服务器私有目录的 `xiyou-keyword-latency.json`。西柚 `get_account_credit_quota` 可查看账户周或月周期额度、已用、剩余及重置时间。归档的 ASIN 日级反查契约注明 `page_size` 为 1–10,000，设置为 10,000 时只可请求第 1 页。该上限取自工具契约，满页返回和平台 QPS 仍需核验。 [西柚账户额度与 ASIN 反查计费](https://platform.xydc.com/docs/billing)
 
 ### 搜索词清洗工作台
 
