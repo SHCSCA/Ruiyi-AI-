@@ -93,6 +93,12 @@ python xiyou_keyword.py lookup --keyword 'shower head' --clicks 30 --ad-orders 0
 
 从试点日报进入 `/sync` 可查看当日西柚请求、缓存、直连和最后成功刷新时间。`GET /api/v1/sync/status` 只读试点 PostgreSQL 的审计记录。查询条目按实际处理的关键词或日期计数，批量查词的一次上游尝试计一次直连。有审计记录的有效 Redis 和 PostgreSQL 命中进入命中率分子，过期快照与配额拦截分别计数。没有查询时命中率留空。项目日配额和达到熔断前的剩余直连次数分别展示，页内刷新不会调用西柚。领星定时任务、日志和快照由后续正式同步接入。
 
+#### 测试服务器常驻缓存
+
+测试机的私有试点通过独立的 `ruiyi-xiyou-postgres.service` 和 `ruiyi-xiyou-redis.service` 使用 Unix 套接字。PostgreSQL 数据与调用审计保存在 `/var/lib/ruiyi-xiyou-postgres`，重启后仍可读取。Redis 自身重启后从 PostgreSQL 回填尚未过期的记录。两个缓存服务与试点应用使用 `ruiyi-pilot` 账户，各自的套接字仅供该账户及系统管理员访问。
+
+从与服务器版本匹配的代码发布目录执行 `bash deploy/install-pilot-xiyou-cache.sh`。脚本使用测试机现有的 PostgreSQL 和 Redis 可执行文件，初始化独立数据库，再接入试点应用。重复执行会复用已有数据并重新核验状态。应用配置由 `/etc/ruiyi-pilot/xiyou-cache.env` 提供。已轮换的西柚 `XYDC_MCP_TOKEN` 通过可选的 `/etc/ruiyi-pilot/xiyou-token.env` 注入，该文件由管理员私下配置并限管理员读取。缓存和监控可以先运行，缓存缺失时的自动直连等服务端令牌就绪后使用。
+
 试点已有 10 次相同美国站关键词的串行直连样本，P50 为 702 ms，P95 为 798 ms，该轮观测到的账户已用 Credits 增量为 0。样本摘要保存在测试服务器私有目录的 `xiyou-keyword-latency.json`。西柚 `get_account_credit_quota` 可查看账户周或月周期额度、已用、剩余及重置时间。平台的请求频率上限和拒绝状态需独立验证。 [西柚账户额度工具](https://platform.xydc.com/docs/billing)
 
 ### 搜索词清洗工作台

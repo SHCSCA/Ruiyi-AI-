@@ -1,0 +1,23 @@
+[Unit]
+Description=Ruiyi pilot Xiyou Redis cache
+After=local-fs.target
+
+[Service]
+Type=exec
+User=ruiyi-pilot
+Group=ruiyi-pilot
+UMask=0077
+RuntimeDirectory=ruiyi-xiyou-redis
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/ruiyi-xiyou-redis
+ExecStart=/opt/ruiyi-pilot/bin/redis-server --port 0 --unixsocket /run/ruiyi-xiyou-redis/cache.sock --unixsocketperm 700 --save "" --appendonly no --daemonize no --maxmemory 64mb --maxmemory-policy volatile-lru
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
