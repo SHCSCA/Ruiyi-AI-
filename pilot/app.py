@@ -1,0 +1,76 @@
+"""单店日报导入服务，开发时绑定到本机回环地址。"""
+import os
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
+
+from core import daily_report, import_csv, report_csv
+
+ROOT = Path(__file__).resolve().parent
+SAMPLE = ROOT / "sample.csv"
+MAX_BYTES = 5 * 1024 * 1024
+app = FastAPI(title="锐一 · 单店广告日报", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def database():
+    path = Path(os.environ.get("RUIYI_PILOT_DB", ROOT / "data" / "pilot.sqlite3"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+@app.exception_handler(ValueError)
+async def validation_error(request, exc):
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.get("/")
+def home():
+    return FileResponse(ROOT / "static" / "index.html")
+
+
+@app.get("/sample.csv")
+def sample():
+    return FileResponse(SAMPLE, media_type="text/csv", filename="demo-ads.csv")
+
+
+@app.post("/api/import")
+async def import_data(
+    request: Request, store_id: str, source: Literal["sample", "upload"] = "upload"
+):
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "请在日报页面中导入文件")
+    if request.headers.get("content-type", "").split(";")[0] not in (
+        "text/csv", "application/octet-stream", "application/vnd.ms-excel"
+    ):
+        raise HTTPException(415, "请提交 UTF-8 CSV 文件")
+    if source == "sample" and store_id.strip() != "DEMO":
+        raise HTTPException(422, "示例只支持 DEMO 店铺")
+    if source == "upload" and store_id.strip() == "DEMO":
+        raise HTTPException(422, "DEMO 用于示例，请选择自己的店铺标识")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, "请把 CSV 拆分为每份不超过 5 MiB")
+        body.extend(chunk)
+    if source == "sample" and bytes(body) != SAMPLE.read_bytes():
+        raise HTTPException(422, "示例内容与内置 CSV 不匹配")
+    result = await run_in_threadpool(import_csv, database(), bytes(body), store_id)
+    return {**result, "source": source}
+
+
+@app.get("/api/daily")
+def report(store_id: str, report_date: str):
+    result = daily_report(database(), store_id, report_date)
+    return {**result, "source": "sample" if result["store_id"] == "DEMO" else "upload"}
+
+
+@app.get("/api/daily.csv")
+def export(store_id: str, report_date: str):
+    result = report(store_id, report_date)
+    if not result["rows"]:
+        raise HTTPException(404, "所选店铺和日期没有可导出的数据")
+    headers = {"Content-Disposition": f'attachment; filename="ads-{result["report_date"]}.csv"'}
+    return Response(report_csv(result), media_type="text/csv", headers=headers)

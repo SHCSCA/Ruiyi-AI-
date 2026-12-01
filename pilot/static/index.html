@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 广告日报</title>
+  <style>
+    :root{color-scheme:light;--ink:#162c30;--muted:#526768;--line:#cddad7;--paper:#fff;--teal:#135653;--wash:#e4f0ec;--bg:#f1f4f0;--accent:#e3b989}
+    *{box-sizing:border-box}
+    body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.54 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    button,input,a{font:inherit}
+    button,.button{cursor:pointer}
+    :focus-visible{outline:3px solid #cf8d24;outline-offset:3px}
+    .wrap{max-width:1370px;margin:0 auto;padding-inline:clamp(16px,4vw,60px)}
+    .mast{background:#173f46;color:#f6faf6}
+    .brand{display:flex;align-items:center;gap:13px;padding-top:27px;font-weight:700}
+    .mark{width:29px;height:29px;display:grid;grid-template-columns:repeat(3,4px);gap:3px;align-items:end;justify-content:center;padding-bottom:6px;background:var(--accent);border-radius:6px}
+    .mark i{display:block;background:#18454a;height:7px}.mark i:nth-child(2){height:14px}.mark i:nth-child(3){height:11px}
+    .context{margin-left:auto;color:#d0e2dd;font-size:13px;font-weight:500}
+    .mast h1{margin:33px 0 3px;font-size:clamp(30px,5vw,46px);line-height:1.18;letter-spacing:-.05em}
+    .mast p{margin:0;padding:5px 0 31px;color:#d5e7e1}
+    main{padding-block:27px 42px}
+    .actions{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    .panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:clamp(17px,2vw,25px)}
+    h2{font-size:19px;line-height:1.35;margin:0 0 15px}
+    .form-grid{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+    label{display:block;font-size:13px;font-weight:650;margin:0 0 6px}
+    .field{flex:1;min-width:112px}.file-field{flex:1;min-width:168px}
+    input{max-width:100%;min-width:0;width:100%;height:40px;border:1px solid #a8bab6;border-radius:6px;padding:6px 9px;color:var(--ink);background:var(--paper)}
+    input[type=file]{padding:4px 6px;font-size:13px}
+    input::file-selector-button{height:29px;padding:0 10px;margin-right:8px;border:0;border-radius:3px;color:var(--ink);background:var(--wash);cursor:pointer}
+    button,.button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:7px 14px;border:1px solid var(--teal);border-radius:6px;background:var(--teal);color:white;text-decoration:none;font-weight:650;white-space:nowrap}
+    button:hover,.button:hover{background:#0b4746}
+    button:disabled,input:disabled{opacity:.6;cursor:wait}
+    .secondary{background:white;color:var(--teal);border-color:#9ab9b0}.secondary:hover{background:#edf5f1}
+    .link{border:0;background:none;border-radius:0;min-height:0;padding:0;color:var(--teal);font-size:13px;text-decoration:underline;text-underline-offset:3px}
+    .link:hover{background:none;color:#0a403e}
+    .help{margin:14px 0 0;font-size:13px;color:var(--muted)}
+    .import-links{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:10px}
+    .notice{background:#e6f0ed;border-left:3px solid #2f756a;color:#225b54;border-radius:4px;margin:16px 0 0;padding:9px 13px;font-size:14px}
+    .notice.error{color:#862b1f;background:#fbebe4;border-color:#bd5c46}
+    .report{margin-top:22px}
+    .report-head{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+    .report-head h2{margin:0}.muted{color:var(--muted);font-size:13px}
+    #meta{margin:4px 0 0;overflow-wrap:anywhere}
+    .empty{margin:18px 0 0;border:1px dashed #aec2bb;background:#f7faf7;border-radius:8px;padding:27px 17px;text-align:center;color:var(--muted)}
+    .summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:20px 0}
+    .stat{background:#ecf4f0;padding:12px 16px;border-radius:7px;min-width:0}
+    .stat .label{display:block;font-size:13px;color:var(--muted)}
+    .stat strong{display:block;margin-top:2px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:clamp(18px,2vw,26px);overflow-wrap:anywhere}
+    .table-wrap{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:8px}
+    table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums}
+    th,td{padding:10px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid #e2e9e5}
+    th{background:#eff4f1;color:#405953;position:sticky;top:0;font-weight:650}
+    .left{text-align:left}
+    td.left{white-space:normal;min-width:105px;overflow-wrap:anywhere}
+    .sub{display:block;color:var(--muted);font-size:11px}.missing{color:var(--muted);font-size:12px}
+    tbody tr:hover td{background:#f5f9f6}
+    tfoot td{background:#eaf1ee;color:var(--ink);font-weight:700}
+    .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    [hidden]{display:none!important}
+    @media(max-width:850px){.actions{grid-template-columns:1fr}}
+    @media(max-width:590px){.context{font-size:11px}.summary{grid-template-columns:repeat(2,minmax(0,1fr))}.field{flex-basis:42%}.form-grid>button{flex:1}.stat{padding:10px 12px}}
+  </style>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>锐一控股</span><span class="context">Amazon 美国站 · 单店试点</span></div>
+      <h1>广告日报</h1>
+      <p>按美西业务日核对广告活动、广告组和 ASIN 的投放表现。</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="actions">
+      <section class="panel" aria-labelledby="scopeTitle">
+        <h2 id="scopeTitle">查询日报</h2>
+        <form class="form-grid" id="scopeForm">
+          <div class="field"><label for="store">店铺标识</label><input id="store" type="text" placeholder="输入店铺 ID" required autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="date">业务日期（美西）</label><input id="date" type="date" required></div>
+          <button type="submit">查询</button>
+        </form>
+        <p class="help">查询内容来自已导入的 CSV。DEMO 店铺仅用于样例。</p>
+      </section>
+      <section class="panel" aria-labelledby="importTitle">
+        <h2 id="importTitle">导入广告明细</h2>
+        <form class="form-grid" id="importForm">
+          <div class="file-field"><label for="file">CSV 文件</label><input id="file" type="file" accept=".csv,text/csv" required></div>
+          <button class="secondary" type="submit">导入到当前店铺</button>
+        </form>
+        <div class="import-links"><a class="link" href="/sample.csv" download="sample.csv">下载 CSV 样例</a><button class="link" id="demo" type="button">导入样例并查看 DEMO 日报</button></div>
+        <p class="help">业务文件可沿用样例表头，将 store_id 改为实际店铺标识。支持 UTF-8 CSV，单次最多 5 MiB。</p>
+      </section>
+    </div>
+    <p id="notice" role="status" aria-live="polite" class="notice" hidden></p>
+    <section class="panel report" aria-labelledby="reportTitle" id="report">
+      <div class="report-head"><div><h2 id="reportTitle">日报明细</h2><p class="muted" id="meta">金额单位为美元，订单数和销量件数分别统计。</p></div><a class="button secondary" id="export" hidden download="daily.csv">导出当日 CSV</a></div>
+      <p class="empty" id="empty">输入店铺和日期查询已有明细，或导入样例查看日报。</p>
+      <div id="results" hidden>
+        <div class="summary" id="summary"></div>
+        <div class="table-wrap" tabindex="0" aria-label="广告明细表，可横向滚动">
+          <table>
+            <caption class="sr">按活动、广告组、ASIN 展示当日导入的广告明细</caption>
+            <thead><tr><th class="left" scope="col">广告活动</th><th class="left" scope="col">广告组</th><th class="left" scope="col">ASIN</th><th scope="col">曝光</th><th scope="col">点击</th><th scope="col">花费 ($)</th><th scope="col">广告销售额 ($)</th><th scope="col">广告订单</th><th scope="col">广告销量</th><th scope="col">ACOS</th><th scope="col">CVR</th><th class="left" scope="col">数据来源</th></tr></thead>
+            <tbody id="rows"></tbody><tfoot id="totals"></tfoot>
+          </table>
+        </div>
+        <p class="help">ACOS 为广告花费占广告销售额的比例，CVR 为广告订单数占点击数的比例。缺少数据或分母为零时显示“待补充”。</p>
+      </div>
+    </section>
+  </main>
+  <script>
+    'use strict';
+    const el = id => document.getElementById(id);
+    const store = el('store');
+    const date = el('date');
+    const file = el('file');
+    const fields = [
+      ['impressions', 'int'], ['clicks', 'int'], ['spend', 'money'], ['ad_sales', 'money'],
+      ['ad_orders', 'int'], ['ad_units', 'int'], ['acos', 'rate'], ['cvr', 'rate']
+    ];
+    const formats = {
+      int: new Intl.NumberFormat('en-US', {maximumFractionDigits: 0}),
+      money: new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}),
+      rate: new Intl.NumberFormat('en-US', {minimumFractionDigits: 1, maximumFractionDigits: 2})
+    };
+    const metaDefault = '金额单位为美元，订单数和销量件数分别统计。';
+    const missing = '待补充';
+    let busy = false;
+
+    function yesterdayInPacific() {
+      const parts = new Intl.DateTimeFormat('en-US', {timeZone:'America/Los_Angeles', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
+      const value = type => Number(parts.find(part => part.type === type).value);
+      return new Date(Date.UTC(value('year'), value('month') - 1, value('day') - 1)).toISOString().slice(0, 10);
+    }
+    date.value = yesterdayInPacific();
+
+    function message(value, error = false) {
+      const notice = el('notice');
+      notice.textContent = value;
+      notice.classList.toggle('error', error);
+      notice.hidden = !value;
+    }
+    function clearReport(text = '点击“查询”查看当前店铺和日期的日报。') {
+      el('results').hidden = true;
+      el('export').hidden = true;
+      el('export').removeAttribute('href');
+      el('empty').textContent = text;
+      el('empty').hidden = false;
+      el('meta').textContent = metaDefault;
+      el('rows').replaceChildren();
+      el('totals').replaceChildren();
+      el('summary').replaceChildren();
+    }
+    function scope() {
+      return new URLSearchParams({store_id: store.value.trim(), report_date: date.value});
+    }
+    function validScope() {
+      store.setCustomValidity(store.value.trim() ? '' : '请输入店铺 ID。');
+      return el('scopeForm').reportValidity();
+    }
+    async function work(action) {
+      if (busy) return;
+      busy = true;
+      const controls = document.querySelectorAll('input,button');
+      controls.forEach(node => { node.disabled = true; });
+      el('report').setAttribute('aria-busy','true');
+      try { await action(); }
+      catch (error) { message(error.message || '操作失败，请重试。', true); }
+      finally {
+        busy = false;
+        controls.forEach(node => { node.disabled = false; });
+        el('report').removeAttribute('aria-busy');
+      }
+    }
+    async function request(url, options) {
+      const response = await fetch(url, options);
+      if (response.ok) return response;
+      let detail = '';
+      try {
+        const body = await response.json();
+        const error = body.error || body.detail || body.message;
+        if (typeof error === 'string') detail = error;
+        else if (error && typeof error.message === 'string') detail = error.message;
+      } catch {}
+      throw new Error(detail || '请求失败（HTTP ' + response.status + '）。');
+    }
+    function format(value, type) {
+      if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) return missing;
+      return formats[type].format(Number(value)) + (type === 'rate' ? '%' : '');
+    }
+    function cell(tr, text, cls = '') {
+      const td = tr.insertCell();
+      td.textContent = text;
+      td.className = cls;
+      if (text === missing) td.classList.add('missing');
+      return td;
+    }
+    function identityCell(tr, name, id) {
+      const td = cell(tr, name || id || missing, 'left');
+      if (name && id && name !== id) {
+        const sub = document.createElement('span');
+        sub.className = 'sub';
+        sub.textContent = id;
+        td.append(sub);
+      }
+    }
+    function sourceName(value) {
+      const names = {sample:'演示样例', upload:'上传 CSV', manual:'手工导入', file:'文件导入'};
+      return typeof value === 'string' && value ? (Object.hasOwn(names, value) ? names[value] : value) : missing;
+    }
+    function metricCells(tr, row) {
+      fields.forEach(([key,type]) => cell(tr, format(row[key], type)));
+    }
+    function display(data, query) {
+      const rows = data.rows;
+      const totals = data.totals;
+      if (!Array.isArray(rows) || !totals || typeof totals !== 'object') throw new Error('日报返回的字段不完整。');
+      const currentStore = query.get('store_id');
+      const source = data.source || (currentStore === 'DEMO' ? 'sample' : 'upload');
+      const orderInfo = data.missing_order_rows > 0 ? ' · ' + data.missing_order_rows + ' 条明细缺少广告订单数' : '';
+      el('meta').textContent = currentStore + ' · ' + query.get('report_date') + '（美西） · ' + sourceName(source) + ' · ' + rows.length + ' 条明细' + orderInfo;
+      if (!rows.length) {
+        el('empty').textContent = '这个店铺在所选日期暂无明细。可核对 CSV 的业务日期，或先导入该日数据。';
+        return;
+      }
+      const body = document.createDocumentFragment();
+      rows.forEach(row => {
+        const tr = document.createElement('tr');
+        identityCell(tr, row.campaign_name, row.campaign_id);
+        if (row.ad_type) {
+          const type = document.createElement('small');
+          type.className = 'sub';
+          type.textContent = row.ad_type;
+          tr.cells[0].append(type);
+        }
+        identityCell(tr, row.ad_group_name, row.ad_group_id);
+        cell(tr, row.asin || row.child_asin || missing, 'left');
+        metricCells(tr, row);
+        const label = sourceName(row.source || source);
+        cell(tr, label,'left');
+        body.append(tr);
+      });
+      el('rows').append(body);
+      const totalRow = document.createElement('tr');
+      const title = cell(totalRow,'当日合计','left'); title.colSpan = 3;
+      metricCells(totalRow, totals);
+      cell(totalRow,'','left');
+      el('totals').append(totalRow);
+      [['广告花费 ($)','spend','money'],['广告销售额 ($)','ad_sales','money'],['广告订单（单）','ad_orders','int'],['广告销量（件）','ad_units','int']].forEach(([label,key,type]) => {
+        const stat = document.createElement('div'); stat.className = 'stat';
+        const name = document.createElement('span'); name.className = 'label'; name.textContent = label;
+        const value = document.createElement('strong'); value.textContent = format(totals[key],type);
+        stat.append(name,value); el('summary').append(stat);
+      });
+      el('export').href = '/api/daily.csv?' + query;
+      el('export').hidden = false;
+      el('empty').hidden = true;
+      el('results').hidden = false;
+    }
+    async function readReport() {
+      const query = scope();
+      clearReport('正在读取当日日报…');
+      try {
+        const response = await request('/api/daily?' + query);
+        display(await response.json(), query);
+      } catch (error) {
+        clearReport('日报读取失败，请检查店铺、日期和服务状态后再试。');
+        throw error;
+      }
+    }
+    async function importFile(blob, source) {
+      const params = new URLSearchParams({store_id:store.value.trim(),source});
+      const response = await request('/api/import?' + params, {method:'POST',headers:{'Content-Type':'text/csv; charset=utf-8'},body:blob});
+      return response.json();
+    }
+    async function readImportedReport() {
+      try { await readReport(); }
+      catch (error) { throw new Error('CSV 已导入，但日报暂时无法读取。' + error.message); }
+    }
+    [store,date].forEach(input => input.addEventListener('input', () => {
+      store.setCustomValidity('');
+      clearReport();
+      message('');
+    }));
+    el('scopeForm').addEventListener('submit', event => {
+      event.preventDefault();
+      if (!validScope()) return;
+      work(async () => { message(''); await readReport(); });
+    });
+    el('importForm').addEventListener('submit', event => {
+      event.preventDefault();
+      if (!validScope() || !file.files.length) return;
+      if (store.value.trim() === 'DEMO') {
+        message('演示店铺使用专用样例。导入业务文件时，请填写实际店铺 ID。', true);
+        return;
+      }
+      work(async () => {
+        message('正在导入 CSV…');
+        const imported = await importFile(file.files[0], 'upload');
+        file.value = '';
+        if (imported.latest_date && !imported.report_dates?.includes(date.value)) date.value = imported.latest_date;
+        message('CSV 已导入，正在读取所选日期的日报。');
+        await readImportedReport();
+        message('CSV 已导入。新增 ' + imported.inserted + ' 条，更新 ' + imported.updated + ' 条，已有相同记录 ' + imported.unchanged + ' 条。当前查看 ' + date.value + '。');
+      });
+    });
+    el('demo').addEventListener('click', () => {
+      work(async () => {
+        store.value = 'DEMO'; store.setCustomValidity(''); date.value = '2026-11-29';
+        clearReport('正在导入演示样例…'); message('正在将样例导入 DEMO 店铺…');
+        try {
+          const sample = await request('/sample.csv');
+          await importFile(await sample.blob(), 'sample');
+        } catch (error) {
+          clearReport('样例尚未导入，可重试。');
+          throw error;
+        }
+        await readImportedReport();
+        message('样例已导入 DEMO，当前展示 2026-11-29 的演示数据。');
+      });
+    });
+  </script>
+</body>
+</html>
