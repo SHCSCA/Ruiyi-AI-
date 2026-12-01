@@ -30,6 +30,30 @@
     .task header{background:none;padding:0;color:inherit;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:7px}
     .task p{overflow-wrap:anywhere}
     .task details{margin-top:9px}
+    .metrics{margin-bottom:22px}
+    .metrics h2,.metrics h3{margin:0}
+    .metrics h2{font-size:22px}
+    .metric-controls{align-items:end;justify-content:flex-start;margin-top:9px}
+    .metric-controls label{display:block;font-size:13px;font-weight:650;margin-bottom:3px}
+    .metric-controls input[type=date]{font:inherit;min-height:38px;padding:6px 8px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
+    .card-grid,.plot-grid{display:grid;gap:9px;margin-top:10px}
+    .card-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .plot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .metric-card,.metric-plot{margin:0;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:11px 13px}
+    .metric-card h3,.metric-plot figcaption{font-size:14px;font-weight:650}
+    .metric-value{display:block;font-size:clamp(19px,3vw,26px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .trend-controls{margin-top:12px;align-items:flex-start}
+    .trend-controls fieldset{border:0;padding:0;margin:0}
+    .metric-picks{display:flex;flex-wrap:wrap;gap:4px 9px}
+    .metric-picks label{white-space:nowrap;font-size:14px}
+    .metric-plot canvas{display:block;width:100%;height:142px;margin:8px 0}
+    .metric-key{font-size:13px;color:var(--muted);margin:3px 0 0}
+    .metric-table{max-width:100%;overflow:auto}
+    .metric-table table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+    .metric-table th,.metric-table td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;white-space:nowrap}
+    .metric-table th:first-child,.metric-table td:first-child{text-align:left}
+    .metrics details{margin-top:8px}
+    @media(max-width:700px){.card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.plot-grid{grid-template-columns:minmax(0,1fr)}}
     summary{cursor:pointer;color:var(--teal)}
     select,textarea,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
     textarea{width:100%;min-width:0;margin:8px 0 4px;resize:vertical}
@@ -45,11 +69,31 @@
     <h1>运营总览</h1>
   </div></header>
   <main class="wrap">
+    <section class="metrics" aria-labelledby="metrics-title">
+      <h2 id="metrics-title">经营指标</h2>
+      <form class="filters metric-controls" id="metric-filters">
+        <div><label for="date-preset">期间</label><select id="date-preset"><option value="">当前已发布区间</option><option value="today">今日</option><option value="yesterday">昨日</option><option value="7d">近 7 天</option><option value="30d">近 30 天</option><option value="this_month">本月</option><option value="last_month">上月</option><option value="this_year">今年</option><option value="custom">自定义</option></select></div>
+        <div id="metric-start-wrap" hidden><label for="metric-start">开始日期</label><input id="metric-start" type="date"></div>
+        <div id="metric-end-wrap" hidden><label for="metric-end">结束日期</label><input id="metric-end" type="date"></div>
+        <div><label for="volume-mode">数量口径</label><select id="volume-mode"><option value="orders">总订单</option><option value="units">总销量件数</option></select></div>
+        <div><label for="category">品类</label><select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
+        <button id="metric-refresh" type="submit">查询指标</button>
+      </form>
+      <p id="metrics-context" class="meta" hidden></p>
+      <p id="metrics-status" class="status" role="status">读取经营指标</p>
+      <div id="cards" class="card-grid" aria-label="指标卡" hidden></div>
+      <div id="trend-panel" hidden>
+        <div class="filters trend-controls">
+          <div><label for="trend-mode">趋势对比</label> <select id="trend-mode"><option value="metric">多个指标</option><option value="time">本期与前期</option></select></div>
+          <fieldset id="trend-metrics"><legend>趋势指标</legend><div class="metric-picks" id="metric-picks"></div></fieldset>
+        </div>
+        <p id="trend-status" class="meta" role="status" hidden></p>
+        <div id="plots" class="plot-grid"></div>
+      </div>
+    </section>
     <section aria-labelledby="action-title">
       <div class="toolbar"><h2 id="action-title">每日待办</h2>
         <form class="filters" id="filters">
-          <label for="category">品类</label>
-          <select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select>
           <button id="refresh" type="submit">重新查询</button>
         </form>
       </div>
@@ -168,7 +212,9 @@
       }
     }
     $("filters").addEventListener("submit", event => {event.preventDefault(); load();});
+    $("category").addEventListener("change", load);
     load();
   </script>
+  <script src="/overview-metrics.js" defer></script>
 </body>
 </html>

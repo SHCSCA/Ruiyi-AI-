@@ -16,6 +16,7 @@ from core import StorageError
 from search_terms_routes import closed_period, db_path, fresh_evidence
 
 PAGE = Path(__file__).resolve().parent / "static" / "overview.html"
+METRICS_SCRIPT = PAGE.with_name("overview-metrics.js")
 router = APIRouter()
 PRIORITY = {"LOW_STOCK_CRIT": 0, "LOW_STOCK_WARN": 1, "OVER_ACOS": 2, "PENDING_SEARCH_TERMS": 3}
 SearchCategory = Literal["ALL", "shower", "faucet", "tub"]
@@ -24,6 +25,11 @@ SearchCategory = Literal["ALL", "shower", "faucet", "tub"]
 @router.get("/overview")
 def overview_page():
     return FileResponse(PAGE)
+
+
+@router.get("/overview-metrics.js", include_in_schema=False)
+def overview_script():
+    return FileResponse(METRICS_SCRIPT, media_type="application/javascript")
 
 
 def action(kind, evidence, target_url, prompt, *, parent=None, child=None):

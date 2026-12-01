@@ -1,0 +1,202 @@
+"""Query scoped summary cards and daily comparisons without calling providers."""
+from datetime import date, datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+import os
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter
+
+from asin_matrix import category_code, ratio
+from asin_matrix_routes import available_window, matrix_response, scoped_matrix
+from asin_profiles import load_profiles, profile_path
+from assemble_reconciliation import PACIFIC
+from business_rules import current_rules
+from overview_evidence import DATA_ENV, OverviewEvidence
+from overview_routes import SearchCategory
+from reconcile_30d import parse_day
+
+MAX_BYTES = 16 * 1024 * 1024
+METRICS = ("volume", "sales", "spend", "ad_sales", "acos", "reserve", "profit", "tacos")
+ADDITIVE = ("volume", "sales", "spend", "ad_sales", "reserve", "profit")
+RATIOS = {"acos", "tacos"}
+DATE_PRESET = Literal["today", "yesterday", "7d", "30d", "this_month", "last_month", "this_year", "custom"]
+MODE = Literal["orders", "units"]
+router = APIRouter()
+
+
+def query_period(matrix, preset, start, end, today):
+    if preset == "custom" or (preset is None and (start is not None or end is not None)):
+        first, last = parse_day(start, "总览开始日期"), parse_day(end, "总览结束日期")
+    elif start is not None or end is not None:
+        raise ValueError("自定义日期须使用 custom")
+    elif preset is None:
+        first, last = matrix.sales_start_date, matrix.sales_end_date
+    elif preset in ("7d", "30d"):
+        last = matrix.sales_end_date
+        first = last - timedelta(days=(7 if preset == "7d" else 30) - 1)
+    elif preset in ("today", "yesterday"):
+        first = last = today - timedelta(days=preset == "yesterday")
+    elif preset == "last_month":
+        last = today.replace(day=1) - timedelta(days=1)
+        first = last.replace(day=1)
+    else:
+        anchor = today - timedelta(days=1)
+        first = today.replace(month=1, day=1) if preset == "this_year" else today.replace(day=1)
+        last = max(first, anchor)
+    days = (last - first).days + 1
+    if not 1 <= days <= 366 or first.toordinal() <= days or last > today:
+        raise ValueError("总览日期须顺序正确，最多 366 天，且不晚于当前美西业务日")
+    return first, last, days
+
+
+def load_evidence(matrix):
+    path = os.environ.get(DATA_ENV)
+    if not path:
+        return "awaiting_evidence", None
+    try:
+        with Path(path).open("rb") as stream:
+            raw = stream.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise ValueError("总览文件超出限制")
+        report = OverviewEvidence.model_validate_json(raw)
+    except FileNotFoundError:
+        return "awaiting_evidence", None
+    except (OSError, ValueError):
+        return "data_unavailable", None
+    scope = {child.child_asin: parent.parent_asin for parent in matrix.parents for child in parent.children}
+    if (report.store_id != matrix.store_id or report.parent_by_child != scope
+            or (report.sales_start_date, report.sales_end_date) != (matrix.sales_start_date, matrix.sales_end_date)
+            or any(day > matrix.sales_end_date or rows.keys() - scope.keys() for day, rows in report.facts.items())):
+        return "evidence_scope_mismatch", None
+    return "ready", report
+
+
+def reserve_rates(matrix, category):
+    rules = current_rules(matrix.store_id, matrix.category_return_rates).values.category_return_rates.model_dump()
+    saved = load_profiles(profile_path(), matrix.store_id)
+    result = {}
+    for parent in matrix.parents:
+        code = category_code(parent.category)
+        if category != "ALL" and code != category:
+            continue
+        for child in parent.children:
+            profile = saved.get(child.child_asin)
+            override = profile.return_reserve_rate if profile else None
+            result[child.child_asin] = override if override is not None else rules.get(code)
+    return result
+
+
+def total_if_complete(values):
+    values = list(values)
+    return sum(values) if values and None not in values else None
+
+
+def day_facts(report, day, rates, mode):
+    rows = report.facts.get(day, {})
+    fields = {"volume": "total_orders" if mode == "orders" else "total_units", "sales": "total_sales",
+              "spend": "spend", "ad_sales": "ad_sales", "profit": "gross_profit"}
+    amounts, reserves = [], []
+    for child, rate in rates.items():
+        row = rows.get(child)
+        values = {key: getattr(row, field) if row else None for key, field in fields.items()}
+        amounts.append({key: Decimal(amount) if amount is not None else None for key, amount in values.items()})
+        sales = values["sales"]
+        reserves.append(None if sales is None or rate is None else
+                        (Decimal(sales) * rate / 100).quantize(Decimal(".0001"), rounding=ROUND_HALF_UP))
+    result = {key: total_if_complete(item[key] for item in amounts) for key in fields}
+    result["reserve"] = total_if_complete(reserves)
+    return result
+
+
+def metric_set(amounts):
+    def weighted(denominator):
+        return ratio(amounts["spend"], amounts[denominator]) if amounts["spend"] is not None else None
+
+    return {key: (None if amounts[key] is None else int(amounts[key]) if key == "volume" else format(amounts[key], ".4f"))
+            for key in ADDITIVE} | {"acos": weighted("ad_sales"), "tacos": weighted("sales")}
+
+
+def calculated(query, store_id, preset, start, end, category, mode):
+    status, matrix = scoped_matrix(store_id, None, None)
+    if status != "ready":
+        return matrix_response(status, **available_window(matrix))
+    today = datetime.now(PACIFIC).date()
+    first, last, count = query_period(matrix, preset, start, end, today)
+    context = {
+        "store_id": matrix.store_id, "currency": matrix.currency, "timezone": PACIFIC.key,
+        "start_date": str(first), "end_date": str(last), "category": category, "metric_mode": mode,
+        "previous_start_date": str(first - timedelta(days=count)), "previous_end_date": str(first - timedelta(days=1)),
+        "is_realtime": False, "last_sync_pst": None, **available_window(matrix),
+    }
+    if first == last == today:
+        return matrix_response("awaiting_realtime", **context)
+    status, report = load_evidence(matrix)
+    if report is None:
+        return matrix_response(status, **context)
+    rates = reserve_rates(matrix, category)
+    if report.last_sync:
+        context["last_sync_pst"] = report.last_sync.astimezone(PACIFIC).isoformat()
+    dates = [first + timedelta(days=offset) for offset in range(count)]
+    prior = [day - timedelta(days=count) for day in dates]
+    current = [day_facts(report, day, rates, mode) for day in dates]
+    previous = [day_facts(report, day, rates, mode) for day in prior]
+    provisional = [str(day) for day, record in zip(dates, current)
+                   if today - timedelta(days=3) <= day < today and record["spend"] is not None]
+    context.update(provisional_dates=provisional, settlement_status=report.settlement_status,
+                   child_count=len(rates), window_days=count)
+    return query(context, dates, prior, current, previous)
+
+
+def period_metrics(days):
+    return metric_set({key: total_if_complete(record[key] for record in days) for key in ADDITIVE})
+
+
+def change(current, previous, key):
+    if current is None or previous is None:
+        return None, None
+    difference = Decimal(current) - Decimal(previous)
+    percent = ratio(difference, abs(Decimal(previous)))
+    points = format(difference, ".2f") if key in RATIOS else None
+    return percent, points
+
+
+def summary(context, dates, prior, current, previous):
+    active, comparison = period_metrics(current), period_metrics(previous)
+    daily, prior_daily = [metric_set(day) for day in current], [metric_set(day) for day in previous]
+    cards = []
+    for key in METRICS:
+        percent, points = change(active[key], comparison[key], key)
+        cards.append({"metric": key, "value": active[key], "previous": comparison[key], "change_pct": percent,
+                      "change_points": points, "covered_days": sum(day[key] is not None for day in daily),
+                      "previous_covered_days": sum(day[key] is not None for day in prior_daily)})
+    return matrix_response("ready", **context, cards=cards)
+
+
+@router.get("/api/v1/overview/summary-cards")
+def summary_cards(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
+                  start_date: str | None = None, end_date: str | None = None,
+                  category: SearchCategory = "ALL", metric_mode: MODE = "orders"):
+    return calculated(summary, store_id, date_preset, start_date, end_date, category, metric_mode)
+
+
+@router.get("/api/v1/overview/trend")
+def trend(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
+          start_date: str | None = None, end_date: str | None = None, category: SearchCategory = "ALL",
+          metric_mode: MODE = "orders", compare_mode: Literal["metric", "time"] = "metric", metrics: str = "sales,spend,acos"):
+    names = list(dict.fromkeys(name.strip() for name in metrics.split(",")))
+    if not names or any(name not in METRICS for name in names) or (compare_mode == "metric" and len(names) > 4):
+        raise ValueError("请选择有效的趋势指标，指标对比最多四项")
+    keys = names[:1] if compare_mode == "time" else names
+
+    def series(context, dates, prior, current, previous):
+        daily, comparison = [metric_set(day) for day in current], [metric_set(day) for day in previous]
+        labels = list(map(str, dates))
+        provisional = context["provisional_dates"]
+        return matrix_response("ready", **context, granularity="day", labels=labels, previous_labels=list(map(str, prior)),
+                               compare_mode=compare_mode, has_provisional_tail=bool(provisional),
+                               provisional_start_index=labels.index(provisional[0]) if provisional else None,
+                               series={key: {"current": [day[key] for day in daily],
+                                             "previous": [day[key] for day in comparison]} for key in keys})
+
+    return calculated(series, store_id, date_preset, start_date, end_date, category, metric_mode)

@@ -345,6 +345,20 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 `GET /api/v1/overview/action-center` 支持 `store_id`、成对的 `start_date` 和 `end_date`，以及 `category=ALL|shower|faucet|tub`。省略日期时使用当前已发布窗口，显式日期需与该窗口一致。页面展示库存及 ACOS 的可判定子体数，以及搜索词已验证的领星 SP 日包天数。搜索词导入会记录已验证的空日包。手工上传 CSV 计入已见数据天数。 [每日待办口径](metrics.md#每日待办)
 
+### 运营总览指标卡和趋势
+
+总览日明细从同店铺、同父子体范围的领星日包、广告对账 CSV 和结算核验报告生成。准备当前及前期的日报证据后，可为每个不重叠的 30 天广告窗口重复传入 `--ads CSV RECEIPT`。历史窗口和当前范围应使用相同的试点父子体映射。有广告凭据的日期，业务日包的指纹需与该凭据相同。
+
+```bash
+python overview_evidence.py --scope "$PILOT_SCOPE" \
+  --ads "$PILOT_OBSERVED_CSV" "$PILOT_OBSERVED_RECEIPT" --captures "$PILOT_CAPTURE_DIR" \
+  --profit "$PILOT_SETTLEMENT_AUDIT" --output "$PILOT_EVIDENCE_DIR/overview.json"
+```
+
+发布到私有目录 `/var/lib/ruiyi-pilot/overview/current.json` 时使用 `0640` 权限和 `ruiyi-pilot` 组。用 `deploy/ruiyi-pilot-overview.conf` 配置 `RUIYI_OVERVIEW_FILE`。该文件与父子体摘要的店铺、当前区间和父子体映射须一致。可以只发布已核验的部分来源，页面保留缺项状态。
+
+`GET /api/v1/overview/summary-cards` 和 `GET /api/v1/overview/trend` 支持 `store_id`、`date_preset`、`start_date`、`end_date`、`category` 和 `metric_mode=orders|units`。未明确选择期间时显示当前已发布窗口。近 7 天、30 天以已发布期末日为锚点。昨日、本月、上月和今年按当前美西日计算。今日暂显示等待实时数据。自定义日期最长 366 天。趋势可选择最多四个指标各自显示，或者用同一刻度比较一个指标的本期与前期。逐日数据表保留日期和原值。
+
 ## 测试
 
 ```bash

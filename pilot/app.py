@@ -11,6 +11,7 @@ from asin_matrix_routes import router as asin_matrix_router
 from business_rules_routes import router as business_rules_router
 from core import StorageError, daily_report, import_csv, report_csv, select_database
 from overview_routes import router as overview_router
+from overview_metrics import router as overview_metrics_router
 from search_terms_routes import router as search_terms_router
 from sync_status import router as sync_status_router
 
@@ -23,6 +24,7 @@ app.include_router(sync_status_router)
 app.include_router(asin_matrix_router)
 app.include_router(business_rules_router)
 app.include_router(overview_router)
+app.include_router(overview_metrics_router)
 
 
 def database():
