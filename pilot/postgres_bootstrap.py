@@ -25,7 +25,9 @@ class ConnectionFailure(BootstrapError):
     pass
 
 
-def validate_test_database(name):
+def validate_test_database(name, *, existing_only=False):
+    if existing_only and name == "ruiyi":
+        return name
     if (not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name)
             or not (name.startswith("test_") or name.endswith("_test"))
             or name in {"test_", "_test"}):
@@ -118,14 +120,16 @@ def _psql(database, sql, variables):
     return set(result.stdout.splitlines())
 
 
-def bootstrap(database=DEFAULT_DATABASE):
+def bootstrap(database=DEFAULT_DATABASE, *, existing_only=False):
     """可直接重用测试库；只有目标无法连接时才使用 postgres 维护库检查并创建。"""
-    database = validate_test_database(database)
+    database = validate_test_database(database, existing_only=existing_only)
     probe = {"probe_id": "ruiyi_probe_" + uuid.uuid4().hex}
     created = False
     try:
         verification = _psql(database, VERIFY_TABLE, probe)
     except ConnectionFailure:
+        if existing_only:
+            raise
         markers = _psql("postgres", CREATE_DATABASE, {"target_db": database})
         if len(markers & {CREATED, REUSED}) != 1:
             raise BootstrapError("未收到 PostgreSQL 测试库就绪的确认")
@@ -141,9 +145,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", default=os.environ.get("RUIYI_TEST_DATABASE", DEFAULT_DATABASE),
                         help="测试库名，默认 RUIYI_TEST_DATABASE 或 ruiyi_ads_test")
+    parser.add_argument("--existing-only", action="store_true",
+                        help="仅连接已存在的库，不尝试创建数据库。允许显式选择 ruiyi")
     args = parser.parse_args()
     try:
-        result = bootstrap(args.database)
+        result = bootstrap(args.database, existing_only=args.existing_only)
     except (ValueError, BootstrapError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

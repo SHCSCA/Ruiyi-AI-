@@ -41,6 +41,21 @@ class BackendTests(unittest.TestCase):
         self.enterContext(patch.dict(sys.modules, psycopg=driver))
         return driver, conn
 
+    def test_manual_ruiyi_database_requires_opt_in_and_matching_config(self):
+        env = {
+            "RUIYI_PILOT_BACKEND": "postgresql",
+            "RUIYI_TEST_DATABASE": "ruiyi",
+            "PGDATABASE": "ruiyi",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(StorageError):
+                select_database(Path("unused"))
+            os.environ["RUIYI_PILOT_USE_EXISTING_DATABASE"] = "1"
+            self.assertEqual(select_database(Path("unused")).name, "ruiyi")
+            os.environ["PGDATABASE"] = "unrelated"
+            with self.assertRaises(StorageError):
+                select_database(Path("unused"))
+
     def test_wrong_db_rejects_read_and_write_before_access(self):
         _, conn = self.driver("unexpected")
         target = PostgresTestDatabase("test_backend")

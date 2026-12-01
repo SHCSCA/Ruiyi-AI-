@@ -18,7 +18,7 @@ import postgres_bootstrap as pg
 
 class TestPostgresBootstrap(unittest.TestCase):
     def test_rejects_non_test_names_before_opening_connection(self):
-        invalid = ("postgres", "template1", "production", "test", "test_",
+        invalid = ("postgres", "template1", "production", "ruiyi", "test", "test_",
                    "x_test_archive", "test_a=1", "test_未来", "test_" + "x" * 59)
         with patch.object(pg, "_psql") as runner:
             for name in invalid:
@@ -35,6 +35,17 @@ class TestPostgresBootstrap(unittest.TestCase):
         self.assertEqual(runner.call_args.args[:2], ("test_existing", pg.VERIFY_TABLE))
         self.assertFalse(report["created"])
         self.assertTrue(report["schema_verified"] and report["rollback_verified"])
+
+    def test_explicit_ruiyi_database_never_falls_back_to_creation(self):
+        with patch.object(pg, "_psql", return_value={pg.VERIFIED}) as runner:
+            self.assertFalse(pg.bootstrap("ruiyi", existing_only=True)["created"])
+            self.assertEqual(runner.call_args.args[:2], ("ruiyi", pg.VERIFY_TABLE))
+        with patch.object(pg, "_psql", side_effect=pg.ConnectionFailure) as runner:
+            with self.assertRaises(pg.ConnectionFailure):
+                pg.bootstrap("ruiyi", existing_only=True)
+            self.assertEqual(runner.call_count, 1)
+        with self.assertRaises(ValueError):
+            pg.bootstrap("production", existing_only=True)
 
     def test_missing_database_and_concurrent_creation(self):
         for marker in (pg.CREATED, pg.REUSED):
@@ -69,11 +80,15 @@ class TestPostgresBootstrap(unittest.TestCase):
 
     def test_target_env_and_cli_precedence(self):
         with patch.dict(os.environ, {"RUIYI_TEST_DATABASE": "test_env", "PGDATABASE": "production"}):
-            for argv, expected in [([], "test_env"), (["--database", "test_cli"], "test_cli")]:
+            for argv, expected, existing_only in (
+                ([], "test_env", False),
+                (["--database", "test_cli"], "test_cli", False),
+                (["--database", "ruiyi", "--existing-only"], "ruiyi", True),
+            ):
                 with patch.object(sys, "argv", ["bootstrap", *argv]), redirect_stdout(io.StringIO()):
                     with patch.object(pg, "bootstrap", return_value={}) as run:
                         self.assertEqual(pg.main(), 0)
-                        run.assert_called_once_with(expected)
+                        run.assert_called_once_with(expected, existing_only=existing_only)
 
 
 @unittest.skipUnless(os.environ.get("RUIYI_PG_INTEGRATION") == "1",

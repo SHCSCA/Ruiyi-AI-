@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -125,7 +126,7 @@ class TestCore(unittest.TestCase):
 
     def test_sqlite_write_error_rolls_back(self):
         self.ingest(SAMPLE)
-        with sqlite3.connect(self.db) as conn:
+        with closing(sqlite3.connect(self.db)) as conn, conn:
             conn.execute("""CREATE TRIGGER reject_row BEFORE INSERT ON pilot_ads_daily
                          WHEN NEW.ad_group_id='G2'
                          BEGIN SELECT RAISE(ABORT, 'test failure'); END""")

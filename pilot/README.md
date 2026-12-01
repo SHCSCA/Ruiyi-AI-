@@ -25,6 +25,8 @@ python3 postgres_bootstrap.py
 
 默认目标库为 `ruiyi_ads_test`。如果 Config 已指定其他独立测试库，用 `RUIYI_TEST_DATABASE` 指定经确认的测试库名，或传 `--database`。工具创建或复用 `public.pilot_ads_daily`，使用临时记录核验四位金额、缺失订单、读取和事务回滚。输出只包含实际目标库、表名和核验结果。重复运行应返回 `created: false`。
 
+使用管理员已建立的锐一试点库 `ruiyi` 时，执行 `python3 postgres_bootstrap.py --database ruiyi --existing-only`。此模式只连接现有数据库。启动日报服务时同时设置 `RUIYI_TEST_DATABASE=ruiyi` 和 `RUIYI_PILOT_USE_EXISTING_DATABASE=1`。服务账号只需读取、新增和更新日报明细。
+
 在同一个配置环境启动 PostgreSQL 版日报：
 
 ```bash

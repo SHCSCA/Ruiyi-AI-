@@ -54,9 +54,10 @@ class StorageError(RuntimeError):
 @dataclass(frozen=True)
 class PostgresTestDatabase:
     name: str
+    existing_only: bool = False
 
     def __post_init__(self):
-        validate_test_database(self.name)
+        validate_test_database(self.name, existing_only=self.existing_only)
 
 
 def select_database(default_path):
@@ -67,7 +68,10 @@ def select_database(default_path):
     if backend != "postgresql":
         raise StorageError("RUIYI_PILOT_BACKEND 需要为 sqlite 或 postgresql")
     try:
-        target = PostgresTestDatabase(os.environ.get("RUIYI_TEST_DATABASE", DEFAULT_DATABASE))
+        target = PostgresTestDatabase(
+            os.environ.get("RUIYI_TEST_DATABASE", DEFAULT_DATABASE),
+            existing_only=os.environ.get("RUIYI_PILOT_USE_EXISTING_DATABASE") == "1",
+        )
     except ValueError as exc:
         raise StorageError(str(exc)) from None
     if os.environ.get("PGDATABASE") and os.environ["PGDATABASE"] != target.name:

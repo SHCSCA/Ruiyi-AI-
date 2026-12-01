@@ -72,7 +72,8 @@ class MCPCheckTests(unittest.TestCase):
 
     def run_check(self, responses, name="lingxing", **options):
         server = OfflineServer(responses)
-        with patch.object(mcp.http.client, "HTTPSConnection", server.connect):
+        with (patch.object(mcp.http.client, "HTTPSConnection", server.connect),
+              patch.object(mcp.ssl, "create_default_context")):
             result = mcp.check(name, timeout=3, **options)
         return result, server.calls
 
