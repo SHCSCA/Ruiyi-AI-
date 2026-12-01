@@ -19,9 +19,13 @@ OUTPUT_FIELDS = ("store_id", "report_date", "parent_asin", "child_asin", "curren
 BRAND_FIELDS = {"sid", "report_date", "child_asin", "currency", *AD_FIELDS}
 
 
-def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"), parse_float=Decimal,
+def decode_json(content):
+    return json.loads(content.decode("utf-8-sig"), parse_float=Decimal,
                       object_pairs_hook=unique_json_object)
+
+
+def read_json(path):
+    return decode_json(path.read_bytes())
 
 
 def source_scope(payload, sid, day=None):

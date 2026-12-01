@@ -235,6 +235,42 @@ def import_csv(db_path, content: bytes, store_id) -> dict:
     }
 
 
+def replace_product_window(db_path, store_id, start, end, records):
+    """Replace a verified SP/SD window in a dedicated pilot ledger."""
+    store_id = _identifier("store_id", store_id)
+    start, end = _date(start), _date(end)
+    if start > end or any(not start <= key[0] <= end or key[1] not in ("SP", "SD") for key in records):
+        raise ValueError("SP/SD 回刷明细不在指定日期窗口")
+    with _ledger(db_path, write_store=store_id) as ledger:
+        existing = {}
+        query = """
+            SELECT report_date, ad_type, campaign_id, ad_group_id, child_asin,
+                   impressions, clicks, spend, ad_orders, ad_units, ad_sales
+            FROM pilot_ads_daily WHERE store_id = ? AND report_date BETWEEN ? AND ? AND ad_type IN ('SP', 'SD')
+        """
+        for day, ad_type, campaign, group, child, *metrics in ledger.execute(query, (store_id, start, end)):
+            existing[(str(day), ad_type, campaign, group, child)] = tuple(metrics)
+        counts = {"inserted": 0, "updated": 0, "unchanged": 0, "removed": 0}
+        for key, metrics in records.items():
+            normalized = ledger.store_values(metrics)
+            if key not in existing:
+                counts["inserted"] += 1
+            elif existing[key] == normalized:
+                counts["unchanged"] += 1
+                continue
+            else:
+                counts["updated"] += 1
+            ledger.execute(UPSERT, (store_id, *key, *normalized))
+        delete = """
+            DELETE FROM pilot_ads_daily
+            WHERE (store_id, report_date, ad_type, campaign_id, ad_group_id, child_asin) = (?, ?, ?, ?, ?, ?)
+        """
+        for key in existing.keys() - records.keys():
+            ledger.execute(delete, (store_id, *key))
+            counts["removed"] += 1
+    return counts
+
+
 def _percent(numerator, denominator):
     if numerator is None or denominator in (None, 0):
         return None
