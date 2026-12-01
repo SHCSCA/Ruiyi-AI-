@@ -32,6 +32,7 @@ class DailyFact(BaseModel):
     total_orders: Quantity | None = None
     total_units: Quantity | None = None
     gross_profit: Amount | None = None
+    gross_profit_income: Amount | None = None
 
 
 class OverviewEvidence(BaseModel):
@@ -127,7 +128,8 @@ def load_profit(scope, sid, report, facts):
     rows = report.get("source_rows")
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise ScopeError("总览缺少领星结算日明细")
-    day_rows, daily, seen, seen_children = defaultdict(int), defaultdict(Decimal), set(), set()
+    day_rows, gross_by_day, income_by_day = defaultdict(int), defaultdict(Decimal), defaultdict(Decimal)
+    seen, seen_children, incomplete_income = set(), set(), set()
     for row in rows:
         day = parse_day(row.get("settlement_date"), "结算日")
         child, sku = row.get("child_asin"), row.get("msku")
@@ -137,10 +139,14 @@ def load_profit(scope, sid, report, facts):
         seen.add(key)
         day_rows[day] += 1
         if children[child].get("profit_ready") is True:
-            gross = DailyFact(gross_profit=row.get("grossProfit")).gross_profit
-            if gross is None:
+            settlement = DailyFact(gross_profit=row.get("grossProfit"), gross_profit_income=row.get("grossProfitIncome"))
+            if settlement.gross_profit is None:
                 raise ScopeError("总览已核验子体缺少领星毛利润")
-            daily[(day, child)] += Decimal(gross)
+            gross_by_day[(day, child)] += Decimal(settlement.gross_profit)
+            if settlement.gross_profit_income is None:
+                incomplete_income.add((day, child))
+            else:
+                income_by_day[(day, child)] += Decimal(settlement.gross_profit_income)
             seen_children.add(child)
     for segment in report["windows"]:
         start, end = date.fromisoformat(segment["start_date"]), date.fromisoformat(segment["end_date"])
@@ -153,10 +159,20 @@ def load_profit(scope, sid, report, facts):
         days = [window.start_date + timedelta(days=offset)
                 for offset in range((window.end_date - window.start_date).days + 1)]
         expected = DailyFact(gross_profit=item.get("grossProfit")).gross_profit
-        if child not in seen_children or expected is None or sum(daily[(day, child)] for day in days) != Decimal(expected):
+        if child not in seen_children or expected is None or sum(gross_by_day[(day, child)] for day in days) != Decimal(expected):
             raise ScopeError("总览逐日毛利润与领星子体核验合计不一致")
+        components = item.get("settlement_components")
+        expected_income = components.get("gross_profit_income") if isinstance(components, dict) else None
+        if expected_income is not None:
+            confirmed = DailyFact(gross_profit_income=expected_income).gross_profit_income
+            if (any((day, child) in incomplete_income for day in days)
+                    or sum(income_by_day[(day, child)] for day in days) != Decimal(confirmed)):
+                raise ScopeError("总览逐日毛利润收入与领星子体核验合计不一致")
         for day in days:
-            facts[(day, child)]["gross_profit"] = format(daily[(day, child)], ".4f")
+            key = (day, child)
+            facts[key]["gross_profit"] = format(gross_by_day[key], ".4f")
+            if key not in incomplete_income:
+                facts[key]["gross_profit_income"] = format(income_by_day[key], ".4f")
     return window.order_status
 
 

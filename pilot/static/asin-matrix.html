@@ -78,6 +78,7 @@
     <section class="panel" aria-label="筛选父子体">
       <form id="filters">
         <div><label for="search">父体或子体 ASIN</label><input id="search" maxlength="80" placeholder="输入 ASIN" autocomplete="off"></div>
+        <div><label for="matrix-category">品类</label><select id="matrix-category"><option value="">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
         <div><label for="sort">排序</label><select id="sort"><option value="dos_asc">可售天数从少到多</option><option value="profit_desc">结算毛利润从高到低</option><option value="spend_desc">广告花费从高到低</option><option value="acos_desc">统筹 ACOS 从高到低</option></select></div>
         <div><label for="stage">生命周期</label><select id="stage"><option value="ALL">全部</option><option value="NEW">新品</option><option value="GROWTH">成长期</option><option value="MATURE">成熟期</option><option value="CLEARANCE">清仓期</option></select></div>
         <div><label for="alert">预警</label><select id="alert"><option value="ALL">全部</option><option value="LOW_STOCK">库存不足</option><option value="OVER_ACOS">超过目标 ACOS</option><option value="LOW_MARGIN">低于毛利底线</option></select></div>
@@ -102,6 +103,9 @@
     let linkedChild = linked.get("detail")?.toUpperCase();
     if (!/^[A-Z0-9]{10}$/.test(linkedChild || "")) linkedChild = null;
     $("search").value = linked.get("search")?.slice(0,80) || linkedChild || "";
+    if (Array.from($("matrix-category").options).some(option => option.value === linked.get("category"))) {
+      $("matrix-category").value = linked.get("category");
+    }
     const number = new Intl.NumberFormat("zh-CN");
     const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
     const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价"];
@@ -511,6 +515,7 @@
       try {
         const params = new URLSearchParams({...pinned,search:$("search").value.trim(),sort_by:$("sort").value,
           alert_filter:$("alert").value,stage:$("stage").value});
+        if ($("matrix-category").value) params.set("category",$("matrix-category").value);
         const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store"});
         if (!response.ok) throw new Error("read failed");
         const data = await response.json();

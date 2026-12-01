@@ -359,6 +359,8 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 `GET /api/v1/overview/summary-cards` 和 `GET /api/v1/overview/trend` 支持 `store_id`、`date_preset`、`start_date`、`end_date`、`category` 和 `metric_mode=orders|units`。未明确选择期间时显示当前已发布窗口。近 7 天、30 天以已发布期末日为锚点。昨日、本月、上月和今年按当前美西日计算。今日暂显示等待实时数据。自定义日期最长 366 天。趋势可选择最多四个指标各自显示，或者用同一刻度比较一个指标的本期与前期。逐日数据表保留日期和原值。
 
+品类贡献表与指标卡使用同一时间区间，横向比较花洒、水龙头和浴缸龙头。点击品类可核对当前发布区间的父子体。`GET /api/v1/overview/category-contribution` 支持 `store_id`、`date_preset`、`start_date` 和 `end_date`，包含试点销售额、三类指标和待归类子体的覆盖。使用新版 `overview_evidence.py` 从结算核验报告生成毛利率分母。旧证据可继续显示原有金额，毛利率标为待取证。 [品类经营贡献口径](metrics.md#品类经营贡献)
+
 ## 测试
 
 ```bash

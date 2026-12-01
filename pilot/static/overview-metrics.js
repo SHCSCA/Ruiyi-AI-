@@ -4,6 +4,7 @@
     acos:"ACOS",reserve:"预计退货预提",profit:"领星结算毛利润",tacos:"TACOS"};
   const percent = new Set(["acos","tacos"]);
   const attribution = new Set(["spend","ad_sales","acos","tacos"]);
+  const categoryName = {shower:"花洒",faucet:"水龙头",tub:"浴缸龙头"};
   const states = {pending_configuration:"等待配置试点摘要。",awaiting_data:"等待发布试点范围与核验报告。",
     awaiting_evidence:"等待发布总览逐日证据。",evidence_scope_mismatch:"逐日证据与当前试点范围不同。",
     awaiting_realtime:"今日实时证据待接入。",store_unavailable:"该店铺暂无总览。",data_unavailable:"逐日证据暂不可读。"};
@@ -89,6 +90,65 @@
     const basis = settlement ? ` · 结算利润按结算日（${settlement}）` : "";
     $("metrics-context").textContent = `美西 ${data.start_date} 至 ${data.end_date} · 前期 ${data.previous_start_date} 至 ${data.previous_end_date}${source}${basis}`;
     $("metrics-context").hidden = false;
+  }
+
+  function renderContribution(data) {
+    const panel = $("contribution-panel");
+    const summary = $("contribution-context");
+    const host = $("contribution-table");
+    panel.hidden = false;
+    host.replaceChildren();
+    host.hidden = data?.status !== "ready";
+    if (host.hidden) {
+      summary.textContent = states[data?.status] || "品类经营贡献暂不可读。";
+      return;
+    }
+    const total = measurement("sales",data.total_sales,data.currency);
+    const segments = [`试点销售额 ${total}`];
+    if (data.unclassified) {
+      const outside = measurement("sales",data.unclassified.sales,data.currency);
+      segments.push(`${data.unclassified.child_count} 个子体待归类 · 销售额 ${outside}`);
+    }
+    const dates = [...new Set(data.categories.flatMap(row => row.provisional_dates))].sort();
+    if (dates.length) segments.push(`广告归因待稳定 ${dates.join("、")}`);
+    summary.textContent = segments.join(" · ");
+    const table = add(host,"table");
+    const head = add(add(table,"thead"),"tr");
+    for (const name of ["品类","销售额","占试点销售额","广告花费","TACOS","预计退货预提","领星结算毛利润","领星结算毛利率"]) {
+      add(head,"th",name).scope = "col";
+    }
+    const body = add(table,"tbody");
+    for (const row of data.categories) {
+      const record = add(body,"tr");
+      const titleCell = add(record,"th");
+      titleCell.scope = "row";
+      if (row.child_count) {
+        const link = add(titleCell,"a",categoryName[row.category]);
+        const params = new URLSearchParams({category:row.category,store_id:data.store_id,
+          start_date:data.sales_start_date,end_date:data.sales_end_date});
+        link.href = `/asin-matrix?${params}`;
+        link.setAttribute("aria-label",`查看${categoryName[row.category]}当前父子体`);
+        if (row.covered_days.sales !== data.window_days) add(titleCell,"small",`销售覆盖 ${row.covered_days.sales}/${data.window_days} 天`);
+      } else {
+        add(titleCell,"span",categoryName[row.category]);
+        add(titleCell,"small","未纳入试点");
+      }
+      add(record,"td",measurement("sales",row.sales,data.currency));
+      const share = add(add(record,"td"),"div",undefined,"share");
+      add(share,"span",measurement("acos",row.sales_share_pct,data.currency));
+      const percentage = Number(row.sales_share_pct);
+      if (row.sales_share_pct !== null && percentage >= 0 && percentage <= 100) {
+        const bar = add(share,"meter");
+        bar.min = 0;
+        bar.max = 100;
+        bar.value = percentage;
+        bar.setAttribute("aria-hidden","true");
+      }
+      for (const [key,value] of [["spend",row.spend],["tacos",row.tacos],["reserve",row.reserve],
+        ["profit",row.settlement_gross_profit],["acos",row.settlement_margin_pct]]) {
+        add(record,"td",measurement(key,value,data.currency));
+      }
+    }
   }
 
   function draw(canvas, spec) {
@@ -250,15 +310,20 @@
       const trend = new URLSearchParams(params);
       trend.set("compare_mode",mode);
       trend.set("metrics",chosen.join(","));
-      const [summary,series] = await Promise.all([get("summary-cards",params,signal),
-        chosen.length ? get("trend",trend,signal) : Promise.resolve(null)]);
+      const contribution = new URLSearchParams(params);
+      contribution.delete("category");
+      contribution.delete("metric_mode");
+      const [summary,series,categories] = await Promise.all([get("summary-cards",params,signal),
+        chosen.length ? get("trend",trend,signal) : Promise.resolve(null),
+        get("category-contribution",contribution,signal).catch(() => null)]);
       if (signal.aborted) return;
       if (summary.status !== "ready") {
-        for (const id of ["cards","trend-panel","metrics-context"]) $(id).hidden = true;
+        for (const id of ["cards","trend-panel","metrics-context","contribution-panel"]) $(id).hidden = true;
         $("metrics-status").textContent = states[summary.status] || "经营指标暂不可读。";
         return;
       }
       renderCards(summary);
+      renderContribution(categories);
       $("metrics-status").hidden = true;
       $("trend-panel").hidden = false;
       $("trend-status").hidden = Boolean(series);

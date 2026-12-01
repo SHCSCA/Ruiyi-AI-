@@ -53,6 +53,16 @@
     .metric-table th,.metric-table td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;white-space:nowrap}
     .metric-table th:first-child,.metric-table td:first-child{text-align:left}
     .metrics details{margin-top:8px}
+    .contribution{margin-top:15px;padding:13px 14px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+    .contribution h3{font-size:17px}
+    .contribution .metric-table{margin-top:8px}
+    .contribution tr > :first-child{position:sticky;left:0;background:var(--paper)}
+    .contribution thead tr > *{background:#edf3f0}
+    .contribution thead tr > :first-child{background:#edf3f0}
+    .contribution th a{color:var(--teal);text-underline-offset:3px}
+    .contribution th small{display:block;color:var(--muted);font-weight:400}
+    .share{display:grid;justify-items:end;gap:2px}
+    meter{width:68px;height:8px;accent-color:var(--teal)}
     @media(max-width:700px){.card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.plot-grid{grid-template-columns:minmax(0,1fr)}}
     summary{cursor:pointer;color:var(--teal)}
     select,textarea,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
@@ -90,6 +100,11 @@
         <p id="trend-status" class="meta" role="status" hidden></p>
         <div id="plots" class="plot-grid"></div>
       </div>
+      <section id="contribution-panel" class="contribution" aria-labelledby="contribution-title" hidden>
+        <h3 id="contribution-title">品类经营贡献</h3>
+        <p id="contribution-context" class="meta"></p>
+        <div id="contribution-table" class="metric-table" role="region" aria-label="品类经营贡献明细" tabindex="0" hidden></div>
+      </section>
     </section>
     <section aria-labelledby="action-title">
       <div class="toolbar"><h2 id="action-title">每日待办</h2>

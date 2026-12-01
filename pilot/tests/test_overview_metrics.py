@@ -18,6 +18,7 @@ from reconcile_30d import ScopeError
 
 CARDS = "/api/v1/overview/summary-cards"
 TREND = "/api/v1/overview/trend"
+CATEGORIES = "/api/v1/overview/category-contribution"
 CHILD = assembly_fixture.CHILD
 
 
@@ -56,17 +57,23 @@ class OverviewEvidenceTest(unittest.TestCase):
                       "inventory_date":str(case.scope.inventory_date), "order_status":"Disbursed",
                       "windows":[{"start_date":str(case.first),"end_date":str(case.scope.end),"report_rows":1}],
                       "children":{child:{"parent_asin":parent,"profit_ready":child == CHILD,
-                                        "grossProfit":"-1.2500" if child == CHILD else None}
+                                        "grossProfit":"-1.2500" if child == CHILD else None,
+                                        "settlement_components":{"gross_profit_income":"42.5000"} if child == CHILD else None}
                                   for child,parent in case.scope.parent_by_child.items()},
                       "source_rows":[{"settlement_date":str(case.scope.end),"child_asin":CHILD,"msku":"fixture-MSKU",
-                                      "grossProfit":"-1.2500","deferred_status":None}]}
+                                      "grossProfit":"-1.2500","grossProfitIncome":"42.5000","deferred_status":None}]}
             data = build(case.spec, [(ads_csv,receipt)], root, profit)
             self.assertEqual(data.last_sync.isoformat(), "2026-11-30T14:15:00-08:00")
             self.assertEqual(data.facts[case.first][CHILD], DailyFact(total_sales="10.0201",spend="3.2510",ad_sales="18.0110",
-                                                                     total_orders=3,total_units=8,gross_profit="0.0000"))
+                                                                     total_orders=3,total_units=8,gross_profit="0.0000",
+                                                                     gross_profit_income="0.0000"))
             self.assertEqual(data.facts[case.scope.end][CHILD].gross_profit, "-1.2500")
+            self.assertEqual(data.facts[case.scope.end][CHILD].gross_profit_income, "42.5000")
             self.assertIsNone(data.facts[case.first]["B0CHILD002"].total_orders)
             self.assertIsNone(data.facts[case.first]["B0CHILD002"].gross_profit)
+            profit["children"][CHILD]["settlement_components"]["gross_profit_income"] = "44.0000"
+            with self.assertRaisesRegex(ScopeError,"毛利润收入"):
+                build(case.spec, profit=profit)
             with self.assertRaisesRegex(ScopeError,"区间重叠"):
                 build(case.spec, [(ads_csv,receipt),(ads_csv,receipt)])
             with (root / f"lingxing-sources-{case.first}.json").open("a",encoding="utf-8") as stream:
@@ -141,3 +148,53 @@ class OverviewMetricsTest(unittest.TestCase):
         mismatch=self.evidence.model_copy(update={"store_id":"WRONG"})
         self.path.write_text(mismatch.model_dump_json(),encoding="utf-8")
         self.assertEqual(self.client.get(CARDS,params=self.params).json()["status"],"evidence_scope_mismatch")
+
+    def add_category_facts(self):
+        for offset in range(3):
+            day = self.first + timedelta(days=offset)
+            rows = self.evidence.facts[day]
+            rows[CHILD].gross_profit_income = "40"
+            rows["B0CHILD002"].gross_profit_income = "20"
+            rows["B0CHILD003"] = DailyFact(total_sales="50", spend="10", gross_profit="-5", gross_profit_income="50")
+            rows["B0CHILD004"] = DailyFact(total_sales="50", spend="10", gross_profit="1")
+            rows["B0CHILD005"] = DailyFact(total_sales="10", spend="1")
+            rows["B0CHILD006"] = DailyFact(total_sales="10", spend="1")
+        self.path.write_text(self.evidence.model_dump_json(),encoding="utf-8")
+
+    def test_category_shares_include_unassigned_sales_and_native_margin_uses_native_income(self):
+        self.add_category_facts()
+        response = self.client.get(CATEGORIES,params=self.params)
+        self.assertEqual(response.headers["cache-control"],"no-store")
+        data = response.json()
+        shower, faucet, tub = data["categories"]
+        self.assertEqual([row["category"] for row in data["categories"]],["shower","faucet","tub"])
+        self.assertEqual((data["total_sales"], data["unclassified"]["sales_share_pct"]),("610.0000","9.84"))
+        self.assertEqual((shower["sales"],shower["sales_share_pct"],shower["spend"],shower["tacos"]),
+                         ("250.0000","40.98","25.0000","10.00"))
+        self.assertEqual((shower["reserve"],shower["settlement_gross_profit"],shower["settlement_margin_pct"]),
+                         ("16.2500","12.0000","6.67"))
+        self.assertEqual((faucet["sales_share_pct"],faucet["settlement_gross_profit"],faucet["settlement_margin_pct"]),
+                         ("49.18","-12.0000",None))
+        self.assertEqual((tub["child_count"],tub["sales"]),(0,None))
+        filtered = self.client.get("/api/v1/ads/parent-matrix",params={"category":"shower"}).json()["parents"]
+        self.assertEqual([row["parent_asin"] for row in filtered],[assembly_fixture.PARENT])
+
+        self.evidence.facts[self.last]["B0CHILD006"].total_sales = None
+        self.path.write_text(self.evidence.model_dump_json(),encoding="utf-8")
+        missing = self.client.get(CATEGORIES,params=self.params).json()
+        self.assertIsNone(missing["total_sales"])
+        self.assertEqual(missing["categories"][0]["sales"],"250.0000")
+        self.assertIsNone(missing["categories"][0]["sales_share_pct"])
+
+        parent = next(family for family in self.case.matrix.parents if family.parent_asin == "B0PARENT03")
+        parent.category = "浴缸龙头"
+        self.case.bundle.write_text(self.case.matrix.model_dump_json(),encoding="utf-8")
+        for offset in range(3):
+            rows = self.evidence.facts[self.first+timedelta(days=offset)]
+            for child in ("B0CHILD005","B0CHILD006"):
+                rows[child].total_sales = "0"
+        self.path.write_text(self.evidence.model_dump_json(),encoding="utf-8")
+        covered = self.client.get(CATEGORIES,params=self.params).json()
+        self.assertIsNone(covered["unclassified"])
+        self.assertEqual((covered["categories"][2]["sales"],covered["categories"][2]["sales_share_pct"]),
+                         ("0.0000","0.00"))

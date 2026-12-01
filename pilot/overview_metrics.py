@@ -1,4 +1,5 @@
 """Query scoped summary cards and daily comparisons without calling providers."""
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import os
@@ -7,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter
 
-from asin_matrix import category_code, ratio
+from asin_matrix import Matrix, category_code, ratio
 from asin_matrix_routes import available_window, matrix_response, scoped_matrix
 from asin_profiles import load_profiles, profile_path
 from assemble_reconciliation import PACIFIC
@@ -22,7 +23,17 @@ ADDITIVE = ("volume", "sales", "spend", "ad_sales", "reserve", "profit")
 RATIOS = {"acos", "tacos"}
 DATE_PRESET = Literal["today", "yesterday", "7d", "30d", "this_month", "last_month", "this_year", "custom"]
 MODE = Literal["orders", "units"]
+CATEGORIES = ("shower", "faucet", "tub")
 router = APIRouter()
+
+
+@dataclass(frozen=True)
+class SelectedWindow:
+    context: dict
+    matrix: Matrix
+    report: OverviewEvidence
+    dates: list[date]
+    today: date
 
 
 def query_period(matrix, preset, start, end, today):
@@ -95,7 +106,7 @@ def total_if_complete(values):
 def day_facts(report, day, rates, mode):
     rows = report.facts.get(day, {})
     fields = {"volume": "total_orders" if mode == "orders" else "total_units", "sales": "total_sales",
-              "spend": "spend", "ad_sales": "ad_sales", "profit": "gross_profit"}
+              "spend": "spend", "ad_sales": "ad_sales", "profit": "gross_profit", "profit_income": "gross_profit_income"}
     amounts, reserves = [], []
     for child, rate in rates.items():
         row = rows.get(child)
@@ -117,10 +128,10 @@ def metric_set(amounts):
             for key in ADDITIVE} | {"acos": weighted("ad_sales"), "tacos": weighted("sales")}
 
 
-def calculated(query, store_id, preset, start, end, category, mode):
+def selected_window(store_id, preset, start, end, category, mode):
     status, matrix = scoped_matrix(store_id, None, None)
     if status != "ready":
-        return matrix_response(status, **available_window(matrix))
+        return None, matrix_response(status, **available_window(matrix))
     today = datetime.now(PACIFIC).date()
     first, last, count = query_period(matrix, preset, start, end, today)
     context = {
@@ -130,21 +141,32 @@ def calculated(query, store_id, preset, start, end, category, mode):
         "is_realtime": False, "last_sync_pst": None, **available_window(matrix),
     }
     if first == last == today:
-        return matrix_response("awaiting_realtime", **context)
+        return None, matrix_response("awaiting_realtime", **context)
     status, report = load_evidence(matrix)
     if report is None:
-        return matrix_response(status, **context)
-    rates = reserve_rates(matrix, category)
+        return None, matrix_response(status, **context)
     if report.last_sync:
         context["last_sync_pst"] = report.last_sync.astimezone(PACIFIC).isoformat()
+    context.update(settlement_status=report.settlement_status, window_days=count)
     dates = [first + timedelta(days=offset) for offset in range(count)]
-    prior = [day - timedelta(days=count) for day in dates]
-    current = [day_facts(report, day, rates, mode) for day in dates]
-    previous = [day_facts(report, day, rates, mode) for day in prior]
-    provisional = [str(day) for day, record in zip(dates, current)
-                   if today - timedelta(days=3) <= day < today and record["spend"] is not None]
-    context.update(provisional_dates=provisional, settlement_status=report.settlement_status,
-                   child_count=len(rates), window_days=count)
+    return SelectedWindow(context, matrix, report, dates, today), None
+
+
+def provisional_days(dates, records, today):
+    return [str(day) for day, record in zip(dates, records)
+            if today - timedelta(days=3) <= day < today and record["spend"] is not None]
+
+
+def calculated(query, store_id, preset, start, end, category, mode):
+    window, pending = selected_window(store_id, preset, start, end, category, mode)
+    if pending is not None:
+        return pending
+    dates = window.dates
+    prior = [day - timedelta(days=len(dates)) for day in dates]
+    rates = reserve_rates(window.matrix, category)
+    current = [day_facts(window.report, day, rates, mode) for day in dates]
+    previous = [day_facts(window.report, day, rates, mode) for day in prior]
+    context = {**window.context, "child_count": len(rates), "provisional_dates": provisional_days(dates, current, window.today)}
     return query(context, dates, prior, current, previous)
 
 
@@ -200,3 +222,39 @@ def trend(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
                                              "previous": [day[key] for day in comparison]} for key in keys})
 
     return calculated(series, store_id, date_preset, start_date, end_date, category, metric_mode)
+
+
+def category_period(window, rates):
+    records = [day_facts(window.report, day, rates, "orders") for day in window.dates]
+    metrics = period_metrics(records)
+    days = {"sales": sum(day["sales"] is not None for day in records),
+            "spend": sum(day["spend"] is not None for day in records),
+            "profit": sum(day["profit"] is not None for day in records)}
+    income = total_if_complete(day["profit_income"] for day in records) if metrics["profit"] is not None else None
+    margin = ratio(Decimal(metrics["profit"]), income, positive_only=False) if income is not None else None
+    return {"child_count": len(rates), "sales": metrics["sales"], "spend": metrics["spend"], "tacos": metrics["tacos"],
+            "reserve": metrics["reserve"], "settlement_gross_profit": metrics["profit"], "settlement_margin_pct": margin,
+            "covered_days": days, "provisional_dates": provisional_days(window.dates, records, window.today)}
+
+
+@router.get("/api/v1/overview/category-contribution")
+def category_contribution(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
+                          start_date: str | None = None, end_date: str | None = None):
+    window, pending = selected_window(store_id, date_preset, start_date, end_date, "ALL", "orders")
+    if pending is not None:
+        return pending
+    rates = reserve_rates(window.matrix, "ALL")
+    groups = {category: {} for category in (*CATEGORIES, "unclassified")}
+    for parent in window.matrix.parents:
+        code = category_code(parent.category)
+        groups[code if code in CATEGORIES else "unclassified"].update(
+            {child.child_asin: rates[child.child_asin] for child in parent.children})
+    windows = {key: category_period(window, value) for key, value in groups.items()}
+    total_sales = total_if_complete(Decimal(row["sales"]) if row["sales"] is not None else None
+                                   for row in windows.values() if row["child_count"])
+    for code, row in windows.items():
+        row.update(category=code, sales_share_pct=ratio(Decimal(row["sales"]), total_sales) if row["sales"] is not None else None)
+    unclassified = windows["unclassified"]
+    return matrix_response("ready", **window.context, total_sales=None if total_sales is None else format(total_sales, ".4f"),
+                           child_count=len(rates), unclassified=unclassified if unclassified["child_count"] else None,
+                           categories=[windows[key] for key in CATEGORIES])

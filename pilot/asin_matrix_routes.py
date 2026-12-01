@@ -125,7 +125,7 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
         return matrix_response(status, parents=[], **available_window(matrix))
     window = matrix.sales_start_date, matrix.sales_end_date
     term = search.strip().upper()
-    parents = [row for row in matrix.parents if (not category or row.category == category)
+    parents = [row for row in matrix.parents if (not category or row.category == category or category_code(row.category) == category)
                and (stage == "ALL" or any(child.lifecycle_stage == stage for child in row.children))
                and (not term or term in row.parent_asin or any(term in child.child_asin for child in row.children))]
     def sort_key(row):
