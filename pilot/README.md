@@ -280,6 +280,17 @@ python reconcile_30d.py --scope "$PILOT_SCOPE" --baseline "$PILOT_BASELINE_CSV" 
 
 退出码 0 表示 18 项数值均在阈值内且所见差异有说明。退出码 1 表示超阈值或有待解释差异，2 表示输入或文件错误。报告记录基准、试点结果和范围的 SHA-256。指定取数凭据时，还会核对实际 CSV 的指纹、试点映射及 30 个日包的来源指纹清单。仅核对到库存日期时，报告标注 `date_only`，正式验收仍须用领星原始库存证据核实共同快照时点。
 
+## 核验 FBA 可售天数
+
+用同店铺的 30 天日包、Listing 及 FBA 快照生成私有 DOS 核验 JSON。范围文件使用 `lingxing_sid`、`end_date`、`inventory_date` 和已确认的试点父子体。默认使用期末日包内的 Listing 和库存，若另外采集则分别传入 `--listing-capture` 或 `--stock-capture`。`inventory_date` 填实际库存采集的美西日期。
+
+```bash
+python lingxing_inventory_audit.py --scope "$PILOT_SCOPE" --captures "$PILOT_CAPTURE_DIR" \
+  --output "$PILOT_EVIDENCE_DIR/inventory-dos.json"
+```
+
+工具逐日查验领星销量（件数）并汇总各仓库的可售、预留、计划入库、已发货、接收中数量。报告保留各个子体的已核验天数、缺失日期、库存字段缺失原因，以及父体最短 DOS。某个成功取数日若缺子体销量，只有核实同店同口径且为零时，才在范围文件的 `confirmed_zero_units` 中按日期和子 ASIN 记录零值依据。整个来源尚未成功时该日继续缺失。退出码 0 表示字段覆盖完整，1 表示报告已保存且仍有缺项，2 表示范围或证据无效。精确计算方式见 [FBA 可售天数核验](metrics.md#fba-可售天数核验)。
+
 ## 核验成本、退款和 90 天退货率
 
 复用试点范围文件及同店铺的 Listing 证据，按父子体和卖家 MSKU 查询领星新版结算利润报表。默认取期末及之前共 90 个美西结算日，拆为三个 30 天闭区间。可用 `--days 1` 先做单日验证。默认筛选已发放交易，领星基准使用含预结算时，可显式指定 `--order-status DisbursedAndPreSettled`。父体按细分类目汇总时，在范围文件加入 `parent_categories`，例如 `{"B0PARENT01":"花洒","B0PARENT02":"水龙头","B0PARENT03":"浴缸龙头"}`。

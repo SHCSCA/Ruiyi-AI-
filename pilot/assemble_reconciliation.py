@@ -103,43 +103,50 @@ def stock_interval(scope, stamp):
     return tuple(moments)
 
 
-def collect_stock(scope, sources):
+def scoped_stock_rows(scope, sources):
     rows = records(sources, "fba_inventory", "FBA")
     stock_interval(scope, sources["fba_inventory"])
-    inventory, seen = {}, set()
+    seen = set()
     for line, row in enumerate(rows, 1):
         child = selected_values(scope, row, "FBA")
         if not child:
             continue
+        stock_scope = row.get("scope")
+        if stock_scope not in ("selected_store", "shared_pool_pending"):
+            raise ScopeError("FBA 库存归属与试点店铺不一致")
+        key = tuple(row.get(field) for field in ("seller_sku", "fnsku", "warehouse", "warehouse_type"))
+        if any(value is not None and not isinstance(value, str) for value in key) or (child, stock_scope, key) in seen:
+            raise ScopeError("FBA 证据包含重复或无效的仓库 SKU 明细")
+        seen.add((child, stock_scope, key))
+        yield line, child, row
+
+
+def collect_stock(scope, sources):
+    inventory = {}
+    for line, child, row in scoped_stock_rows(scope, sources):
         count = captured_metric(row, "afn_fulfillable_quantity", "fba_available", "FBA", line)
         if row.get("scope") == "shared_pool_pending":
             if count:
                 raise ScopeError(f"FBA 共享库存 {child} 的店铺归属尚待核验")
             continue
-        if row.get("scope") != "selected_store":
-            raise ScopeError("FBA 库存归属与试点店铺不一致")
-        key = tuple(row.get(field) for field in ("seller_sku", "fnsku", "warehouse", "warehouse_type"))
-        if any(value is not None and not isinstance(value, str) for value in key) or (child, key) in seen:
-            raise ScopeError("FBA 证据包含重复或无效的仓库 SKU 明细")
-        seen.add((child, key))
         inventory[child] = inventory.get(child, Decimal(0)) + count
     if missing := sorted(scope.parent_by_child.keys() - inventory.keys()):
         raise ScopeError(f"FBA 证据缺少 {missing[0]} 的店铺可售库存")
     return inventory
 
 
-def confirmed_zero_days(spec, scope):
-    evidence = spec.get("confirmed_zero_sales", {})
+def confirmed_zero_days(spec, scope, *, key="confirmed_zero_sales", label="销售额"):
+    evidence = spec.get(key, {})
     if not isinstance(evidence, dict):
-        raise ScopeError("已核实为零的日销售额说明须按日期和子 ASIN 填写")
+        raise ScopeError(f"已核实为零的日{label}说明须按日期和子 ASIN 填写")
     result = set()
     for day, children in evidence.items():
-        parsed = parse_day(day, "销售额零值日期")
+        parsed = parse_day(day, f"{label}零值日期")
         if not scope.start <= parsed <= scope.end or not isinstance(children, dict):
-            raise ScopeError("销售额零值说明超出试点日期范围")
+            raise ScopeError(f"{label}零值说明超出试点日期范围")
         for child, reason in children.items():
             if child not in scope.parent_by_child or not isinstance(reason, str) or not reason.strip():
-                raise ScopeError("销售额零值说明需要试点子 ASIN 和来源凭据")
+                raise ScopeError(f"{label}零值说明需要试点子 ASIN 和来源凭据")
             result.add((parsed, child))
     return result
 

@@ -36,7 +36,7 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 | 父体汇总 ACOS | 有效子体花费之和 ÷ 相同子体的归因广告销售额之和 × 100% | 使用当日父子体映射并核对缺失、重复归属及共享广告分摊。 |
 | TACOS | 广告花费合计 ÷ 全部销售额合计 × 100% | 总销售额取领星产品表现或已确认的业务报表，同店、同日、同币种。 |
 | ACoAS | 广告花费 ÷ 净销售额 × 100% | 净销售额取同一领星报表口径，独立展示。 |
-| FBA 可售天数 | 单店 V5 规则为可售库存 ÷ 近 30 个美西业务日的日均销量，结果向下取整 | 等库存和销量接口就绪后，与领星对应的可售天数指标及其时间区间核对。缺销量或库存值时显示待补充。 |
+| FBA 可售天数 | 按 V5 规则计算 `floor(FBA 可售量 × 30 ÷ 近 30 个美西业务日的销量件数)` | 试点可生成子体和父体核验报告。销量或可售量不完整时留空，真实店铺的同口径对账待 OpenAPI 授权。 |
 
 产品表现和广告后台按各自报表粒度对账。领星产品表现对 SP、SD 与 SB、SBV 使用相应来源。SB、SBV 在商品维度优先按归因 ASIN 分摊，缺少归因 ASIN 时按创意 ASIN 分摊。对账记录须保存报表名称、日期范围、币种、筛选和分摊口径。[领星新版产品表现数据来源](https://www.lingxing.com/help/article/productExpressionNew) · [领星 SP 广告报表说明](https://www.lingxing.com/help/article/spadvertising)
 
@@ -104,6 +104,12 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 | 日销售额 | ASIN 日销量统计 `asin_type=1, type=1` 的 `map_value`，校验 `sid`、美西业务日与 `USD`。总销量与总订单数分别取 `type=2`、`type=3`，各自保留。 |
 | 广告费、广告归因销售、订单与件数 | SP、SD 商品报表保留 `cost`、`sales`、`orders`、`units`，另检查 SP 的 7 天字段和 SD 的 14 天字段覆盖。SB 活动费按活动保存，购买报表分别保留 `sales14d`、`orders14d`、`units_sold14d` 和购买 ASIN。SB 子体花费进入正式对账前需按领星商品表现完成分摊核对。 |
 | FBA 可售库存 | FBA 库存明细的 `afn_fulfillable_quantity`。预留、计划入库、运输中和接收中保持独立列。共享仓 `sid=0` 暂列未归属。按相同库存采集时点对账。 |
+
+### FBA 可售天数核验
+
+销量取领星 ASIN 日销量统计 `type=2` 的 `map_value`，覆盖连续 30 个已结束美西业务日。日均销量为 30 天销量件数之和 ÷ 30，报告显示四位小数。DOS 以原始整数 `floor(可售量 × 30 ÷ 30 天销量件数)` 计算。完整 30 天确认零销量时，按 V5 记 `999`，供界面显示 `99+ 天`。父体使用已完整核验的各子体 DOS 最小值，任一子体 DOS 未知则父体留空。 [领星 ASIN 销量统计](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinDailyLists/)
+
+FBA 可售取 `afn_fulfillable_quantity`，预留取 `afn_reserved_quantity`。试点的已发货及接收中数量取 `afn_inbound_shipped_quantity + afn_inbound_receiving_quantity`，计划入库 `afn_inbound_working_quantity` 单列。库存按该次快照内经店铺归属核验的仓库与 SKU 汇总。非零或数量未知的共享库存使相关字段暂缺。领星销量分析的 FBA 库存周转天数采用可配置 FBA 库存及前 7 天日均销量。实际对账需对齐界面指标名、仓库口径与日期。 [领星 FBA 库存报表](https://apidoc.lingxing.com/new/api-docs/Warehouse/FBAStock_v2/) · [领星销量分析口径](https://www.lingxing.com/help/article/salesAnalysis)
 
 ## 西柚排名快照与 7 天变化
 
