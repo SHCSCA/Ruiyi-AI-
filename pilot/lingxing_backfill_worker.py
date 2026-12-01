@@ -11,6 +11,7 @@ import httpx
 from lingxing_backfill_queue import DB_ENV, RUNS_ENV, claim, heartbeat, report_progress
 from lingxing_capture_batch import plan, run_batch, write_report
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, integer
+from warehouse import DSN_ENV, WarehouseUnavailable, publish_captures, warehouse_inputs
 
 
 def openapi_settings(env):
@@ -26,7 +27,7 @@ def openapi_settings(env):
     return "ready", (app_id, app_secret, sid)
 
 
-def execute_job(path, runs, job, api, sid):
+def execute_job(path, runs, job, api, sid, *, warehouse_env=None):
     end = date.fromisoformat(job["end_date"])
     schedule = plan(end, job["planned_days"])
     if end >= datetime.now(PACIFIC).date() or str(min(schedule)) != job["start_date"]:
@@ -56,6 +57,16 @@ def execute_job(path, runs, job, api, sid):
         failed = next(((key, item) for key, item in report["days"].items() if item["status"] == "failed"), None)
         failure = None if failed is None else (failed[1]["stage"], failed[0], failed[1].get("failure_kind", "request"),
                                               sorted(failed[1].get("failed_sources", {})))
+        if result == "complete" and warehouse_env and warehouse_env.get(DSN_ENV) and (inputs := warehouse_inputs(warehouse_env)):
+            try:
+                publication = publish_captures(warehouse_env[DSN_ENV], inputs, output, min(schedule), end, expected_sid=sid)
+            except (OSError, ValueError, ProbeError, WarehouseUnavailable):
+                result, failure = "failed", ("warehouse", None, "warehouse_publish", [])
+            else:
+                try:
+                    write_report(output / f"warehouse-attempt-{uuid4().hex}.json", publication)
+                except OSError:
+                    print("Warehouse committed; local attempt summary could not be saved.", file=sys.stderr)
     report_progress(path, job["id"], completed, reused, pending, result=result, failure=failure)
 
 
@@ -71,7 +82,7 @@ def work(path, runs, env):
         return
     app_id, app_secret, sid = settings
     with httpx.Client(follow_redirects=False, timeout=20) as transport:
-        execute_job(path, runs, job, OpenApi(transport, app_id, app_secret), sid)
+        execute_job(path, runs, job, OpenApi(transport, app_id, app_secret), sid, warehouse_env=env)
 
 
 def main():

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from backfill_routes import backfill_status
 from lingxing_sync_log import DIR_ENV, latest_captures
 from mcp_check import CheckError, visible_header
+from warehouse import warehouse_status
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE = Path(__file__).resolve().parent / "static" / "sync.html"
@@ -58,7 +59,9 @@ def page():
 def status():
     xiyou = xiyou_status()
     day = xiyou.get("business_date") or datetime.now(PACIFIC).date().isoformat()
+    warehouse = warehouse_status(os.environ)
+    lingxing = {**lingxing_status(), "snapshot_days": warehouse["snapshot_days"]}
     return JSONResponse({"timezone": PACIFIC.key, "business_date": day,
-                         "lingxing": lingxing_status(),
+                         "lingxing": lingxing, "warehouse": warehouse,
                          "backfill": backfill_status(),
                          "xiyou": xiyou}, headers={"Cache-Control": "no-store"})

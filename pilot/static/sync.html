@@ -103,12 +103,13 @@
     const jobNames = {closed_day_probe:"单日来源核验",rolling_14d_capture:"14 天滚动采集",reconciliation_30d_capture:"30 天对账取证"};
     const jobStates = {complete:"采集完成",incomplete:"采集未完成",failed:"任务失败",
       pending_configuration:"等待 OpenAPI 配置",record_unavailable:"结果暂不可读"};
-    const failureStages = {configuration:"授权配置",authentication:"鉴权",capture:"来源采集",evidence:"证据读写"};
+    const failureStages = {configuration:"授权配置",authentication:"鉴权",capture:"来源采集",evidence:"证据读写",warehouse:"数仓发布"};
     const workerStates = {ready:"可提交",pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",
       not_configured:"回刷待接入",worker_unavailable:"回刷进程暂不可用",storage_unavailable:"任务记录暂不可读"};
     const backfillStates = {queued:"已排队",running:"采集中",complete:"采集完成",failed:"任务失败"};
     const failureReasons = {rate_limit:"领星限流，退避重试用尽",request:"领星请求失败",storage_or_evidence:"本地证据读写或核验失败",
-      pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",date_range:"任务日期校验失败"};
+      pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",date_range:"任务日期校验失败",
+      warehouse_publish:"数仓发布失败，已采日包可复用"};
     const sourceLabels = {sp_products:"SP 商品",sd_products:"SD 商品",sp_campaigns:"SP 活动",sd_campaigns:"SD 活动",
       sb_campaigns:"SB 活动",sb_purchases:"SB 购买归因",sb_creative_daily:"SB 创意日报",sp_search_keywords:"SP 关键词搜索词",
       sp_search_targets:"SP 商品投放搜索词",sp_campaign_settings:"SP 活动配置",sd_campaign_settings:"SD 活动配置",
@@ -127,11 +128,16 @@
       return node;
     }
 
-    function showLingxing(value) {
+    function showLingxing(value, warehouse) {
       $("lingxing-state").textContent = ({not_scheduled:"采集日志待接入",awaiting_capture:"等待首次采集",
         capture_history:"最近采集结果",journal_unavailable:"采集日志暂不可读"})[value.status] || "读取失败";
-      $("lingxing-message").textContent = value.snapshot_days === null ? "暂无数仓每日快照记录。" :
-        `数仓已保存 ${number.format(value.snapshot_days)} 天的每日快照。`;
+      if (warehouse?.status === "awaiting_scope") $("lingxing-message").textContent = "试点数仓已连接，等待已核验的店铺范围和 Listing 证据。";
+      else if (warehouse?.status === "warehouse_unavailable") $("lingxing-message").textContent = "暂时无法读取数仓状态。";
+      else if (value.snapshot_days === null) $("lingxing-message").textContent = "暂无数仓每日快照记录。";
+      else {
+        const gaps = warehouse.partial_campaign_days ? `，其中 ${warehouse.partial_campaign_days} 天品牌活动分类待补` : "";
+        $("lingxing-message").textContent = `数仓已导入 ${number.format(warehouse.loaded_days)} 个业务日${gaps}。已保存 ${number.format(value.snapshot_days)} 天的快照。`;
+      }
       const list = $("lingxing-tasks");
       list.replaceChildren();
       list.hidden = !value.tasks.length;
@@ -312,7 +318,7 @@
         const data = await response.json();
         $("business-date").textContent = `美西业务日 ${data.business_date}`;
         showXiyou(data.xiyou);
-        showLingxing(data.lingxing);
+        showLingxing(data.lingxing,data.warehouse);
       } catch {
         $("xiyou-state").textContent = "读取失败";
         $("xiyou-state").dataset.state = "";

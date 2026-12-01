@@ -1,0 +1,95 @@
+CREATE TABLE IF NOT EXISTS public.dwd_store_scope (
+    store_id text PRIMARY KEY,
+    sid bigint NOT NULL UNIQUE CHECK (sid > 0),
+    scope_sha256 text NOT NULL CHECK (length(scope_sha256) = 64)
+);
+
+CREATE TABLE IF NOT EXISTS public.dwd_load_day (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    report_date date NOT NULL,
+    source_sha256 text NOT NULL CHECK (length(source_sha256) = 64),
+    captured_from timestamptz NOT NULL,
+    captured_to timestamptz NOT NULL CHECK (captured_to >= captured_from),
+    sb_unqualified_rows bigint NOT NULL CHECK (sb_unqualified_rows >= 0),
+    sbv_unclassified_rows bigint NOT NULL CHECK (sbv_unclassified_rows >= 0),
+    PRIMARY KEY (store_id, report_date)
+);
+
+CREATE TABLE IF NOT EXISTS public.dwd_ads_daily (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    report_date date NOT NULL,
+    ad_type text NOT NULL CHECK (ad_type IN ('SP','SD')),
+    campaign_id text NOT NULL,
+    ad_group_id text NOT NULL,
+    child_asin text NOT NULL,
+    parent_asin text NOT NULL,
+    impressions bigint NOT NULL CHECK (impressions >= 0),
+    clicks bigint NOT NULL CHECK (clicks >= 0),
+    spend numeric(20,4) NOT NULL CHECK (spend >= 0),
+    ad_orders bigint CHECK (ad_orders >= 0),
+    ad_units bigint NOT NULL CHECK (ad_units >= 0),
+    ad_sales numeric(20,4) NOT NULL CHECK (ad_sales >= 0),
+    is_provisional boolean NOT NULL,
+    PRIMARY KEY (store_id, report_date, ad_type, campaign_id, ad_group_id, child_asin)
+);
+
+CREATE TABLE IF NOT EXISTS public.dwd_campaign_daily (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    report_date date NOT NULL,
+    ad_type text NOT NULL CHECK (ad_type IN ('SP','SD','SB','SBV')),
+    profile_id bigint NOT NULL CHECK (profile_id > 0),
+    campaign_id bigint NOT NULL CHECK (campaign_id > 0),
+    spend numeric(20,4) NOT NULL,
+    ad_sales numeric(20,4) NOT NULL,
+    ad_orders bigint CHECK (ad_orders >= 0),
+    daily_budget numeric(20,4) CHECK (daily_budget >= 0),
+    budget_observed_at timestamptz,
+    PRIMARY KEY (store_id, report_date, ad_type, profile_id, campaign_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.dwd_search_term_daily (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    report_date date NOT NULL,
+    term_id text NOT NULL,
+    campaign_id text NOT NULL,
+    ad_group_id text NOT NULL,
+    child_asin text,
+    parent_asin text,
+    category text,
+    match_type text NOT NULL,
+    keyword text NOT NULL,
+    clicks bigint NOT NULL CHECK (clicks >= 0),
+    ad_orders bigint CHECK (ad_orders >= 0),
+    ad_units bigint CHECK (ad_units >= 0),
+    spend numeric(20,4) NOT NULL CHECK (spend >= 0),
+    ad_sales numeric(20,4) NOT NULL CHECK (ad_sales >= 0),
+    PRIMARY KEY (store_id, report_date, term_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.dwd_ads_snapshot_manifest (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    snapshot_date date NOT NULL,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    day_sources jsonb NOT NULL,
+    saved_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (end_date = snapshot_date - 1 AND end_date - start_date = 13),
+    PRIMARY KEY (store_id, snapshot_date)
+);
+
+CREATE TABLE IF NOT EXISTS public.dwd_ads_snapshot (
+    store_id text NOT NULL,
+    snapshot_date date NOT NULL,
+    report_date date NOT NULL,
+    ad_type text NOT NULL,
+    campaign_id text NOT NULL,
+    child_asin text NOT NULL,
+    impressions numeric(30,0) NOT NULL,
+    clicks numeric(30,0) NOT NULL,
+    spend numeric(26,4) NOT NULL,
+    ad_orders numeric(30,0),
+    ad_units numeric(30,0) NOT NULL,
+    ad_sales numeric(26,4) NOT NULL,
+    PRIMARY KEY (store_id, snapshot_date, report_date, ad_type, campaign_id, child_asin),
+    FOREIGN KEY (store_id, snapshot_date) REFERENCES public.dwd_ads_snapshot_manifest
+);

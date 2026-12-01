@@ -48,6 +48,7 @@ initdb -D "$pg_data" -U ruiyi_ci --auth-local=trust --auth-host=scram-sha-256 \
   --encoding=UTF8 --no-locale > "$work/initdb.log"
 pg_ctl -D "$pg_data" -l "$work/postgres.log" -o "-h '' -k $work -p 55468" -w start
 createdb -h "$work" -p 55468 -U ruiyi_ci ruiyi_xiyou_isolated
+createdb -h "$work" -p 55468 -U ruiyi_ci ruiyi_warehouse_ci_test
 "$redis_server" --port 0 --unixsocket "$work/redis.sock" --unixsocketperm 600 \
   --save '' --appendonly no --daemonize no --dir "$work" > "$work/redis.log" 2>&1 &
 redis_pid=$!
@@ -62,5 +63,6 @@ export RUIYI_PG_INTEGRATION=1 RUIYI_XIYOU_CACHE_INTEGRATION=1
 export RUIYI_XIYOU_CACHE_DSN="host=$work port=55468 user=ruiyi_ci dbname=ruiyi_xiyou_isolated"
 export RUIYI_XIYOU_CACHE_DATABASE=ruiyi_xiyou_isolated
 export RUIYI_XIYOU_REDIS_URL="unix://$work/redis.sock"
+export RUIYI_WAREHOUSE_INTEGRATION_DSN="host=$work port=55468 user=ruiyi_ci dbname=ruiyi_warehouse_ci_test"
 unset XYDC_MCP_TOKEN LINGXING_MCP_KEY LINGXING_OPENAPI_APP_ID LINGXING_OPENAPI_APP_SECRET LINGXING_OPENAPI_SID
 "$python" -m unittest discover -s pilot/tests -q

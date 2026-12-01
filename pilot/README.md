@@ -379,7 +379,20 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 同一个 `request_id` 可安全重传。进行中的相同区间合并为同一个任务，其他范围等当前任务结束。失败后用新 `request_id` 和原 `retry_job_id` 继续同一任务，先核验并复用已完成日包。工作进程中断后，下一次运行会检查同一任务已保存的日包，再取剩余日期。持续限流沿用 5、15、45 秒退避，耗尽后在页面显示失败日期和来源。
 
-`ruiyi-lingxing-backfill.timer` 检查持久任务队列。`ruiyi-lingxing-backfill.service` 从 `/etc/ruiyi-pilot/lingxing-openapi.env` 读取 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 和 `LINGXING_OPENAPI_SID`。凭据齐全并通过本地格式校验后可排队，实际授权会在任务鉴权时核验。手动任务采集活动、商品、创意和搜索词等既有滚动来源，完成文件及每次执行清单保存在 `/var/lib/ruiyi-pilot/backfill-runs/<任务 ID>/`。这些日包用于后续核验和发布，数仓快照与已发布看板仍需各自的入库步骤。
+`ruiyi-lingxing-backfill.timer` 检查持久任务队列。`ruiyi-lingxing-backfill.service` 从 `/etc/ruiyi-pilot/lingxing-openapi.env` 读取 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 和 `LINGXING_OPENAPI_SID`。凭据齐全并通过本地格式校验后可排队，实际授权会在任务鉴权时核验。手动任务采集活动、商品、创意和搜索词等既有滚动来源，完成文件及每次执行清单保存在 `/var/lib/ruiyi-pilot/backfill-runs/<任务 ID>/`。数仓与已核验范围可用时，成功采集后会自动入库。入库失败会保留已采日包，继续同一任务可复用日包。
+
+### 增量入库与每日快照
+
+`warehouse.py init` 为独立的 `ruiyi_warehouse_test` 建表。使用 `RUIYI_WAREHOUSE_DSN` 连接，默认由部署配置通过本机 PostgreSQL 套接字访问。工作进程读取 `/var/lib/ruiyi-pilot/warehouse-source/scope.json` 和 `listing.json`，分别指向确认的试点范围和同一 SID 的 Listing 采集。可用 `RUIYI_WAREHOUSE_ASSIGNMENTS_FILE` 指定经确认的搜索词子体归属。曾完成采集的日包可用以下方式入库。
+
+```bash
+python warehouse.py load --captures /var/lib/ruiyi-pilot/backfill-runs/<任务ID> \
+  --start-date 2026-11-16 --end-date 2026-11-29
+```
+
+入库前核对整段日期、来源状态、采集时间、店铺和父子体映射。PostgreSQL 在同一事务中更新 SP/SD 商品日明细、活动日明细和 SP 搜索词日明细。重复输入按业务键比对，归因修订替换对应日和行。更早采集或时间重叠的冲突版本会拒绝。确认已从完整来源消失的行按本次覆盖日期移除。品牌活动身份或视频分类不全时保留原有已核验行并报告缺口。
+
+仅当整批恰好覆盖美西昨日及之前 13 天时，保存当日 SP/SD 商品切片。快照按业务日、广告类型、活动与子体汇总广告组，订单数缺失时保持未知，销量件数继续单列。每个店铺每天只保留第一次成功快照及其逐日来源指纹。后续归因回补继续更新日表。同步监控按实际数仓记录展示已导入天数与快照天数。试点页面的现有已发布报表通过各自的证据文件加载。
 
 ### 广告活动明细
 

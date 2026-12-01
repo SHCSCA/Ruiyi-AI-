@@ -115,11 +115,11 @@ def settings_snapshot(row, begin, end):
                             budget_type=row.get("budget_type"), budget=budget, daily_budget=daily)
 
 
-def collect_settings(captures, now):
+def collect_settings(captures, now, *, sources_by_type=SETTINGS):
     snapshots = defaultdict(dict)
     creative_types = defaultdict(set)
     for sources in captures:
-        for kind, name in SETTINGS.items():
+        for kind, name in sources_by_type.items():
             rows = complete_rows(sources, name, "活动设置")
             if rows is None:
                 continue

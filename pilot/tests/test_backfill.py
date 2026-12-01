@@ -16,6 +16,7 @@ from lingxing_backfill_queue import DB_ENV, OPERATOR_ENV, claim, heartbeat, repo
 from lingxing_backfill_worker import execute_job, work
 from lingxing_capture_batch import evidence_path
 from lingxing_openapi_probe import OpenApi, PACIFIC, REPORT_PATH, TOKEN_PATH
+from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV, WarehouseUnavailable
 
 URL = "/api/v1/sync/backfill"
 END = fixture.END
@@ -132,3 +133,26 @@ class BackfillTest(unittest.TestCase):
         execute_job(self.path,self.runs,claim(self.path),client,42)
         self.assertEqual([body.get("report_date") for route,body in fake.calls if route == REPORT_PATH],[str(END)])
         self.assertEqual(state(self.path)["jobs"][0]["reused_days"],1)
+
+    def test_publication_failure_retries_same_complete_captures_without_new_provider_calls(self):
+        heartbeat(self.path,"ready")
+        submitted = self.post().json()["job"]
+        scope, listing = self.root / "scope.json", self.root / "listing.json"
+        for path in (scope, listing):
+            path.write_text("{}",encoding="utf-8")
+        env = {DSN_ENV:"fixture-dsn",SCOPE_ENV:str(scope),LISTING_ENV:str(listing)}
+        fake, client = self.provider()
+        with patch("lingxing_backfill_worker.publish_captures",side_effect=WarehouseUnavailable("simulated")):
+            execute_job(self.path,self.runs,claim(self.path),client,42,warehouse_env=env)
+        failed, = state(self.path)["jobs"]
+        self.assertEqual((failed["status"],failed["failure_stage"],failed["completed_days"],failed["pending_dates"]),
+                         ("failed","warehouse",2,[]))
+        self.assertEqual(self.post(self.payload(retry_job_id=submitted["id"])).status_code,202)
+        fake.calls.clear()
+        with patch("lingxing_backfill_worker.publish_captures",return_value={"status":"published"}) as publication:
+            execute_job(self.path,self.runs,claim(self.path),client,42,warehouse_env=env)
+        directory = self.runs / submitted["id"]
+        publication.assert_called_once_with("fixture-dsn",(scope,listing,None),directory,self.first,END,expected_sid=42)
+        self.assertEqual(fake.calls,[])
+        self.assertEqual(state(self.path)["jobs"][0]["reused_days"],2)
+        self.assertEqual(len(list(directory.glob("warehouse-attempt-*.json"))),1)

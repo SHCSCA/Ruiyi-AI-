@@ -55,7 +55,10 @@ def collect_day(directory, day, sid, store_id, assignments):
     path = evidence_path(directory, day)
     if not path.is_file():
         raise ScopeError(f"缺少 {day} 的领星搜索词日包")
-    payload = read_json(path)
+    return search_day(read_json(path), day, sid, store_id, assignments)
+
+
+def search_day(payload, day, sid, store_id, assignments):
     sources = source_scope(payload, sid, day)
     evidence = day_summary(payload, sid, day, SEARCH_TYPES)
     entries, seen = {}, set()
