@@ -371,6 +371,8 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 经营流水 `GET /api/v1/daily/period-logs` 支持同样的店铺、品类和父体筛选。`granularity=day|week|month` 分别默认 14 天、6 周和 6 个月。`limit` 可分别指定 1–366 天、1–52 周或 1–12 个月。以美西昨日为截止倒序排列，保留无证据的周期和每项指标的 `covered_days`。`period_to_date` 标记进行中的自然周或自然月，`provisional` 标记有近三日广告数据。`profit_basis` 返回领星结算字段、已核验结算区间和交易状态。 [经营流水口径](metrics.md#日周月经营流水)
 
+`GET /api/v1/daily/morning-brief` 跟随店铺、品类和父体，返回纯文本字段 `brief_text`。按下「复制早会简报」可直接写入剪贴板，也可以展开预览。浏览器未授予复制权限时，会选中文本供手动复制。部分证据可用时生成有缺项说明的简报，没有可用证据时保持待数据。早会读取西柚本地已核验快照。 [早会简报口径](metrics.md#早会简报)
+
 ## 测试
 
 ```bash

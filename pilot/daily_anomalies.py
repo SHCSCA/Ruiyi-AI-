@@ -45,14 +45,8 @@ def issue(kind, evidence, matrix, parent, child, day, question):
             "drawer_id": child.child_asin, "diagnosis_sources": ["lingxing", "xiyou"]}
 
 
-@router.get("/api/v1/daily/anomalies")
-def anomalies(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL"):
-    status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
-    if status != "ready":
-        return matrix_response(status, items=[], **context)
-    day = previous_business_day()
+def anomaly_report(matrix, scoped, day, report, evidence_status):
     prior_day = day - timedelta(days=1)
-    evidence_status, report = load_evidence(matrix)
     yesterday = report.facts.get(day, {}) if report else {}
     previous = report.facts.get(prior_day, {}) if report else {}
     stock_in_scope = matrix.inventory_date == day
@@ -106,6 +100,15 @@ def anomalies(store_id: str | None = None, parent_asin: str = "ALL", category: S
     children = len(scoped)
     readiness = "ready" if all(count == children for count in coverage.values()) else (
         "partial" if any(coverage.values()) else "awaiting_daily_evidence")
-    return matrix_response(readiness, **context, report_date=str(day), baseline_date=str(prior_day),
-                           inventory_date=str(matrix.inventory_date), daily_evidence_status=evidence_status,
-                           child_count=children, coverage=coverage, items=items)
+    return {"status": readiness, "report_date": str(day), "baseline_date": str(prior_day),
+            "inventory_date": str(matrix.inventory_date), "daily_evidence_status": evidence_status,
+            "child_count": children, "coverage": coverage, "items": items}
+
+
+@router.get("/api/v1/daily/anomalies")
+def anomalies(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL"):
+    status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
+    if status != "ready":
+        return matrix_response(status, items=[], **context)
+    evidence_status, report = load_evidence(matrix)
+    return matrix_response(**context, **anomaly_report(matrix, scoped, previous_business_day(), report, evidence_status))

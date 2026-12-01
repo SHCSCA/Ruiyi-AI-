@@ -299,13 +299,15 @@ def refresh_daily(asin, words, day):
     return {"status": status, "live_calls": live_calls, "refreshed_keywords": refreshed, "requested_keywords": len(words)}
 
 
-def reports(path, asin, keywords, end):
-    baseline = (end - timedelta(days=7)).isoformat()
-    end = end.isoformat()
-    records = {}
-    if path and path.exists() and keywords:
-        placeholders = ", ".join("?" for _ in keywords)
-        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+def rank_records(path, bindings, end, baseline):
+    bindings = {asin: keywords for asin, keywords in bindings.items() if keywords}
+    by_child = {}
+    if not path or not path.exists() or not bindings:
+        return by_child
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        connection.execute("BEGIN")
+        for asin, keywords in bindings.items():
+            placeholders = ", ".join("?" for _ in keywords)
             rows = connection.execute(
                 f"""SELECT keyword, rank_type, snapshot_date, total_rank, position, page_rank, observed_at
                     FROM rank_snapshots
@@ -314,8 +316,15 @@ def reports(path, asin, keywords, end):
                     ORDER BY observed_at, keyword""",
                 (asin, *keywords, end, baseline),
             )
-            records = {(keyword.lower(), kind, day): (rank, position, page, observed)
-                       for keyword, kind, day, rank, position, page, observed in rows}
+            by_child[asin] = {(keyword.lower(), kind, day): (rank, position, page, observed)
+                              for keyword, kind, day, rank, position, page, observed in rows}
+    return by_child
+
+
+def reports(path, asin, keywords, end):
+    baseline = (end - timedelta(days=7)).isoformat()
+    end = end.isoformat()
+    records = rank_records(path, {asin: keywords}, end, baseline).get(asin, {})
     return {word: trend(records, word, end, baseline) for word in keywords}
 
 

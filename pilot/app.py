@@ -11,6 +11,7 @@ from asin_matrix_routes import router as asin_matrix_router
 from business_rules_routes import router as business_rules_router
 from core import StorageError, daily_report, import_csv, report_csv, select_database
 from daily_anomalies import router as daily_anomalies_router
+from daily_morning_brief import router as daily_morning_brief_router
 from daily_period_logs import router as daily_period_logs_router
 from daily_snapshot import router as daily_snapshot_router
 from overview_routes import router as overview_router
@@ -30,6 +31,7 @@ app.include_router(overview_router)
 app.include_router(overview_metrics_router)
 app.include_router(daily_snapshot_router)
 app.include_router(daily_anomalies_router)
+app.include_router(daily_morning_brief_router)
 app.include_router(daily_period_logs_router)
 
 

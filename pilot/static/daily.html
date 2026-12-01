@@ -28,6 +28,12 @@
     .stat h2{font-size:15px;margin:0}
     .value{display:block;font-size:clamp(20px,3.3vw,29px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
     .stat p{margin:6px 0 0}
+    #brief{margin-top:24px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+    .brief-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+    .brief-head h2{margin:0;font-size:21px}
+    #brief-preview{margin-top:8px}
+    #brief-preview textarea{min-height:185px}
+    #brief-preview summary{color:var(--teal);cursor:pointer}
     #anomalies{margin-top:24px}
     #anomalies h2{margin:0;font-size:21px}
     .anomalies{display:grid;gap:8px;padding:0;margin:10px 0 0;list-style:none}
@@ -38,7 +44,8 @@
     .anomaly a,.anomaly summary{color:var(--teal);text-underline-offset:3px}
     .anomaly details{margin-top:8px}
     .anomaly summary{cursor:pointer}
-    .anomaly textarea{display:block;width:100%;min-height:92px;margin:7px 0;padding:8px;border:1px solid var(--line);border-radius:6px;color:inherit;font:inherit;resize:vertical}
+    .anomaly textarea,#brief-preview textarea{display:block;width:100%;margin:7px 0;padding:8px;border:1px solid var(--line);border-radius:6px;color:inherit;font:inherit;resize:vertical}
+    .anomaly textarea{min-height:92px}
     #periods{margin-top:24px}
     .period-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 16px}
     .period-head h2{margin:0;font-size:21px}
@@ -69,6 +76,18 @@
     <p id="scope" class="meta" hidden></p>
     <p id="status" class="status" role="status">读取日报</p>
     <section id="cards" class="cards" aria-label="六项核心指标" hidden></section>
+    <section id="brief" aria-labelledby="brief-heading">
+      <div class="brief-head">
+        <h2 id="brief-heading">早会简报</h2>
+        <button id="brief-copy" type="button" disabled>复制早会简报</button>
+      </div>
+      <p id="brief-status" class="meta" role="status">整理早会简报</p>
+      <details id="brief-preview" hidden>
+        <summary>查看简报</summary>
+        <textarea id="brief-text" aria-label="早会简报文本" readonly></textarea>
+      </details>
+      <p id="brief-copied" class="meta" aria-live="polite" hidden></p>
+    </section>
     <section id="anomalies" aria-labelledby="anomaly-heading">
       <h2 id="anomaly-heading">昨日重点异动</h2>
       <p id="anomaly-coverage" class="meta" hidden></p>
@@ -175,6 +194,21 @@
       return `${e.baseline_natural_order_share_pct}% → ${e.natural_order_share_pct}% · ${delta} 个百分点`;
     }
 
+    async function copyText(input, feedback, disclosure) {
+      const text = input.value;
+      try {
+        await navigator.clipboard.writeText(text);
+        if (input.value === text) feedback.textContent = "已复制";
+      } catch {
+        if (input.value !== text) return;
+        disclosure.open = true;
+        input.focus();
+        input.select();
+        feedback.textContent = "文本已选中，可手动复制";
+      }
+      if (input.value === text) feedback.hidden = false;
+    }
+
     function renderAnomaly(item, currency) {
       const row = add($("anomaly-rows"),"li",undefined,"anomaly");
       const title = add(row,"div",undefined,"anomaly-head");
@@ -191,22 +225,35 @@
       copy.type = "button";
       const feedback = add(detail,"span","","meta");
       feedback.setAttribute("aria-live","polite");
-      copy.addEventListener("click",async () => {
-        try {
-          await navigator.clipboard.writeText(prompt.value);
-          feedback.textContent = " 已复制";
-        } catch {
-          prompt.focus();
-          prompt.select();
-          feedback.textContent = " 提问已选中，可手动复制";
-        }
-      });
+      copy.addEventListener("click",() => copyText(prompt,feedback,detail));
     }
 
     async function dailyData(endpoint, params, signal) {
       const response = await fetch(`/api/v1/daily/${endpoint}?${params}`,{cache:"no-store",signal});
       if (!response.ok) throw Error();
       return response.json();
+    }
+
+    async function loadBrief(params, signal) {
+      const status = $("brief-status"), button = $("brief-copy"), preview = $("brief-preview"), text = $("brief-text");
+      preview.hidden = $("brief-copied").hidden = button.disabled = true;
+      preview.open = false;
+      text.value = $("brief-copied").textContent = "";
+      status.textContent = "整理早会简报";
+      try {
+        const data = await dailyData("morning-brief",params,signal);
+        if (signal.aborted) return;
+        if (!data.brief_text) {
+          status.textContent = data.status === "awaiting_daily_evidence" ? "美西昨日的经营与排名证据待补。" :
+            states[data.status] || "昨日简报暂不可读。";
+          return;
+        }
+        text.value = data.brief_text;
+        preview.hidden = button.disabled = false;
+        status.textContent = data.status === "partial" ? `美西 ${data.report_date} · 简报中已标明待补数据` : `美西 ${data.report_date}`;
+      } catch {
+        if (!signal.aborted) status.textContent = "早会简报读取失败，请重试。";
+      }
     }
 
     async function loadAnomalies(params, signal) {
@@ -307,6 +354,7 @@
       const scope = new URLSearchParams({category:$("category").value,parent_asin:selected});
       if (linked.has("store_id")) scope.set("store_id",linked.get("store_id"));
       appliedScope = scope;
+      loadBrief(scope,signal);
       loadAnomalies(scope,signal);
       loadPeriods();
       try {
@@ -336,6 +384,7 @@
     }
     $("filters").addEventListener("submit",event => {event.preventDefault(); selected = $("parent").value; load();});
     $("category").addEventListener("change",() => {selected = "ALL"; syncParents();});
+    $("brief-copy").addEventListener("click",() => copyText($("brief-text"),$("brief-copied"),$("brief-preview")));
     $("granularity").addEventListener("change",() => {
       const params = new URLSearchParams(location.search);
       params.set("granularity",$("granularity").value);

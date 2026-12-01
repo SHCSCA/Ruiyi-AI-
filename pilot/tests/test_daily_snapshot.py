@@ -1,17 +1,19 @@
 """Exercise scoped morning snapshots and distinguish missing and zero denominators."""
 import os
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import test_overview_metrics as fixture
 from assemble_reconciliation import PACIFIC
 from overview_evidence import DATA_ENV, DailyFact
+from xiyou_rank_history import RANK_DB_ENV, write_snapshots
 
 API = "/api/v1/daily/snapshot"
 ANOMALIES = "/api/v1/daily/anomalies"
 PERIODS = "/api/v1/daily/period-logs"
+BRIEF = "/api/v1/daily/morning-brief"
 FIRST = fixture.CHILD
 SECOND = "B0CHILD002"
 
@@ -214,3 +216,65 @@ class DailySnapshotTest(unittest.TestCase):
         april, march, february = data["items"]
         self.assertEqual((april["end_date"],april["calendar_end_date"],april["period_to_date"]),("2024-04-01","2024-04-30",True))
         self.assertEqual((march["days"],february["end_date"],february["days"]),(31,"2024-02-29",29))
+
+    def publish_brief_ranks(self, snapshots):
+        matrix = self.case.case.matrix
+        matrix.parents[0].children[0].rank_keywords = ["rain shower"]
+        self.case.case.bundle.write_text(matrix.model_dump_json(),encoding="utf-8")
+        rank_file = self.path.with_name("brief-ranks.sqlite3")
+        self.enterContext(patch.dict(os.environ,{RANK_DB_ENV:str(rank_file)}))
+        stamp = datetime(2026,12,1,12,tzinfo=timezone.utc)
+        write_snapshots(rank_file,FIRST,"rain shower",snapshots,stamp)
+        write_snapshots(rank_file,FIRST,"unbound term",snapshots,stamp)
+        write_snapshots(rank_file,SECOND,"rain shower",snapshots,stamp)
+        return rank_file
+
+    def test_morning_brief_composes_same_day_lingxing_alerts_and_scoped_xiyou_moves(self):
+        self.seed()
+        self.clock.now.return_value = datetime(2026,11,30,12,tzinfo=PACIFIC)
+        self.case.case.matrix.inventory_date = self.date
+        prior = self.date - timedelta(days=1)
+        self.publish_brief_ranks({(self.date,"organic"):(10,"or",1),(prior,"organic"):(30,"or",3),
+                                 (self.date,"advertising"):(50,"sp",5),(prior,"advertising"):(15,"sb",2),
+                                 (self.date - timedelta(days=7),"organic"):(80,"or",8)})
+        with patch("xiyou_rank_history.refresh_daily",side_effect=AssertionError("unexpected provider call")), \
+             patch("xiyou_rank_history.live_read",side_effect=AssertionError("unexpected provider call")):
+            response = self.client.get(BRIEF,params=self.params)
+        self.assertEqual(response.headers["cache-control"],"no-store")
+        data = response.json()
+        self.assertEqual((data["status"],data["report_date"],data["baseline_date"],data["metrics_ready"]),
+                         ("ready","2026-11-29","2026-11-28",6))
+        self.assertEqual(data["ranking"],{"status":"ready","compared_series":2,"configured_series":2})
+        text = data["brief_text"]
+        self.assertIn("总销售额  USD 250.0000",text)
+        self.assertIn("自然单占比  75.00%（较前一日 +8.33 个百分点）",text)
+        self.assertIn("B0CHILD001  FBA 可售 15 天",text)
+        self.assertIn("广告位 15 → 50（下降 35 位）",text)
+        self.assertIn("自然位 30 → 10（上升 20 位）",text)
+        self.assertNotIn("80 → 10",text)
+        self.assertNotIn("unbound term",text)
+        self.assertNotIn("B0CHILD002 · rain shower",text)
+        self.assertLess(text.index("广告位 15"),text.index("自然位 30"))
+
+    def test_morning_brief_preserves_missing_sections_and_never_uses_stale_yesterday(self):
+        self.seed()
+        matrix = self.case.case.matrix
+        matrix.inventory_date = self.date
+        self.case.case.bundle.write_text(matrix.model_dump_json(),encoding="utf-8")
+        no_brief = self.client.get(BRIEF,params=self.params).json()
+        self.assertEqual((no_brief["status"],no_brief["brief_text"]),("awaiting_daily_evidence",None))
+        day = self.date + timedelta(days=1)
+        rank_file = self.publish_brief_ranks({(day,"organic"):(17,"or",2),(self.date,"organic"):(17,"or",2)})
+        partial = self.client.get(BRIEF,params=self.params).json()
+        self.assertEqual((partial["status"],partial["report_date"],partial["metrics_ready"]),("partial","2026-11-30",0))
+        self.assertEqual(partial["ranking"],{"status":"partial","compared_series":1,"configured_series":2})
+        self.assertIn("总销售额  —（证据待补）",partial["brief_text"])
+        self.assertIn("可比排名持平，其余排名待补。",partial["brief_text"])
+        self.assertNotIn("250.0000",partial["brief_text"])
+        self.assertIsNone(self.client.get(BRIEF,params={**self.params,"category":"faucet"}).json()["brief_text"])
+        rank_file.write_bytes(b"invalid sqlite")
+        self.clock.now.return_value = datetime(2026,11,30,12,tzinfo=PACIFIC)
+        corrupt = self.client.get(BRIEF,params=self.params).json()
+        self.assertEqual((corrupt["status"],corrupt["ranking"]["status"]),("partial","history_unavailable"))
+        self.assertIn("排名快照暂不可读。",corrupt["brief_text"])
+        self.assertIn("总销售额  USD 250.0000",corrupt["brief_text"])
