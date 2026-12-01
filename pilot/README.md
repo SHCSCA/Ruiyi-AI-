@@ -367,6 +367,8 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 用新版 `assemble_reconciliation.py` 重新生成广告 CSV 和取数凭据，再用 `overview_evidence.py` 生成逐日证据。`ad_clicks` 是可选的子体广告点击字段。领星 SB/SBV 有点击时，在已核验的分摊 CSV 逐子体保留 `ad_clicks`，已确认零点击显式填 0。旧 CSV 和证据文件可继续读取，缺的点击或自然单字段显示待取证。 [运营日报口径](metrics.md#运营日报快照)
 
+昨日异动 `GET /api/v1/daily/anomalies` 跟随店铺、品类和父体筛选，固定用美西昨日及其前一日。接口返回可判定子体数、实际库存快照日、已触发异动的证据及 `drawer_id`。`ready` 表示所选子体的三个指标均可判定，`partial` 表示有证据的部分已核验，`awaiting_daily_evidence` 表示当前没有可判定数据。每项异动可打开单品详情并复制领星与西柚诊断提问。提问按需人工提交，页面加载读取已发布的证据。 [异动判定公式](metrics.md#昨日重点异动)
+
 ## 测试
 
 ```bash

@@ -30,6 +30,10 @@ def page():
     return FileResponse(PAGE)
 
 
+def previous_business_day():
+    return datetime.now(PACIFIC).date() - timedelta(days=1)
+
+
 def latest_observed(report, end):
     return max((day for day, rows in report.facts.items() if day <= end and any(
         row.total_sales is not None or row.total_orders is not None or row.spend is not None for row in rows.values()
@@ -86,28 +90,36 @@ def snapshot_metrics(current, baselines):
     return out
 
 
-@router.get("/api/v1/daily/snapshot")
-def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
-                   compare_base: Literal["t2", "avg7"] = "t2"):
+def daily_scope(store_id, parent_asin, category):
     parent_asin = parent_asin.strip().upper()
     if parent_asin != "ALL" and not ASIN.fullmatch(parent_asin):
         raise ValueError("请填写有效父 ASIN")
     status, matrix = scoped_matrix(store_id, None, None)
     if status != "ready":
-        return matrix_response(status, **available_window(matrix))
+        return status, matrix, [], available_window(matrix)
     options = [{"parent_asin": parent.parent_asin, "category": category_code(parent.category)}
                for parent in matrix.parents]
     context = {"store_id": matrix.store_id, "currency": matrix.currency, "timezone": PACIFIC.key,
-               "parent_asin": parent_asin, "category": category, "compare_base": compare_base, "parents": options}
-    children = [child.child_asin for parent in matrix.parents
+               "parent_asin": parent_asin, "category": category, "parents": options}
+    children = [(parent, child) for parent in matrix.parents
                 if parent_asin in ("ALL", parent.parent_asin) and (category == "ALL" or category_code(parent.category) == category)
                 for child in parent.children]
-    if not children:
-        return matrix_response("scope_empty", **context)
+    return ("ready" if children else "scope_empty"), matrix, children, context
+
+
+@router.get("/api/v1/daily/snapshot")
+def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
+                   compare_base: Literal["t2", "avg7"] = "t2"):
+    status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
+    if "store_id" in context:
+        context["compare_base"] = compare_base
+    if status != "ready":
+        return matrix_response(status, **context)
+    children = [child.child_asin for _, child in scoped]
     status, report = load_evidence(matrix)
     if report is None:
         return matrix_response(status, **context)
-    expected_day = datetime.now(PACIFIC).date() - timedelta(days=1)
+    expected_day = previous_business_day()
     day = latest_observed(report, min(expected_day, matrix.sales_end_date))
     if day is None:
         return matrix_response("awaiting_daily_evidence", **context)

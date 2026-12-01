@@ -3,12 +3,14 @@ import os
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 import test_overview_metrics as fixture
 from assemble_reconciliation import PACIFIC
 from overview_evidence import DATA_ENV, DailyFact
 
 API = "/api/v1/daily/snapshot"
+ANOMALIES = "/api/v1/daily/anomalies"
 FIRST = fixture.CHILD
 SECOND = "B0CHILD002"
 
@@ -24,8 +26,8 @@ class DailySnapshotTest(unittest.TestCase):
         self.date = self.case.last
         self.params = {"category":"shower","parent_asin":"b0parent01"}
         self.enterContext(patch.dict(os.environ,{DATA_ENV:str(self.path)}))
-        clock = self.enterContext(patch("daily_snapshot.datetime"))
-        clock.now.return_value = datetime(2026,12,1,12,tzinfo=PACIFIC)
+        self.clock = self.enterContext(patch("daily_snapshot.datetime"))
+        self.clock.now.return_value = datetime(2026,12,1,12,tzinfo=PACIFIC)
 
     def seed(self):
         for offset in range(8):
@@ -83,3 +85,74 @@ class DailySnapshotTest(unittest.TestCase):
         sparse = self.client.get(API,params={"category":"faucet"}).json()
         self.assertEqual(sparse["report_date"],data["report_date"])
         self.assertTrue(all(item["value"] is None for item in sparse["metrics"]))
+
+    def test_anomalies_check_exact_thresholds_use_live_stock_rule_and_open_child(self):
+        self.seed()
+        self.clock.now.return_value = datetime(2026,11,30,12,tzinfo=PACIFIC)
+        matrix = self.case.case.matrix
+        matrix.inventory_date = self.date
+        first, second = matrix.parents[0].children
+        first.dos_days, second.dos_days = 15, 20
+        self.case.case.bundle.write_text(matrix.model_dump_json(),encoding="utf-8")
+        current, prior = self.source.facts[self.date], self.source.facts[self.date - timedelta(days=1)]
+        current[FIRST].spend, current[SECOND].spend = "10.0008", "2.50"
+        current[FIRST].natural_orders, current[FIRST].total_orders = 13, 30
+        prior[FIRST].natural_orders, prior[FIRST].total_orders = 1, 3
+        current[SECOND].natural_orders, current[SECOND].total_orders = 5, 10
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+
+        response = self.client.get(ANOMALIES,params=self.params)
+        self.assertEqual(response.headers["cache-control"],"no-store")
+        data = response.json()
+        self.assertEqual((data["status"],data["report_date"],data["baseline_date"]),("ready","2026-11-29","2026-11-28"))
+        self.assertEqual(data["coverage"],{"inventory":2,"spend":2,"natural_order_share":2})
+        stock, spend, natural = data["items"]
+        self.assertEqual([row["type"] for row in data["items"]],
+                         ["LOW_STOCK_CRIT","SPEND_JUMP","NATURAL_SHARE_CHANGE"])
+        self.assertEqual(stock["evidence"]["threshold_days"],20)
+        self.assertEqual(spend["evidence"]["change_pct"],"25.01")
+        self.assertTrue(spend["evidence"]["provisional"])
+        self.assertEqual(natural["evidence"]["change_points"],"10.00")
+        for row in data["items"]:
+            self.assertEqual(row["drawer_id"], FIRST)
+            self.assertEqual(parse_qs(urlparse(row["target_url"]).query)["detail"],[FIRST])
+            self.assertIn("领星 MCP",row["diagnosis_prompt"])
+            self.assertIn("西柚 MCP",row["diagnosis_prompt"])
+
+        store = {"store_id":matrix.store_id}
+        rules = self.client.get("/api/v1/rules",params=store).json()["rules"]
+        rules["inventory_dos_alerts"]["crit_days"] = 15
+        self.assertEqual(self.client.put("/api/v1/rules",params=store,json=rules).status_code,200)
+        self.assertEqual([row["type"] for row in self.client.get(ANOMALIES,params=self.params).json()["items"]],
+                         ["SPEND_JUMP","NATURAL_SHARE_CHANGE"])
+
+    def test_anomalies_never_substitute_an_old_day_and_report_missing_coverage(self):
+        self.seed()
+        matrix = self.case.case.matrix
+        matrix.inventory_date = self.date - timedelta(days=1)
+        self.case.case.bundle.write_text(matrix.model_dump_json(),encoding="utf-8")
+        late = self.client.get(ANOMALIES,params=self.params).json()
+        self.assertEqual((late["status"],late["report_date"],late["items"]),("awaiting_daily_evidence","2026-11-30",[]))
+
+        self.clock.now.return_value = datetime(2026,11,30,12,tzinfo=PACIFIC)
+        current, prior = self.source.facts[self.date], self.source.facts[self.date - timedelta(days=1)]
+        prior[FIRST].spend = "0"
+        current[FIRST].total_orders = 0
+        current[SECOND].spend = None
+        current[SECOND].natural_orders = 0
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+        partial = self.client.get(ANOMALIES,params=self.params).json()
+        self.assertEqual(partial["status"],"partial")
+        self.assertEqual(partial["coverage"],{"inventory":0,"spend":0,"natural_order_share":1})
+        only, = partial["items"]
+        self.assertEqual((only["child_asin"],only["type"],only["evidence"]["change_points"]),
+                         (SECOND,"NATURAL_SHARE_CHANGE","-50.00"))
+        empty = self.client.get(ANOMALIES,params={**self.params,"category":"faucet"}).json()
+        self.assertEqual((empty["status"],empty["items"]),("scope_empty",[]))
+
+        matrix.inventory_date = self.date
+        self.case.case.bundle.write_text(matrix.model_dump_json(),encoding="utf-8")
+        self.path.unlink()
+        stock = self.client.get(ANOMALIES,params=self.params).json()
+        self.assertEqual((stock["status"],stock["daily_evidence_status"]),("partial","awaiting_evidence"))
+        self.assertTrue(any(row["type"] == "LOW_STOCK_CRIT" for row in stock["items"]))

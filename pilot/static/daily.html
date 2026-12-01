@@ -28,6 +28,17 @@
     .stat h2{font-size:15px;margin:0}
     .value{display:block;font-size:clamp(20px,3.3vw,29px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
     .stat p{margin:6px 0 0}
+    #anomalies{margin-top:24px}
+    #anomalies h2{margin:0;font-size:21px}
+    .anomalies{display:grid;gap:8px;padding:0;margin:10px 0 0;list-style:none}
+    .anomaly{min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+    .anomaly h3{margin:0;font-size:15px}
+    .anomaly p{margin-top:4px}
+    .anomaly-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 14px}
+    .anomaly a,.anomaly summary{color:var(--teal);text-underline-offset:3px}
+    .anomaly details{margin-top:8px}
+    .anomaly summary{cursor:pointer}
+    .anomaly textarea{display:block;width:100%;min-height:92px;margin:7px 0;padding:8px;border:1px solid var(--line);border-radius:6px;color:inherit;font:inherit;resize:vertical}
     [hidden]{display:none!important}
     @media(max-width:700px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}form{gap:9px}}
   </style>
@@ -47,6 +58,12 @@
     <p id="scope" class="meta" hidden></p>
     <p id="status" class="status" role="status">读取日报</p>
     <section id="cards" class="cards" aria-label="六项核心指标" hidden></section>
+    <section id="anomalies" aria-labelledby="anomaly-heading">
+      <h2 id="anomaly-heading">昨日重点异动</h2>
+      <p id="anomaly-coverage" class="meta" hidden></p>
+      <p id="anomaly-status" class="status" role="status">读取异动</p>
+      <ul id="anomaly-rows" class="anomalies" hidden></ul>
+    </section>
   </main>
   <script>
     const $ = id => document.getElementById(id);
@@ -54,6 +71,7 @@
     const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
     const labels = {sales:"总销售额",orders:"总订单",spend:"广告花费",natural_order_share:"自然单占比",cpc:"广告 CPC",cvr:"广告 CVR"};
     const kinds = {natural_order_share:"percent",cvr:"percent",orders:"count"};
+    const anomalyLabels = {LOW_STOCK_CRIT:"库存低于高危线",SPEND_JUMP:"广告花费突增",NATURAL_SHARE_CHANGE:"自然单占比波动"};
     const states = {pending_configuration:"试点配置待接入。",awaiting_data:"等待发布领星试点范围和核验报告。",
       awaiting_evidence:"等待发布领星逐日证据。",awaiting_daily_evidence:"当前尚无可用的已结束业务日报。",
       evidence_scope_mismatch:"逐日证据与当前试点范围不一致。",data_unavailable:"当前日报证据暂不可读。",
@@ -118,6 +136,84 @@
       cards.hidden = false;
     }
 
+    function anomalyDetail(item, currency) {
+      const e = item.evidence;
+      if (item.type === "LOW_STOCK_CRIT") return `FBA 可售 ${e.dos_days} 天 · 高危线 ${e.threshold_days} 天`;
+      if (item.type === "SPEND_JUMP") {
+        const baseline = value("spend",e.baseline_spend,currency);
+        const spend = value("spend",e.spend,currency);
+        return `${baseline} → ${spend} · 环比 +${e.change_pct}% · 广告归因待稳定`;
+      }
+      const delta = Number(e.change_points) > 0 ? `+${e.change_points}` : e.change_points;
+      return `${e.baseline_natural_order_share_pct}% → ${e.natural_order_share_pct}% · ${delta} 个百分点`;
+    }
+
+    function renderAnomaly(item, currency) {
+      const row = add($("anomaly-rows"),"li",undefined,"anomaly");
+      const title = add(row,"div",undefined,"anomaly-head");
+      add(title,"h3",`${anomalyLabels[item.type]} · ${item.child_asin}`);
+      add(title,"a","查看单品").href = item.target_url;
+      add(row,"p",anomalyDetail(item,currency),"meta");
+      const detail = add(row,"details");
+      add(detail,"summary","领星与西柚诊断提问");
+      const prompt = add(detail,"textarea");
+      prompt.value = item.diagnosis_prompt;
+      prompt.readOnly = true;
+      prompt.setAttribute("aria-label","诊断提问");
+      const copy = add(detail,"button","复制提问");
+      copy.type = "button";
+      const feedback = add(detail,"span","","meta");
+      feedback.setAttribute("aria-live","polite");
+      copy.addEventListener("click",async () => {
+        try {
+          await navigator.clipboard.writeText(prompt.value);
+          feedback.textContent = " 已复制";
+        } catch {
+          prompt.focus();
+          prompt.select();
+          feedback.textContent = " 提问已选中，可手动复制";
+        }
+      });
+    }
+
+    async function dailyData(endpoint, params, signal) {
+      const response = await fetch(`/api/v1/daily/${endpoint}?${params}`,{cache:"no-store",signal});
+      if (!response.ok) throw Error();
+      return response.json();
+    }
+
+    async function loadAnomalies(params, signal) {
+      const status = $("anomaly-status"), list = $("anomaly-rows"), coverage = $("anomaly-coverage");
+      list.hidden = coverage.hidden = true;
+      list.replaceChildren();
+      status.hidden = false;
+      status.textContent = "读取异动";
+      try {
+        const data = await dailyData("anomalies",params,signal);
+        if (signal.aborted) return;
+        if (!data.coverage) {
+          status.textContent = states[data.status] || "昨日异动暂不可读。";
+          return;
+        }
+        const c = data.coverage, total = data.child_count;
+        const stock = data.inventory_date === data.report_date ? "" : ` · 库存快照 ${data.inventory_date}`;
+        coverage.textContent = `美西 ${data.report_date} 对比 ${data.baseline_date} · 可判定子体 · 库存 ${c.inventory}/${total}、花费 ${c.spend}/${total}、自然单占比 ${c.natural_order_share}/${total}${stock}`;
+        coverage.hidden = false;
+        if (data.status === "ready") {
+          status.hidden = data.items.length > 0;
+          status.textContent = "昨天未达到异动阈值。";
+        } else if (data.status === "partial") {
+          status.textContent = data.items.length > 0 ? "部分子体或指标的证据不足。" : "已覆盖范围内未达到异动阈值，其余待核验。";
+        } else {
+          status.textContent = states[data.daily_evidence_status] || "昨日和前一日的数据暂无法比较。";
+        }
+        for (const item of data.items) renderAnomaly(item,data.currency);
+        list.hidden = data.items.length === 0;
+      } catch {
+        if (!signal.aborted) status.textContent = "异动读取失败，请重试。";
+      }
+    }
+
     async function load() {
       request?.abort();
       request = new AbortController();
@@ -126,12 +222,13 @@
       status.hidden = false;
       status.textContent = "读取日报";
       $("query").disabled = true;
+      const scope = new URLSearchParams({category:$("category").value,parent_asin:selected});
+      if (linked.has("store_id")) scope.set("store_id",linked.get("store_id"));
+      loadAnomalies(scope,signal);
       try {
-        const params = new URLSearchParams({category:$("category").value,parent_asin:selected,compare_base:$("comparison").value});
-        if (linked.has("store_id")) params.set("store_id",linked.get("store_id"));
-        const response = await fetch(`/api/v1/daily/snapshot?${params}`,{cache:"no-store",signal});
-        if (!response.ok) throw Error();
-        const data = await response.json();
+        const params = new URLSearchParams(scope);
+        params.set("compare_base",$("comparison").value);
+        const data = await dailyData("snapshot",params,signal);
         if (signal.aborted) return;
         if (data.parents) {
           parents = data.parents;

@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from asin_matrix_routes import router as asin_matrix_router
 from business_rules_routes import router as business_rules_router
 from core import StorageError, daily_report, import_csv, report_csv, select_database
+from daily_anomalies import router as daily_anomalies_router
 from daily_snapshot import router as daily_snapshot_router
 from overview_routes import router as overview_router
 from overview_metrics import router as overview_metrics_router
@@ -27,6 +28,7 @@ app.include_router(business_rules_router)
 app.include_router(overview_router)
 app.include_router(overview_metrics_router)
 app.include_router(daily_snapshot_router)
+app.include_router(daily_anomalies_router)
 
 
 def database():
