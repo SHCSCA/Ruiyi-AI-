@@ -106,6 +106,20 @@ class CampaignTest(unittest.TestCase):
         self.assertEqual(self.client.get(API,params={"start_date":str(END)}).status_code,422)
         self.assertEqual(self.client.get(API,params={**self.params,"end_date":"2026-11-30"}).json()["status"],"range_unavailable")
 
+    def test_units_are_independent_of_orders_and_legacy_evidence_stays_unknown(self):
+        latest = self.seed()
+        for day, quantity in ((self.prior,2),(END,5)):
+            path = self.captures / f"lingxing-sources-{day}.json"
+            capture = json.loads(path.read_text(encoding="utf-8"))
+            capture["sources"]["sp_campaigns"]["records"][0]["ad_units"] = quantity
+            path.write_text(json.dumps(capture),encoding="utf-8")
+        self.publish(latest)
+        data = self.client.get(API,params={**self.params,"metric_mode":"units"}).json()
+        self.assertEqual(data["metric_mode"],"units")
+        sp, video = data["items"]
+        self.assertEqual((sp["ad_orders"],sp["ad_units"],sp["covered_days"]["ad_units"]),(None,7,2))
+        self.assertEqual((video["ad_orders"],video["ad_units"],video["covered_days"]["ad_units"]),(3,None,0))
+
     def test_unclassified_creative_and_budget_conflict_leave_partial_and_legacy_spend_unknown(self):
         latest = self.seed(unknown=True,legacy=True)
         conflict = self.settings(str(END),sb="60")

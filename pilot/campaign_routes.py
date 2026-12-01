@@ -13,6 +13,7 @@ from asin_matrix_routes import matrix_response
 from assemble_reconciliation import PACIFIC
 from campaign_evidence import DATA_ENV, CampaignEvidence
 from daily_snapshot import previous_business_day
+from pilot_scope import MODE
 from reconcile_30d import parse_day
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -64,10 +65,10 @@ def campaign_view(campaign, first, last, yesterday):
     entries = {day: row for day, row in campaign.days.items() if first <= day <= last}
     days = (last - first).days + 1
     sums, observed, coverage = {}, {}, {}
-    for name in ("spend", "ad_sales", "ad_orders"):
+    for name in ("spend", "ad_sales", "ad_orders", "ad_units"):
         values = [Decimal(value) for row in entries.values() if (value := getattr(row, name)) is not None]
         aggregate = sum(values, Decimal(0))
-        observed[name] = (int(aggregate) if name == "ad_orders" else format(aggregate, ".4f")) if values else None
+        observed[name] = (int(aggregate) if name in ("ad_orders", "ad_units") else format(aggregate, ".4f")) if values else None
         coverage[name] = len(values)
         sums[name] = observed[name] if len(values) == days else None
     spend, sales = sums["spend"], sums["ad_sales"]
@@ -80,7 +81,8 @@ def campaign_view(campaign, first, last, yesterday):
 @router.get("/api/v1/ads/campaigns")
 def campaigns(store_id: str | None = None, start_date: str | None = None, end_date: str | None = None,
               ad_type: Literal["ALL", "SP", "SBV"] = "ALL", search: Annotated[str, Query(max_length=100)] = "",
-              page: Annotated[int, Query(ge=1)] = 1, page_size: Annotated[int, Query(ge=1, le=100)] = 25):
+              page: Annotated[int, Query(ge=1)] = 1, page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+              metric_mode: MODE = "orders"):
     if (start_date is None) != (end_date is None):
         raise ValueError("开始和结束日期需同时提供")
     window = (parse_day(start_date, "活动开始日期"), parse_day(end_date, "活动结束日期")) if start_date is not None else None
@@ -108,7 +110,8 @@ def campaigns(store_id: str | None = None, start_date: str | None = None, end_da
                               -Decimal(row["observed"]["spend"] or 0), row["ad_type"], row["profile_id"], row["campaign_id"]))
     start = (page - 1) * page_size
     return matrix_response("ready", **availability, start_date=str(first), end_date=str(last), yesterday=str(yesterday),
-                           days=(last-first).days + 1, ad_type=ad_type, page=page, page_size=page_size, total=len(rows),
+                           days=(last-first).days + 1, ad_type=ad_type, metric_mode=metric_mode,
+                           page=page, page_size=page_size, total=len(rows),
                            source_covered_days={kind: sum(first <= day <= last for day in set(dates))
                                                 for kind, dates in report.source_days.items()},
                            unclassified_creative_rows=sum(count for day, count in report.creative_gaps.items() if first <= day <= last),

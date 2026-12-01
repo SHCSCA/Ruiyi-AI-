@@ -17,6 +17,7 @@ for page in pilot/static/{index,search-terms,sync,asin-matrix,business-rules,ove
   "$python" scripts/check_prototype.py "$page"
 done
 node --check pilot/static/overview-metrics.js
+node --check pilot/static/pilot-scope.js
 bash -n deploy/install-pilot-xiyou-cache.sh
 
 work=$(mktemp -d /tmp/ruiyi-pilot-ci.XXXXXXXX)

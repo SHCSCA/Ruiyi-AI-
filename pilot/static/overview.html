@@ -34,8 +34,6 @@
     .metrics h2,.metrics h3{margin:0}
     .metrics h2{font-size:22px}
     .metric-controls{align-items:end;justify-content:flex-start;margin-top:9px}
-    .metric-controls label{display:block;font-size:13px;font-weight:650;margin-bottom:3px}
-    .metric-controls input[type=date]{font:inherit;min-height:38px;padding:6px 8px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
     .card-grid,.plot-grid{display:grid;gap:9px;margin-top:10px}
     .card-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
     .plot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -75,18 +73,14 @@
 </head>
 <body>
   <header><div class="wrap">
-    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/rules">规则设置</a><a href="/sync">同步监控</a></nav>
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/campaigns">广告活动</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/rules">规则设置</a><a href="/sync">同步监控</a></nav>
     <h1>运营总览</h1>
   </div></header>
   <main class="wrap">
+    <div data-pilot-scope></div>
     <section class="metrics" aria-labelledby="metrics-title">
       <h2 id="metrics-title">经营指标</h2>
       <form class="filters metric-controls" id="metric-filters">
-        <div><label for="date-preset">期间</label><select id="date-preset"><option value="">当前已发布区间</option><option value="today">今日</option><option value="yesterday">昨日</option><option value="7d">近 7 天</option><option value="30d">近 30 天</option><option value="this_month">本月</option><option value="last_month">上月</option><option value="this_year">今年</option><option value="custom">自定义</option></select></div>
-        <div id="metric-start-wrap" hidden><label for="metric-start">开始日期</label><input id="metric-start" type="date"></div>
-        <div id="metric-end-wrap" hidden><label for="metric-end">结束日期</label><input id="metric-end" type="date"></div>
-        <div><label for="volume-mode">数量口径</label><select id="volume-mode"><option value="orders">总订单</option><option value="units">总销量件数</option></select></div>
-        <div><label for="category">品类</label><select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
         <button id="metric-refresh" type="submit">查询指标</button>
       </form>
       <p id="metrics-context" class="meta" hidden></p>
@@ -118,6 +112,7 @@
       <ul id="tasks" class="tasks" aria-label="待办列表" hidden></ul>
     </section>
   </main>
+  <script src="/pilot-scope.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const number = new Intl.NumberFormat("zh-CN");
@@ -127,9 +122,7 @@
     const states = {awaiting_data:"等待发布领星试点范围与核验报告。",pending_configuration:"试点数据路径待配置。",
       data_unavailable:"当前试点数据无法读取。",store_unavailable:"当前店铺暂无已发布核验范围。",
       range_unavailable:"该日期范围暂无已发布核验数据。"};
-    const linked = new URLSearchParams(location.search);
-    const pinned = Object.fromEntries(["store_id","start_date","end_date"].filter(key => linked.has(key)).map(key => [key,linked.get(key)]));
-    if (Array.from($("category").options).some(option => option.value === linked.get("category"))) $("category").value = linked.get("category");
+    let actionRequest;
 
     function add(parent, tag, text, className) {
       const node = document.createElement(tag);
@@ -189,15 +182,21 @@
     }
 
     async function load() {
+      actionRequest?.abort();
+      actionRequest = new AbortController();
+      const {signal} = actionRequest;
       $("refresh").disabled = true;
       for (const id of ["scope","coverage","tasks"]) $(id).hidden = true;
       $("status").hidden = false;
       $("status").textContent = "读取待办";
       try {
-        const params = new URLSearchParams({...pinned,category:$("category").value});
-        const response = await fetch(`/api/v1/overview/action-center?${params}`, {cache:"no-store"});
+        const scope = PilotScope.get();
+        const params = new URLSearchParams({...PilotScope.window({closed:true}),category:scope.category});
+        if (scope.store_id) params.set("store_id",scope.store_id);
+        const response = await fetch(`/api/v1/overview/action-center?${params}`, {cache:"no-store",signal});
         if (!response.ok) throw new Error("unavailable");
         const data = await response.json();
+        if (signal.aborted) return;
         if (data.status !== "ready") {
           $("status").textContent = states[data.status] || "待办暂不可读。";
           return;
@@ -221,14 +220,13 @@
         $("status").textContent = data.items.length ? `当前 ${data.items.length} 项待办` :
           complete ? "当前范围暂无待办。" : "当前已核验数据暂无待办，覆盖见上方。";
       } catch {
-        $("status").textContent = "待办读取失败，请重试。";
+        if (!signal.aborted) $("status").textContent = "待办读取失败，请重试。";
       } finally {
-        $("refresh").disabled = false;
+        if (!signal.aborted) $("refresh").disabled = false;
       }
     }
     $("filters").addEventListener("submit", event => {event.preventDefault(); load();});
-    $("category").addEventListener("change", load);
-    load();
+    PilotScope.onChange(load);
   </script>
   <script src="/overview-metrics.js" defer></script>
 </body>

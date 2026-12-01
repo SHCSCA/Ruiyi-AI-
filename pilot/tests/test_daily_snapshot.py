@@ -89,6 +89,22 @@ class DailySnapshotTest(unittest.TestCase):
         self.assertEqual(sparse["report_date"],data["report_date"])
         self.assertTrue(all(item["value"] is None for item in sparse["metrics"]))
 
+    def test_units_mode_uses_native_quantity_without_changing_order_based_ratios(self):
+        self.seed()
+        for index, child in enumerate((FIRST,SECOND),1):
+            self.source.facts[self.date][child].total_units = index * 28
+            self.source.facts[self.date - timedelta(days=1)][child].total_units = index * 23
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+        ordered = self.client.get(API,params=self.params).json()
+        units = self.client.get(API,params={**self.params,"metric_mode":"units"}).json()
+        self.assertEqual(units["report_date"],ordered["report_date"])
+        self.assertEqual(units["metrics"][1]["metric"],"units")
+        self.assertEqual((units["metrics"][1]["value"],units["metrics"][1]["baseline"]),(84,69))
+        self.assertEqual(units["metrics"][2:],ordered["metrics"][2:])
+        ledger = self.client.get(PERIODS,params={**self.params,"metric_mode":"units","limit":2}).json()
+        self.assertEqual(ledger["metric_mode"],"units")
+        self.assertEqual((ledger["items"][0]["units"],ledger["items"][1]["units"]),(None,84))
+
     def test_anomalies_check_exact_thresholds_use_live_stock_rule_and_open_child(self):
         self.seed()
         self.clock.now.return_value = datetime(2026,11,30,12,tzinfo=PACIFIC)

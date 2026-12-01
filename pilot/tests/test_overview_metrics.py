@@ -92,6 +92,40 @@ class OverviewEvidenceTest(unittest.TestCase):
 
 
 class OverviewMetricsTest(unittest.TestCase):
+    def test_global_store_ranges_and_overview_use_same_pacific_calendar(self):
+        self.path.write_text(self.evidence.model_dump_json(),encoding="utf-8")
+        today = datetime(2026,12,1,12,tzinfo=PACIFIC)
+        with patch("pilot_scope.datetime") as scope_clock, patch("overview_metrics.datetime") as overview_clock:
+            scope_clock.now.return_value = overview_clock.now.return_value = today
+            response = self.client.get("/api/v1/stores")
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            data = response.json()["data"]
+            self.assertFalse(data["multi_store_enabled"])
+            self.assertEqual(data["timezone"], PACIFIC.key)
+            self.assertEqual(data["stores"][0]["store_id"], self.case.store)
+            self.assertEqual(data["periods"]["7d"], {"start_date":"2026-11-24", "end_date":"2026-11-30"})
+            self.assertEqual(data["periods"]["30d"], {"start_date":"2026-11-01", "end_date":"2026-11-30"})
+            self.assertEqual(data["periods"]["this_month"], {"start_date":"2026-12-01", "end_date":"2026-12-01"})
+            self.assertEqual(data["periods"]["last_month"], {"start_date":"2026-11-01", "end_date":"2026-11-30"})
+            summary = self.client.get(CARDS, params={"date_preset":"7d", "category":"shower"}).json()
+            self.assertEqual({key:summary[key] for key in ("start_date","end_date")}, data["periods"]["7d"])
+            self.assertEqual(summary["status"], "ready")
+            self.assertNotEqual(summary["end_date"], str(self.last))
+            for preset in ("today","this_month"):
+                pending = self.client.get(CARDS, params={"date_preset":preset}).json()
+                self.assertEqual(pending["status"], "awaiting_realtime")
+                self.assertTrue(pending["realtime_pending"])
+            year = self.client.get(CARDS, params={"date_preset":"this_year"}).json()
+            self.assertEqual((year["start_date"],year["end_date"],year["requested_end_date"]),
+                             ("2026-01-01","2026-11-30","2026-12-01"))
+            self.assertTrue(year["realtime_pending"])
+            invalid = self.client.get(CARDS, params={"date_preset":"custom","start_date":"2025-12-01","end_date":"2026-12-01"})
+            self.assertEqual(invalid.status_code, 422)
+            self.case.bundle.unlink()
+            empty = self.client.get("/api/v1/stores").json()["data"]
+            self.assertEqual((empty["status"],empty["stores"]), ("awaiting_data",[]))
+            self.assertEqual(empty["periods"], data["periods"])
+
     def setUp(self):
         self.case = matrix_fixture.BusinessRulesTest()
         self.case.setUp()

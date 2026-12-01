@@ -63,12 +63,12 @@
 </head>
 <body>
   <header><div class="wrap">
-    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告明细</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/sync">同步监控</a></nav>
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/asin-matrix">父子体核验</a><a href="/campaigns">广告活动</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/sync">同步监控</a></nav>
     <h1>运营日报</h1>
   </div></header>
   <main class="wrap">
+    <div data-pilot-scope data-scope-note="日报和经营流水以最新已结束的美西业务日为基准"></div>
     <form id="filters" aria-label="日报筛选">
-      <div><label for="category">品类</label><select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
       <div><label for="parent">父 ASIN</label><select id="parent"><option value="ALL">全部父体</option></select></div>
       <div><label for="comparison">对比基准</label><select id="comparison"><option value="t2">前一日</option><option value="avg7">此前 7 日均值</option></select></div>
       <button id="query" type="submit">查询日报</button>
@@ -107,13 +107,14 @@
       </div>
     </section>
   </main>
+  <script src="/pilot-scope.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const linked = new URLSearchParams(location.search);
     const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
-    const labels = {sales:"总销售额",orders:"总订单",spend:"广告花费",natural_order_share:"自然单占比",cpc:"广告 CPC",cvr:"广告 CVR",
+    const labels = {sales:"总销售额",orders:"总订单",units:"总销量件数",spend:"广告花费",natural_order_share:"自然单占比",cpc:"广告 CPC",cvr:"广告 CVR",
       ad_clicks:"广告点击",ad_orders:"广告订单",acos:"ACOS",tacos:"TACOS",settlement_profit:"领星结算毛利润"};
-    const kinds = {natural_order_share:"percent",cvr:"percent",acos:"percent",tacos:"percent",orders:"count",ad_clicks:"count",ad_orders:"count"};
+    const kinds = {natural_order_share:"percent",cvr:"percent",acos:"percent",tacos:"percent",orders:"count",units:"count",ad_clicks:"count",ad_orders:"count"};
     const ledgerOrder = ["sales","orders","natural_order_share","spend","ad_clicks","cpc","ad_orders","cvr","acos","tacos","settlement_profit"];
     const settlementLabels = {Disbursed:"已结算",DisbursedAndPreSettled:"含预结算"};
     const anomalyLabels = {LOW_STOCK_CRIT:"库存低于高危线",SPEND_JUMP:"广告花费突增",NATURAL_SHARE_CHANGE:"自然单占比波动"};
@@ -126,6 +127,8 @@
     let request;
     let periodRequest;
     let appliedScope;
+    let appliedCategory;
+    let appliedStore;
 
     function add(host, tag, text, className) {
       const node = document.createElement(tag);
@@ -135,7 +138,7 @@
       return node;
     }
 
-    for (const [id,key] of [["category","category"],["comparison","compare_base"],["granularity","granularity"]]) {
+    for (const [id,key] of [["comparison","compare_base"],["granularity","granularity"]]) {
       if ([...$(id).options].some(option => option.value === linked.get(key))) $(id).value = linked.get(key);
     }
     function syncParents() {
@@ -143,7 +146,7 @@
       input.replaceChildren();
       add(input,"option","全部父体").value = "ALL";
       for (const row of parents) {
-        if ($("category").value === "ALL" || $("category").value === row.category) {
+        if (appliedCategory === "ALL" || appliedCategory === row.category) {
           add(input,"option",row.parent_asin).value = row.parent_asin;
         }
       }
@@ -296,11 +299,11 @@
       }
     }
 
-    for (const title of ["美西日期","有证据的业务日",...ledgerOrder.map(metric => labels[metric])]) {
-      add($("period-columns"),"th",title).scope = "col";
-    }
-
     function renderPeriods(data) {
+      const fields = ledgerOrder.map(metric => metric === "orders" ? data.metric_mode || "orders" : metric);
+      const columns = $("period-columns");
+      columns.replaceChildren();
+      for (const title of ["美西日期","有证据的业务日",...fields.map(metric => labels[metric])]) add(columns,"th",title).scope = "col";
       const basis = data.profit_basis;
       const settlement = settlementLabels[basis.order_status];
       const profit = settlement ? ` · 毛利润按领星结算日汇总（${settlement}）` : " · 领星结算毛利润待核验";
@@ -317,7 +320,7 @@
         if (record.period_to_date) add(heading,"small","本期截至昨日");
         if (record.provisional) add(heading,"small","广告归因待稳定");
         add(row,"td",`${record.observed_days}/${record.days}`);
-        for (const metric of ledgerOrder) {
+        for (const metric of fields) {
           const cell = add(row,"td",value(metric,record[metric],data.currency));
           if (record[metric] === null) {
             const coverage = record.covered_days[metric];
@@ -360,8 +363,14 @@
       status.textContent = "读取日报";
       $("query").disabled = true;
       $("brief-negatives").hidden = true;
-      const scope = new URLSearchParams({category:$("category").value,parent_asin:selected});
-      if (linked.has("store_id")) scope.set("store_id",linked.get("store_id"));
+      const global = PilotScope.get();
+      if (appliedCategory && (appliedCategory !== global.category || appliedStore !== global.store_id)) selected = "ALL";
+      if (appliedStore !== global.store_id) parents = [];
+      appliedCategory = global.category;
+      appliedStore = global.store_id;
+      syncParents();
+      const scope = new URLSearchParams({category:global.category,parent_asin:selected,metric_mode:global.metric_mode});
+      if (global.store_id) scope.set("store_id",global.store_id);
       appliedScope = scope;
       loadBrief(scope,signal);
       loadAnomalies(scope,signal);
@@ -382,8 +391,7 @@
         }
         render(data);
         status.hidden = true;
-        params.set("granularity",$("granularity").value);
-        history.replaceState(null,"",`${location.pathname}?${params}`);
+        PilotScope.writeLocal({parent_asin:selected,compare_base:$("comparison").value,granularity:$("granularity").value});
       } catch {
         if (!signal.aborted) status.textContent = $("cards").hidden ?
           "日报读取失败，请重试。" : "刷新失败，保留上次读取的结果。";
@@ -392,15 +400,12 @@
       }
     }
     $("filters").addEventListener("submit",event => {event.preventDefault(); selected = $("parent").value; load();});
-    $("category").addEventListener("change",() => {selected = "ALL"; syncParents();});
     $("brief-copy").addEventListener("click",() => copyText($("brief-text"),$("brief-copied"),$("brief-preview")));
     $("granularity").addEventListener("change",() => {
-      const params = new URLSearchParams(location.search);
-      params.set("granularity",$("granularity").value);
-      history.replaceState(null,"",`${location.pathname}?${params}`);
+      PilotScope.writeLocal({granularity:$("granularity").value});
       loadPeriods();
     });
-    load();
+    PilotScope.onChange(load);
   </script>
 </body>
 </html>

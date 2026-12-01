@@ -34,7 +34,7 @@
 
 | 模块 | 已用技术 | 用途 |
 | --- | --- | --- |
-| 页面与 API | HTML5、原生 JavaScript、Canvas、FastAPI、Pydantic | 运营总览趋势、日报、搜索词复核、同步状态、父子体和单品查询，以及固定意图的只读双核问数。 |
+| 页面与 API | HTML5、原生 JavaScript、Canvas、FastAPI、Pydantic | 按全局店铺、品类、美西日期及订单或件数口径浏览经营页面，使用只读双核问数和搜索词交接。 |
 | 取数与存储 | Python、PostgreSQL、SQLite、Redis | 导入日报、保留私有报表凭据和排名快照，缓存西柚查询结果。 |
 | 试点调度 | systemd timer、Python、SQLite | 按美西日历提交 14 天回刷，自动与手动任务共用同一持久队列。 |
 | 校验与部署 | GitHub Actions、Linux、systemd | 检查页面和集成测试，通过后部署到测试服务器的私有服务。 |

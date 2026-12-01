@@ -12,11 +12,12 @@ from asin_matrix_routes import available_window, matrix_response, scoped_matrix
 from assemble_reconciliation import PACIFIC
 from overview_metrics import load_evidence, total_if_complete
 from overview_routes import SearchCategory
+from pilot_scope import MODE
 from reconcile_30d import ASIN
 
 PAGE = Path(__file__).resolve().parent / "static" / "daily.html"
 METRIC_INPUTS = {
-    "sales": ("total_sales",), "orders": ("total_orders",), "spend": ("spend",),
+    "sales": ("total_sales",), "orders": ("total_orders",), "units": ("total_units",), "spend": ("spend",),
     "natural_order_share": ("natural_orders", "total_orders"), "cpc": ("spend", "ad_clicks"),
     "cvr": ("ad_orders", "ad_clicks"),
     "ad_clicks": ("ad_clicks",), "ad_orders": ("ad_orders",),
@@ -40,7 +41,8 @@ def previous_business_day():
 
 def latest_observed(report, end):
     return max((day for day, rows in report.facts.items() if day <= end and any(
-        row.total_sales is not None or row.total_orders is not None or row.spend is not None for row in rows.values()
+        any(value is not None for value in (row.total_sales, row.total_orders, row.total_units, row.spend))
+        for row in rows.values()
     )), default=None)
 
 
@@ -72,16 +74,17 @@ def raw_metric(field, parts, days=1):
 def human_value(field, value, *, average=False):
     if value is None:
         return None
-    if field in ("orders", "ad_clicks", "ad_orders") and not average:
+    if field in ("orders", "units", "ad_clicks", "ad_orders") and not average:
         return int(value)
     precision = Decimal(".0001") if field in ("sales", "spend", "settlement_profit") else Decimal(".01")
     return format(value.quantize(precision, rounding=ROUND_HALF_UP), "f")
 
 
-def snapshot_metrics(current, baselines):
+def snapshot_metrics(current, baselines, mode="orders"):
     comparison = {field: total_if_complete(day[field] for day in baselines) for field in FIELDS}
     out = []
-    for field in SNAPSHOT_METRICS:
+    for metric in SNAPSHOT_METRICS:
+        field = mode if metric == "orders" else metric
         inputs = METRIC_INPUTS[field]
         value = raw_metric(field, current)
         base = raw_metric(field, comparison, len(baselines))
@@ -116,7 +119,7 @@ def daily_scope(store_id, parent_asin, category):
 
 @router.get("/api/v1/daily/snapshot")
 def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
-                   compare_base: Literal["t2", "avg7"] = "t2"):
+                   compare_base: Literal["t2", "avg7"] = "t2", metric_mode: MODE = "orders"):
     status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
     if "store_id" in context:
         context["compare_base"] = compare_base
@@ -136,10 +139,10 @@ def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", catego
     first = day - timedelta(days=length)
     dates = [first + timedelta(days=offset) for offset in range(length)]
     current = totals(report, day, children)
-    data = snapshot_metrics(current, [totals(report, baseline, children) for baseline in dates])
+    data = snapshot_metrics(current, [totals(report, baseline, children) for baseline in dates], metric_mode)
     return matrix_response(
         "ready", **context, report_date=str(day), expected_date=str(expected_day), lag_days=(expected_day-day).days,
         baseline_start_date=str(first), baseline_end_date=str(dates[-1]), baseline_days=length,
         provisional=expected_day - timedelta(days=2) <= day and current["spend"] is not None,
-        child_count=len(children), metrics=data,
+        child_count=len(children), metric_mode=metric_mode, metrics=data,
     )

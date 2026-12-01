@@ -10,6 +10,7 @@ from daily_snapshot import (FIELDS, METRIC_INPUTS, daily_scope, human_value, pre
                             raw_metric, totals)
 from overview_metrics import load_evidence, total_if_complete
 from overview_routes import SearchCategory
+from pilot_scope import MODE
 
 Granularity = Literal["day", "week", "month"]
 DEFAULT_LIMITS = {"day": 14, "week": 6, "month": 6}
@@ -26,7 +27,7 @@ def period_bounds(anchor, granularity):
     return anchor, anchor
 
 
-def period_record(report, children, start, end, cutoff, settlement):
+def period_record(report, children, start, end, cutoff, settlement, mode):
     last = min(cutoff, end)
     day_count = (last - start).days + 1
     days = [start + timedelta(days=offset) for offset in range(day_count)]
@@ -35,9 +36,10 @@ def period_record(report, children, start, end, cutoff, settlement):
         if settlement is None or not settlement.start_date <= day <= settlement.end_date:
             parts["gross_profit"] = None
     combined = {name: total_if_complete(record[name] for record in records) for name in FIELDS}
-    covered = {name: sum(all(day[field] is not None for field in fields) for day in records)
-               for name, fields in METRIC_INPUTS.items()}
-    values = {name: human_value(name, raw_metric(name, combined)) for name in METRIC_INPUTS}
+    metrics = [name for name in METRIC_INPUTS if name != "units" or mode == "units"]
+    covered = {name: sum(all(day[field] is not None for field in METRIC_INPUTS[name]) for day in records)
+               for name in metrics}
+    values = {name: human_value(name, raw_metric(name, combined)) for name in metrics}
     return {"start_date": str(start), "end_date": str(last), "calendar_end_date": str(end),
             "days": day_count, "period_to_date": last < end,
             "observed_days": sum(any(value is not None for value in record.values()) for record in records),
@@ -48,7 +50,8 @@ def period_record(report, children, start, end, cutoff, settlement):
 
 @router.get("/api/v1/daily/period-logs")
 def period_logs(store_id: str | None = None, granularity: Granularity = "day", parent_asin: str = "ALL",
-                category: SearchCategory = "ALL", limit: Annotated[int | None, Query(ge=1, le=366)] = None):
+                category: SearchCategory = "ALL", limit: Annotated[int | None, Query(ge=1, le=366)] = None,
+                metric_mode: MODE = "orders"):
     count = DEFAULT_LIMITS[granularity] if limit is None else limit
     if count > MAX_LIMITS[granularity]:
         raise ValueError(f"该时间粒度最多可查询 {MAX_LIMITS[granularity]} 期")
@@ -73,7 +76,8 @@ def period_logs(store_id: str | None = None, granularity: Granularity = "day", p
     items = []
     for _ in range(count):
         first, last = period_bounds(anchor, granularity)
-        items.append(period_record(report, children, first, last, cutoff, settlement))
+        items.append(period_record(report, children, first, last, cutoff, settlement, metric_mode))
         anchor = first - timedelta(days=1)
     status = "ready" if any(row["observed_days"] for row in items) else "awaiting_daily_evidence"
-    return matrix_response(status, **context, cutoff_date=str(cutoff), profit_basis=profit_basis, items=items)
+    return matrix_response(status, **context, cutoff_date=str(cutoff), profit_basis=profit_basis,
+                           metric_mode=metric_mode, items=items)

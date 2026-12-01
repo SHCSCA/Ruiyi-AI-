@@ -119,13 +119,14 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
                   category: str | None = Query(default=None, max_length=80), search: str = Query(default="", max_length=80),
                   sort_by: Literal["dos_asc", "profit_desc", "spend_desc", "acos_desc"] = "dos_asc",
                   alert_filter: Literal["ALL", "LOW_STOCK", "OVER_ACOS", "LOW_MARGIN"] = "ALL",
-                  stage: Literal["ALL", "NEW", "GROWTH", "MATURE", "CLEARANCE"] = "ALL"):
+                  stage: Literal["ALL", "NEW", "GROWTH", "MATURE", "CLEARANCE"] = "ALL",
+                  metric_mode: Literal["orders", "units"] = "orders"):
     status, matrix = scoped_matrix(store_id, start_date, end_date)
     if status != "ready":
         return matrix_response(status, parents=[], **available_window(matrix))
     window = matrix.sales_start_date, matrix.sales_end_date
     term = search.strip().upper()
-    parents = [row for row in matrix.parents if (not category or row.category == category or category_code(row.category) == category)
+    parents = [row for row in matrix.parents if (category in (None, "", "ALL", row.category, category_code(row.category)))
                and (stage == "ALL" or any(child.lifecycle_stage == stage for child in row.children))
                and (not term or term in row.parent_asin or any(term in child.child_asin for child in row.children))]
     def sort_key(row):
@@ -153,7 +154,7 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
     today = datetime.now(PACIFIC).date()
     days = (today - timedelta(days=offset) for offset in (3, 2, 1))
     provisional = [str(day) for day in days if window[0] <= day <= window[1]] if matrix.advertising_basis else []
-    return matrix_response("ready", **data, advertising_provisional_dates=provisional)
+    return matrix_response("ready", **data, metric_mode=metric_mode, advertising_provisional_dates=provisional)
 
 
 def cached_aba(entry, end_date):

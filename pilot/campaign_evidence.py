@@ -28,6 +28,7 @@ class CampaignDay(BaseModel):
     spend: Amount
     ad_sales: Amount
     ad_orders: Quantity | None
+    ad_units: Quantity | None = None
 
 
 class CampaignSnapshot(BaseModel):
@@ -158,11 +159,12 @@ def daily_fact(rows, day):
     for row in rows:
         if row.get("report_date") != str(day):
             raise ScopeError("活动或创意指标日期与日包日期不同")
-    orders = total_if_complete(None if row.get("ad_orders") is None else
-                               int(captured_metric(row, "ad_orders", "ad_orders", str(day), 1)) for row in rows)
+    counts = {key: total_if_complete(None if row.get(key) is None else
+                                     int(captured_metric(row, key, key, str(day), 1)) for row in rows)
+              for key in ("ad_orders", "ad_units")}
     values = {key: format(sum(Decimal(amount(row, key, str(day))) for row in rows), ".4f")
               for key in ("spend", "ad_sales")}
-    return CampaignDay(ad_orders=orders, **values)
+    return CampaignDay(**counts, **values)
 
 
 def daily_campaigns(daily_sources, classifications):

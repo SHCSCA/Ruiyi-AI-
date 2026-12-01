@@ -43,9 +43,8 @@
     <h1>广告活动明细</h1>
   </div></header>
   <main class="wrap">
+    <div data-pilot-scope data-scope-note="活动按店铺汇总，未分配到品类"></div>
     <form id="filters" aria-label="广告活动筛选">
-      <div><label for="start">开始日期（美西）</label><input id="start" type="date"></div>
-      <div><label for="end">结束日期（美西）</label><input id="end" type="date"></div>
       <div><label for="kind">广告类型</label><select id="kind"><option value="ALL">SP 和 SBV</option><option value="SP">SP</option><option value="SBV">SBV</option></select></div>
       <div><label for="query">活动名称或 ID</label><input id="query" type="search" maxlength="100"></div>
       <button id="run" type="submit">查询活动</button>
@@ -54,12 +53,13 @@
     <p id="status" class="status" role="status">读取广告活动</p>
     <div id="ledger" class="ledger" role="region" aria-label="广告活动列表，可横向滚动" tabindex="0" hidden>
       <table aria-label="广告活动明细">
-        <thead><tr><th scope="col">活动</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">最近采集日预算</th><th scope="col">昨日预算消耗率</th><th scope="col">区间花费</th><th scope="col">归因销售额</th><th scope="col">广告订单</th><th scope="col">ACOS</th></tr></thead>
+        <thead><tr><th scope="col">活动</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">最近采集日预算</th><th scope="col">昨日预算消耗率</th><th scope="col">区间花费</th><th scope="col">归因销售额</th><th scope="col" id="campaign-volume">广告订单</th><th scope="col">ACOS</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
     <nav id="pagination" class="pagination" aria-label="广告活动分页" hidden><button id="previous" type="button">上一页</button><span id="page"></span><button id="next" type="button">下一页</button></nav>
   </main>
+  <script src="/pilot-scope.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const linked = new URLSearchParams(location.search);
@@ -71,7 +71,7 @@
     let request;
     let active;
     let page = 1;
-    for (const [id,field] of [["start","start_date"],["end","end_date"],["kind","ad_type"],["query","search"]]) {
+    for (const [id,field] of [["kind","ad_type"],["query","search"]]) {
       if (linked.has(field)) $(id).value = linked.get(field);
     }
     if (!$("kind").value) $("kind").value = "ALL";
@@ -87,7 +87,7 @@
     }
     function stamp(value) { return `美西 ${timestamp.format(new Date(value))}`; }
     function totalCell(host, item, field, days) {
-      const show = field === "ad_orders" ? value => number.format(value) : usd;
+      const show = ["ad_orders","ad_units"].includes(field) ? value => number.format(value) : usd;
       const cell = add(host,"td",item[field] === null ? "—" : show(item[field]));
       if (item[field] === null) {
         const observed = item.observed[field];
@@ -120,7 +120,7 @@
         totalCell(row,item,"spend",data.days);
         const sales = totalCell(row,item,"ad_sales",data.days);
         if (item.provisional) add(sales,"small","近三日归因待稳定");
-        totalCell(row,item,"ad_orders",data.days);
+        totalCell(row,item,data.metric_mode === "units" ? "ad_units" : "ad_orders",data.days);
         add(row,"td",item.acos_pct === null ? "—" : `${item.acos_pct}%`);
       }
       const counts = data.source_covered_days;
@@ -135,11 +135,10 @@
       $("next").disabled = data.page >= pages;
     }
     function readFilters() {
-      const params = new URLSearchParams({ad_type:$("kind").value});
-      for (const [name,id] of [["start_date","start"],["end_date","end"],["search","query"]]) {
-        if ($(id).value.trim()) params.set(name,$(id).value.trim());
-      }
-      if (linked.has("store_id")) params.set("store_id",linked.get("store_id"));
+      const scope = PilotScope.get();
+      const params = new URLSearchParams({...PilotScope.window({closed:true}),ad_type:$("kind").value,metric_mode:scope.metric_mode});
+      if ($("query").value.trim()) params.set("search",$("query").value.trim());
+      if (scope.store_id) params.set("store_id",scope.store_id);
       return params;
     }
     async function load(requested) {
@@ -162,21 +161,17 @@
         if (!response.ok) throw Error();
         const data = await response.json();
         if (signal.aborted) return;
-        if (data.available_start_date) for (const id of ["start","end"]) {
-          $(id).min = data.available_start_date;
-          $(id).max = data.available_end_date;
-        }
         if (data.status !== "ready") {
           status.textContent = states[data.status] || "活动证据暂不可读。";
+          if (data.status === "range_unavailable") status.textContent += ` 已发布区间为 ${data.available_start_date} 至 ${data.available_end_date}。`;
           return;
         }
-        $("start").value = data.start_date;
-        $("end").value = data.end_date;
+        $("campaign-volume").textContent = data.metric_mode === "units" ? "广告售出件数" : "广告订单";
         page = data.page;
         render(data);
         status.hidden = data.items.length > 0;
         if (!status.hidden) status.textContent = "在已发布证据中没有符合筛选条件的活动。";
-        history.replaceState(null,"",`${location.pathname}?${active}`);
+        PilotScope.writeLocal({ad_type:$("kind").value,search:$("query").value.trim()});
       } catch {
         if (!signal.aborted) status.textContent = "广告活动读取失败，请重试。";
       } finally {
@@ -186,8 +181,7 @@
     $("filters").addEventListener("submit",event => {event.preventDefault();active = readFilters();load(1);});
     $("previous").addEventListener("click",() => load(page - 1));
     $("next").addEventListener("click",() => load(page + 1));
-    active = readFilters();
-    load(1);
+    PilotScope.onChange(() => {active = readFilters();load(1);});
   </script>
 </body>
 </html>

@@ -33,13 +33,15 @@
     .parent-metrics{margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px 14px}
     .metric-label,.muted{color:var(--muted);font-size:13px}
     .metric-label,.metric-value{display:block}
-    .metric-value{font-weight:650}
+    .metric-value{font-weight:650;font-variant-numeric:tabular-nums}
     .pending{color:var(--muted);font-weight:500}
     .table-wrap{max-width:100%;overflow:auto;border-top:1px solid var(--line)}
     table{width:100%;border-collapse:collapse;font-size:14px}
-    th,td{padding:9px 12px;text-align:right;vertical-align:top;border-bottom:1px solid #e7eeeb;white-space:nowrap}
+    th,td{padding:9px 12px;text-align:right;vertical-align:top;border-bottom:1px solid #e7eeeb;white-space:nowrap;font-variant-numeric:tabular-nums}
     th{background:var(--wash)}
     th:first-child,td:first-child{text-align:left}
+    .families th:first-child,.families td:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 var(--line)}
+    .families td:first-child{background:var(--paper)}
     td small{display:block;white-space:normal;text-align:left;min-width:130px;color:var(--muted)}
     .asin-link{background:transparent;color:#135653;border:0;padding-inline:0;text-decoration:underline;text-underline-offset:4px}
     dialog{width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);border:1px solid var(--line);
@@ -71,14 +73,14 @@
 </head>
 <body>
   <header><div class="wrap">
-    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告日报</a><a href="/campaigns">广告活动明细</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/campaigns">广告活动明细</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
     <h1>父子体核验</h1>
   </div></header>
   <main class="wrap">
+    <div data-pilot-scope data-scope-note="父子体核验使用已发布的领星区间"></div>
     <section class="panel" aria-label="筛选父子体">
       <form id="filters">
         <div><label for="search">父体或子体 ASIN</label><input id="search" maxlength="80" placeholder="输入 ASIN" autocomplete="off"></div>
-        <div><label for="matrix-category">品类</label><select id="matrix-category"><option value="">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
         <div><label for="sort">排序</label><select id="sort"><option value="dos_asc">可售天数从少到多</option><option value="profit_desc">结算毛利润从高到低</option><option value="spend_desc">广告花费从高到低</option><option value="acos_desc">统筹 ACOS 从高到低</option></select></div>
         <div><label for="stage">生命周期</label><select id="stage"><option value="ALL">全部</option><option value="NEW">新品</option><option value="GROWTH">成长期</option><option value="MATURE">成熟期</option><option value="CLEARANCE">清仓期</option></select></div>
         <div><label for="alert">预警</label><select id="alert"><option value="ALL">全部</option><option value="LOW_STOCK">库存不足</option><option value="OVER_ACOS">超过目标 ACOS</option><option value="LOW_MARGIN">低于毛利底线</option></select></div>
@@ -96,16 +98,14 @@
     <p id="detail-status" class="status" role="status"></p>
     <div id="detail-content"></div>
   </dialog>
+  <script src="/pilot-scope.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const linked = new URLSearchParams(location.search);
-    const pinned = Object.fromEntries(["store_id","start_date","end_date"].filter(key => linked.has(key)).map(key => [key,linked.get(key)]));
     let linkedChild = linked.get("detail")?.toUpperCase();
     if (!/^[A-Z0-9]{10}$/.test(linkedChild || "")) linkedChild = null;
     $("search").value = linked.get("search")?.slice(0,80) || linkedChild || "";
-    if (Array.from($("matrix-category").options).some(option => option.value === linked.get("category"))) {
-      $("matrix-category").value = linked.get("category");
-    }
+    let matrixRequest;
     const number = new Intl.NumberFormat("zh-CN");
     const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
     const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价"];
@@ -171,8 +171,10 @@
       const values = add(summary, "span", undefined, "parent-metrics");
       const cells = [...displayed(parent)];
       const labels = [...amounts];
+      const countIndexes = scope.mode === "units" ? [3,2] : [2,3];
+      const ordered = [0,1,...countIndexes,4,5,6,7];
       if (parent.advertising) {
-        const indexes = [0, 1, 2, 3, 4, 6];
+        const indexes = [0,1,...countIndexes,4,6];
         const display = displayedAds(parent.advertising);
         for (const idx of indexes) {
           labels.push(idx === 4 ? "统筹 ACOS" : adFields[idx]);
@@ -196,7 +198,7 @@
       updateFamilyReserve(parent);
       const table = add(add(node, "div", undefined, "table-wrap"), "table");
       const head = add(add(table, "thead"), "tr");
-      ["子 ASIN", ...amounts, ...(parent.advertising ? adFields : [])].forEach(label => {add(head, "th", label).scope = "col";});
+      ["子 ASIN", ...amounts, ...(parent.advertising ? ordered.map(index => adFields[index]) : [])].forEach(label => {add(head, "th", label).scope = "col";});
       const body = add(table, "tbody");
       for (const child of parent.children) {
         const row = add(body, "tr");
@@ -215,7 +217,10 @@
         if (!child.profit_ready) add(cells[3], "small", [...new Set(child.profit_blockers.map(code => blockers[code] || "结算明细待核验"))].join("、"));
         if (parent.advertising) {
           const values = child.advertising ? displayedAds(child.advertising) : adFields.map(() => "待核验");
-          values.forEach(value => add(row, "td", value, value === "待核验" ? "pending" : undefined));
+          for (const index of ordered) {
+            const value = values[index];
+            add(row, "td", value, value === "待核验" ? "pending" : undefined);
+          }
         }
       }
     }
@@ -507,19 +512,29 @@
     }
 
     async function load() {
+      matrixRequest?.abort();
+      matrixRequest = new AbortController();
+      const {signal} = matrixRequest;
       $("run").disabled = true;
       $("families").replaceChildren();
       for (const id of ["families", "scope", "settlement", "advertising"]) $(id).hidden = true;
       $("status").hidden = false;
       $("status").textContent = "读取中";
       try {
-        const params = new URLSearchParams({...pinned,search:$("search").value.trim(),sort_by:$("sort").value,
-          alert_filter:$("alert").value,stage:$("stage").value});
-        if ($("matrix-category").value) params.set("category",$("matrix-category").value);
-        const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store"});
+        const global = PilotScope.get();
+        const params = new URLSearchParams({...PilotScope.window({closed:true}),search:$("search").value.trim(),sort_by:$("sort").value,
+          alert_filter:$("alert").value,stage:$("stage").value,metric_mode:global.metric_mode});
+        if (global.category !== "ALL") params.set("category",global.category);
+        if (global.store_id) params.set("store_id",global.store_id);
+        const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store",signal});
         if (!response.ok) throw new Error("read failed");
         const data = await response.json();
-        if (data.status !== "ready") {$("status").textContent = states[data.status] || "父子体摘要暂不可读。"; return;}
+        if (signal.aborted) return;
+        if (data.status !== "ready") {
+          $("status").textContent = states[data.status] || "父子体摘要暂不可读。";
+          if (data.status === "range_unavailable") $("status").textContent += ` 已发布区间为 ${data.sales_start_date} 至 ${data.sales_end_date}。`;
+          return;
+        }
         $("scope").textContent = `${data.store_id} · 销量窗口 ${data.sales_start_date} 至 ${data.sales_end_date} · 库存快照 ${data.inventory_date}（美西）`;
         $("scope").hidden = false;
         const profit = data.settlement;
@@ -531,7 +546,7 @@
         $("advertising").hidden = false;
         $("status").hidden = Boolean(data.parents.length);
         $("status").textContent = "未找到符合查询的父子体。";
-        const scope = {storeId:data.store_id,start:data.sales_start_date,end:data.sales_end_date};
+        const scope = {storeId:data.store_id,start:data.sales_start_date,end:data.sales_end_date,mode:data.metric_mode};
         data.parents.forEach(parent => renderFamily(parent, scope));
         $("families").hidden = !data.parents.length;
         if (linkedChild) {
@@ -544,9 +559,9 @@
           }
         }
       } catch {
-        $("status").textContent = "父子体摘要读取失败，请重试。";
+        if (!signal.aborted) $("status").textContent = "父子体摘要读取失败，请重试。";
       } finally {
-        $("run").disabled = false;
+        if (!signal.aborted) $("run").disabled = false;
       }
     }
 
@@ -555,7 +570,7 @@
     $("detail").addEventListener("close", () => {
       if (!$("detail").open) detailRequest?.abort();
     });
-    load();
+    PilotScope.onChange(load);
   </script>
 </body>
 </html>

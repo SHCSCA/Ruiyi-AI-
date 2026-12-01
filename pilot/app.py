@@ -19,6 +19,7 @@ from daily_period_logs import router as daily_period_logs_router
 from daily_snapshot import router as daily_snapshot_router
 from overview_routes import router as overview_router
 from overview_metrics import router as overview_metrics_router
+from pilot_scope import router as pilot_scope_router
 from search_terms_routes import router as search_terms_router
 from sync_status import router as sync_status_router
 
@@ -39,6 +40,7 @@ app.include_router(daily_anomalies_router)
 app.include_router(daily_morning_brief_router)
 app.include_router(daily_period_logs_router)
 app.include_router(ai_mcp_router)
+app.include_router(pilot_scope_router)
 
 
 def database():

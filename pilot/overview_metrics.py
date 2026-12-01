@@ -15,14 +15,13 @@ from assemble_reconciliation import PACIFIC
 from business_rules import current_rules
 from overview_evidence import DATA_ENV, OverviewEvidence
 from overview_routes import SearchCategory
+from pilot_scope import DATE_PRESET, MODE, preset_dates
 from reconcile_30d import parse_day
 
 MAX_BYTES = 16 * 1024 * 1024
 METRICS = ("volume", "sales", "spend", "ad_sales", "acos", "reserve", "profit", "tacos")
 ADDITIVE = ("volume", "sales", "spend", "ad_sales", "reserve", "profit")
 RATIOS = {"acos", "tacos"}
-DATE_PRESET = Literal["today", "yesterday", "7d", "30d", "this_month", "last_month", "this_year", "custom"]
-MODE = Literal["orders", "units"]
 CATEGORIES = ("shower", "faucet", "tub")
 router = APIRouter()
 
@@ -43,22 +42,13 @@ def query_period(matrix, preset, start, end, today):
         raise ValueError("自定义日期须使用 custom")
     elif preset is None:
         first, last = matrix.sales_start_date, matrix.sales_end_date
-    elif preset in ("7d", "30d"):
-        last = matrix.sales_end_date
-        first = last - timedelta(days=(7 if preset == "7d" else 30) - 1)
-    elif preset in ("today", "yesterday"):
-        first = last = today - timedelta(days=preset == "yesterday")
-    elif preset == "last_month":
-        last = today.replace(day=1) - timedelta(days=1)
-        first = last.replace(day=1)
     else:
-        anchor = today - timedelta(days=1)
-        first = today.replace(month=1, day=1) if preset == "this_year" else today.replace(day=1)
-        last = max(first, anchor)
+        first, last = preset_dates(preset, today)
     days = (last - first).days + 1
-    if not 1 <= days <= 366 or first.toordinal() <= days or last > today:
-        raise ValueError("总览日期须顺序正确，最多 366 天，且不晚于当前美西业务日")
-    return first, last, days
+    limit = 365 if start is not None else 366
+    if not 1 <= days <= limit or first.toordinal() <= days or last > today:
+        raise ValueError(f"日期须顺序正确，最多 {limit} 天，且不晚于当前美西业务日")
+    return first, last
 
 
 def load_evidence(matrix):
@@ -133,12 +123,16 @@ def selected_window(store_id, preset, start, end, category, mode):
     if status != "ready":
         return None, matrix_response(status, **available_window(matrix))
     today = datetime.now(PACIFIC).date()
-    first, last, count = query_period(matrix, preset, start, end, today)
+    first, requested_end = query_period(matrix, preset, start, end, today)
+    pending_today = requested_end == today
+    last = requested_end - timedelta(days=pending_today and first < today)
+    count = (last - first).days + 1
     context = {
         "store_id": matrix.store_id, "currency": matrix.currency, "timezone": PACIFIC.key,
         "start_date": str(first), "end_date": str(last), "category": category, "metric_mode": mode,
         "previous_start_date": str(first - timedelta(days=count)), "previous_end_date": str(first - timedelta(days=1)),
-        "is_realtime": False, "last_sync_pst": None, **available_window(matrix),
+        "is_realtime": False, "realtime_pending": pending_today, "requested_end_date": str(requested_end),
+        "last_sync_pst": None, **available_window(matrix),
     }
     if first == last == today:
         return None, matrix_response("awaiting_realtime", **context)

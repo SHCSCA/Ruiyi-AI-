@@ -28,11 +28,7 @@
     return node;
   }
 
-  for (const [id,key] of [["date-preset","date_preset"],["volume-mode","metric_mode"],["trend-mode","compare_mode"]]) {
-    if (Array.from($(id).options).some(option => option.value === prefs.get(key))) $(id).value = prefs.get(key);
-  }
-  $("metric-start").value = prefs.get("metrics_start_date") || "";
-  $("metric-end").value = prefs.get("metrics_end_date") || "";
+  if (["metric","time"].includes(prefs.get("compare_mode"))) $("trend-mode").value = prefs.get("compare_mode");
   for (const name of names) {
     const label = add($("metric-picks"), "label");
     const input = add(label, "input");
@@ -44,11 +40,6 @@
   }
 
   function syncControls() {
-    const custom = $("date-preset").value === "custom";
-    for (const key of ["metric-start","metric-end"]) {
-      $(key + "-wrap").hidden = !custom;
-      $(key).required = custom;
-    }
     const one = $("trend-mode").value === "time";
     if (one && checks.filter(item => item.input.checked).length > 1) {
       for (const item of checks.filter(item => item.input.checked).slice(1)) item.input.checked = false;
@@ -56,7 +47,7 @@
     const active = checks.filter(item => item.input.checked).length;
     for (const item of checks) {
       item.input.disabled = !one && active >= 4 && !item.input.checked;
-      if (item.input.value === "volume") item.caption.textContent = $("volume-mode").value === "units" ? "总销量件数" : "总订单";
+      if (item.input.value === "volume") item.caption.textContent = PilotScope.get().metric_mode === "units" ? "总销量件数" : "总订单";
     }
   }
 
@@ -83,12 +74,11 @@
       add(tile, "p", note, "meta");
     }
     host.hidden = false;
-    if (!$("metric-start").value) $("metric-start").value = data.start_date;
-    if (!$("metric-end").value) $("metric-end").value = data.end_date;
     const settlement = {Disbursed:"已发放",DisbursedAndPreSettled:"含预结算"}[data.settlement_status];
     const source = data.last_sync_pst ? ` · 业务来源最近采集 ${data.last_sync_pst.slice(0,16).replace("T"," ")}` : "";
     const basis = settlement ? ` · 结算利润按结算日（${settlement}）` : "";
-    $("metrics-context").textContent = `美西 ${data.start_date} 至 ${data.end_date} · 前期 ${data.previous_start_date} 至 ${data.previous_end_date}${source}${basis}`;
+    const today = data.realtime_pending ? " · 今日实时数据待接入" : "";
+    $("metrics-context").textContent = `美西 ${data.start_date} 至 ${data.end_date} · 前期 ${data.previous_start_date} 至 ${data.previous_end_date}${source}${basis}${today}`;
     $("metrics-context").hidden = false;
   }
 
@@ -281,28 +271,18 @@
     request?.abort();
     request = new AbortController();
     const {signal} = request;
-    const preset = $("date-preset").value;
+    const scope = PilotScope.get();
+    const preset = scope.date_preset;
     const chosen = checks.filter(item => item.input.checked).map(item => item.input.value);
     const mode = $("trend-mode").value;
-    const params = new URLSearchParams({category:$("category").value,metric_mode:$("volume-mode").value});
-    if (prefs.has("store_id")) params.set("store_id",prefs.get("store_id"));
-    if (preset) params.set("date_preset",preset);
+    const params = new URLSearchParams({category:scope.category,metric_mode:scope.metric_mode});
+    if (scope.store_id) params.set("store_id",scope.store_id);
+    if (preset !== "published") params.set("date_preset",preset);
     if (preset === "custom") {
-      params.set("start_date",$("metric-start").value);
-      params.set("end_date",$("metric-end").value);
-    } else if (!preset && prefs.has("start_date") && prefs.has("end_date")) {
-      params.set("start_date",prefs.get("start_date"));
-      params.set("end_date",prefs.get("end_date"));
+      params.set("start_date",scope.start_date);
+      params.set("end_date",scope.end_date);
     }
-    const share = new URL(location.href);
-    for (const [key,value] of [["date_preset",preset],["metric_mode",$("volume-mode").value],
-      ["metrics_start_date",preset === "custom" ? $("metric-start").value : ""],
-      ["metrics_end_date",preset === "custom" ? $("metric-end").value : ""],
-      ["category",$("category").value],["compare_mode",mode],["metrics",chosen.join(",")]]) {
-      if (value) share.searchParams.set(key,value);
-      else share.searchParams.delete(key);
-    }
-    history.replaceState(null,"",share);
+    PilotScope.writeLocal({compare_mode:mode,metrics:chosen.join(",")});
     $("metrics-status").hidden = false;
     $("metrics-status").textContent = "读取经营指标";
     $("metric-refresh").disabled = true;
@@ -341,10 +321,8 @@
     }
   }
 
-  $("date-preset").addEventListener("change", syncControls);
   $("metric-filters").addEventListener("submit", event => {event.preventDefault(); load();});
   $("filters").addEventListener("submit", load);
-  $("category").addEventListener("change", load);
   $("trend-mode").addEventListener("change", load);
   $("metric-picks").addEventListener("change", event => {
     if ($("trend-mode").value === "time" && event.target.checked) {
@@ -352,6 +330,5 @@
     }
     load();
   });
-  syncControls();
-  load();
+  PilotScope.onChange(load);
 })();
