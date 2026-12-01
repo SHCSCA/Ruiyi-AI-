@@ -40,6 +40,10 @@ AD_SNAPSHOTS = (*CAMPAIGN_SETTINGS, CREATIVE_SETTINGS)
 SALES_TYPES = {"sales_amount": 1, "sales_units": 2, "sales_orders": 3}
 SEARCH_TYPES = {"sp_search_keywords": "keyword", "sp_search_targets": "target"}
 PRODUCT_PERFORMANCE = "product_performance"
+PERFORMANCE_AD_AMOUNTS = {
+    "spend": ("ads_sp_cost", "ads_sd_cost", "shared_ads_sb_cost", "shared_ads_sbv_cost"),
+    "ad_sales": ("ads_sp_sales", "ads_sd_sales", "shared_ads_sb_sales", "shared_ads_sbv_sales"),
+}
 SOURCE_NAMES = ("listing", *SALES_TYPES, PRODUCT_PERFORMANCE, "fba_inventory", *AD_SOURCE_PATHS, CREATIVE_DAILY,
                 *SEARCH_TYPES, *AD_SNAPSHOTS)
 CREATIVE_TYPES = {"VIDEO": "SBV", "PRODUCT_COLLECTION": "SB"}
@@ -152,9 +156,7 @@ def product_performance_rows(rows, sid):
                    for key, field in (("total_sales", "amount"), ("b2b_sales", "b2b_amount"),
                                       ("promotion_sales", "promotion_amount"), ("volume_cvr_provider", "volume_cvr"),
                                       ("tacos_provider", "tacos"), ("spend", "spend"),
-                                      *((field, field) for field in ("ads_sp_cost", "ads_sd_cost", "ads_sp_sales", "ads_sd_sales",
-                                                                    "shared_ads_sb_cost", "shared_ads_sbv_cost",
-                                                                    "shared_ads_sb_sales", "shared_ads_sbv_sales")))}
+                                      *((field, field) for fields in PERFORMANCE_AD_AMOUNTS.values() for field in fields))}
         units, sessions = values["total_units"], values["sessions"]
         total_orders, ad_orders = values["total_orders"], values["ad_orders"]
         natural = total_orders - ad_orders if (

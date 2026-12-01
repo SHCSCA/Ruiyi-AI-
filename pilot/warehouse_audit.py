@@ -7,7 +7,7 @@ import json
 import httpx
 
 from lingxing_openapi_probe import PRODUCT_PERFORMANCE_PATH, ProbeError
-from lingxing_sources_probe import decimal_json, product_performance_rows
+from lingxing_sources_probe import PERFORMANCE_AD_AMOUNTS, decimal_json, product_performance_rows
 from core import total_if_complete
 from reconcile_30d import DAYS
 from warehouse import DSN_ENV, WarehouseUnavailable, configured_store, connect, warehouse_inputs
@@ -19,8 +19,7 @@ AUDIT_TABLES = {
     DAYS: ("public.sys_sync_audit_log", "public.sys_sync_audit_alert"),
 }
 PROVIDER_FIELDS = {
-    "spend": ("ads_sp_cost", "ads_sd_cost", "shared_ads_sb_cost", "shared_ads_sbv_cost"),
-    "ad_sales": ("ads_sp_sales", "ads_sd_sales", "shared_ads_sb_sales", "shared_ads_sbv_sales"),
+    **PERFORMANCE_AD_AMOUNTS,
     "total_sales": ("total_sales",), "total_orders": ("total_orders",),
 }
 

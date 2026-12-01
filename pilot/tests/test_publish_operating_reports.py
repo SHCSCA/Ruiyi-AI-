@@ -68,6 +68,14 @@ def rolling_days(week):
                 "collected_from":(ended-timedelta(seconds=1)).isoformat(),"collected_to":ended.isoformat(),
                 "currency":"USD"}
 
+    def performance_row(asin, day):
+        row = {"child_asin":asin,"total_orders":3,"total_units":5,"ad_orders":1}
+        if day == brand:
+            row.update(ads_sp_cost="2",ads_sd_cost="0",shared_ads_sb_cost="0.25",shared_ads_sbv_cost="0.50",
+                       ads_sp_sales="50",ads_sd_sales="0",shared_ads_sb_sales="6",
+                       shared_ads_sbv_sales="10" if asin == child else None)
+        return row
+
     sid = first_week.fixture.SID
     with connect(DSN) as db:
         for day,names in schedule.items():
@@ -89,8 +97,7 @@ def rolling_days(week):
                 "sales_amount":source([{"child_asin":asin,"value":"18"} for asin in children]),
             },sid=sid)
             rolling.write_capture(evidence_path(performance,day),day,{
-                "product_performance":source([{"child_asin":asin,"total_orders":3,"total_units":5,"ad_orders":1}
-                                              for asin in children]),
+                "product_performance":source([performance_row(asin,day) for asin in children]),
             },sid=sid)
     return (schedule,ads,sales,performance),blue,brand,missing
 
@@ -170,6 +177,11 @@ class OperatingReportPostgresTest(unittest.TestCase):
             self.assertEqual(publish_operating_days(DSN,package[0],*inputs),
                              {**expected,"days":dict.fromkeys(expected["days"],"unchanged")})
             with connect(DSN) as db:
+                db.execute("""UPDATE public.dwd_operating_day SET facts=facts #- ARRAY[%s,'spend']
+                    WHERE store_id=%s AND report_date=%s""",(first_week.fixture.CHILD,week.scope.store,sb_day))
+            self.assertEqual(publish_operating_days(DSN,package[0],*inputs),
+                             {**expected,"days":{str(sp_day):"unchanged",str(sb_day):"published"}})
+            with connect(DSN) as db:
                 db.execute("UPDATE public.dwd_load_day SET source_sha256=%s WHERE store_id=%s AND report_date=%s",
                            ("f"*64,week.scope.store,sp_day))
             with self.assertRaisesRegex(ScopeError,"与数仓当前版本不一致"):
@@ -187,7 +199,8 @@ class OperatingReportPostgresTest(unittest.TestCase):
             daily = client.get("/api/v1/daily/snapshot").json()
             self.assertEqual((daily["report_date"],daily["brand_allocation_pending"]),(str(sb_day),True))
             metrics = {item["metric"]:item["value"] for item in daily["metrics"]}
-            self.assertEqual((metrics["sales"],metrics["orders"],metrics["spend"]),("108.0000",18,None))
+            self.assertEqual((metrics["sales"],metrics["orders"],metrics["spend"],metrics["acos"]),
+                             ("108.0000",18,"16.5000",None))
             for day,ad_units in ((sp_day,"6"),(sb_day,"")):
                 result = client.get("/api/v1/daily/export",params={"report_date":str(day)})
                 self.assertEqual(result.status_code,200)
@@ -195,7 +208,9 @@ class OperatingReportPostgresTest(unittest.TestCase):
                 row = next(item for item in rows if item["child_asin"] == first_week.fixture.CHILD)
                 self.assertEqual((row["total_orders"],row["total_units"],row["ad_orders"],row["ad_units"]),
                                  ("3","5","",ad_units))
+                self.assertEqual((row["spend"],row["ad_sales"]),("2.7500","66.0000") if day == sb_day
+                                 else ("2.3142","56.1250"))
             with patch("daily_morning_brief.previous_business_day",return_value=sb_day):
                 brief = client.get("/api/v1/daily/morning-brief").json()
             self.assertIn("108.0000",brief["brief_text"])
-            self.assertIn("SB/SBV 子体分摊待核验",brief["brief_text"])
+            self.assertIn("SB/SBV 广告订单、销量件数和点击待核验",brief["brief_text"])

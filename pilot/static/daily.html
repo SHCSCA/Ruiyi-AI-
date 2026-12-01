@@ -183,7 +183,7 @@
       const label = data.compare_base === "avg7" ? "前 7 日" : "前一日";
       const lag = data.lag_days > 0 ? ` · 美西昨日 ${data.expected_date} 待更新` : "";
       const provisional = data.provisional ? " · 广告归因待稳定" : "";
-      const allocation = data.brand_allocation_pending ? " · SB/SBV 子体分摊待核验" : "";
+      const allocation = data.brand_allocation_pending ? " · SB/SBV 广告订单、件数和点击待核验" : "";
       scope.textContent = `${data.store_id} · 最新可用业务日 ${data.report_date}（美西）${lag}${provisional}${allocation} · 对比 ${data.baseline_start_date}${data.baseline_end_date === data.baseline_start_date ? "" : " 至 " + data.baseline_end_date}`;
       scope.hidden = false;
       if (data.export_revision) exportScope = {store_id:data.store_id, report_date:data.report_date,

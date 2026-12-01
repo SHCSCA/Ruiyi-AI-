@@ -79,7 +79,7 @@
     const basis = settlement ? ` · 结算利润按结算日（${settlement}）` : "";
     const today = data.realtime_pending ? " · 今日实时数据待接入" : "";
     const allocation = data.brand_allocation_pending_days ?
-      ` · ${data.brand_allocation_pending_days} 天的 SB/SBV 子体分摊待核验` : "";
+      ` · ${data.brand_allocation_pending_days} 天的 SB/SBV 广告指标部分待核验` : "";
     $("metrics-context").textContent = `美西 ${data.start_date} 至 ${data.end_date} · 前期 ${data.previous_start_date} 至 ${data.previous_end_date}${source}${basis}${today}${allocation}`;
     $("metrics-context").hidden = false;
   }

@@ -78,6 +78,19 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 [领星产品表现字段](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinListNew/) · [领星流量来源与转化率](https://www.lingxing.com/help/article/productExpressionNew) · [领星 SP 小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
 
+### SB 与 SBV 滚动日报金额
+
+试点按同一店铺 SID、已结束的美西业务日、美元和子 ASIN 读取领星产品表现。若广告日报或产品表现显示有 SB/SBV 活动，或广告日报无法确认其活动归零，按下表取金额。
+
+| 指标 | 计算口径 |
+| --- | --- |
+| 广告花费 | `ads_sp_cost + ads_sd_cost + shared_ads_sb_cost + shared_ads_sbv_cost` |
+| 广告销售额 | `ads_sp_sales + ads_sd_sales + shared_ads_sb_sales + shared_ads_sbv_sales` |
+| ACOS | 同范围合计广告花费 ÷ 合计广告销售额 × 100% |
+| TACOS | 同范围合计广告花费 ÷ 合计总销售额 × 100% |
+
+任一广告类型的金额缺失时，对应的金额合计留空。显式零仍参与求和。比率要求所需的金额均可取且分母非零。广告订单、销量件数与点击等待同口径子体分摊，包含这些指标的首周正式对账继续使用独立领星基准。 [领星产品表现接口](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinListNew/)
+
 ## 利润沿用领星报表
 
 一期以领星对应报表返回的毛利润和毛利率为准。订单利润基于下单口径，结算利润按账号在领星选择的结算时间、含预结算或发货时间计算。两类利润各自保留数据日期、币种和报表来源。

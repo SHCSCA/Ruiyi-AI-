@@ -5,8 +5,10 @@ from datetime import datetime
 import json
 
 from assemble_reconciliation import brand_click_count, capture_with_digest, read_json, requires_brand, source_scope
+from core import total_if_complete
 from lingxing_capture_batch import CURRENT_SNAPSHOTS, day_summary, evidence_path
-from lingxing_openapi_probe import PACIFIC
+from lingxing_openapi_probe import PACIFIC, money
+from lingxing_sources_probe import PERFORMANCE_AD_AMOUNTS
 from overview_evidence import DailyFact, load_business_source
 from reconcile_30d import Scope, ScopeError
 from verify_lingxing_rolling import capture_times
@@ -21,6 +23,19 @@ class OperatingDay:
     clicks_complete: bool
 
 
+def product_ad_amounts(row):
+    components = {
+        field: money(value,field,nonnegative=False) if (value := row.get(field)) not in (None,"") else None
+        for fields in PERFORMANCE_AD_AMOUNTS.values() for field in fields
+    }
+    totals = {
+        name: format(total,".4f")
+        for name,fields in PERFORMANCE_AD_AMOUNTS.items()
+        if (total := total_if_complete(components[field] for field in fields)) is not None
+    }
+    return totals, any(value for field,value in components.items() if field.startswith("shared_ads_"))
+
+
 def prepare_day(scope, sid, day, sources, ads_dir, sales_dir, performance_dir, now):
     payload = read_json(evidence_path(ads_dir,day))
     ads = source_scope(payload,sid,day)
@@ -33,7 +48,7 @@ def prepare_day(scope, sid, day, sources, ads_dir, sales_dir, performance_dir, n
     clicks_complete = all(len(ads[name]["records"]) == ads[name]["source_rows"]
                           for name in ("sp_products","sd_products"))
 
-    facts = defaultdict(dict)
+    facts, performance = defaultdict(dict), {}
     evidence = [digest,ad_end]
     for directory, name in ((sales_dir,"sales_amount"),(performance_dir,"product_performance")):
         path = evidence_path(directory, day)
@@ -45,9 +60,16 @@ def prepare_day(scope, sid, day, sources, ads_dir, sales_dir, performance_dir, n
         if closed > now or data[name].get("currency") != "USD":
             raise ScopeError(f"{day} 的 {name} 取数时间或币种无效")
         evidence.extend((sha,closed))
+        if name == "product_performance":
+            performance = {row["child_asin"]:product_ad_amounts(row) for row in data[name]["records"]
+                           if row["child_asin"] in scope.parent_by_child}
     if not any(row.get(field) is not None for row in facts.values()
                for field in ("total_sales","total_orders","total_units")):
         return None
+    brand_pending = brand_pending or any(has_brand for _,has_brand in performance.values())
+    if brand_pending:
+        for child,(totals,_) in performance.items():
+            facts[(day,child)].update(totals)
     return OperatingDay(tuple(evidence),{child:facts[(day,child)] for child in scope.parent_by_child},
                         brand_pending,clicks_complete)
 
@@ -77,15 +99,15 @@ def publish_day(db, store, day, data):
     if accepted != data.evidence[:2]:
         raise ScopeError(f"{day} 的日报广告来源与数仓当前版本不一致")
     previous = db.execute("""SELECT ad_sha256,ad_captured_to,sales_sha256,sales_captured_to,
-        performance_sha256,performance_captured_to FROM public.dwd_operating_day
+        performance_sha256,performance_captured_to,facts,brand_pending FROM public.dwd_operating_day
         WHERE store_id=%s AND report_date=%s""", (store,day)).fetchone()
-    if previous == data.evidence:
-        return "unchanged"
     if previous and any(data.evidence[i+1] < previous[i+1] or (
         data.evidence[i+1] == previous[i+1] and data.evidence[i] != previous[i]
     ) for i in (0,2,4)):
         raise ScopeError(f"{day} 的日报证据早于或冲突于当前发布版本")
-    facts = json.dumps(operating_facts(db,store,day,data))
+    facts = operating_facts(db,store,day,data)
+    if previous == (*data.evidence,facts,data.brand_pending):
+        return "unchanged"
     db.execute("""INSERT INTO public.dwd_operating_day
         (store_id,report_date,ad_sha256,ad_captured_to,sales_sha256,sales_captured_to,
          performance_sha256,performance_captured_to,facts,brand_pending)
@@ -95,7 +117,7 @@ def publish_day(db, store, day, data):
           sales_sha256=EXCLUDED.sales_sha256, sales_captured_to=EXCLUDED.sales_captured_to,
           performance_sha256=EXCLUDED.performance_sha256, performance_captured_to=EXCLUDED.performance_captured_to,
           facts=EXCLUDED.facts, brand_pending=EXCLUDED.brand_pending""",
-               (store,day,*data.evidence,facts,data.brand_pending))
+               (store,day,*data.evidence,json.dumps(facts),data.brand_pending))
     return "published"
 
 
