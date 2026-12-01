@@ -64,20 +64,31 @@ systemd-analyze verify "$system/ruiyi-xiyou-postgres.service" "$system/ruiyi-xiy
 systemctl daemon-reload
 systemctl start ruiyi-xiyou-postgres.service ruiyi-xiyou-redis.service
 
+services_ready() {
+  runuser -u ruiyi-pilot -- "$pg/pg_isready" -q -h /run/ruiyi-xiyou-postgres -p 55471 -d postgres &&
+    runuser -u ruiyi-pilot -- "$python" -c '
+import redis
+client = redis.Redis(unix_socket_path="/run/ruiyi-xiyou-redis/cache.sock", socket_timeout=1)
+raise SystemExit(0 if client.ping() else 1)
+' >/dev/null 2>&1
+}
+
 for ((attempt=0; attempt<30; attempt++)); do
-  if runuser -u ruiyi-pilot -- "$pg/pg_isready" -q -h /run/ruiyi-xiyou-postgres -p 55471 &&
-     [[ $(runuser -u ruiyi-pilot -- redis-cli -s /run/ruiyi-xiyou-redis/cache.sock ping 2>/dev/null) == PONG ]]; then
+  if services_ready; then
     break
   fi
   sleep 1
 done
+if ! services_ready; then
+  printf 'PostgreSQL 或 Redis 私有套接字等待超时\n' >&2
+  exit 1
+fi
 runuser -u ruiyi-pilot -- "$pg/psql" -X -w -q -v ON_ERROR_STOP=1 \
   -h /run/ruiyi-xiyou-postgres -p 55471 -d postgres <<'SQL'
 SELECT 'CREATE DATABASE ruiyi_xiyou_test'
 WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_database WHERE datname = 'ruiyi_xiyou_test')
 \gexec
 SQL
-[[ $(runuser -u ruiyi-pilot -- redis-cli -s /run/ruiyi-xiyou-redis/cache.sock ping) == PONG ]]
 
 cd -- "$app_path"
 set -a
