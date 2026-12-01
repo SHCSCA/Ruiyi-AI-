@@ -1,11 +1,76 @@
-# 锐一 AI 广告智能运营工作台
+# 锐一控股 Amazon AI 广告智能运营工作台
 
-[单店 V5 交互原型](https://ruiyi.shcai.top/)使用内置演示数据。
+面向 Amazon 美国站卫浴店铺的广告运营工作台。项目从单店试点开始，围绕运营早会把销售、广告、库存、利润和搜索词放到同一套视图里，帮助运营定位异常、复核建议，再决定如何处理。
 
-## 验证和部署
+**当前进度（2026 年 12 月 1 日）** · V5 交互原型已上线，首轮 CI/CD 已验证。下一项交付是试点店的真实数据核验和财务对账。
 
-在仓库根目录运行 `python scripts/check_prototype.py prototype/index.html` 检查 HTML 和内联 JavaScript，需要 Python 3 和 Node.js。
+[打开线上原型](https://ruiyi.shcai.top/) · [首次上线的 GitHub Actions 记录](https://github.com/SHCSCA/Ruiyi-AI-/actions/runs/46597731891)
 
-GitHub Actions 检查针对 `main` 的推送和拉取请求。服务器上的 `ruiyi-prototype.timer` 每分钟检查 `main`，只在该提交的推送检查通过后发布 `prototype/index.html`。服务器使用专用系统账号，直接读取公开仓库。Nginx 从 `/www/wwwroot/ruiyi.shcai.top` 提供 HTTPS 页面。
+## 当前阶段
 
-发布日志可用 `journalctl -u ruiyi-prototype.service` 查看。已发布的提交、检查运行编号和文件摘要记录在 `/var/lib/ruiyi-prototype/deployment.json`。
+| 事项 | 进度 | 交付与待验证内容 |
+| --- | --- | --- |
+| 单店 V5 原型 | 已上线 | 已展示运营总览、日报、父子体分析、搜索词复核、规则设置、同步对账和 AI 问数。图表、对账提示、CSV 导出和问数均为演示。 |
+| 原型交付流程 | 已跑通 | GitHub Actions 校验通过后由服务器自动发布，线上页面已通过 HTTPS 验证。 |
+| 真实接口和对账 | 待核验 | 核验试点店的领星 OpenAPI 报表权限与字段、领星 MCP 只读问数、西柚 MCP 的关键词和 ASIN 数据。运营与财务确认 30 天基准表。 |
+| 单店 1.0 | 规划中 | 正式前后端、数据仓库、定时同步和真实 CSV 导出将在接口核验放行后建设与联调。 |
+
+一期的数据流为**读取数据 → 分析异常 → 运营复核 → 导出清单 → 人工执行**。广告预算、出价和否词等操作由运营人员在广告后台完成。
+
+## 技术栈
+
+### 已部署的交互原型
+
+| 模块 | 技术 | 用途 |
+| --- | --- | --- |
+| 页面与交互 | HTML5、原生 JavaScript、Tailwind CSS、Chart.js 4.4.1 | 单页交互、筛选联动、指标卡和趋势图。样式与图表库通过 CDN 加载。 |
+| 自动检查 | GitHub Actions、Python 3、Node.js | 检查 HTML5 页面结构和内联 JavaScript 语法。 |
+| 自动发布 | Linux、systemd timer、Python 3 | 服务器读取 `main` 和对应的 CI 结果，用原子替换发布通过检查的 HTML。 |
+| Web 服务 | Nginx、Let's Encrypt / Certbot | 提供 HTTPS，转发 HTTP 到 HTTPS，由 Certbot 定期续期。 |
+
+### 单店 1.0 的计划架构
+
+| 层级 | 计划技术 | 职责 |
+| --- | --- | --- |
+| Web 前端 | Next.js、React、TypeScript、Tailwind CSS、Chart.js 或 ECharts | 运营总览、日报、父子体分析、搜索词复核和规则配置。 |
+| 后端 API | Python、FastAPI、SQLAlchemy、Pydantic | 统一查询和业务口径、权限控制、真实 CSV 导出，以及只读 MCP 网关。 |
+| 数据仓库 | PostgreSQL | 保存店铺与商品映射、广告与销售明细、成本、库存、每日快照和同步记录。 |
+| 同步与缓存 | Celery、Redis | 按美西日期调度，回刷近 14 天广告归因，失败重试与告警，缓存西柚查询结果。 |
+| 数据与 AI 问数 | 领星 ERP OpenAPI、领星 MCP、西柚 MCP | OpenAPI 拉取报表并落库，领星 MCP 查询店内经营数据，西柚 MCP 补充 ABA 排名和自然位、广告位。后端通过模型 API 调用只读工具并返回取数依据，模型供应方待确定。 |
+
+## 下一步与一期验收
+
+1. **第 1 周接口核验。** 选定一家美国站卫浴店铺和 3 个主力父体。以美西日期的近 30 天为范围，核对总销售额、广告花费、广告销售额、订单数、销量件数和 FBA 可售库存。关键数据误差须 ≤1%，差异逐项可解释，由数据、后端、运营、财务四方确认。
+2. **单店开发与联调。** 接入真实报表，跑通落库、日报和导出。订单数和销量件数分开存储，显式标记缺失字段，核对父子体映射。验证重复拉取不会累加、后续归因回补能正确更新。用真实关键词和 ASIN 核对西柚返回字段、缓存和额度。
+3. **按 V5 验收单店 1.0。** 近 7 天和 30 天关键数据对账准确率 ≥99%，差异逐项可解释。14 天滚动回刷与每日快照连续至少 7 天无断档，运营用日报、早会简报和否词 CSV 连续完成 3 个工作日巡检。
+
+180 天总计划把基础看板列在第 20 天，V5 把单店 1.0 上线验收列在第 30 天。两个节点的交付范围与试点起算日待统一，以下为总计划中的相对时间。
+
+## 后续路线
+
+| 阶段 | 总计划节点 | 规划交付 |
+| --- | --- | --- |
+| 1 · AI 数据看板 | 第 1–20 天 | 数据字典、数据库初版、基础看板，完成首轮真实数据对账。 |
+| 2 · AI 诊断与监控 | 第 21–45 天 | 预警中心、诊断规则和每日诊断报告，每条预警附指标证据、时间范围与处理建议。 |
+| 3 · AI 广告策略建议 | 第 46–75 天 | ASIN 利润模型和策略建议中心，通过历史回测与人工复核记录建议的采纳情况。 |
+| 4 · 半自动执行 | 第 76–110 天 | 在写入授权、审批和回滚能力就绪后，小范围试点审批后执行，保留操作日志和失败处理记录。 |
+| 5 · 受控自动运营 | 第 111–150 天 | 在授权范围内试运行自动优化，对照人工基线评估效果，保留停用与人工接管入口。 |
+| 6 · 多店铺经营管理 | 第 151–180 天 | 扩展多店铺驾驶舱、经营策略和月度复盘，评估利润、自动化覆盖率、人工干预和稳定性。 |
+
+## 本地预览与部署
+
+在仓库根目录执行以下命令，然后打开 [本地预览](http://127.0.0.1:8080/)。预览需要 Python 3，语法检查还需要 Node.js。
+
+```bash
+python -m http.server 8080 --bind 127.0.0.1 --directory prototype
+```
+
+在另一个终端执行检查。
+
+```bash
+python scripts/check_prototype.py prototype/index.html
+```
+
+- 页面入口为 [`prototype/index.html`](prototype/index.html)，检查流程见 [GitHub Actions 配置](.github/workflows/validate-prototype.yml)，服务器发布脚本和定时服务配置在 [`deploy/`](deploy/)。
+- 推送到 `main` 或创建指向 `main` 的拉取请求会触发检查。服务器每分钟检查一次 `main`，只发布对应推送检查已成功的提交。站点根目录为 `/www/wwwroot/ruiyi.shcai.top`。
+- 在服务器上用 `journalctl -u ruiyi-prototype.service` 查看发布日志。`/var/lib/ruiyi-prototype/deployment.json` 记录当前发布的提交、检查运行编号和文件摘要。
