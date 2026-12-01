@@ -53,6 +53,8 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8765
 
 同一店铺、日期、广告类型、活动、广告组、子 ASIN 对应一条记录。重传时更新已有行，同时保留本次文件以外的记录。同一文件内重复键、数值冲突时整批拒绝。总 ACOS 按合计花费和广告销售额计算；任一明细缺订单数时，当日合计订单数和 CVR 都显示待补充。这里导出广告日报明细，搜索词否定清单属于后续独立功能。
 
+试点已用领星 MCP 拉取一个子 ASIN 在 2026-11-16 至 2026-11-29 的两轮独立快照，每轮 406 条源明细、378 条日报记录。第二轮导入零新增，14 天合计与 CSV 逐日回读通过。一次受控的归因回补测试仅更改原业务键对应的记录，核验后恢复源数据。证据摘要保存在测试服务器私有目录 `/var/lib/ruiyi-pilot/evidence/lingxing-mcp-14d-2026-11-29.json`。
+
 ## 只读 MCP 联调
 
 通过测试机现有的密钥管理方式注入 LINGXING_MCP_KEY 和 XYDC_MCP_TOKEN。以下命令在服务器命令行运行，不需要模型 API。请勿向仓库上传真实报表、密钥及联调原始响应。
@@ -64,12 +66,32 @@ python mcp_check.py lingxing --tool-schema ad_campaign_product_report
 python mcp_check.py lingxing --read-shops
 ```
 
-前者核验服务握手、工具目录及参数字段。后续命令查领星的授权店铺和推广商品报告参数。只有在现场返回的工具定义能匹配时，最后一条才查询授权店铺。它区分 sid 候选和广告 profile_id，仍需人工选定试点。厂家未返回可识别字段时输出 pending_contract。退出码 0 为本次指定检查通过，1 为失败，2 为配置或字段待核验。西柚当前核验工具目录，关键词或排名的真实结果和配额仍需用试点样本核对。
+前者核验服务握手、工具目录及参数字段。后续命令查领星的授权店铺和推广商品报告参数。现场工具定义匹配后，最后一条查询授权店铺。项目分别记录 sid 候选与广告 profile_id，由运营选定试点。无法识别接口字段时输出 pending_contract。退出码 0 为指定检查通过，1 为失败，2 为配置或字段待核验。西柚已验证关键词 ABA、ASIN 自然位和广告位字段，现场契约归档在测试机私有目录。
+
+## 领星 OpenAPI 单日探针
+
+服务端注入 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 和 `LINGXING_OPENAPI_SID`，并确认服务器出口 IP 已进入领星白名单。指定一个已结束的美西业务日，探针只读取该店的 SP 推广商品报表。
+
+```bash
+python -m pip install -r requirements-openapi.txt
+python lingxing_openapi_probe.py --date 2026-11-29
+```
+
+探针用游标获取完整报表，核对返回行数、业务日期和广告 ID。它分别执行订单数与销量件数映射，汇总到活动、广告组和推广子 ASIN。终端只输出状态、源行数、汇总行数、缺订单数的分组数及 7 天归因字段覆盖。缺配置时输出 `pending_configuration`，不发网络请求。
+
+如需导入测试日报做逐字段对账，可在已有的私有目录写入标准化 CSV。文件名已占用时选择新文件名。
+
+```bash
+python lingxing_openapi_probe.py --date 2026-11-29 --store OPENAPI-CHECK \
+  --output /var/lib/ruiyi-pilot/evidence/openapi-sp-2026-11-29.csv
+```
+
+鉴权、签名、分页及 CSV 回读已用模拟响应覆盖。真实店铺授权后，按相同日期和 SP 报表口径核对领星返回基础字段以及 7 天归因字段，再扩到其他广告类型和 14 天正式回刷。[领星接入指南](https://apidoc.lingxing.com/new/guides/new-instructions/) · [领星 SP 广告商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/spProductAdReports/)
 
 ## 测试
 
 ```bash
-python -m pip install 'httpx>=0.27,<1'
+python -m pip install -r requirements-openapi.txt
 python -m unittest discover -s tests -v
 ```
 

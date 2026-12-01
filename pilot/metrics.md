@@ -21,6 +21,8 @@
 
 公式来源为领星的广告指标定义。5 条 MCP 推广商品明细的 ACOS 和 CVR 逐条重算均与领星返回值一致，其中 2 条的广告订单数和销量件数不同。[领星新版产品表现指标说明](https://www.lingxing.com/help/article/productExpressionNew)
 
+OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sales`。一日探针按这四个基础字段生成试点日报，另记录 `orders_7d`、`units_7d`、`sales_7d` 的非空覆盖行数。正式回刷以真实响应核对所选归因窗口，直接成交数据使用另列的 `same_orders`、`same_units`、`same_sales`。[领星 SP 广告商品报表字段](https://apidoc.lingxing.com/new/api-docs/newAd/report/spProductAdReports/)
+
 ## 计划接入的运营指标
 
 | 指标 | 计算公式与范围 | 验证要求 |
