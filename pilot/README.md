@@ -88,6 +88,41 @@ python lingxing_openapi_probe.py --date 2026-11-29 --store OPENAPI-CHECK \
 
 鉴权、签名、分页及 CSV 回读已用模拟响应覆盖。真实店铺授权后，按相同日期和 SP 报表口径核对领星返回基础字段以及 7 天归因字段，再扩到其他广告类型和 14 天正式回刷。[领星接入指南](https://apidoc.lingxing.com/new/guides/new-instructions/) · [领星 SP 广告商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/spProductAdReports/)
 
+## 对账 3 个父体的 30 天数据
+
+使用领星同店铺、同日期、美元口径的报表作为基准。按运营确认的父子体清单，把领星基准和试点结果分别整理为 UTF-8 CSV。业务日期统一为美西，库存字段填写双方同一快照时点的 FBA 可售数量。
+
+```text
+store_id,report_date,parent_asin,child_asin,currency,total_sales,spend,ad_sales,ad_orders,ad_units,fba_available
+```
+
+日期区间以 `end_date` 结束，向前包含 30 个已结束的美西业务日。每个子 ASIN 每个业务日一行。确定无业务的日期填写已核实的零，缺失字段留空，由验收程序报出。库存快照时间用 `inventory_date` 对齐两份证据，默认与区间期末同日。库存日期在区间外时，按子 ASIN 单独增加库存快照行，日指标列可留空。
+
+范围文件示例中的 ASIN 仅用于说明格式。
+
+```json
+{
+  "store_id": "US_BATH_01",
+  "end_date": "2026-11-29",
+  "inventory_date": "2026-11-30",
+  "parents": {
+    "B0PARENT01": ["B0CHILD001", "B0CHILD002"],
+    "B0PARENT02": ["B0CHILD003", "B0CHILD004"],
+    "B0PARENT03": ["B0CHILD005", "B0CHILD006"]
+  },
+  "explanations": {}
+}
+```
+
+```bash
+python reconcile_30d.py --scope scope.json --baseline lingxing-baseline.csv \
+  --observed pilot-result.csv --output /var/lib/ruiyi-pilot/evidence/reconciliation-30d.json
+```
+
+报告包括每个父体的总销售额、广告花费、广告销售额、广告订单数、销量件数和 FBA 可售库存，共 18 项。五项日指标按子体和 30 天汇总，库存只汇总选定快照日。误差按 `abs(试点结果 - 领星基准) ÷ abs(领星基准)` 核验，阈值为 1%，以未取整金额判定。基准为 0 时，试点结果也须为 0 才通过。程序保留每条子体日期差异，包括在父体合计抵消的差异。核实原因后，可在 `explanations` 中以 `父 ASIN → 指标字段 → 原因` 的格式填写，再生成新报告。
+
+退出码 0 表示输入完整、18 项阈值均通过且差异已填写原因。退出码 1 表示存在超阈值项或待解释项，2 表示输入或文件错误。报告存放在私有目录并记录三个输入的 SHA-256。对账结果对应第一周的基准对账项，完整放行依照核验清单中仍适用的其他条件。
+
 ## 测试
 
 ```bash

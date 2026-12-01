@@ -56,3 +56,11 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 ## 一期对账
 
 先对一个已结束的美西业务日核对字段、金额、订单与件数，再以确认的 3 个父体近 30 天数据验证销售额、广告花费、广告销售额、订单数、销量件数及 FBA 可售库存。单项误差目标 ≤1%，差异逐项注明来源和原因。基准为领星同口径报表。原始样本和对账凭证留在测试服务器的私有目录。
+
+## 西柚排名快照与 7 天变化
+
+试点实测的 `get_asin_keywords_daily` 返回 `organic`、`advertising` 及排位相关字段。关键词趋势接口的实测样本提供 `totalRank` 与 `pageRank`。自然位与广告位分别以明确带来源类型的日报记录归档。工具完整输入字段和实测结果分别保存在测试服务器的 `xydc_tools_schema.json` 和 `xiyou-rank-fields.json`。
+
+计划在排名快照中记录 `marketplace`、`child_asin`、`keyword`、`rank_type`、`snapshot_date`、`observed_at` 和 `total_rank`。同一站点、子 ASIN、关键词、排名类型在同一个美西业务日取最新有效快照。自然位和广告位分别使用各自的总排名比较，页面内名次作为补充信息。
+
+趋势结果约定返回 `rank`、`rank_date`、`baseline_rank`、`baseline_date` 和 `rank_delta_7d`。在同一维度下取展示日和 7 个自然日前的有效快照，变化量为 `baseline_rank - rank`。正值表示上升，负值表示下降，0 表示持平。任一日期缺少有效排名时，变化量置空并标记对应日期待补充。快照持久化与趋势接口在正式建表阶段实现。

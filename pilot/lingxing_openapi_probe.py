@@ -7,7 +7,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
 from datetime import date, datetime
 from decimal import Decimal
@@ -19,6 +18,7 @@ from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from core import KEY_FIELDS, METRIC_FIELDS
+from private_output import private_text
 
 API_ORIGIN = "https://openapi.lingxing.com"
 TOKEN_PATH = "/api/auth-server/oauth/access-token"
@@ -208,21 +208,13 @@ def report_groups(rows, day):
 
 def write_private_csv(output, store, groups):
     """Write a complete file with owner-only permissions and no overwrite."""
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8-sig", newline="",
-            prefix=f".{output.name}.", dir=output.parent, delete=False) as staging:
-        temp = Path(staging.name)
-        try:
-            writer = csv.writer(staging)
-            writer.writerow(CSV_FIELDS)
-            for key, metrics in sorted(groups.items()):
-                values = [format(value, ".4f") if isinstance(value, Decimal) else value
-                          for value in metrics]
-                writer.writerow((store, *key, *values))
-            staging.close()
-            os.link(temp, output)
-        finally:
-            staging.close()
-            temp.unlink(missing_ok=True)
+    with private_text(output, encoding="utf-8-sig", newline="") as staging:
+        writer = csv.writer(staging)
+        writer.writerow(CSV_FIELDS)
+        for key, metrics in sorted(groups.items()):
+            values = [format(value, ".4f") if isinstance(value, Decimal) else value
+                      for value in metrics]
+            writer.writerow((store, *key, *values))
 
 
 def main(argv=None):
