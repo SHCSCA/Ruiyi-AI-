@@ -400,6 +400,14 @@ python warehouse.py load --captures /var/lib/ruiyi-pilot/backfill-runs/<任务ID
 
 OpenAPI 凭据、确认的试点 SID 与父子体 Listing、试点数仓齐备后自动排队。可重试的失败按第一次失败后 5 分钟、第二次失败后 15 分钟继续原任务，最多自动执行三次。跨过当日快照窗口后，剩余历史采集可由管理员重新提交手动回刷。自动任务在其调度日的快照保存或确认已存在后记为完成。`GET /api/v1/sync/backfill` 的 `scheduled` 展示当前状态、下一次计划时间和最近定时任务，同步监控展示相同信息。
 
+### 30 天抽样对账与告警记录
+
+定时回刷同时留存店铺 ASIN 日销售额与商品订单数，入库后对截至同一美西业务日的最近 30 天做抽样。可以先用 `lingxing_capture_batch.py --days 30` 取得完整历史日包，再通过 `warehouse.py load` 导入整个 30 天窗口。同步监控逐项显示本地覆盖天数、领星值、差额、误差率和准确率。
+
+领星基准来自独立发起的同 SID、美国站美元、全部 ASIN 的 30 天产品表现请求。活动端按 SP、SD 和含 SBV 的 SB 活动合计，基准端汇总对应的 SP、SD、SB、SBV 字段。销售额和商品订单数按 ASIN 汇总。商品订单数由各 ASIN 的订单量相加。两端须使用同一业务日期及归因范围。字段缺失、未齐 30 天或基准不可读时保留明确的待补或失败状态。 [领星销量统计](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinDailyLists/) · [领星产品表现](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinListNew/)
+
+误差率为 `|数仓值 − 领星值| ÷ |领星值| × 100%`，准确率为 `max(0, 100% − 误差率)`。1% 整仍通过，严格超过 1% 时记录差异告警。两端为零时误差为零。仅基准为零时，记录绝对差异并留空百分比。报告及基准取数指纹写入 `sys_sync_audit_log`，差异按店铺、期末和指标各保留一条告警。回刷任务累积三次有失败记录的执行时，在同步监控出现一条失败告警。钉钉或飞书发送需配置并授权告警通道。
+
 ### 广告活动明细
 
 在试点导航打开 `/campaigns`。`GET /api/v1/ads/campaigns` 支持 `store_id`、成对的 `start_date` 和 `end_date`、`ad_type=ALL|SP|SBV`、名称或活动 ID `search`、`page` 和 `page_size`。默认查询已发布日期范围。活动使用已确认试点店铺的领星 SID 汇总，活动和广告账号 ID 在接口中用字符串返回。页面显示最近采集到的预算与状态、昨日预算消耗率、区间广告花费、归因销售额、广告订单、ACOS 和覆盖天数。 [活动判定与取数口径](metrics.md#私有试点广告活动明细)

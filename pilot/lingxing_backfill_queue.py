@@ -37,6 +37,15 @@ CREATE TABLE IF NOT EXISTS scheduler (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1), status TEXT NOT NULL,
     business_date TEXT NOT NULL, next_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS job_failure_event (
+    job_id TEXT NOT NULL REFERENCES jobs(id), attempt INTEGER NOT NULL CHECK(attempt>0),
+    failed_at TEXT NOT NULL, stage TEXT, kind TEXT,
+    PRIMARY KEY (job_id,attempt)
+);
+CREATE TABLE IF NOT EXISTS job_failure_alert (
+    job_id TEXT PRIMARY KEY REFERENCES jobs(id), opened_at TEXT NOT NULL,
+    failed_attempts INTEGER NOT NULL, stage TEXT, kind TEXT
+);
 """
 
 
@@ -101,6 +110,9 @@ def state(path):
         observed = db.execute("SELECT status,business_date,next_at,updated_at FROM scheduler WHERE singleton=1").fetchone() if has_scheduler else None
         last = db.execute("""SELECT j.*,s.business_date AS scheduled_for FROM scheduled_day s JOIN jobs j ON j.id=s.job_id
                              ORDER BY s.business_date DESC LIMIT 1""").fetchone() if has_scheduler else None
+        has_alerts = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='job_failure_alert'").fetchone()
+        alerts = db.execute("""SELECT a.*, j.start_date,j.end_date FROM job_failure_alert a JOIN jobs j ON j.id=a.job_id
+                                ORDER BY a.opened_at DESC LIMIT 8""").fetchall() if has_alerts else []
     last_progress = next((row["updated_at"] for row in rows if row["status"] == "running"), None)
     jobs = [visible(row) for row in rows]
     for job in jobs:
@@ -110,7 +122,7 @@ def state(path):
     scheduled = {**dict(observed), "last_job": visible(last) if last is not None else None} if observed is not None else None
     if scheduled is not None and service["status"] == "worker_unavailable" and scheduled["status"] != "disabled":
         scheduled["status"] = "worker_unavailable"
-    return {"worker": service, "jobs": jobs, "scheduled": scheduled}
+    return {"worker": service, "jobs": jobs, "scheduled": scheduled,"failure_alerts":[dict(row) for row in alerts]}
 
 
 def submit(path, first, last, request_id, retry_job_id, *, as_of=None):
@@ -178,9 +190,22 @@ def claim(path, *, schedule_day=None, scheduled_allowed=True):
                                       LEFT JOIN scheduled_day s ON s.job_id=j.id WHERE j.id=?""", (row["id"],)).fetchone())
 
 
+def record_failure(db, job_id, attempt, when, stage, kind):
+    if attempt < 1:
+        return
+    db.execute("INSERT OR IGNORE INTO job_failure_event VALUES (?,?,?,?,?)", (job_id,attempt,when,stage,kind))
+    count, = db.execute("SELECT count(*) FROM job_failure_event WHERE job_id=?",(job_id,)).fetchone()
+    if count >= 3:
+        db.execute("INSERT OR IGNORE INTO job_failure_alert VALUES (?,?,?,?,?)",(job_id,when,count,stage,kind))
+
+
 def report_progress(path, job_id, completed, reused, pending, *, result="running", failure=None):
     stage, day, kind, sources = failure or (None, None, None, [])
     with write_db(path) as db:
-        db.execute("""UPDATE jobs SET status=?, completed_days=?, reused_days=?, pending_dates=?, updated_at=?,
+        when = stamp()
+        changed = db.execute("""UPDATE jobs SET status=?, completed_days=?, reused_days=?, pending_dates=?, updated_at=?,
                       failure_stage=?,failure_date=?,failure_kind=?,failed_sources=? WHERE id=? AND status='running'""",
-                   (result, completed, reused, json.dumps(pending), stamp(), stage, day, kind, json.dumps(sources), job_id))
+                   (result, completed, reused, json.dumps(pending), when, stage, day, kind, json.dumps(sources), job_id)).rowcount
+        if changed and result == "failed":
+            attempt, = db.execute("SELECT attempts FROM jobs WHERE id=?",(job_id,)).fetchone()
+            record_failure(db,job_id,attempt,when,stage,kind)

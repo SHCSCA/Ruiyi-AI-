@@ -8,7 +8,7 @@ from warehouse import warehouse_inputs, warehouse_status
 
 RUN_AT = time(2, 30)
 RETRY_AFTER = (timedelta(minutes=5), timedelta(minutes=15))
-RETRYABLE = {"rate_limit", "request", "storage_or_evidence", "warehouse_publish"}
+RETRYABLE = {"rate_limit", "request", "storage_or_evidence", "warehouse_publish", "audit_publish"}
 
 
 def scheduled_at(day):

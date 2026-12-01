@@ -5,13 +5,14 @@ from decimal import Decimal
 import hashlib
 import json
 
-from assemble_reconciliation import PACIFIC, check_listing, read_json, source_scope
+from assemble_reconciliation import PACIFIC, captured_metric, check_listing, read_json, source_scope
 from campaign_evidence import (CREATIVE_KEY, SETTINGS, budget_history, by_identity, collect_settings, complete_rows,
                                daily_campaigns, daily_fact)
 from import_lingxing_search_terms import read_assignments, search_day
 from lingxing_backfill_queue import MAX_DAYS
 from lingxing_capture_batch import CURRENT_SNAPSHOTS, day_summary, evidence_path, plan
-from reconcile_30d import Scope, ScopeError
+from lingxing_openapi_probe import integer
+from reconcile_30d import ASIN, DAYS, Scope, ScopeError
 from search_terms import store
 from verify_lingxing_rolling import capture_times, product_rows
 
@@ -26,6 +27,7 @@ class CapturedWindow:
     ads: list
     campaigns: list
     search_terms: list
+    store_sales: list
 
 
 def campaign_records(sources_by_day, settings, today):
@@ -57,20 +59,43 @@ def normalized_campaigns(store_id, metrics, snapshots, video_gaps):
                    Decimal(budget.amount) if budget else None, budget.observed_at if budget else None)
 
 
-def capture_window(spec, listing, directory, start, end, *, assignments_path=None, now=None):
+def store_sales_fact(sources, store_id, day, now):
+    inputs = ("sales_amount", "sales_orders")
+    metrics, endings = [], []
+    for key in inputs:
+        rows = complete_rows(sources, key, str(day))
+        if rows is None:
+            return None
+        _, captured_to = capture_times(sources[key], day, key)
+        if captured_to > now or sources[key].get("currency") != "USD":
+            raise ScopeError(f"{day} 店铺销售取数时间或币种不符")
+        seen, total = set(), Decimal(0)
+        for i, row in enumerate(rows,1):
+            child = row.get("child_asin")
+            if not isinstance(child, str) or not ASIN.fullmatch(child) or child in seen:
+                raise ScopeError(f"{day} 店铺销售出现无效或重复子 ASIN")
+            seen.add(child)
+            total += (captured_metric(row, "value", "total_sales", str(day), i) if key == "sales_amount"
+                      else integer(row.get("value"), "total_orders"))
+        metrics.append(total)
+        endings.append(captured_to)
+    return store_id, day, *metrics, max(endings)
+
+
+def capture_window(spec, listing, directory, start, end, *, assignments_path=None, business_dir=None, now=None):
     scope = Scope.from_json(spec)
     sid = spec.get("lingxing_sid")
     if type(sid) is not int or not 1 <= sid <= 2**63-1:
         raise ScopeError("数仓需要已确认的试点店铺 sid")
     now = datetime.now(PACIFIC) if now is None else now.astimezone(PACIFIC)
     count = (end - start).days + 1
-    if not 1 <= count <= MAX_DAYS or end >= now.date():
-        raise ScopeError("仅导入 1 至 14 个已结束的美西业务日")
+    if (not 1 <= count <= MAX_DAYS and count != DAYS) or end >= now.date():
+        raise ScopeError("仅导入 1 至 14 天的回刷日包或完整 30 天取证日包")
     check_listing(scope, source_scope(listing, sid))
     store_id = store(scope.store)
     assignments = read_assignments(assignments_path, sid, scope)
     scope_sha = hashlib.sha256(json.dumps(scope.parent_by_child, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    sources_by_day, windows, search_rows, products = {}, {}, [], {}
+    sources_by_day, windows, search_rows, products, store_sales = {}, {}, [], {}, []
     for day, required in plan(end, count).items():
         file = evidence_path(directory, day)
         if not file.is_file():
@@ -91,6 +116,10 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
             search_rows.append((store_id, day, term, campaign, group, child or None, scope.parent_by_child.get(child),
                                 category or None, match, keyword, clicks, orders, units,
                                 Decimal(spend).scaleb(-4), Decimal(sales).scaleb(-4)))
+        separate = evidence_path(business_dir, day) if business_dir else None
+        business = source_scope(read_json(separate), sid, day) if separate and separate.is_file() else sources
+        if (fact := store_sales_fact(business, store_id, day, now)) is not None:
+            store_sales.append(fact)
         sources_by_day[day] = sources
     metrics, snapshots, brand_gaps, video_gaps = campaign_records(sources_by_day, sources_by_day.values(), now)
     ads = [(store_id, date.fromisoformat(day), kind, campaign, group, child, scope.parent_by_child[child],
@@ -99,4 +128,4 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
            for (day, kind, campaign, group, child), (impressions, clicks, spend, orders, units, sales) in products.items()]
     days = {day: (*window, brand_gaps.get(day, 0), video_gaps.get(day, 0)) for day, window in windows.items()}
     campaigns = list(normalized_campaigns(store_id, metrics, snapshots, video_gaps))
-    return CapturedWindow(store_id, sid, scope_sha, now.date(), days, ads, campaigns, search_rows)
+    return CapturedWindow(store_id, sid, scope_sha, now.date(), days, ads, campaigns, search_rows, store_sales)

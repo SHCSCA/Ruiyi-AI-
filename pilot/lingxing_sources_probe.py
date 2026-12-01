@@ -152,7 +152,8 @@ def product_performance_rows(rows, sid):
                    for key, field in (("total_sales", "amount"), ("b2b_sales", "b2b_amount"),
                                       ("promotion_sales", "promotion_amount"), ("volume_cvr_provider", "volume_cvr"),
                                       ("tacos_provider", "tacos"), ("spend", "spend"),
-                                      *((field, field) for field in ("shared_ads_sb_cost", "shared_ads_sbv_cost",
+                                      *((field, field) for field in ("ads_sp_cost", "ads_sd_cost", "ads_sp_sales", "ads_sd_sales",
+                                                                    "shared_ads_sb_cost", "shared_ads_sbv_cost",
                                                                     "shared_ads_sb_sales", "shared_ads_sbv_sales")))}
         units, sessions = values["total_units"], values["sessions"]
         total_orders, ad_orders = values["total_orders"], values["ad_orders"]

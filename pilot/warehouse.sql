@@ -93,3 +93,30 @@ CREATE TABLE IF NOT EXISTS public.dwd_ads_snapshot (
     PRIMARY KEY (store_id, snapshot_date, report_date, ad_type, campaign_id, child_asin),
     FOREIGN KEY (store_id, snapshot_date) REFERENCES public.dwd_ads_snapshot_manifest
 );
+
+CREATE TABLE IF NOT EXISTS public.dwd_store_sales_daily (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    report_date date NOT NULL,
+    total_sales numeric(26,4) NOT NULL,
+    total_orders numeric(30,0) NOT NULL CHECK (total_orders >= 0),
+    captured_to timestamptz NOT NULL,
+    PRIMARY KEY (store_id, report_date)
+);
+
+CREATE TABLE IF NOT EXISTS public.sys_sync_audit_log (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    end_date date NOT NULL,
+    checked_at timestamptz NOT NULL DEFAULT now(),
+    result jsonb NOT NULL,
+    PRIMARY KEY (store_id,end_date)
+);
+
+CREATE TABLE IF NOT EXISTS public.sys_sync_audit_alert (
+    store_id text NOT NULL,
+    end_date date NOT NULL,
+    metric text NOT NULL,
+    opened_at timestamptz NOT NULL DEFAULT now(),
+    details jsonb NOT NULL,
+    PRIMARY KEY (store_id,end_date,metric),
+    FOREIGN KEY (store_id,end_date) REFERENCES public.sys_sync_audit_log
+);

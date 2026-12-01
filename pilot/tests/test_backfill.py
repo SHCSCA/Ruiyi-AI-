@@ -15,7 +15,8 @@ from app import app
 from lingxing_backfill_queue import DB_ENV, OPERATOR_ENV, claim, heartbeat, report_progress, state, submit
 from lingxing_backfill_worker import execute_job, work
 from lingxing_capture_batch import evidence_path
-from lingxing_openapi_probe import OpenApi, PACIFIC, REPORT_PATH, TOKEN_PATH
+from lingxing_openapi_probe import OpenApi, PACIFIC, REPORT_PATH, SALES_PATH, TOKEN_PATH
+from lingxing_schedule import schedule_tick
 from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV, WarehouseUnavailable
 
 URL = "/api/v1/sync/backfill"
@@ -156,3 +157,22 @@ class BackfillTest(unittest.TestCase):
         self.assertEqual(fake.calls,[])
         self.assertEqual(state(self.path)["jobs"][0]["reused_days"],2)
         self.assertEqual(len(list(directory.glob("warehouse-attempt-*.json"))),1)
+
+    def test_scheduled_publication_collects_business_days_before_independent_period_audit(self):
+        day = datetime(2026,11,30,3,tzinfo=PACIFIC)
+        self.assertEqual(schedule_tick(self.path,"ready",day),"queued")
+        job = claim(self.path)
+        scope, listing = self.root / "scope.json", self.root / "listing.json"
+        for path in (scope,listing):
+            path.write_text("{}",encoding="utf-8")
+        env = {DSN_ENV:"fixture-dsn",SCOPE_ENV:str(scope),LISTING_ENV:str(listing)}
+        fake, client = self.provider()
+        outcome = {"snapshot":{"status":"saved","snapshot_date":str(day.date())}}
+        with (patch("lingxing_backfill_worker.publish_captures",return_value=outcome) as publish,
+              patch("lingxing_backfill_worker.audit_job") as audit):
+            execute_job(self.path,self.runs,job,client,42,warehouse_env=env)
+        daily = [body for route,body in fake.calls if route == SALES_PATH]
+        self.assertEqual((len(daily),{body["type"] for body in daily}),(28,{1,3}))
+        self.assertTrue(publish.call_args.kwargs["business_dir"].is_dir())
+        audit.assert_called_once_with("fixture-dsn",42,END,client)
+        self.assertEqual(state(self.path)["jobs"][0]["status"],"complete")

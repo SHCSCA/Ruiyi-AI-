@@ -13,6 +13,7 @@ from lingxing_capture_batch import plan, run_batch, write_report
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, integer
 from lingxing_schedule import readiness, schedule_tick
 from warehouse import DSN_ENV, WarehouseUnavailable, publish_captures, warehouse_inputs
+from warehouse_audit import audit_job
 
 
 def openapi_settings(env):
@@ -59,17 +60,37 @@ def execute_job(path, runs, job, api, sid, *, warehouse_env=None):
         failure = None if failed is None else (failed[1]["stage"], failed[0], failed[1].get("failure_kind", "request"),
                                               sorted(failed[1].get("failed_sources", {})))
         if result == "complete":
-            failure = publish_job(output, min(schedule), end, sid, warehouse_env, job.get("scheduled_for"))
+            scheduled_for = job.get("scheduled_for")
+            business = capture_business(api,sid,schedule,output) if scheduled_for else None
+            failure = publish_job(output, min(schedule), end, sid, warehouse_env, scheduled_for, business)
+            if not failure and scheduled_for:
+                try:
+                    audit_job(warehouse_env[DSN_ENV],sid,end,api)
+                except WarehouseUnavailable:
+                    failure = ("audit", None, "audit_publish", [])
             if failure:
                 result = "failed"
     report_progress(path, job["id"], completed, reused, pending, result=result, failure=failure)
 
 
-def publish_job(output, first, end, sid, env, scheduled_for):
+def capture_business(api, sid, schedule, output):
+    directory = output / "store-sales"
+    try:
+        directory.mkdir(mode=0o700,exist_ok=True)
+        plan_sales = {day: ("sales_amount", "sales_orders") for day in schedule}
+        report = run_batch(api,sid,plan_sales,directory)
+        write_report(directory / f"business-attempt-{uuid4().hex}.json", report)
+    except (OSError, ValueError, ProbeError):
+        print("Store sales evidence could not be captured completely.",file=sys.stderr)
+    return directory
+
+
+def publish_job(output, first, end, sid, env, scheduled_for, business_dir=None):
     if not env or not env.get(DSN_ENV) or not (inputs := warehouse_inputs(env)):
         return ("warehouse", None, "warehouse_publish", []) if scheduled_for else None
     try:
-        publication = publish_captures(env[DSN_ENV], inputs, output, first, end, expected_sid=sid)
+        extra = {"business_dir":business_dir} if business_dir else {}
+        publication = publish_captures(env[DSN_ENV], inputs, output, first, end, expected_sid=sid, **extra)
     except (OSError, ValueError, ProbeError, WarehouseUnavailable):
         return "warehouse", None, "warehouse_publish", []
     try:

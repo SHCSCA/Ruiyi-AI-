@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from assemble_reconciliation import read_json
+from lingxing_openapi_probe import ProbeError
 from postgres_bootstrap import validate_test_database
 from reconcile_30d import ScopeError, parse_day
 from warehouse_capture import capture_window
@@ -135,6 +136,10 @@ def publish(db, batch):
                       WHERE store_id=%s AND is_provisional IS DISTINCT FROM (report_date >= %s)""",
                    (batch.as_of - timedelta(days=3), batch.store_id, batch.as_of - timedelta(days=3)))
         with db.cursor() as cursor:
+            cursor.executemany("""INSERT INTO public.dwd_store_sales_daily AS s VALUES (%s,%s,%s,%s,%s)
+                                  ON CONFLICT (store_id,report_date) DO UPDATE SET total_sales=EXCLUDED.total_sales,
+                                    total_orders=EXCLUDED.total_orders,captured_to=EXCLUDED.captured_to
+                                  WHERE EXCLUDED.captured_to > s.captured_to""", batch.store_sales)
             cursor.executemany("""INSERT INTO public.dwd_load_day AS d VALUES (%s,%s,%s,%s,%s,%s,%s)
                                 ON CONFLICT (store_id,report_date) DO UPDATE SET source_sha256=EXCLUDED.source_sha256,
                                   captured_from=EXCLUDED.captured_from,captured_to=EXCLUDED.captured_to,
@@ -156,12 +161,12 @@ def warehouse_inputs(env):
     return Path(scope), Path(listing), Path(assignments) if assignments else None
 
 
-def publish_captures(dsn, inputs, directory, first, last, *, expected_sid=None):
+def publish_captures(dsn, inputs, directory, first, last, *, expected_sid=None, business_dir=None):
     spec, listing, assignments = inputs
     scope = read_json(spec)
     if expected_sid is not None and (not isinstance(scope, dict) or scope.get("lingxing_sid") != expected_sid):
         raise ScopeError("回刷工作进程与已核验试点店铺 sid 不一致")
-    batch = capture_window(scope, read_json(listing), directory, first, last, assignments_path=assignments)
+    batch = capture_window(scope, read_json(listing), directory, first, last, assignments_path=assignments, business_dir=business_dir)
     try:
         import psycopg
     except ImportError as exc:
@@ -223,7 +228,7 @@ def main(argv=None):
                 raise WarehouseUnavailable("等待已核验的试点范围和 Listing 证据")
             result = publish_captures(dsn, inputs, args.captures, parse_day(args.start_date, "开始日期"),
                                       parse_day(args.end_date, "结束日期"))
-    except (OSError, ValueError, WarehouseUnavailable, psycopg.Error):
+    except (OSError, ValueError, ProbeError, WarehouseUnavailable, psycopg.Error):
         print("试点数仓事务未提交，请核对范围、证据和连接配置。", file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False))

@@ -40,6 +40,11 @@
     .backfill-form button[disabled]{cursor:default}
     .scheduled{margin:14px 0;padding:10px 12px;background:var(--wash);border-radius:7px}
     .scheduled h3{font-size:16px;margin:0}
+    .audit-table{max-width:100%;overflow:auto;margin-top:12px;border:1px solid var(--line);border-radius:7px}
+    .audit-table table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+    .audit-table th,.audit-table td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+    .audit-table th:first-child{text-align:left}
+    .audit-table tbody tr:last-child > *{border-bottom:0}
     .error{color:#862b1f}
     button{min-height:40px;padding:7px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:white;font:inherit;font-weight:650;cursor:pointer}
     button:disabled{opacity:.6;cursor:wait}
@@ -78,6 +83,16 @@
       <ul class="tasks" id="lingxing-tasks" aria-label="最近一次采集结果" hidden></ul>
       <p class="status-line" id="lingxing-message"></p>
     </section>
+    <section class="panel" aria-labelledby="audit-title">
+      <div class="section-head"><h2 id="audit-title">30 天抽样对账</h2><span class="badge" id="audit-state" role="status">读取中</span></div>
+      <p id="audit-window" class="status-line"></p>
+      <div id="audit-table" class="audit-table" role="region" aria-label="抽样对账指标，可横向滚动" tabindex="0" hidden>
+        <table aria-label="抽样对账指标"><thead><tr><th scope="col">指标</th><th scope="col">数仓</th><th scope="col">领星</th><th scope="col">差额</th><th scope="col">误差率</th><th scope="col">准确率</th><th scope="col">结果</th></tr></thead>
+          <tbody id="audit-rows"></tbody></table>
+      </div>
+      <ul id="audit-alerts" class="tasks" aria-label="对账差异告警" hidden></ul>
+      <ul id="failure-alerts" class="tasks" aria-label="回刷失败告警" hidden></ul>
+    </section>
     <section class="panel" aria-labelledby="backfill-title">
       <div class="section-head"><h2 id="backfill-title">手动回刷</h2><span class="badge" id="backfill-worker" role="status">读取中</span></div>
       <section id="scheduled" class="scheduled" aria-labelledby="scheduled-title" hidden>
@@ -110,7 +125,7 @@
     const jobNames = {closed_day_probe:"单日来源核验",rolling_14d_capture:"14 天滚动采集",reconciliation_30d_capture:"30 天对账取证"};
     const jobStates = {complete:"采集完成",incomplete:"采集未完成",failed:"任务失败",
       pending_configuration:"等待 OpenAPI 配置",record_unavailable:"结果暂不可读"};
-    const failureStages = {configuration:"授权配置",authentication:"鉴权",capture:"来源采集",evidence:"证据读写",warehouse:"数仓发布"};
+    const failureStages = {configuration:"授权配置",authentication:"鉴权",capture:"来源采集",evidence:"证据读写",warehouse:"数仓发布",audit:"抽样对账"};
     const workerStates = {ready:"可提交",pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",
       not_configured:"回刷待接入",worker_unavailable:"回刷进程暂不可用",storage_unavailable:"任务记录暂不可读"};
     const backfillStates = {queued:"已排队",running:"采集中",complete:"采集完成",failed:"任务失败"};
@@ -118,7 +133,12 @@
       awaiting_scope:"等待试点范围",invalid_scope:"试点范围待核对",warehouse_unavailable:"数仓暂不可用"};
     const failureReasons = {rate_limit:"领星限流，退避重试用尽",request:"领星请求失败",storage_or_evidence:"本地证据读写或核验失败",
       pending_configuration:"等待领星授权",invalid_configuration:"领星授权配置无效",date_range:"任务日期校验失败",
-      warehouse_publish:"数仓发布失败，已采日包可复用",snapshot_window_elapsed:"已过当日快照窗口"};
+      warehouse_publish:"数仓发布失败，已采日包可复用",snapshot_window_elapsed:"已过当日快照窗口",audit_publish:"对账记录暂不可写"};
+    const auditLabels = {spend:"广告花费",ad_sales:"广告归因销售额",total_sales:"总销售额",total_orders:"商品订单数合计"};
+    const auditStates = {awaiting_first_audit:"等待首次对账",pending_configuration:"对账待接入",audit_unavailable:"对账记录暂不可读",
+      awaiting_coverage:"等待完整证据",provider_unavailable:"领星基准暂不可用",passed:"对账通过",difference:"发现差异"};
+    const auditReasons = {local_days_missing:"数仓日期待补",reference_field_missing:"领星字段待补",zero_reference_nonzero_local:"领星为零，数仓有值",
+      above_threshold:"误差超过 1%",within_threshold:"误差在 1% 内"};
     const sourceLabels = {sp_products:"SP 商品",sd_products:"SD 商品",sp_campaigns:"SP 活动",sd_campaigns:"SD 活动",
       sb_campaigns:"SB 活动",sb_purchases:"SB 购买归因",sb_creative_daily:"SB 创意日报",sp_search_keywords:"SP 关键词搜索词",
       sp_search_targets:"SP 商品投放搜索词",sp_campaign_settings:"SP 活动配置",sd_campaign_settings:"SD 活动配置",
@@ -204,6 +224,38 @@
       $("quota-note").textContent = `项目今日已用 ${number.format(value.quota_used)} / ${number.format(value.daily_quota)} 次。达到 ${number.format(value.warning_at)} 次预警，${number.format(value.circuit_at)} 次后仅从缓存返回。`;
     }
 
+    function showAudit(value) {
+      const latest = value?.latest;
+      const status = latest?.status || value?.status || "pending_configuration";
+      const badge = $("audit-state");
+      badge.textContent = auditStates[status] || "状态待更新";
+      badge.dataset.state = status === "passed" ? "ready" : "warning";
+      $("audit-window").textContent = latest ? `${latest.store_id} · ${latest.start_date} 至 ${latest.end_date}（美西）` : "详细结果会随已核验的数仓覆盖入档。";
+      const rows = $("audit-rows");
+      rows.replaceChildren();
+      $("audit-table").hidden = !latest?.checks.length;
+      for (const item of latest?.checks || []) {
+        const row = document.createElement("tr");
+        rows.appendChild(row);
+        addText(row,"th",auditLabels[item.metric]).scope = "row";
+        for (const field of ["local","reference","signed_delta","error_pct","accuracy_pct"]) {
+          const suffix = field.endsWith("_pct") ? "%" : "";
+          addText(row,"td",item[field] === null ? "—" : `${item[field]}${suffix}`);
+        }
+        const reason = item.reason === "local_days_missing" ? `数仓覆盖 ${item.covered_days}/30 天` : auditReasons[item.reason];
+        addText(row,"td",reason || "待核验");
+      }
+      const alerts = $("audit-alerts");
+      alerts.replaceChildren();
+      alerts.hidden = !value?.alerts.length;
+      for (const item of value?.alerts || []) {
+        const row = document.createElement("li");
+        alerts.appendChild(row);
+        addText(row,"strong",`${item.end_date} · ${auditLabels[item.metric]}差异告警`);
+        addText(row,"p",auditReasons[item.details.reason]);
+      }
+    }
+
     function backfillButtons() {
       $("backfill-submit").disabled = !backfillReady || backfillPosting || backfillActive;
       $("backfill-retry").disabled = $("backfill-submit").disabled;
@@ -232,6 +284,15 @@
       backfillReady = data.operator_configured && data.worker.status === "ready";
       retryJob = data.jobs.find(job => job.status === "failed" && (!job.scheduled_for || job.scheduled_for > latestBackfill));
       showScheduled(data.scheduled);
+      const failures = $("failure-alerts");
+      failures.replaceChildren();
+      failures.hidden = !data.failure_alerts?.length;
+      for (const event of data.failure_alerts || []) {
+        const row = document.createElement("li");
+        failures.appendChild(row);
+        addText(row,"strong",`${event.start_date} 至 ${event.end_date} · 回刷失败 ${event.failed_attempts} 次`);
+        addText(row,"p",[failureStages[event.stage],failureReasons[event.kind]].filter(Boolean).join(" · "));
+      }
       const worker = $("backfill-worker");
       worker.textContent = workerStates[data.worker.status] || "暂不可用";
       worker.dataset.state = backfillReady ? "ready" : "warning";
@@ -343,6 +404,7 @@
         $("business-date").textContent = `美西业务日 ${data.business_date}`;
         showXiyou(data.xiyou);
         showLingxing(data.lingxing,data.warehouse);
+        showAudit(data.audit);
       } catch {
         $("xiyou-state").textContent = "读取失败";
         $("xiyou-state").dataset.state = "";

@@ -11,6 +11,7 @@ from backfill_routes import backfill_status
 from lingxing_sync_log import DIR_ENV, latest_captures
 from mcp_check import CheckError, visible_header
 from warehouse import warehouse_status
+from warehouse_audit import audit_status
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE = Path(__file__).resolve().parent / "static" / "sync.html"
@@ -62,6 +63,6 @@ def status():
     warehouse = warehouse_status(os.environ)
     lingxing = {**lingxing_status(), "snapshot_days": warehouse["snapshot_days"]}
     return JSONResponse({"timezone": PACIFIC.key, "business_date": day,
-                         "lingxing": lingxing, "warehouse": warehouse,
+                         "lingxing": lingxing, "warehouse": warehouse, "audit": audit_status(os.environ),
                          "backfill": backfill_status(),
                          "xiyou": xiyou}, headers={"Cache-Control": "no-store"})

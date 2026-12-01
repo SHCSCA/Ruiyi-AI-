@@ -75,6 +75,8 @@ class ScheduleTest(unittest.TestCase):
             self.assertEqual(schedule_tick(self.db,"ready",start),"queued")
             job = claim(self.db,schedule_day=DAY)
         self.assertEqual(len(state(self.db)["jobs"]),1)
+        alert, = state(self.db)["failure_alerts"]
+        self.assertEqual((alert["failed_attempts"],alert["kind"],alert["job_id"]),(3,"rate_limit",job["id"]))
         tomorrow = DAY+timedelta(days=1)
         with self.assertRaisesRegex(BackfillConflict,"定时窗口已结束"):
             submit(self.db,self.start,self.end,uuid4().hex,job["id"],as_of=tomorrow)
