@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>双核问数 · 锐一</title>
+  <style>
+    :root{font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:#192f29;background:#f1f5f1;color-scheme:light}
+    *{box-sizing:border-box}
+    body{margin:0}
+    header{background:#183b32;color:#f7faf5;padding:16px clamp(18px,5vw,64px)}
+    nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px 22px}
+    nav a{color:#e0eee8;text-underline-offset:4px}
+    main{width:min(1170px,100%);margin:auto;padding:34px clamp(16px,4vw,42px) 52px}
+    h1{font-size:clamp(29px,5vw,47px);letter-spacing:-.035em;margin:0}
+    h2{font-size:21px;margin:0 0 14px}
+    p{margin:.5em 0}
+    .scope{color:#536860;margin:7px 0 24px;overflow-wrap:anywhere}
+    .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;align-items:start}
+    .panel{border:1px solid #d5e2d9;background:#fcfefa;border-radius:12px;padding:clamp(15px,3vw,25px);min-width:0}
+    .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 13px}
+    label{display:block;font-weight:650;margin:0 0 13px}
+    .fields label{margin:0}
+    .fields label:nth-child(n+3){grid-column:1/-1}
+    input,select,textarea,button{font:inherit}
+    input,select,textarea{display:block;width:100%;min-width:0;margin:5px 0 0;padding:8px 10px;border:1px solid #afc4b7;border-radius:7px;color:inherit;background:#fff}
+    textarea{min-height:94px;resize:vertical}
+    button{border:1px solid #205a49;border-radius:7px;background:#205a49;color:white;padding:8px 16px;font-weight:650;cursor:pointer;margin-top:16px}
+    button:disabled{opacity:.55;cursor:wait}
+    :focus-visible{outline:3px solid #aa621b;outline-offset:2px}
+    .samples{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:13px}
+    .samples button{border-color:#c5d7cd;background:#e9f2eb;color:#204f42;font-size:.86rem;padding:4px 9px;margin:0}
+    #answer{overflow-wrap:anywhere;min-height:130px}
+    #answer ul{padding-left:1.5em}
+    #result-status{display:block;font-weight:650;color:#275c49}
+    #result-status:empty{display:none}
+    #traces{padding-left:1.4em;margin:9px 0 0}
+    #traces li{margin:0 0 10px;overflow-wrap:anywhere}
+    details{border-top:1px solid #d5e2d9;margin-top:19px;padding-top:11px}
+    summary{font-weight:650;cursor:pointer}
+    small{color:#536860}
+    [hidden]{display:none!important}
+    @media(max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}}
+  </style>
+</head>
+<body>
+  <header><nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a></nav></header>
+  <main>
+    <h1>双核问数</h1>
+    <p class="scope" id="scope" role="status">正在读取试点范围…</p>
+    <div class="grid">
+      <section class="panel" aria-labelledby="question-heading">
+        <h2 id="question-heading">提问</h2>
+        <div class="samples" aria-label="示例问题">
+          <button type="button" data-intent="query_store_summary">店铺汇总</button>
+          <button type="button" data-intent="check_fba_dos_and_organic">自然单与库存</button>
+          <button type="button" data-intent="review_search_term">核对搜索词</button>
+        </div>
+        <form id="question-form">
+          <label>问题<textarea id="query" required maxlength="600" placeholder="例如：该子体的自然单、库存和关键词排名有何变化？"></textarea></label>
+          <label>查询类型<select id="intent">
+            <option value="">根据问题识别</option>
+            <option value="query_store_summary">店铺汇总</option>
+            <option value="get_parent_attribution">父体广告归因</option>
+            <option value="check_fba_dos_and_organic">自然单、库存与核心词排名</option>
+            <option value="get_search_term_metrics">搜索词表现</option>
+            <option value="review_search_term">搜索词表现与西柚 ABA</option>
+            <option value="query_keyword_aba_rank">关键词 ABA 排名</option>
+            <option value="get_asin_keyword_ranks">子体关键词排名</option>
+          </select></label>
+          <div class="fields">
+            <label>美西开始日<input id="start" type="date"></label>
+            <label>美西结束日<input id="end" type="date"></label>
+            <label id="parent-field">父体<select id="parent"><option value="">选择父体</option></select></label>
+            <label id="child-field">子体<select id="child"><option value="">选择子体</option></select></label>
+            <label id="keyword-field">关键词<input id="keyword" maxlength="160" list="bound-keywords" placeholder="输入报表中的完整关键词"><datalist id="bound-keywords"></datalist></label>
+          </div>
+          <button id="submit" type="submit">查询</button>
+        </form>
+      </section>
+      <section class="panel" aria-labelledby="answer-heading">
+        <h2 id="answer-heading">查询结果</h2>
+        <div id="result" role="status" aria-live="polite">
+          <span id="result-status"></span>
+          <div id="answer"><p>提交问题后查看结论和数据覆盖情况。</p></div>
+        </div>
+        <details id="trace-details" open hidden><summary>数据来源与查询轨迹</summary><ol id="traces"></ol></details>
+      </section>
+    </div>
+  </main>
+  <script>
+    const api = "/api/v1/ai/mcp-chat";
+    const byId = id => document.getElementById(id);
+    const add = (target, tag, value) => {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      target.appendChild(node);
+      return node;
+    };
+    const sampleQueries = {
+      query_store_summary:"已发布试点的销售额、广告花费和结算毛利润是多少？",
+      check_fba_dos_and_organic:"该子体的自然单、库存和核心词排名有何变化？",
+      review_search_term:"这个搜索词的广告表现和西柚 ABA 排名如何？"
+    };
+    const needs = {
+      get_parent_attribution:["parent"], check_fba_dos_and_organic:["child","keyword"],
+      get_search_term_metrics:["keyword"], review_search_term:["keyword"],
+      query_keyword_aba_rank:["keyword"], get_asin_keyword_ranks:["child","keyword"]
+    };
+    const bases = {
+      published_daily_report:"已发布逐日报表", published_parent_matrix:"已发布父体矩阵",
+      published_daily_report_and_fba_snapshot:"已发布逐日报表与 FBA 快照",
+      published_search_term_report:"已核验搜索词报表", published_rank_snapshots:"已保存排名快照",
+      keyword_cache:"关键词缓存", unavailable:"待接入"
+    };
+    const statuses = {
+      ready:"可用", partial:"部分可用", awaiting_evidence:"待数据", data_unavailable:"暂时无法读取",
+      range_unavailable:"日期未覆盖", evidence_scope_mismatch:"范围不匹配", contract_unavailable:"工具待接入"
+    };
+    const params = new URLSearchParams(location.search);
+    const requested = params.get("intent");
+    let scope = null;
+    const selectedChild = () => scope?.families.flatMap(family => family.children)
+      .find(child => child.child_asin === byId("child").value);
+
+    function syncFields() {
+      const intent = byId("intent").value;
+      const fields = needs[intent] || [];
+      for (const field of ["parent","child","keyword"]) byId(field + "-field").hidden = !!intent && !fields.includes(field);
+      const words = selectedChild()?.keywords || [];
+      byId("bound-keywords").replaceChildren(...words.map(word => new Option(word)));
+      if (fields.includes("child")) byId("keyword").placeholder = "可选，填写该子体已绑定的核心词";
+      else byId("keyword").placeholder = "输入报表中的完整关键词";
+    }
+
+    async function loadScope() {
+      try {
+        const http = await fetch(api + "/capabilities", {cache:"no-store"});
+        if (!http.ok) throw new Error("scope");
+        const result = await http.json();
+        scope = result.data.scope;
+        if (!scope) {
+          byId("scope").textContent = result.message + "。业务日期采用美西时间。";
+          return;
+        }
+        byId("scope").textContent = `试点店铺 ${scope.store_id} · 默认查询 ${scope.date_start} 至 ${scope.date_end}（美西已结束业务日）`;
+        for (const family of scope.families) {
+          byId("parent").add(new Option(family.parent_asin));
+          for (const child of family.children) byId("child").add(new Option(child.child_asin));
+        }
+        byId("child").value = params.get("child_asin") || "";
+        for (const [id,param] of [["start","date_start"],["end","date_end"]]) byId(id).value = params.get(param) || "";
+      } catch {
+        byId("scope").textContent = "试点范围暂时无法读取。";
+      } finally {
+        syncFields();
+      }
+    }
+
+    function setExample(intent) {
+      byId("intent").value = intent;
+      byId("query").value = sampleQueries[intent];
+      syncFields();
+    }
+
+    function render(result) {
+      const {answer_markdown, traces, required_fields} = result.data;
+      byId("result-status").textContent = result.message;
+      const answer = byId("answer");
+      answer.replaceChildren();
+      let list = null;
+      for (const line of answer_markdown.split("\n").filter(Boolean)) {
+        const value = line.replace(/\\([\\`*_{}\[\]()#+.!|~\-])/g, "$1");
+        if (line.startsWith("- ")) {
+          list ||= add(answer, "ul", "");
+          add(list, "li", value.slice(2));
+        } else {
+          list = null;
+          add(answer, "p", value);
+        }
+      }
+      if (required_fields?.length) {
+        const labels = {parent_asin:"父体",child_asin:"子体",keyword:"关键词"};
+        add(answer,"p","请补充 " + required_fields.map(field => labels[field]).join("、") + " 后再查询。");
+      }
+      const traceList = byId("traces");
+      traceList.replaceChildren();
+      for (const item of traces) {
+        const row = add(traceList,"li","");
+        const source = item.source === "lingxing" ? "领星" : "西柚";
+        add(row,"strong",`${source} · ${bases[item.basis]} · ${statuses[item.status] || item.status}`);
+        add(row,"p",item.tool + (item.cache_hit ? " · 命中缓存" : ""));
+        const args = item.args;
+        const dates = args.date_start ? `${args.date_start} 至 ${args.date_end}` :
+          args.rank_date ? `${args.baseline_date} 对比 ${args.rank_date}` : args.latest_week_end || "";
+        if (dates) add(row,"small",dates);
+      }
+      byId("trace-details").hidden = !traces.length;
+    }
+
+    byId("question-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const submit = byId("submit");
+      submit.disabled = true;
+      byId("result-status").textContent = "正在读取证据…";
+      byId("answer").replaceChildren();
+      byId("trace-details").hidden = true;
+      const context = {};
+      if (byId("intent").value) context.intent = byId("intent").value;
+      for (const [id, field] of Object.entries({start:"date_start",end:"date_end",parent:"parent_asin",child:"child_asin",keyword:"keyword"})) {
+        if (!byId(id).closest("label").hidden && byId(id).value.trim()) context[field] = byId(id).value.trim();
+      }
+      try {
+        const http = await fetch(api, {method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({store_id:scope?.store_id,query:byId("query").value.trim(),context}),cache:"no-store"});
+        if (!http.ok) {
+          const message = http.status === 422 ? "请检查日期与填写内容。日期须成对填写，每次查询最多 366 个已结束美西业务日。" : "查询暂时失败，请重试。";
+          throw new Error(message);
+        }
+        render(await http.json());
+      } catch (error) {
+        byId("result-status").textContent = error instanceof TypeError ? "暂时无法连接问数服务，请重试。" : error.message;
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    for (const button of document.querySelectorAll("[data-intent]")) button.addEventListener("click", () => setExample(button.dataset.intent));
+    byId("intent").addEventListener("change", syncFields);
+    byId("child").addEventListener("change", syncFields);
+    if (requested && Object.hasOwn(sampleQueries,requested)) setExample(requested);
+    loadScope();
+  </script>
+</body>
+</html>

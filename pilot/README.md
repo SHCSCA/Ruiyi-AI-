@@ -422,6 +422,14 @@ python campaign_evidence.py --scope /var/lib/ruiyi-pilot/evidence/pilot-scope.js
 
 当天需要留存预算证据时，用 `lingxing_sources_probe.py` 的 `sp_campaign_settings`、`sb_campaign_settings` 及 `sb_creative_settings` 采集当时配置。采集时刻按美西实际查询时间入档，脚本参数的 `--date` 仍填写已结束的业务日。读取现有日包时，早期缺少 `profile_id` 的 SB 活动行无法作为昨日预算消耗率分子，需用新版采集的同账号活动行补齐。
 
+### 双核问数
+
+从运营总览或日报进入 `/ask`。试点支持店铺汇总、父体广告归因、自然单与库存排查、搜索词表现、搜索词与 ABA 联合核对、关键词 ABA 和绑定子体核心词排名。日报异动可带入对应子体和业务日。证据使用美西已结束业务日，日期留空时查询当前已发布范围。
+
+`POST /api/v1/ai/mcp-chat` 接收 `query`、可选 `store_id`、可选 `session_id` 和 `context`。后者支持成对的 `date_start`、`date_end` 及 `intent`、`parent_asin`、`child_asin`、`keyword`。自然语言通过固定规则识别，结构化条件由页面填写。服务使用同源私有入口。问答无历史记录，每次返回 `request_id`、`status`、`answer_markdown` 和 `traces`。调用轨迹列出来源、逻辑工具名、实际证据类型、范围、覆盖状态和缓存命中。查询范围可通过 `GET /api/v1/ai/mcp-chat/capabilities` 读取。
+
+当前读取已发布的领星报表、西柚快照以及既有关键词缓存。问数不触发同步、排名刷新或广告操作。正式版继续推进模型意图识别、JWT、授权后的实时只读工具，以及待验证的领星投放词去重和西柚 ASIN 流量反查。 [算法和证据口径](metrics.md#双核问数口径)
+
 ## 测试
 
 ```bash

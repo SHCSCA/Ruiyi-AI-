@@ -63,7 +63,7 @@
 </head>
 <body>
   <header><div class="wrap">
-    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告明细</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a></nav>
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告明细</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/sync">同步监控</a></nav>
     <h1>运营日报</h1>
   </div></header>
   <main class="wrap">
@@ -209,11 +209,14 @@
       if (input.value === text) feedback.hidden = false;
     }
 
-    function renderAnomaly(item, currency) {
+    function renderAnomaly(item, currency, reportDate) {
       const row = add($("anomaly-rows"),"li",undefined,"anomaly");
       const title = add(row,"div",undefined,"anomaly-head");
       add(title,"h3",`${anomalyLabels[item.type]} · ${item.child_asin}`);
       add(title,"a","查看单品").href = item.target_url;
+      const askParams = new URLSearchParams({intent:"check_fba_dos_and_organic",child_asin:item.child_asin,
+        date_start:reportDate,date_end:reportDate});
+      add(title,"a","核对库存、自然单与排名").href = "/ask?" + askParams;
       add(row,"p",anomalyDetail(item,currency),"meta");
       const detail = add(row,"details");
       add(detail,"summary","领星与西柚诊断提问");
@@ -281,7 +284,7 @@
         } else {
           status.textContent = states[data.daily_evidence_status] || "昨日和前一日的数据暂无法比较。";
         }
-        for (const item of data.items) renderAnomaly(item,data.currency);
+        for (const item of data.items) renderAnomaly(item,data.currency,data.report_date);
         list.hidden = data.items.length === 0;
       } catch {
         if (!signal.aborted) status.textContent = "异动读取失败，请重试。";

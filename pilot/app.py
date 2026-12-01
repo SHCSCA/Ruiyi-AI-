@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from ai_mcp_routes import router as ai_mcp_router
 from asin_matrix_routes import router as asin_matrix_router
 from backfill_routes import router as backfill_router
 from business_rules_routes import router as business_rules_router
@@ -37,6 +38,7 @@ app.include_router(daily_snapshot_router)
 app.include_router(daily_anomalies_router)
 app.include_router(daily_morning_brief_router)
 app.include_router(daily_period_logs_router)
+app.include_router(ai_mcp_router)
 
 
 def database():

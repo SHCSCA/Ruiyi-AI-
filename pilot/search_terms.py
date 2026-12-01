@@ -216,8 +216,14 @@ def aggregate(path, store_id, start, end, category="ALL", match_type="ALL", sear
         return grouped_rows(db, store_id, start, end, category, match_type, search)
 
 
-def grouped_rows(db, store_id, start, end, category, match_type, search):
-    result = db.execute("""
+def grouped_rows(db, store_id, start, end, category, match_type, search, *, lingxing_only=False):
+    source_filter = """
+        AND EXISTS (
+            SELECT 1 FROM search_term_lingxing_keys AS source
+            WHERE (source.store_id, source.report_date, source.term_id) = (d.store_id, d.report_date, d.term_id)
+        )
+    """ if lingxing_only else ""
+    result = db.execute(f"""
             SELECT d.term_id, d.campaign_id, d.ad_group_id, d.target_asin, d.match_type, d.keyword,
                    CASE WHEN MIN(d.category) = MAX(d.category) THEN MAX(d.category) ELSE '' END AS category,
                    SUM(d.clicks) AS clicks, SUM(d.spend) AS spend, SUM(d.ad_sales) AS ad_sales,
@@ -228,6 +234,7 @@ def grouped_rows(db, store_id, start, end, category, match_type, search):
                   ON m.store_id=d.store_id AND m.term_id=d.term_id
             WHERE d.store_id=? AND d.report_date BETWEEN ? AND ?
                   AND (?='ALL' OR d.match_type=?) AND INSTR(LOWER(d.keyword), LOWER(?))
+                  {source_filter}
             GROUP BY d.term_id
             HAVING (?='ALL' OR (MIN(d.category) = MAX(d.category) AND MIN(d.category)=?))
             ORDER BY clicks DESC, d.keyword, d.term_id
@@ -235,7 +242,7 @@ def grouped_rows(db, store_id, start, end, category, match_type, search):
     return [dict(row) for row in result]
 
 
-def review_window(path, store_id, start, end, category):
+def review_window(path, store_id, start, end, category, *, lingxing_keyword=None):
     """Read the queue and ingestion evidence from the same SQLite snapshot."""
     store_id = store(store_id)
     start, end = period(start, end)
@@ -249,6 +256,14 @@ def review_window(path, store_id, start, end, category):
             if "search_term_daily" not in tables:
                 return [], set(), set()
             values = (store_id, start, end)
+            if lingxing_keyword is not None:
+                # A row key proves origin, but a daily receipt proves complete coverage.
+                if not {"search_term_lingxing_days", "search_term_lingxing_keys"} <= tables:
+                    return [], set(), set()
+                closed = {row[0] for row in db.execute(
+                    "SELECT report_date FROM search_term_lingxing_days WHERE store_id=? AND report_date BETWEEN ? AND ?", values)}
+                rows = grouped_rows(db, store_id, start, end, category, "ALL", lingxing_keyword, lingxing_only=True)
+                return [row for row in rows if row["keyword"].casefold() == lingxing_keyword.casefold()], closed, closed
             observed = {row[0] for row in db.execute(
                 "SELECT DISTINCT report_date FROM search_term_daily WHERE store_id=? AND report_date BETWEEN ? AND ?", values)}
             verified = set()

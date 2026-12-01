@@ -1,0 +1,149 @@
+"""Exercise private question routing and evidence boundaries with published fixtures."""
+import os
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import test_business_rules as fixture
+from ai_mcp_routes import API
+from asin_matrix import Advertising
+from assemble_reconciliation import PACIFIC
+from overview_evidence import DATA_ENV, DailyFact, OverviewEvidence
+from search_terms import FIELDS, import_terms, replace_lingxing_days
+from test_assemble_reconciliation import CHILD, PARENT, SID
+from xiyou_rank_history import RANK_DB_ENV, write_snapshots
+
+
+class AskTest(unittest.TestCase):
+    def setUp(self):
+        case = fixture.BusinessRulesTest()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        self.client, self.matrix, self.bundle = case.client, case.matrix, case.bundle
+        self.store = self.matrix.store_id
+        self.day = self.matrix.sales_end_date
+        self.prior = self.day - timedelta(days=1)
+        self.child = self.matrix.parents[0].children[0]
+        self.child.rank_keywords = ["shower hose"]
+        self.matrix.parents[0].advertising = Advertising(
+            total_sales="100", spend="7", ad_sales="30", ad_orders=3, ad_units=3,
+            acos_pct="23.33", tacos_pct="7.00", ad_order_value="10.00")
+        self.bundle.write_text(self.matrix.model_dump_json(), encoding="utf-8")
+        self.overview_path = self.bundle.with_name("overview.json")
+        self.rank_path = self.bundle.with_name("ranks.sqlite3")
+        os.environ.update({DATA_ENV: str(self.overview_path), RANK_DB_ENV: str(self.rank_path)})
+        mapping = {child.child_asin: parent.parent_asin for parent in self.matrix.parents for child in parent.children}
+        row = DailyFact(total_sales="80.50", total_orders=4, spend="10.0000", ad_sales="30.0000",
+                        gross_profit="-0.1234", natural_orders=2)
+        self.overview = OverviewEvidence(
+            purpose="lingxing_overview_daily", store_id=self.store, sales_start_date=self.matrix.sales_start_date,
+            sales_end_date=self.day, parent_by_child=mapping, settlement_status="Disbursed",
+            facts={self.day: dict.fromkeys(mapping, row), self.prior: {CHILD: DailyFact(natural_orders=5)}})
+        self.publish_overview()
+
+    def publish_overview(self):
+        self.overview_path.write_text(self.overview.model_dump_json(), encoding="utf-8")
+
+    def post(self, query, **context):
+        data = {"query": query, "store_id": self.store, "context": context}
+        response = self.client.post(API, json=data)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        payload = response.json()
+        self.assertEqual(payload["code"], 0)
+        self.assertRegex(payload["request_id"], r"^[0-9a-f]{32}$")
+        return payload["data"]
+
+    def dates(self, first=None):
+        return {"date_start": str(first or self.day), "date_end": str(self.day)}
+
+    def test_scope_capabilities_and_financial_summary_keep_missing_settlement_fields_null(self):
+        self.assertEqual(self.client.get("/ask").status_code, 200)
+        capabilities = self.client.get(API + "/capabilities").json()["data"]
+        self.assertEqual((capabilities["scope"]["store_id"], capabilities["routing"]), (self.store, "rules"))
+        self.assertEqual(capabilities["scope"]["families"][0]["children"][0]["keywords"], self.child.rank_keywords)
+        result = self.post("店铺销售额跟毛利润是多少", **self.dates())
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("ACOS 33.33%，TACOS 12.42%", result["answer_markdown"])
+        self.assertIn("领星结算毛利润 -0.7404 USD", result["answer_markdown"])
+        self.assertEqual(result["traces"][0]["evidence"]["settlement_status"], "Disbursed")
+        self.overview.facts[self.day][CHILD] = DailyFact(total_orders=4)
+        self.publish_overview()
+        result = self.post("店铺汇总", **self.dates())
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("领星结算毛利润 待覆盖（覆盖 5/6 个子体日）", result["answer_markdown"])
+        parent = self.post("看父体归因", parent_asin=PARENT)
+        self.assertEqual(parent["status"], "ready")
+        self.assertIn("ACOS 23.33%", parent["answer_markdown"])
+        self.assertEqual(self.post("看父体归因", parent_asin=PARENT, **self.dates())["status"], "range_unavailable")
+
+    def test_chain_reads_lingxing_then_xiyou_at_explicit_snapshot_dates(self):
+        baseline = self.day - timedelta(days=7)
+        ranks = {(self.day, "organic"): (19, "or", 9), (baseline, "organic"): (10, "or", 5),
+                 (self.day, "advertising"): (50, "sp", 6)}
+        write_snapshots(self.rank_path, CHILD, "shower hose", ranks, datetime.now(timezone.utc))
+        result = self.post("自然单为何下降？", child_asin=CHILD.lower(), **self.dates())
+        self.assertEqual(result["status"], "partial")
+        first, second = result["traces"]
+        self.assertEqual((first["source"], second["source"]), ("lingxing", "xiyou"))
+        self.assertEqual(first["evidence"]["inventory_date"], str(self.matrix.inventory_date))
+        self.assertEqual(second["args"]["baseline_date"], str(baseline))
+        self.assertFalse(second["cache_hit"])
+        self.assertIn("自然单变化 -60.00%", result["answer_markdown"])
+        self.assertIn("shower hose 自然位 10 → 19", result["answer_markdown"])
+        self.assertIn("shower hose 广告位 待覆盖 → 50", result["answer_markdown"])
+        outside = self.post("自然单", child_asin=CHILD, keyword="unbound word", **self.dates())
+        self.assertEqual((outside["status"], outside["traces"]), ("invalid_scope", []))
+
+    def test_search_requires_daily_receipts_exact_lingxing_rows_and_matching_aba_week(self):
+        term_db = Path(os.environ["RUIYI_SEARCH_TERM_DB"])
+        csv = ",".join(FIELDS) + f"\n{self.store},{self.day},12,10,,,BROAD,shower hose,99,0,,1,0\n"
+        import_terms(term_db, csv.encode(), self.store)
+        day = str(self.day)
+        entries = {"source-1": (self.store, day, "source-1", "34", "45", CHILD, "shower", "EXACT",
+                                "shower hose", 20, 2, 3, 12345, 100000),
+                   "source-2": (self.store, day, "source-2", "34", "45", CHILD, "shower", "BROAD",
+                                "shower hose extension", 30, 1, 1, 55000, 300000)}
+        replace_lingxing_days(term_db, self.store, SID, {day: entries})
+        cache = {"returned": True, "aba_week_start": str(self.day - timedelta(days=6)), "aba_week_end": day,
+                 "aba_rank": 24800, "weekly_search_volume": 11200}
+        with patch("ai_mcp_routes.fresh_evidence", return_value={"shower hose": cache}):
+            result = self.post("是否需要否定？", keyword="Shower Hose", **self.dates())
+            self.assertEqual(result["status"], "ready")
+            answer = result["answer_markdown"]
+            self.assertIn("点击 20，广告订单 2，花费 1.2345 USD", answer)
+            self.assertIn("CVR 10.00%，ACOS 12.35%", answer)
+            self.assertIn("ABA 排名 24800，周搜索量 11200", answer)
+            self.assertEqual([row["cache_hit"] for row in result["traces"]], [False, True])
+            gap = self.post("搜索词表现", keyword="shower hose", **self.dates(self.prior))
+            self.assertEqual(gap["status"], "awaiting_evidence")
+            self.assertIn("1/2 天", gap["answer_markdown"])
+            cache["aba_week_end"] = str(self.day + timedelta(days=1))
+            future = self.post("aba", keyword="shower hose", **self.dates())
+            self.assertEqual(future["status"], "awaiting_evidence")
+            self.assertNotIn("24800", future["answer_markdown"])
+        replace_lingxing_days(term_db, self.store, SID, {day: {}})
+        empty = self.post("搜索词表现", keyword="shower hose", **self.dates())
+        self.assertEqual(empty["status"], "ready")
+        self.assertIn("未找到", empty["answer_markdown"])
+
+    def test_rejects_foreign_origin_unconfirmed_scope_and_arbitrary_tool_payloads(self):
+        body = {"query": "店铺汇总", "store_id": self.store}
+        self.assertEqual(self.client.post(API, json=body, headers={"origin": "https://elsewhere.test"}).status_code, 403)
+        invalid = {"query": "库存", "context": {"intent": "get_asin_keyword_ranks", "tool_args": {"sid": 7}}}
+        self.assertEqual(self.client.post(API, json=invalid).status_code, 422)
+        today = datetime.now(PACIFIC).date().isoformat()
+        bad_dates = {"query": "店铺汇总", "context": {"date_start": today, "date_end": today}}
+        self.assertEqual(self.client.post(API, json=bad_dates).status_code, 422)
+        self.assertEqual(self.client.post(API, json={**body, "store_id": "OTHER"}).json()["data"]["status"],
+                         "store_unavailable")
+        self.assertEqual(self.post("库存", child_asin="B0UNKNOWN1")["status"], "invalid_scope")
+        with patch("ai_mcp_routes.load_evidence") as source:
+            self.assertEqual(self.post("写入广告设置")["status"], "unsupported_query")
+            self.assertEqual(self.post("流量反查")["status"], "contract_unavailable")
+            self.assertEqual(self.post("关键词去重")["status"], "contract_unavailable")
+            self.assertEqual(self.post("库存")["required_fields"], ["child_asin"])
+            source.assert_not_called()
+        self.bundle.unlink()
+        self.assertEqual(self.post("店铺汇总")["status"], "awaiting_data")
