@@ -28,6 +28,11 @@
     dt{color:var(--muted);font-size:13px}
     dd{margin:4px 0 0;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
     .status-line{margin:12px 0 0;color:var(--muted)}
+    .tasks{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
+    .tasks li{border:1px solid var(--line);border-radius:7px;padding:11px 13px}
+    .tasks p{margin:4px 0 0;color:var(--muted)}
+    .tasks summary{cursor:pointer;margin-top:7px}
+    .pending-dates{overflow-wrap:anywhere;font-size:14px}
     .error{color:#862b1f}
     button{min-height:40px;padding:7px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:white;font:inherit;font-weight:650;cursor:pointer}
     button:disabled{opacity:.6;cursor:wait}
@@ -63,6 +68,7 @@
     </section>
     <section class="panel" aria-labelledby="lingxing-title">
       <div class="section-head"><h2 id="lingxing-title">领星 OpenAPI 同步</h2><span class="badge" id="lingxing-state" role="status">读取中</span></div>
+      <ul class="tasks" id="lingxing-tasks" aria-label="最近一次采集结果" hidden></ul>
       <p class="status-line" id="lingxing-message"></p>
     </section>
   </main>
@@ -76,6 +82,56 @@
       missing_dependencies:"等待服务端安装西柚缓存依赖。",
       cache_backend_unavailable:"暂时无法读取西柚缓存记录，请稍后刷新。"
     };
+    const jobNames = {closed_day_probe:"单日来源核验",rolling_14d_capture:"14 天滚动采集",reconciliation_30d_capture:"30 天对账取证"};
+    const jobStates = {complete:"采集完成",incomplete:"采集未完成",failed:"任务失败",
+      pending_configuration:"等待 OpenAPI 配置",record_unavailable:"结果暂不可读"};
+    const failureStages = {configuration:"授权配置",authentication:"鉴权",capture:"来源采集",evidence:"证据读写"};
+
+    function addText(parent, element, text, className) {
+      const node = document.createElement(element);
+      node.textContent = text;
+      if (className) node.className = className;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function showLingxing(value) {
+      $("lingxing-state").textContent = ({not_scheduled:"采集日志待接入",awaiting_capture:"等待首次采集",
+        capture_history:"最近采集结果",journal_unavailable:"采集日志暂不可读"})[value.status] || "读取失败";
+      $("lingxing-message").textContent = value.snapshot_days === null ? "暂无数仓每日快照记录。" :
+        `数仓已保存 ${number.format(value.snapshot_days)} 天的每日快照。`;
+      const list = $("lingxing-tasks");
+      list.replaceChildren();
+      list.hidden = !value.tasks.length;
+      for (const task of value.tasks) {
+        const row = document.createElement("li");
+        list.appendChild(row);
+        const head = document.createElement("div");
+        head.className = "section-head";
+        row.appendChild(head);
+        addText(head, "strong", jobNames[task.kind]);
+        const badge = addText(head, "span", jobStates[task.status], "badge");
+        badge.dataset.state = task.status === "complete" ? "ready" : "warning";
+        if (!task.finished_at) continue;
+        addText(row, "p", task.start_date === task.end_date ? task.start_date : `${task.start_date} 至 ${task.end_date}`);
+        addText(row, "p", `结束于 ${time.format(new Date(task.finished_at))}（美西）`);
+        if (task.completed_days !== null && task.kind !== "closed_day_probe") {
+          addText(row, "p", `完成 ${task.completed_days} / ${task.planned_days} 天，复用 ${task.reused_days ?? 0} 天`);
+        }
+        if (task.sources_requested !== null && task.sources_completed !== null) {
+          addText(row, "p", `成功核验 ${task.sources_completed} / ${task.sources_requested} 个来源`);
+        }
+        if (task.failure_stage && task.status !== "pending_configuration") {
+          addText(row, "p", [task.failure_date, `${failureStages[task.failure_stage]}失败`].filter(Boolean).join(" · "));
+        }
+        if (task.pending_dates.length) {
+          const details = document.createElement("details");
+          row.appendChild(details);
+          addText(details, "summary", `查看 ${task.pending_dates.length} 个待补日期`);
+          addText(details, "p", task.pending_dates.join("、"), "pending-dates");
+        }
+      }
+    }
 
     function showXiyou(value) {
       const ready = value.status === "ready";
@@ -110,9 +166,7 @@
         const data = await response.json();
         $("business-date").textContent = `美西业务日 ${data.business_date}`;
         showXiyou(data.xiyou);
-        $("lingxing-state").textContent = data.lingxing.status === "not_scheduled" ? "定时任务待接入" : "查看日志";
-        $("lingxing-message").textContent = data.lingxing.snapshot_days === null ? "暂无每日快照记录。" :
-          `每日快照已沉淀 ${number.format(data.lingxing.snapshot_days)} 天。`;
+        showLingxing(data.lingxing);
       } catch {
         $("xiyou-state").textContent = "读取失败";
         $("xiyou-state").dataset.state = "";
@@ -120,6 +174,7 @@
         $("xiyou-metrics").hidden = true;
         $("lingxing-state").textContent = "读取失败";
         $("lingxing-message").textContent = "";
+        $("lingxing-tasks").hidden = true;
         $("error").textContent = "同步状态读取失败，可点击刷新重试。";
         $("error").hidden = false;
       } finally {

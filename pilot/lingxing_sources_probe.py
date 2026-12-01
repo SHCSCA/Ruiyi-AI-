@@ -17,6 +17,7 @@ from lingxing_openapi_probe import (
     SP_CAMPAIGN_PATH, SP_CAMPAIGN_SETTINGS_PATH, SP_SEARCH_PATH,
     OpenApi, ProbeError, RateLimitError, integer, money, report_groups,
 )
+from lingxing_sync_log import DIR_ENV, journal_state
 from private_output import private_text
 
 AD_SOURCE_PATHS = {
@@ -425,24 +426,33 @@ def main(argv=None):
     parser.add_argument("--date", required=True, type=date.fromisoformat, help="已结束的美西业务日")
     parser.add_argument("--source", action="append", choices=SOURCE_NAMES, help="选择来源，可重复")
     parser.add_argument("--output", type=Path, help="可选，私有目录中尚未存在的证据 JSON")
+    parser.add_argument("--status-dir", type=Path, default=os.environ.get(DIR_ENV), help="可选，记录到同步监控的私有目录")
     args = parser.parse_args(argv)
     if args.date >= datetime.now(PACIFIC).date():
         parser.error("请选择一个已结束的美西业务日")
     if args.output is not None and (args.output.exists() or not args.output.parent.is_dir()):
         parser.error("证据输出目录须已存在，文件名须可用")
 
+    sources = tuple(dict.fromkeys(args.source)) if args.source else SOURCE_NAMES
     env = {key: os.environ.get(key) for key in OPENAPI_ENV_KEYS}
     if missing := [name for name, value in env.items() if not value]:
+        journal_state(args.status_dir, args.date, 1, "pending_configuration", stage="configuration",
+                      sources_requested=len(sources))
         print(json.dumps({"status": "pending_configuration", "missing": missing}))
         return 2
     app_id, app_secret, raw_sid = (env[key] for key in OPENAPI_ENV_KEYS)
+    stage = "configuration"
     try:
         if len(app_id.encode("utf-8")) not in (16, 24, 32):
             raise ProbeError("领星 OpenAPI 的 AppID 无法用作平台要求的签名密钥")
         sid = integer(raw_sid, "sid", minimum=1)
-        sources = tuple(dict.fromkeys(args.source)) if args.source else SOURCE_NAMES
         with httpx.Client(follow_redirects=False, timeout=20) as transport:
-            report = collect(OpenApi(transport, app_id, app_secret), sid, args.date.isoformat(), sources)
+            api = OpenApi(transport, app_id, app_secret)
+            stage = "authentication"
+            token = api.authenticate()
+            stage = "capture"
+            report = collect(api, sid, args.date.isoformat(), sources, token=token)
+        stage = "evidence"
         if args.output is not None:
             with private_text(args.output) as out:
                 json.dump(report, out, ensure_ascii=False, indent=2, default=decimal_json)
@@ -450,9 +460,16 @@ def main(argv=None):
         summary = {**report, "sources": {key: {f: item for f, item in value.items() if f != "records"}
                                        for key, value in report["sources"].items()}}
         del summary["sid"]
+        complete = report["status"] == "collected"
+        journal_state(args.status_dir, args.date, 1, "complete" if complete else "incomplete", completed=int(complete),
+                      pending=() if complete else (args.date,), stage=None if complete else "capture",
+                      failure_day=None if complete else args.date,
+                      sources_requested=len(sources),
+                      sources_completed=sum(value["status"] != "failed" for value in report["sources"].values()))
         print(json.dumps(summary, ensure_ascii=False))
-        return 0 if report["status"] == "collected" else 1
+        return 0 if complete else 1
     except (ProbeError, OSError, httpx.HTTPError) as exc:
+        journal_state(args.status_dir, args.date, 1, "failed", stage=stage, sources_requested=len(sources))
         reason = str(exc) if isinstance(exc, ProbeError) else (
             "领星网络请求失败" if isinstance(exc, httpx.HTTPError) else "私有证据文件写入失败"
         )

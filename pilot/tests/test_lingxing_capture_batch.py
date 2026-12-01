@@ -11,10 +11,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app import app
 import lingxing_capture_batch as batch
 import lingxing_openapi_probe as api
+from lingxing_sync_log import DIR_ENV
 
 APP_ID = "0123456789abcdef"
 CONFIG = dict(zip(api.OPENAPI_ENV_KEYS, (APP_ID, "mock-app-secret", "42")))
@@ -126,6 +129,41 @@ class BatchTest(unittest.TestCase):
         old = batch.read_json(batch.evidence_path(previous, END))["sources"]["sp_campaign_settings"]
         new = batch.read_json(batch.evidence_path(self.output, END))["sources"]["sp_campaign_settings"]
         self.assertEqual((old["records"][0]["daily_budget"], new["records"][0]["daily_budget"]), ("10", "20"))
+
+    def test_monitor_uses_latest_batch_attempt_and_distinguishes_captures_from_snapshots(self):
+        statuses = self.output / "status"
+        statuses.mkdir()
+        schedule = list(batch.plan(END, 14))
+        self.limited_date = str(schedule[1])
+        with patch.object(batch, "OpenApi", side_effect=lambda *args: api.OpenApi(*args, sleep=self.sleeps.append)):
+            code, _ = self.cli(14, "--status-dir", str(statuses))
+        self.assertEqual(code, 1)
+        with patch.dict(os.environ, {DIR_ENV: str(statuses)}, clear=True), TestClient(app) as client:
+            returned = client.get("/api/v1/sync/status")
+        state = returned.json()["lingxing"]
+        self.assertIsNone(state["snapshot_days"])
+        self.assertEqual(state["status"], "capture_history")
+        failure, = state["tasks"]
+        self.assertEqual((failure["status"], failure["completed_days"], failure["failure_date"], failure["failure_stage"]),
+                         ("incomplete", 1, str(schedule[1]), "capture"))
+        self.assertEqual(failure["pending_dates"], list(map(str, schedule[1:])))
+        self.assertNotIn("sid", failure)
+        self.assertNotIn("reason", failure)
+
+        self.limited_date = None
+        self.assertEqual(self.cli(14, "--status-dir", str(statuses))[0], 0)
+        with patch.dict(os.environ, {DIR_ENV: str(statuses)}, clear=True), TestClient(app) as client:
+            latest, = client.get("/api/v1/sync/status").json()["lingxing"]["tasks"]
+        self.assertEqual((latest["status"], latest["completed_days"], latest["reused_days"], latest["pending_dates"]),
+                         ("complete", 14, 1, []))
+
+        latest_file = max(statuses.iterdir())
+        latest_file.write_text('{"reason":"untrusted-record-text"}', encoding="utf-8")
+        with patch.dict(os.environ, {DIR_ENV: str(statuses)}, clear=True), TestClient(app) as client:
+            corrupted = client.get("/api/v1/sync/status")
+        self.assertEqual(corrupted.json()["lingxing"]["tasks"],
+                         [{"kind": "rolling_14d_capture", "status": "record_unavailable"}])
+        self.assertNotIn("untrusted-record-text", corrupted.text)
 
     def test_thirty_day_cli_writes_compatible_daily_files_and_one_snapshot(self):
         code, result = self.cli(30)

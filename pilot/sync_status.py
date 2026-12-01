@@ -7,11 +7,25 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
+from lingxing_sync_log import DIR_ENV, latest_captures
 from mcp_check import CheckError, visible_header
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE = Path(__file__).resolve().parent / "static" / "sync.html"
 router = APIRouter()
+
+
+def lingxing_status():
+    directory = os.environ.get(DIR_ENV)
+    result = {"status": "not_scheduled", "tasks": [], "snapshot_days": None}
+    if directory:
+        try:
+            result["tasks"] = latest_captures(directory)
+        except OSError:
+            result["status"] = "journal_unavailable"
+        else:
+            result["status"] = "capture_history" if result["tasks"] else "awaiting_capture"
+    return result
 
 
 def xiyou_status():
@@ -44,5 +58,5 @@ def status():
     xiyou = xiyou_status()
     day = xiyou.get("business_date") or datetime.now(PACIFIC).date().isoformat()
     return JSONResponse({"timezone": PACIFIC.key, "business_date": day,
-                         "lingxing": {"status": "not_scheduled", "tasks": [], "snapshot_days": None},
+                         "lingxing": lingxing_status(),
                          "xiyou": xiyou}, headers={"Cache-Control": "no-store"})

@@ -16,6 +16,7 @@ from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeErro
 from lingxing_sources_probe import (
     AD_SNAPSHOTS, AD_SOURCE_PATHS, CREATIVE_DAILY, PRODUCT_PERFORMANCE, SALES_TYPES, SEARCH_TYPES, collect, decimal_json,
 )
+from lingxing_sync_log import DIR_ENV, journal_state
 from private_output import private_text
 from reconcile_30d import ScopeError
 
@@ -123,6 +124,7 @@ def main(argv=None):
     parser.add_argument("--end-date", required=True, type=date.fromisoformat, help="已结束的美西业务日期")
     parser.add_argument("--output-dir", required=True, type=Path, help="本轮专用、已存在的私有目录")
     parser.add_argument("--compare-dir", type=Path, help="选填，同一窗口的上轮 14 天私有目录")
+    parser.add_argument("--status-dir", type=Path, default=os.environ.get(DIR_ENV), help="可选，记录到同步监控的私有目录")
     args = parser.parse_args(argv)
     if args.end_date >= datetime.now(PACIFIC).date() or args.end_date.toordinal() < args.days:
         parser.error("日期区间须包含指定天数的已结束美西业务日")
@@ -134,13 +136,16 @@ def main(argv=None):
 
     env = {key: os.environ.get(key) for key in OPENAPI_ENV_KEYS}
     if missing := [key for key, value in env.items() if not value]:
+        journal_state(args.status_dir, args.end_date, args.days, "pending_configuration", stage="configuration")
         print(json.dumps({"status": "pending_configuration", "missing": missing}))
         return 2
     app_id, app_secret, raw_sid = (env[key] for key in OPENAPI_ENV_KEYS)
+    stage = "configuration"
     try:
         if len(app_id.encode("utf-8")) not in (16, 24, 32):
             raise ProbeError("领星 OpenAPI 的 AppID 无法用作平台要求的签名密钥")
         sid = integer(raw_sid, "sid", minimum=1)
+        stage = "evidence"
         schedule = plan(args.end_date, args.days)
         prior = load_completed(args.compare_dir, sid, schedule, required=True) if args.compare_dir else None
         with httpx.Client(follow_redirects=False, timeout=20) as transport:
@@ -148,9 +153,11 @@ def main(argv=None):
         filename = f"lingxing-run-{args.end_date}-{uuid4().hex}.json"
         write_report(args.output_dir / filename, report)
     except (ScopeError, ProbeError) as exc:
+        journal_state(args.status_dir, args.end_date, args.days, "failed", stage=stage)
         print(json.dumps({"status": "failed", "reason": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
     except (OSError, ValueError):
+        journal_state(args.status_dir, args.end_date, args.days, "failed", stage=stage)
         print(json.dumps({"status": "failed", "reason": "取数证据无法读取或结果文件无法新建"},
                          ensure_ascii=False), file=sys.stderr)
         return 1
@@ -160,10 +167,14 @@ def main(argv=None):
     summary["manifest"] = filename
     if "comparison" in report:
         summary["changed_days"] = report["comparison"]["changed_days"]
-    if report["status"] != "complete":
-        summary["uncompleted_dates"] = [day.isoformat() for day in schedule
-                                        if report["days"].get(day.isoformat(), {}).get("status")
-                                        not in {"reused", "captured"}]
+    pending = [day.isoformat() for day in schedule if report["days"].get(day.isoformat(), {}).get("status")
+               not in {"reused", "captured"}]
+    failure_day, failure_stage = next(((day, row["stage"]) for day, row in report["days"].items()
+                                      if row["status"] == "failed"), (None, None))
+    journal_state(args.status_dir, args.end_date, args.days, report["status"], completed=report["completed_days"],
+                  reused=report["reused_days"], pending=pending, stage=failure_stage, failure_day=failure_day)
+    if pending:
+        summary["uncompleted_dates"] = pending
     print(json.dumps(summary, ensure_ascii=False))
     return 0 if report["status"] == "complete" else 1
 

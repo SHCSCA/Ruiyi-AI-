@@ -3,6 +3,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import lingxing_openapi_probe as sp
 import lingxing_sources_probe as probe
+from lingxing_sync_log import DIR_ENV, latest_captures
 
 
 DAY = "2026-11-29"
@@ -243,8 +245,13 @@ class SourcesProbeTest(unittest.TestCase):
             probe.product_performance_rows([dict(row, sids=[42, 43])], SID)
 
     def test_missing_openapi_configuration_short_circuits_all_sources(self):
-        with (patch.dict(os.environ, {}, clear=True), patch.object(probe.httpx, "Client") as transport,
-              redirect_stdout(io.StringIO()) as out):
-            self.assertEqual(probe.main(["--date", "2000-01-01"]), 2)
+        with tempfile.TemporaryDirectory() as folder:
+            with (patch.dict(os.environ, {DIR_ENV: folder}, clear=True), patch.object(probe.httpx, "Client") as transport,
+                  redirect_stdout(io.StringIO()) as out):
+                self.assertEqual(probe.main(["--date", "2000-01-01"]), 2)
+            event, = latest_captures(folder)
+        self.assertEqual(event["status"], "pending_configuration")
+        self.assertEqual(event["sources_requested"], len(probe.SOURCE_NAMES))
+        self.assertIsNone(event["sources_completed"])
         self.assertEqual(json.loads(out.getvalue())["status"], "pending_configuration")
         transport.assert_not_called()
