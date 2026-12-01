@@ -18,7 +18,7 @@ from pydantic import AwareDatetime, BaseModel
 from asin_matrix import ASIN, Amount, Quantity, StoreID, report_children, settlement_window
 from assemble_reconciliation import PACIFIC, capture_with_digest, captured_metric, decode_json, read_json, records, selected_values
 from private_output import private_text
-from reconcile_30d import DAYS, Scope, ScopeError, checked_receipt, parse_day, read_report
+from reconcile_30d import AD_CLICKS, DAYS, Scope, ScopeError, checked_receipt, parse_day, read_report
 
 DATA_ENV = "RUIYI_OVERVIEW_FILE"
 AD_FIELDS = ("total_sales", "spend", "ad_sales")
@@ -31,6 +31,9 @@ class DailyFact(BaseModel):
     ad_sales: Amount | None = None
     total_orders: Quantity | None = None
     total_units: Quantity | None = None
+    natural_orders: Quantity | None = None
+    ad_orders: Quantity | None = None
+    ad_clicks: Quantity | None = None
     gross_profit: Amount | None = None
     gross_profit_income: Amount | None = None
 
@@ -64,9 +67,12 @@ def load_ads(scope, sid, pairs, facts):
         if hashes.keys() & digest_days.keys():
             raise ScopeError("总览广告取数区间重叠")
         hashes.update(digest_days)
-        details, _ = read_report(io.StringIO(exported.decode("utf-8-sig"), newline=""), window, "总览广告明细")
+        details, _ = read_report(io.StringIO(exported.decode("utf-8-sig"), newline=""), window, "总览广告明细", include_clicks=True)
         for key, amounts in details.items():
             facts[key].update({field: format(amounts[field], ".4f") for field in AD_FIELDS})
+            facts[key]["ad_orders"] = int(amounts["ad_orders"])
+            if amounts[AD_CLICKS] is not None:
+                facts[key]["ad_clicks"] = int(amounts[AD_CLICKS])
     return hashes
 
 
@@ -117,6 +123,9 @@ def load_business(scope, sid, directory, hashes, facts):
                 if name == "product_performance":
                     for field in ("total_orders", "total_units"):
                         target[field] = row.get(field)
+                    total, advertised = row.get("total_orders"), row.get("ad_orders")
+                    if type(total) is int and type(advertised) is int and 0 <= advertised <= total:
+                        target["natural_orders"] = total - advertised
     return latest
 
 

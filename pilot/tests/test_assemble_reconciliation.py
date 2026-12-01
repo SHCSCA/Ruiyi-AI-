@@ -8,11 +8,12 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import assemble_reconciliation as assembly
-from reconcile_30d import PERIOD_FIELDS, Scope, ScopeError, main as reconcile_main, make_report
+from reconcile_30d import AD_CLICKS, PERIOD_FIELDS, Scope, ScopeError, main as reconcile_main, make_report, read_report
 
 
 PARENT = "B0PARENT01"
@@ -101,6 +102,26 @@ class AssemblyTest(unittest.TestCase):
         del self.inputs[self.first]["sb_purchases"]
         with self.assertRaisesRegex(ScopeError, "sb_purchases"):
             self.assemble()
+
+    def test_optional_clicks_require_complete_ad_sources_and_native_brand_bounds(self):
+        sources = self.inputs[self.first]
+        sources["sb_campaigns"]["records"][0]["clicks"] = 8
+        sources["sp_products"]["records"][0]["clicks"] = 11
+        sources["sd_products"]["records"][0]["clicks"] = 3
+        brand = self.brand()
+        first = brand[(self.first, CHILD)]
+        first[AD_CLICKS] = Decimal(8)
+        rows, _, _ = self.assemble(brand=brand)
+        self.assertEqual(rows[0][AD_CLICKS],Decimal(22))
+        self.assertIsNone(rows[1][AD_CLICKS])
+        first[AD_CLICKS] = Decimal(9)
+        with self.assertRaisesRegex(ScopeError,"分摊点击超过"):
+            self.assemble(brand=brand)
+        legacy_fields = tuple(field for field in assembly.OUTPUT_FIELDS if field != AD_CLICKS)
+        legacy = self.csv_text([{field:value for field,value in row.items() if field != AD_CLICKS}
+                                for row in rows],legacy_fields)
+        imported, _ = read_report(io.StringIO(legacy),self.scope,"旧版 CSV",include_clicks=True)
+        self.assertIsNone(imported[(self.first,CHILD)][AD_CLICKS])
 
     def test_zero_brand_with_different_decimal_format_needs_no_allocation(self):
         self.inputs[self.first]["sb_campaigns"]["records"][0].update(

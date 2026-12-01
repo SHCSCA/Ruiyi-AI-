@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 运营日报</title>
+  <style>
+    :root{color-scheme:light;--ink:#182e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .wrap{max-width:1080px;margin:auto;padding-inline:clamp(15px,4vw,44px)}
+    header{padding:23px 0 26px;background:#173f46;color:#f6faf6}
+    nav,form{display:flex;align-items:center;flex-wrap:wrap;gap:10px 17px}
+    nav a{color:#e0eee8;text-underline-offset:4px}
+    h1{margin:21px 0 0;font-size:clamp(30px,4.4vw,43px);line-height:1.2}
+    main{padding-block:20px 40px}
+    form{align-items:end}
+    label{display:block;font-weight:650;margin-bottom:3px;font-size:13px}
+    select,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
+    button{cursor:pointer;color:white;background:var(--teal);border-color:var(--teal);font-weight:650}
+    button:disabled{opacity:.6;cursor:default}
+    :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
+    .meta{color:var(--muted);font-size:14px;margin:10px 0 0;overflow-wrap:anywhere}
+    .status{padding:10px 12px;border-radius:7px;background:var(--wash);margin:13px 0 9px}
+    .cards{display:grid;gap:9px;margin-top:13px;grid-template-columns:repeat(3,minmax(0,1fr))}
+    .stat{margin:0;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:12px 14px}
+    .stat h2{font-size:15px;margin:0}
+    .value{display:block;font-size:clamp(20px,3.3vw,29px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .stat p{margin:6px 0 0}
+    [hidden]{display:none!important}
+    @media(max-width:700px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}form{gap:9px}}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告明细</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a></nav>
+    <h1>运营日报</h1>
+  </div></header>
+  <main class="wrap">
+    <form id="filters" aria-label="日报筛选">
+      <div><label for="category">品类</label><select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
+      <div><label for="parent">父 ASIN</label><select id="parent"><option value="ALL">全部父体</option></select></div>
+      <div><label for="comparison">对比基准</label><select id="comparison"><option value="t2">前一日</option><option value="avg7">此前 7 日均值</option></select></div>
+      <button id="query" type="submit">查询日报</button>
+    </form>
+    <p id="scope" class="meta" hidden></p>
+    <p id="status" class="status" role="status">读取日报</p>
+    <section id="cards" class="cards" aria-label="六项核心指标" hidden></section>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const linked = new URLSearchParams(location.search);
+    const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
+    const labels = {sales:"总销售额",orders:"总订单",spend:"广告花费",natural_order_share:"自然单占比",cpc:"广告 CPC",cvr:"广告 CVR"};
+    const kinds = {natural_order_share:"percent",cvr:"percent",orders:"count"};
+    const states = {pending_configuration:"试点配置待接入。",awaiting_data:"等待发布领星试点范围和核验报告。",
+      awaiting_evidence:"等待发布领星逐日证据。",awaiting_daily_evidence:"当前尚无可用的已结束业务日报。",
+      evidence_scope_mismatch:"逐日证据与当前试点范围不一致。",data_unavailable:"当前日报证据暂不可读。",
+      store_unavailable:"该店铺暂无已发布范围。",scope_empty:"所选品类和父体范围内暂无试点子体。"};
+    let parents = [];
+    let selected = (linked.get("parent_asin") || "ALL").toUpperCase();
+    let request;
+
+    function add(host, tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      host.appendChild(node);
+      return node;
+    }
+
+    for (const [id,key] of [["category","category"],["comparison","compare_base"]]) {
+      if ([...$(id).options].some(option => option.value === linked.get(key))) $(id).value = linked.get(key);
+    }
+    function syncParents() {
+      const input = $("parent");
+      input.replaceChildren();
+      add(input,"option","全部父体").value = "ALL";
+      for (const row of parents) {
+        if ($("category").value === "ALL" || $("category").value === row.category) {
+          add(input,"option",row.parent_asin).value = row.parent_asin;
+        }
+      }
+      input.value = [...input.options].some(option => option.value === selected) ? selected : "ALL";
+    }
+
+    function value(metric, value, currency) {
+      if (value === null) return "—";
+      const kind = kinds[metric];
+      if (kind === "percent") return `${value}%`;
+      return kind === "count" ? number.format(Number(value)) : `${currency} ${number.format(Number(value))}`;
+    }
+
+    function render(data) {
+      const scope = $("scope");
+      const label = data.compare_base === "avg7" ? "前 7 日" : "前一日";
+      const lag = data.lag_days > 0 ? ` · 美西昨日 ${data.expected_date} 待更新` : "";
+      const provisional = data.provisional ? " · 广告归因待稳定" : "";
+      scope.textContent = `${data.store_id} · 最新可用业务日 ${data.report_date}（美西）${lag}${provisional} · 对比 ${data.baseline_start_date}${data.baseline_end_date === data.baseline_start_date ? "" : " 至 " + data.baseline_end_date}`;
+      scope.hidden = false;
+      const cards = $("cards");
+      cards.replaceChildren();
+      for (const item of data.metrics) {
+        const stat = add(cards,"article",undefined,"stat");
+        add(stat,"h2",labels[item.metric]);
+        add(stat,"strong",value(item.metric,item.value,data.currency),"value");
+        const delta = kinds[item.metric] === "percent" ? item.change_points : item.change_pct;
+        let basis = `${label} ${value(item.metric,item.baseline,data.currency)}`;
+        if (delta !== null) basis += ` · ${Number(delta) > 0 ? "+" : ""}${delta}${kinds[item.metric] === "percent" ? " 个百分点" : "%"}`;
+        add(stat,"p",basis,"meta");
+        if (!item.input_covered) add(stat,"p","当日数据覆盖不足","meta");
+        else if (item.value === null) add(stat,"p","当日分母为零","meta");
+        if (item.baseline_covered_days < data.baseline_days) {
+          add(stat,"p",`基准数据覆盖 ${item.baseline_covered_days}/${data.baseline_days} 天`,"meta");
+        } else if (item.baseline === null) add(stat,"p","基准分母为零","meta");
+      }
+      cards.hidden = false;
+    }
+
+    async function load() {
+      request?.abort();
+      request = new AbortController();
+      const {signal} = request;
+      const status = $("status");
+      status.hidden = false;
+      status.textContent = "读取日报";
+      $("query").disabled = true;
+      try {
+        const params = new URLSearchParams({category:$("category").value,parent_asin:selected,compare_base:$("comparison").value});
+        if (linked.has("store_id")) params.set("store_id",linked.get("store_id"));
+        const response = await fetch(`/api/v1/daily/snapshot?${params}`,{cache:"no-store",signal});
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (data.parents) {
+          parents = data.parents;
+          syncParents();
+        }
+        if (data.status !== "ready") {
+          $("scope").hidden = $("cards").hidden = true;
+          status.textContent = states[data.status] || "日报暂不可读。";
+          return;
+        }
+        render(data);
+        status.hidden = true;
+        history.replaceState(null,"",`${location.pathname}?${params}`);
+      } catch {
+        if (!signal.aborted) status.textContent = $("cards").hidden ?
+          "日报读取失败，请重试。" : "刷新失败，保留上次读取的结果。";
+      } finally {
+        if (!signal.aborted) $("query").disabled = false;
+      }
+    }
+    $("filters").addEventListener("submit",event => {event.preventDefault(); selected = $("parent").value; load();});
+    $("category").addEventListener("change",() => {selected = "ALL"; syncParents();});
+    load();
+  </script>
+</body>
+</html>

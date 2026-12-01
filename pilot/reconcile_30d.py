@@ -18,6 +18,7 @@ DAYS = 30
 THRESHOLD = Decimal("0.01")
 MONEY = ("total_sales", "spend", "ad_sales")
 DIRECT_AD_SALES = "direct_ad_sales"
+AD_CLICKS = "ad_clicks"
 MONEY_FIELDS = (*MONEY, DIRECT_AD_SALES)
 DAILY = (*MONEY, "ad_orders", "ad_units")
 INVENTORY = "fba_available"
@@ -123,7 +124,7 @@ def report_rows(stream, fields, scope, label):
         yield line, child, row
 
 
-def read_report(stream, scope, label, *, include_direct=False):
+def read_report(stream, scope, label, *, include_direct=False, include_clicks=False):
     details, snapshots = {}, {}
     for line, child, row in report_rows(stream, CSV_FIELDS, scope, label):
         day = parse_day(row["report_date"], f"{label} 第 {line} 行的业务日期")
@@ -135,6 +136,9 @@ def read_report(stream, scope, label, *, include_direct=False):
             if include_direct:
                 raw = row.get(DIRECT_AD_SALES)
                 details[key][DIRECT_AD_SALES] = read_metric(raw, DIRECT_AD_SALES, label, line) if raw and raw.strip() else None
+            if include_clicks:
+                raw = row.get(AD_CLICKS)
+                details[key][AD_CLICKS] = read_metric(raw, AD_CLICKS, label, line) if raw and raw.strip() else None
         elif day != scope.inventory_date:
             raise ScopeError(f"{label} 第 {line} 行超出了业务日期和库存快照范围")
         if day == scope.inventory_date:

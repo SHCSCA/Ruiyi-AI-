@@ -13,7 +13,7 @@ fi
 export PATH="$pg:$PATH" PYTHONDONTWRITEBYTECODE=1
 cd -- "$repo"
 
-for page in pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview}.html; do
+for page in pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview,daily}.html; do
   "$python" scripts/check_prototype.py "$page"
 done
 node --check pilot/static/overview-metrics.js

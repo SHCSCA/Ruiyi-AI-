@@ -11,12 +11,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from private_output import private_text
-from reconcile_30d import DIRECT_AD_SALES, METRICS, MONEY_FIELDS, Scope, ScopeError, parse_day, read_metric, unique_json_object
+from reconcile_30d import AD_CLICKS, DIRECT_AD_SALES, METRICS, MONEY_FIELDS, Scope, ScopeError, parse_day, read_metric, unique_json_object
 
 TZ = "America/Los_Angeles"
 PACIFIC = ZoneInfo(TZ)
 AD_FIELDS = ("spend", "ad_sales", "ad_orders", "ad_units")
-OUTPUT_FIELDS = ("store_id", "report_date", "parent_asin", "child_asin", "currency", *METRICS, DIRECT_AD_SALES)
+OUTPUT_FIELDS = ("store_id", "report_date", "parent_asin", "child_asin", "currency", *METRICS, DIRECT_AD_SALES, AD_CLICKS)
 BRAND_FIELDS = {"sid", "report_date", "child_asin", "currency", *AD_FIELDS}
 
 
@@ -172,6 +172,9 @@ def read_brand(stream, scope, sid):
         raw_direct = row.get(DIRECT_AD_SALES)
         if raw_direct and raw_direct.strip():
             result[key][DIRECT_AD_SALES] = read_metric(raw_direct, DIRECT_AD_SALES, "SB/SBV 分摊", reader.line_num)
+        raw_clicks = row.get(AD_CLICKS)
+        if raw_clicks and raw_clicks.strip():
+            result[key][AD_CLICKS] = read_metric(raw_clicks, AD_CLICKS, "SB/SBV 分摊", reader.line_num)
     return result
 
 
@@ -190,6 +193,14 @@ def requires_brand(sources, day):
     return activity
 
 
+def brand_click_count(sources, day):
+    rows = records(sources, "sb_campaigns", day.isoformat())
+    if len(rows) != sources["sb_campaigns"]["source_rows"] or any(row.get("clicks") is None for row in rows):
+        return None
+    return sum(captured_metric(row, "clicks", AD_CLICKS, "SB 活动日报", line)
+               for line, row in enumerate(rows, 1))
+
+
 def daily_values(scope, sources, day, zeros, brand):
     sales = {}
     for line, row in enumerate(records(sources, "sales_amount", day.isoformat()), 1):
@@ -200,6 +211,10 @@ def daily_values(scope, sources, day, zeros, brand):
             sales[child] = captured_metric(row, "value", "total_sales", "销售额", line)
     values = {child: dict.fromkeys(AD_FIELDS, Decimal(0)) for child in scope.parent_by_child}
     brand_required = requires_brand(sources, day)
+    brand_clicks = brand_click_count(sources, day)
+    allocated = sum(brand.get((day, child), {}).get(AD_CLICKS, 0) for child in values)
+    if brand_clicks is not None and allocated > brand_clicks:
+        raise ScopeError(f"{day} 的 SB/SBV 子体分摊点击超过领星活动点击")
     confirmed_zeros = 0
     for child, current in values.items():
         key = (day, child)
@@ -212,16 +227,21 @@ def daily_values(scope, sources, day, zeros, brand):
             raise ScopeError(f"{day} {child} 的已确认零值与领星销售额不同")
         current["total_sales"] = sales[child]
         current[DIRECT_AD_SALES] = None if brand_required else Decimal(0)
+        current[AD_CLICKS] = Decimal(0) if brand_clicks == 0 else None
         if brand_required and key not in brand:
             raise ScopeError(f"{day} {child} 缺少领星确认的 SB/SBV 子 ASIN 分摊")
         if key in brand:
-            if not brand_required and any(brand[key].values()):
+            if not brand_required and any(amount for field, amount in brand[key].items() if field != AD_CLICKS):
                 raise ScopeError(f"{day} 的非零 SB/SBV 分摊与已采集的零活动来源不一致")
-            current.update(brand[key])
+            current.update({field: amount for field, amount in brand[key].items() if field != AD_CLICKS or brand_clicks is not None})
 
     for option, ad_type in (("sp_products", "SP"), ("sd_products", "SD")):
         seen = set()
-        for line, row in enumerate(records(sources, option, day.isoformat()), 1):
+        products = records(sources, option, day.isoformat())
+        if len(products) != sources[option]["source_rows"]:
+            for current in values.values():
+                current[AD_CLICKS] = None
+        for line, row in enumerate(products, 1):
             child = selected_values(scope, row, option)
             if not child:
                 continue
@@ -237,6 +257,9 @@ def daily_values(scope, sources, day, zeros, brand):
             direct = captured_metric(row, DIRECT_AD_SALES, DIRECT_AD_SALES, option, line) if observed is not None else None
             prior_direct = values[child][DIRECT_AD_SALES]
             values[child][DIRECT_AD_SALES] = None if direct is None or prior_direct is None else prior_direct + direct
+            prior_clicks = values[child][AD_CLICKS]
+            clicks = captured_metric(row, "clicks", AD_CLICKS, option, line) if row.get("clicks") is not None else None
+            values[child][AD_CLICKS] = None if prior_clicks is None or clicks is None else prior_clicks + clicks
     return values, confirmed_zeros, brand_required
 
 
@@ -256,7 +279,7 @@ def assemble(scope, inputs, stock, listings, zeros, brand):
         for child, stock_value in sorted(inventory.items()):
             rows.append(row_for(scope, scope.inventory_date, child, {}, stock_value))
     for line, row in enumerate(rows, 1):
-        for metric in (*METRICS, DIRECT_AD_SALES):
+        for metric in (*METRICS, DIRECT_AD_SALES, AD_CLICKS):
             if row.get(metric) not in (None, ""):
                 raw = str(row[metric])
                 read_metric(raw, metric, "整理结果", line)

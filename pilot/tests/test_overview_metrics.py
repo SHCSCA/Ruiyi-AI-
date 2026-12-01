@@ -14,7 +14,7 @@ import test_assemble_reconciliation as assembly_fixture
 import test_business_rules as matrix_fixture
 from assemble_reconciliation import PACIFIC
 from overview_evidence import DATA_ENV, DailyFact, OverviewEvidence, build
-from reconcile_30d import ScopeError
+from reconcile_30d import AD_CLICKS, ScopeError
 
 CARDS = "/api/v1/overview/summary-cards"
 TREND = "/api/v1/overview/trend"
@@ -37,13 +37,21 @@ class OverviewEvidenceTest(unittest.TestCase):
             scope_file.write_text(json.dumps(case.spec), encoding="utf-8")
             stock.write_text(json.dumps(case.payload(case.first, case.stock)), encoding="utf-8")
             listing.write_text(json.dumps(case.payload(case.first, case.listings)), encoding="utf-8")
+            for row in case.brand_csv:
+                row[AD_CLICKS] = "8" if row["child_asin"] == CHILD else "0"
             with brands.open("w", newline="", encoding="utf-8-sig") as stream:
-                out = csv.DictWriter(stream, fieldnames=sorted(assembly_fixture.assembly.BRAND_FIELDS))
+                out = csv.DictWriter(stream, fieldnames=sorted(assembly_fixture.assembly.BRAND_FIELDS | {AD_CLICKS}))
                 out.writeheader()
                 out.writerows(case.brand_csv)
             for day, sources in case.inputs.items():
+                for row in sources["sb_campaigns"]["records"]:
+                    row["clicks"] = 8
+                for row in sources["sp_products"]["records"]:
+                    row["clicks"] = 11
+                for row in sources["sd_products"]["records"]:
+                    row["clicks"] = 3
                 sources["product_performance"] = assembly_fixture.source([
-                    {"child_asin": CHILD, "total_orders": 3, "total_units": 8}],
+                    {"child_asin": CHILD, "total_orders": 3, "total_units": 8, "ad_orders": 1}],
                     collected_to="2026-11-30T14:15:00-08:00")
                 (root / f"lingxing-sources-{day}.json").write_text(json.dumps(case.payload(day, sources)), encoding="utf-8")
             with redirect_stdout(io.StringIO()) as summary:
@@ -66,7 +74,8 @@ class OverviewEvidenceTest(unittest.TestCase):
             self.assertEqual(data.last_sync.isoformat(), "2026-11-30T14:15:00-08:00")
             self.assertEqual(data.facts[case.first][CHILD], DailyFact(total_sales="10.0201",spend="3.2510",ad_sales="18.0110",
                                                                      total_orders=3,total_units=8,gross_profit="0.0000",
-                                                                     gross_profit_income="0.0000"))
+                                                                     gross_profit_income="0.0000",natural_orders=2,ad_orders=5,
+                                                                     ad_clicks=22))
             self.assertEqual(data.facts[case.scope.end][CHILD].gross_profit, "-1.2500")
             self.assertEqual(data.facts[case.scope.end][CHILD].gross_profit_income, "42.5000")
             self.assertIsNone(data.facts[case.first]["B0CHILD002"].total_orders)

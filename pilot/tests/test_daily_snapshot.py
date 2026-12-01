@@ -1,0 +1,85 @@
+"""Exercise scoped morning snapshots and distinguish missing and zero denominators."""
+import os
+import unittest
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
+import test_overview_metrics as fixture
+from assemble_reconciliation import PACIFIC
+from overview_evidence import DATA_ENV, DailyFact
+
+API = "/api/v1/daily/snapshot"
+FIRST = fixture.CHILD
+SECOND = "B0CHILD002"
+
+
+class DailySnapshotTest(unittest.TestCase):
+    def setUp(self):
+        self.case = fixture.OverviewMetricsTest()
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+        self.client = self.case.client
+        self.source = self.case.evidence
+        self.path = self.case.path
+        self.date = self.case.last
+        self.params = {"category":"shower","parent_asin":"b0parent01"}
+        self.enterContext(patch.dict(os.environ,{DATA_ENV:str(self.path)}))
+        clock = self.enterContext(patch("daily_snapshot.datetime"))
+        clock.now.return_value = datetime(2026,12,1,12,tzinfo=PACIFIC)
+
+    def seed(self):
+        for offset in range(8):
+            day = self.date - timedelta(days=7-offset)
+            if offset < 6:
+                rows = ((40,5,5,4,1,1),(10,5,5,3,1,1))
+            elif offset == 6:
+                rows = ((80,40,8,30,4,15),(20,20,2,10,1,5))
+            else:
+                rows = ((200,25,20,19,5,25),(50,15,5,11,1,5))
+            self.source.facts[day] = {
+                child: DailyFact(total_sales=str(sales),total_orders=orders,spend=str(spend),natural_orders=natural,
+                                 ad_orders=ads,ad_clicks=clicks)
+                for child,(sales,orders,spend,natural,ads,clicks) in zip((FIRST,SECOND),rows)
+            }
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+
+    def test_yesterday_gap_and_snapshot_bases_preserve_weighted_rates(self):
+        self.assertEqual(self.client.get("/daily").status_code,200)
+        self.assertEqual(self.client.get(API,params=self.params).json()["status"],"awaiting_evidence")
+        self.seed()
+        response = self.client.get(API,params=self.params)
+        self.assertEqual(response.headers["cache-control"],"no-store")
+        data = response.json()
+        self.assertEqual((data["report_date"],data["expected_date"],data["lag_days"],data["child_count"]),
+                         ("2026-11-29","2026-11-30",1,2))
+        self.assertTrue(data["provisional"])
+        metrics = {item["metric"]:item for item in data["metrics"]}
+        self.assertEqual([item["value"] for item in metrics.values()],
+                         ["250.0000",40,"25.0000","75.00","0.83","20.00"])
+        self.assertEqual((metrics["orders"]["baseline"],metrics["orders"]["change_pct"]),(60,"-33.33"))
+        self.assertEqual(metrics["natural_order_share"]["change_points"],"8.33")
+        self.assertEqual(metrics["cvr"]["change_points"],"-5.00")
+        weekly = self.client.get(API,params={**self.params,"compare_base":"avg7"}).json()
+        self.assertEqual((weekly["baseline_start_date"],weekly["baseline_end_date"]),("2026-11-22","2026-11-28"))
+        self.assertEqual([item["baseline"] for item in weekly["metrics"]],
+                         ["57.1429","17.14","10.0000","68.33","2.19","53.13"])
+        self.assertEqual(self.client.get(API,params={**self.params,"category":"faucet"}).json()["status"],"scope_empty")
+        self.assertEqual(self.client.get(API,params={**self.params,"store_id":"DEMO"}).json()["status"],"store_unavailable")
+
+    def test_missing_click_coverage_and_zero_denominator_do_not_replace_report_date(self):
+        self.seed()
+        self.source.facts[self.date - timedelta(days=1)][FIRST].ad_clicks = None
+        self.source.facts[self.date][FIRST].ad_clicks = 0
+        self.source.facts[self.date][SECOND].ad_clicks = 0
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+        data = self.client.get(API,params={**self.params,"compare_base":"avg7"}).json()
+        self.assertEqual(data["report_date"],"2026-11-29")
+        cpc,cvr = data["metrics"][-2:]
+        for metric in (cpc,cvr):
+            self.assertTrue(metric["input_covered"])
+            self.assertEqual(metric["baseline_covered_days"],6)
+            self.assertIsNone(metric["value"])
+            self.assertIsNone(metric["baseline"])
+        sparse = self.client.get(API,params={"category":"faucet"}).json()
+        self.assertEqual(sparse["report_date"],data["report_date"])
+        self.assertTrue(all(item["value"] is None for item in sparse["metrics"]))

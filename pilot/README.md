@@ -361,6 +361,12 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 品类贡献表与指标卡使用同一时间区间，横向比较花洒、水龙头和浴缸龙头。点击品类可核对当前发布区间的父子体。`GET /api/v1/overview/category-contribution` 支持 `store_id`、`date_preset`、`start_date` 和 `end_date`，包含试点销售额、三类指标和待归类子体的覆盖。使用新版 `overview_evidence.py` 从结算核验报告生成毛利率分母。旧证据可继续显示原有金额，毛利率标为待取证。 [品类经营贡献口径](metrics.md#品类经营贡献)
 
+### 运营日报快照
+
+从总览或广告明细进入 `/daily`，按品类和父体查看总销售额、总订单、广告花费、自然单占比、广告 CPC 和广告 CVR。`GET /api/v1/daily/snapshot` 支持 `store_id`、`parent_asin=ALL|具体父体`、`category` 和 `compare_base=t2|avg7`。采用店铺最新可用的已结束美西业务日。数据落后于昨日时，页面同时标出昨日待更新和实际日报日期。
+
+用新版 `assemble_reconciliation.py` 重新生成广告 CSV 和取数凭据，再用 `overview_evidence.py` 生成逐日证据。`ad_clicks` 是可选的子体广告点击字段。领星 SB/SBV 有点击时，在已核验的分摊 CSV 逐子体保留 `ad_clicks`，已确认零点击显式填 0。旧 CSV 和证据文件可继续读取，缺的点击或自然单字段显示待取证。 [运营日报口径](metrics.md#运营日报快照)
+
 ## 测试
 
 ```bash
