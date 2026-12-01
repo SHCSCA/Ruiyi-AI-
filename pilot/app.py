@@ -23,6 +23,7 @@ from daily_snapshot import router as daily_snapshot_router
 from matrix_preferences import router as matrix_preferences_router
 from overview_routes import router as overview_router
 from overview_metrics import router as overview_metrics_router
+from overview_today import router as overview_today_router
 from pilot_auth import LOGIN, TOKEN, authentication, results as auth_response, router as pilot_auth_router
 from pilot_scope import router as pilot_scope_router
 from search_terms_routes import router as search_terms_router
@@ -41,6 +42,7 @@ app.include_router(business_rules_router)
 app.include_router(campaign_router)
 app.include_router(overview_router)
 app.include_router(overview_metrics_router)
+app.include_router(overview_today_router)
 app.include_router(daily_snapshot_router)
 app.include_router(daily_anomalies_router)
 app.include_router(daily_inspection_router)

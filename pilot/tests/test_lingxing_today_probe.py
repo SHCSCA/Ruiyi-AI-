@@ -9,13 +9,19 @@ from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import assemble_reconciliation as assembly
 import lingxing_openapi_probe as api
+import lingxing_today_cache as cache
 import lingxing_today_probe as today
+from app import app
+from asin_matrix import build
+from operating_report_store import PublishedMatrix
 
 CHILD = "B0CHILD001"
 APP = "0123456789abcdef"
@@ -112,3 +118,74 @@ class TodayTest(unittest.TestCase):
             self.assertEqual(json.loads(stdout.getvalue())["status"], "pending_configuration")
             client.assert_not_called()
             self.assertFalse((base / "today.json").exists())
+
+
+@unittest.skipUnless(os.environ.get(cache.REDIS_ENV),"requires isolated Redis")
+class TodayCacheTest(unittest.TestCase):
+    def test_requested_hours_use_the_verified_scope_and_expire_after_five_minutes(self):
+        children = (CHILD,"B0CHILD002","B0CHILD003")
+        spec = {"store_id":"FIXTURE-TODAY","end_date":"2026-11-29","parents":{
+            "B0PARENT01":[children[0]],"B0PARENT02":[children[1]],"B0PARENT03":[children[2]],
+        }}
+        matrix = PublishedMatrix.model_validate(build(spec).model_dump())
+        matrix._lingxing_sid = 42
+        matrix._publication_sha256 = uuid4().hex
+        day = EPOCH.astimezone(api.PACIFIC).date()
+        key = cache.observation_key(matrix,day)
+        listing = {"purpose":"source_probe","marketplace":"US","currency":"USD","timezone":api.PACIFIC.key,
+                   "sid":42,"sources":{"sp_campaign_settings":{"status":"records_returned","source_rows":1,
+                      "records":[{"campaign_id":11,"profile_id":90}]}}}
+        calls = []
+
+        def provider(req):
+            route = req.url.path
+            calls.append(route)
+            if route == api.TOKEN_PATH:
+                return httpx.Response(200,json={"code":200,"data":{"access_token":"fixture-secret"}})
+            body = json.loads(req.content)
+            if route == api.ASIN_HOUR_PATH:
+                self.assertIn(body["summary_field_value"],children)
+                self.assertEqual((body["sids"],body["date_start"]),("42",str(day)))
+                row = {"r_date":2,"amount":"10.0250","volume":3,"order_items":1}
+                if body["summary_field_value"] == children[-1]:
+                    row["amount"] = None
+                return httpx.Response(200,json={"code":0,"data":{"currency_icon":"$",
+                    "list":[row,{"r_date":23,"amount":"0","volume":0,"order_items":0}],
+                    "total":{**row,"r_date":-1}}})
+            self.assertEqual(route,api.SP_TARGET_HOUR_PATH)
+            row = {"hour":2,"campaign_id":11,"profile_id":90,"report_date":str(day),"group_id":12,
+                   "ad_id":16,"targeting_id":17,"asin":CHILD,"impressions":30,"clicks":2,
+                   "cost":"0.50","sales":"20","orders":None,"units":5}
+            return httpx.Response(200,json={"code":0,"data":[row],"total":1})
+
+        with cache.redis_client(os.environ) as redis:
+            self.assertEqual(cache.refresh(redis,matrix,(APP,"example",42),listing,[11],clock=lambda:EPOCH),"waiting")
+            self.assertFalse(calls)
+            with (TestClient(app) as client,
+                  patch("overview_today.scoped_matrix",return_value=("ready",matrix)),
+                  patch("overview_today.datetime") as now):
+                now.now.return_value = EPOCH
+                now.fromisoformat = datetime.fromisoformat
+                first = client.get("/api/v1/overview/today")
+                self.assertEqual(first.json()["status"],"refreshing")
+                self.assertEqual(first.headers["cache-control"],"no-store")
+                self.assertEqual(redis.get(cache.PENDING_KEY),key)
+                self.assertEqual(redis.get(key+":requested"),"1")
+                transport = httpx.Client(transport=httpx.MockTransport(provider))
+                with patch.object(cache.httpx,"Client",return_value=transport):
+                    self.assertEqual(cache.refresh(redis,matrix,(APP,"example",42),listing,[11],clock=lambda:EPOCH),"observed")
+                response = client.get("/api/v1/overview/today")
+                report = response.json()
+                self.assertEqual((report["status"],report["provisional"],report["expires_in_seconds"]),("ready",True,300))
+                self.assertEqual(report["sales"],{"total_sales":None,"total_orders":3,"total_units":9})
+                self.assertEqual([row["hour"] for row in report["hours"]],[2])
+                self.assertEqual(report["sp"]["totals"]["spend"],"0.5000")
+                self.assertIsNone(report["sp"]["totals"]["ad_orders"])
+                self.assertNotIn("fixture-secret", response.text)
+                self.assertEqual(calls,[api.TOKEN_PATH,*[api.ASIN_HOUR_PATH]*3,api.SP_TARGET_HOUR_PATH])
+                self.assertIn(redis.ttl(key),{299,300})
+                now.now.return_value += timedelta(seconds=300)
+                self.assertEqual(client.get("/api/v1/overview/today").json()["status"],"refreshing")
+                now.now.return_value += timedelta(hours=5)
+                self.assertEqual(client.get("/api/v1/overview/today").json()["status"],"refreshing")
+                self.assertNotEqual(redis.get(cache.PENDING_KEY),key)

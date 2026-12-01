@@ -78,6 +78,12 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 [领星产品表现字段](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinListNew/) · [领星流量来源与转化率](https://www.lingxing.com/help/article/productExpressionNew) · [领星 SP 小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
 
+### 今日暂定小时汇总
+
+按美西当日、已核验的店铺 SID 和试点子 ASIN 取领星 ASIN360 小时数据。销售额取 `amount`，订单数取 `order_items`，销量件数取 `volume`。每个小时先按子 ASIN 对齐，再对所选品类的子体求和。日累计使用领星各子体的日汇总行。任一子体缺对应数值时该项留空，领星返回的零值参与计算。表格截止到本次采集所在的美西小时。
+
+SP 样本按已核验活动与广告账号取小时记录，只汇总能匹配所选试点子 ASIN 的明细。每小时花费、归因销售额、广告订单、广告销量件数和点击量分别按明细累加，缺源字段或缺当小时记录时留空。销售与 SP 样本使用同一观察时间标记，缓存自本次观察结束起最多有效 5 分钟。 [领星 ASIN360 小时销售](https://apidoc.lingxing.com/new/api-docs/Statistics/performanceTrendByHour/) · [领星 SP 小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
+
 ### SB 与 SBV 滚动日报金额
 
 试点按同一店铺 SID、已结束的美西业务日、美元和子 ASIN 读取领星产品表现。若广告日报或产品表现显示有 SB/SBV 活动，或广告日报无法确认其活动归零，按下表取金额。

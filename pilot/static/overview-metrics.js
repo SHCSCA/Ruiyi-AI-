@@ -13,6 +13,7 @@
   const initial = (prefs.get("metrics") || "sales,spend,acos").split(",").filter(name => names.includes(name)).slice(0,4);
   const checks = [];
   let request;
+  let todayRetry;
   const chartInfo = new WeakMap();
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
     for (const entry of entries) draw(entry.target, chartInfo.get(entry.target));
@@ -267,14 +268,90 @@
     return response.json();
   }
 
+  const salesHourFields = {total_sales:"销售额",total_orders:"订单数",total_units:"销量件数"};
+  const spHourFields = {spend:"SP 样本花费",ad_sales:"SP 样本归因销售额",ad_orders:"SP 样本广告订单",
+    ad_units:"SP 样本广告件数",clicks:"SP 样本点击"};
+  const hourMoney = new Set(["total_sales","spend","ad_sales"]);
+
+  function todayValue(field, value, currency) {
+    if (value === null) return "—";
+    return hourMoney.has(field) ? `${currency} ${number.format(Number(value))}` : number.format(value);
+  }
+
+  function renderToday(data) {
+    const showAds = data.sp.status === "observed";
+    const adFields = showAds ? spHourFields : {};
+    const host = $("today-cards");
+    host.replaceChildren();
+    for (const [field,label] of Object.entries({...salesHourFields,...adFields})) {
+      const card = add(host,"article",undefined,"metric-card");
+      add(card,"h3",label);
+      add(card,"strong",todayValue(field,data.sales[field] ?? data.sp.totals[field] ?? null,data.currency),"metric-value");
+    }
+    $("today-panel").hidden = false;
+    const moment = data.collected_at.slice(11,16);
+    $("metrics-context").textContent = `美西 ${data.report_date} · 今日暂定 · ${moment} 采集 · 子体来源 ${data.ready_children}/${data.child_count}`;
+    $("metrics-context").hidden = false;
+    const note = $("today-sp-note");
+    note.hidden = !data.sp.campaigns;
+    note.textContent = showAds ? `SP 小时样本来自 ${data.sp.campaigns} 个已核验活动，按能归属的子 ASIN 汇总。` : "SP 小时样本暂不可读。";
+    const tableHost = $("today-table");
+    tableHost.replaceChildren();
+    tableHost.hidden = !data.hours.length;
+    if (!data.hours.length) return;
+    const table = add(tableHost,"table");
+    const headings = add(add(table,"thead"),"tr");
+    for (const label of ["美西小时",...Object.values(salesHourFields),...Object.values(adFields)]) {
+      add(headings,"th",label).scope = "col";
+    }
+    const body = add(table,"tbody");
+    for (const item of data.hours) {
+      const row = add(body,"tr");
+      add(row,"th",`${String(item.hour).padStart(2,"0")}:00`).scope = "row";
+      for (const [values,fields] of [[item.sales,salesHourFields],[item.sp,adFields]]) {
+        for (const field of Object.keys(fields)) add(row,"td",todayValue(field,values[field],data.currency));
+      }
+    }
+  }
+
+  async function loadToday(params, signal, attempt = 0) {
+    const data = await get("today",params,signal);
+    if (signal.aborted) return;
+    if (data.status === "ready") {
+      renderToday(data);
+      $("metrics-status").hidden = true;
+      todayRetry = setTimeout(() => {
+        if (signal.aborted) return;
+        $("today-panel").hidden = true;
+        $("metrics-context").hidden = true;
+        $("metrics-status").hidden = false;
+        $("metrics-status").textContent = "今日缓存已到期，可查询更新。";
+        if (document.visibilityState === "visible") loadToday(params,signal).catch(() => {
+          if (!signal.aborted) $("metrics-status").textContent = "今日数据暂不可读，可稍后查询。";
+        });
+      }, Math.max(1000,data.expires_in_seconds*1000+1000));
+    } else if (data.status === "refreshing" && attempt < 18) {
+      $("metrics-status").textContent = "等待领星返回今日小时数据。";
+      todayRetry = setTimeout(() => loadToday(params,signal,attempt+1).catch(() => {
+        if (!signal.aborted) $("metrics-status").textContent = "今日数据暂不可读，可稍后查询。";
+      }),7000);
+    } else {
+      $("metrics-status").textContent = states[data.status] ||
+        (data.status === "scope_empty" ? "所选品类没有试点子 ASIN。" : "今日数据暂不可读，可稍后查询。");
+    }
+  }
+
   async function load() {
     syncControls();
     if (!$("metric-filters").checkValidity()) return;
     request?.abort();
+    clearTimeout(todayRetry);
     request = new AbortController();
     const {signal} = request;
     const scope = PilotScope.get();
     const preset = scope.date_preset;
+    const today = preset === "today" || (preset === "custom" && scope.start_date === scope.end_date &&
+      !PilotScope.isClosed(scope.start_date));
     const chosen = checks.filter(item => item.input.checked).map(item => item.input.value);
     const mode = $("trend-mode").value;
     const params = new URLSearchParams({category:scope.category,metric_mode:scope.metric_mode});
@@ -288,7 +365,15 @@
     $("metrics-status").hidden = false;
     $("metrics-status").textContent = "读取经营指标";
     $("metric-refresh").disabled = true;
+    $("today-panel").hidden = true;
     try {
+      if (today) {
+        for (const id of ["cards","trend-panel","metrics-context","contribution-panel"]) $(id).hidden = true;
+        const hourly = new URLSearchParams({category:scope.category});
+        if (scope.store_id) hourly.set("store_id",scope.store_id);
+        await loadToday(hourly,signal);
+        return;
+      }
       const trend = new URLSearchParams(params);
       trend.set("compare_mode",mode);
       trend.set("metrics",chosen.join(","));

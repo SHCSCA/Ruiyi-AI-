@@ -251,7 +251,11 @@ python lingxing_today_probe.py --scope scope.json \
   --output /var/lib/ruiyi-pilot/evidence/today-observation-first.json
 ```
 
-同一美西日复测时换新文件名，并用 `--previous` 指向上一次同范围的私有快照。程序记录采集起止、请求耗时、最近有指标活动的小时和两次观察之间的变化。小时接口目前提供的是时段汇总，真实的上游同步延迟还需要参考按时间记录的事件或领星回传的更新时间。实时结果标为暂定且不进入历史日报或 30 天对账。正式应用的 5 分钟 Redis 缓存按 V5 调度阶段实现。 [ASIN360 小时销售](https://apidoc.lingxing.com/new/api-docs/Statistics/performanceTrendByHour/) · [SP 投放小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
+同一美西日复测时换新文件名，并用 `--previous` 指向上一次同范围的私有快照。程序记录采集起止、请求耗时、最近有指标活动的小时和两次观察之间的变化。小时接口提供时段汇总。要核验上游同步延迟，还需要参考真实业务事件或领星回传的更新时间。 [ASIN360 小时销售](https://apidoc.lingxing.com/new/api-docs/Statistics/performanceTrendByHour/) · [SP 投放小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
+
+运营总览选择「今日」时，`GET /api/v1/overview/today` 按当前已发布店铺、品类和美西今日读取暂定汇总与小时明细。历史指标页在跨日区间中按已结束业务日计算。今日接口先读取 Redis，缺失或超过 5 分钟时提交同店铺、同发布范围的短期取数请求，页面等待结果。独立的 `ruiyi-lingxing-today.timer` 每 20 秒检查是否有请求，仅在试点已发布且 OpenAPI 凭据、Listing 和 Redis 可用时取数。取数成功后以 5 分钟有效期发布到 Redis。不同美西日期使用不同键，跨日结束的采集需要按新日期重取，历史对账和日报只读原有数仓。
+
+日累计按各子体的领星日汇总求和，小时按同小时逐子体求和。某子体缺少相应数值时，对应汇总留空，明确返回的零值参与计算。可以在服务端配置 `RUIYI_LINGXING_TODAY_SP_CAMPAIGNS` 为逗号分隔、最多 50 个已核验 SP 活动 ID。ID 必须出现在配置的 Listing 证据所附 `sp_campaign_settings` 中。页面展示能归入试点子 ASIN 的 SP 小时样本，并标明活动数。 [小时数据口径](metrics.md#今日暂定小时汇总)
 
 ## 对账 3 个父体的 30 天数据
 
@@ -428,7 +432,7 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 运营总览、运营日报、父子体核验、广告活动和搜索词共用店铺、卫浴品类、美西日期及订单或件数口径。切换筛选条件时重新加载当前页。同一浏览器标签页在导航时保留已应用的筛选，带明确店铺、日期或品类的业务链接优先使用链接中的条件。
 
-`GET /api/v1/stores` 返回当前已发布的单店范围、美西今日和各日期预设。默认选「已发布区间」，也可选近 7 天、近 30 天或自定义。按美西昨日截止的预设覆盖固定日历日。今日实时数据待接入时，本月和今年按已结束日计算，并标记今日待更新。
+`GET /api/v1/stores` 返回当前已发布的单店范围、美西今日和各日期预设。默认选「已发布区间」，也可选近 7 天、近 30 天或自定义。按美西昨日截止的预设覆盖固定日历日。本月和今年按已结束日计算，选择「今日」查看试点小时数据。
 
 日报快照使用最新可用的已结束业务日，经营流水保持按日、周或月汇总。切换件数后读取领星原始销量字段，自然单占比和广告转化率沿用订单口径。父子体核验提示所选日期是否有核验摘要，广告活动的数据范围为全店，已发布报表缺销量件数时留空。临时店铺和加载样例在搜索词页单独使用。
 
@@ -450,7 +454,7 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 发布到私有目录 `/var/lib/ruiyi-pilot/overview/current.json` 时使用 `0640` 权限和 `ruiyi-pilot` 组。用 `deploy/ruiyi-pilot-overview.conf` 配置 `RUIYI_OVERVIEW_FILE`。该文件与父子体摘要的店铺、当前区间和父子体映射须一致。可以只发布已核验的部分来源，页面保留缺项状态。
 
-`GET /api/v1/overview/summary-cards` 和 `GET /api/v1/overview/trend` 支持 `store_id`、`date_preset`、`start_date`、`end_date`、`category` 和 `metric_mode=orders|units`。未明确选择期间时显示当前已发布窗口。近 7 天、30 天以已发布期末日为锚点。昨日、本月、上月和今年按当前美西日计算。今日暂显示等待实时数据。自定义日期最长 366 天。趋势可选择最多四个指标各自显示，或者用同一刻度比较一个指标的本期与前期。逐日数据表保留日期和原值。
+`GET /api/v1/overview/summary-cards` 和 `GET /api/v1/overview/trend` 支持 `store_id`、`date_preset`、`start_date`、`end_date`、`category` 和 `metric_mode=orders|units`。未明确选择期间时显示当前已发布窗口。近 7 天、30 天以已发布期末日为锚点。昨日、本月、上月和今年按当前美西日计算。今日小时趋势使用 `/api/v1/overview/today`。自定义日期最长 366 天。趋势可选择最多四个指标各自显示，或者用同一刻度比较一个指标的本期与前期。逐日数据表保留日期和原值。
 
 品类贡献表与指标卡使用同一时间区间，横向比较花洒、水龙头和浴缸龙头。点击品类可核对当前发布区间的父子体。`GET /api/v1/overview/category-contribution` 支持 `store_id`、`date_preset`、`start_date` 和 `end_date`，包含试点销售额、三类指标和待归类子体的覆盖。使用新版 `overview_evidence.py` 从结算核验报告生成毛利率分母。旧证据可继续显示原有金额，毛利率标为待取证。 [品类经营贡献口径](metrics.md#品类经营贡献)
 

@@ -123,7 +123,8 @@
     if (config.today) nodes.start.max = nodes.end.max = config.today;
     showCustom();
     const description = range ? `美西 ${range.start_date} 至 ${range.end_date}` : "等待发布试点日期范围";
-    const waiting = includesToday() ? "今日实时数据待接入" : "";
+    const waiting = includesToday() && mount.dataset.scopeSource === "operating" && range.start_date !== range.end_date
+      ? "今日小时数据可单独查看" : "";
     mount.querySelector("p").textContent = [description,waiting,mount.dataset.scopeNote].filter(Boolean).join(" · ");
   }
 
