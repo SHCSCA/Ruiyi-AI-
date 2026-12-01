@@ -38,6 +38,7 @@ LOGIN = "/api/v1/auth/session"
 TOKEN = "/api/v1/auth/token"
 LOGOUT = "/api/v1/auth/logout"
 ME = "/api/v1/auth/me"
+COLUMN_PREFERENCES = "/api/v1/user/preferences/columns"
 STATIC = Path(__file__).resolve().parent / "static"
 ADMIN_WRITE = {("POST", "/api/v1/sync/backfill"), ("PUT", "/api/v1/rules")}
 OPERATOR_WRITE = {
@@ -166,7 +167,8 @@ def principal(config, token, kind):
 
 
 def permitted(method, path, role):
-    if method in ("GET", "HEAD") or (method, path) in {("POST", LOGOUT), ("POST", "/api/v1/ai/mcp-chat")}:
+    if method in ("GET", "HEAD") or (method, path) in {
+            ("POST", LOGOUT), ("POST", "/api/v1/ai/mcp-chat"), ("PUT", COLUMN_PREFERENCES)}:
         return True
     if (method,path) in ADMIN_WRITE:
         return role == "admin"

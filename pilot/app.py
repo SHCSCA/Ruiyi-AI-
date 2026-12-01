@@ -19,6 +19,7 @@ from daily_anomalies import router as daily_anomalies_router
 from daily_morning_brief import router as daily_morning_brief_router
 from daily_period_logs import router as daily_period_logs_router
 from daily_snapshot import router as daily_snapshot_router
+from matrix_preferences import router as matrix_preferences_router
 from overview_routes import router as overview_router
 from overview_metrics import router as overview_metrics_router
 from pilot_auth import LOGIN, TOKEN, authentication, results as auth_response, router as pilot_auth_router
@@ -46,6 +47,7 @@ app.include_router(daily_period_logs_router)
 app.include_router(ai_mcp_router)
 app.include_router(pilot_scope_router)
 app.include_router(pilot_auth_router)
+app.include_router(matrix_preferences_router)
 
 
 def database():

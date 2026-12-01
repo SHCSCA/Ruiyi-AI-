@@ -343,6 +343,12 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 单品明细用 `profit_waterfall` 返回领星结算构成。用新版 `lingxing_profit_audit.py` 采集结算结果，再用 `asin_matrix.py --profit` 发布到私有试点。旧版核验报告仍可显示原有毛利润，分项会显示待核验。平台收入、支出、成本、税费和毛利润在口径齐全时以瀑布展示。结算广告费按领星利润报表原值展示在费用分项中，销量窗口的归因广告花费仍在广告区单独显示。 [领星结算利润构成与公式](metrics.md#单品结算利润构成)
 
+### 父子体自定义列
+
+在父子体核验页展开「自定义列」，选择要显示的数据。勾选立即更新父体摘要和子体表，子 ASIN 固定在首列。浏览器先按账号和店铺读取本机保存的列，服务端配置在矩阵首屏绘制前完成核对。另一台浏览器登录同一账号后读取该账号在当前店铺的选择。
+
+`GET /api/v1/user/preferences/columns` 返回当前账号、当前试点店铺的选列和默认列。`PUT` 接收列名数组，例如 `["vol","cvr","directAcos","parentAcos","tacos","profit","dos"]`，可带 `If-Match` 核对最近读到的版本。保存只影响当前登录者。返回 HTTP 412 时，页面保留本次勾选和重新保存入口，避免旧页面直接覆盖已更新的选择。配置保存在试点 PostgreSQL 的 `sys_user_preferences`。真实店铺范围待发布时，页面显示待配置。
+
 ### 单品档案
 
 在单品页可维护变体角色、目标 ACOS 和退货预提率覆盖。用 `deploy/ruiyi-pilot-asin-profiles.conf` 配置 SQLite 私有档案库，目录 `/var/lib/ruiyi-pilot/asin-profiles` 权限为 `0700`，服务账号为 `ruiyi-pilot`。档案以已发布的店铺和子 ASIN 为键，跟随店铺保留到下次证据发布。

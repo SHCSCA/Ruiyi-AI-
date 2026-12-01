@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from asin_profiles import ReturnRate
 from assemble_reconciliation import PACIFIC, decode_json, read_json
 from private_output import private_text
-from reconcile_30d import DAILY, DIRECT_AD_SALES, Scope, ScopeError, checked_receipt, parse_day, period_totals, read_report
+from reconcile_30d import (AD_CLICKS, DAILY, DIRECT_AD_SALES, Scope, ScopeError, checked_receipt, parse_day,
+                          period_totals, read_report)
 
 PURPOSE = "v5_pilot_asin_matrix"
 ASIN = Annotated[str, Field(pattern=r"^[A-Z0-9]{10}$")]
@@ -41,6 +42,9 @@ class Advertising(BaseModel):
     ad_order_value: Amount | None
     direct_ad_sales: Amount | None = None
     direct_acos_pct: Amount | None = None
+    ad_clicks: Quantity | None = None
+    cpc: Amount | None = None
+    cvr_pct: Amount | None = None
 
 
 class SettlementBreakdown(BaseModel):
@@ -249,7 +253,7 @@ def read_advertising(evidence, scope, sid):
     csv_bytes, receipt = evidence
     checked_receipt(receipt, scope, sid, hashlib.sha256(csv_bytes).hexdigest())
     details, _ = read_report(io.StringIO(csv_bytes.decode("utf-8-sig"), newline=""), scope, "矩阵广告日明细",
-                             include_direct=True)
+                             include_direct=True, include_clicks=True)
     return {child: values for (_, child), values in period_totals(details).items()}
 
 
@@ -262,13 +266,17 @@ def ratio(numerator, denominator, *, percentage=True, positive_only=True):
 
 def advertising_metrics(totals):
     direct = totals.get(DIRECT_AD_SALES)
+    clicks = totals.get(AD_CLICKS)
     return Advertising(total_sales=format(totals["total_sales"], ".4f"), spend=format(totals["spend"], ".4f"),
                        ad_sales=format(totals["ad_sales"], ".4f"), ad_orders=int(totals["ad_orders"]),
                        ad_units=int(totals["ad_units"]), acos_pct=ratio(totals["spend"], totals["ad_sales"]),
                        tacos_pct=ratio(totals["spend"], totals["total_sales"]),
                        ad_order_value=ratio(totals["ad_sales"], totals["ad_orders"], percentage=False),
                        direct_ad_sales=format(direct, ".4f") if direct is not None else None,
-                       direct_acos_pct=ratio(totals["spend"], direct))
+                       direct_acos_pct=ratio(totals["spend"], direct),
+                       ad_clicks=int(clicks) if clicks is not None else None,
+                       cpc=ratio(totals["spend"], clicks, percentage=False),
+                       cvr_pct=ratio(totals["ad_orders"], clicks))
 
 
 def build(spec, inventory=None, profit=None, *, ad_evidence=None):
@@ -300,7 +308,12 @@ def build(spec, inventory=None, profit=None, *, ad_evidence=None):
                                   advertising_metrics(ad_totals[asin]) if ad_totals else None,
                                   rank_keywords=rank_keywords.get(asin, []), lifecycle_stage=stages.get(asin, "MATURE"))
                     for asin in sorted(ids)]
-        parent_ads = advertising_metrics({field: sum(ad_totals[asin][field] for asin in ids) for field in DAILY}) if ad_totals else None
+        parent_ads = None
+        if ad_totals:
+            combined = {field: sum(ad_totals[asin][field] for asin in ids) for field in DAILY}
+            clicks = [ad_totals[asin][AD_CLICKS] for asin in ids]
+            combined[AD_CLICKS] = sum(clicks) if None not in clicks else None
+            parent_ads = advertising_metrics(combined)
         gross = with_all(children, "settlement_gross_profit", lambda amounts: format(sum(map(Decimal, amounts)), ".4f"))
         parents.append(Parent(parent_asin=parent, category=categories.get(parent), children=children,
                               profit_ready=gross is not None, settlement_gross_profit=gross, advertising=parent_ads,

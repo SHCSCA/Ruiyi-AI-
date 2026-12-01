@@ -19,6 +19,7 @@ done
 node --check pilot/static/overview-metrics.js
 node --check pilot/static/pilot-scope.js
 node --check pilot/static/pilot-session.js
+node --check pilot/static/matrix-columns.js
 bash -n deploy/install-pilot-xiyou-cache.sh
 
 work=$(mktemp -d /tmp/ruiyi-pilot-ci.XXXXXXXX)

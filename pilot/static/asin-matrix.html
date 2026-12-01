@@ -44,6 +44,14 @@
     .families td:first-child{background:var(--paper)}
     td small{display:block;white-space:normal;text-align:left;min-width:130px;color:var(--muted)}
     .asin-link{background:transparent;color:#135653;border:0;padding-inline:0;text-decoration:underline;text-underline-offset:4px}
+    #column-settings{margin-top:12px}
+    #column-settings summary{padding:8px 12px;font-weight:650}
+    #column-options{border:0;margin:0;padding:0 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:3px 10px}
+    #column-options label{display:flex;align-items:center;gap:6px;margin:0;font-size:13px}
+    #column-options input{width:auto;min-height:0;accent-color:#135653}
+    .column-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 12px 9px}
+    .column-actions button{min-height:30px;padding:3px 9px;font-size:13px}
+    .column-actions p{margin:0;color:var(--muted);font-size:13px}
     dialog{width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);border:1px solid var(--line);
       border-radius:12px;color:var(--ink);padding:clamp(14px,3vw,22px);overflow:auto}
     dialog::backdrop{background:#102c31a8}
@@ -86,6 +94,15 @@
         <div><label for="alert">预警</label><select id="alert"><option value="ALL">全部</option><option value="LOW_STOCK">库存不足</option><option value="OVER_ACOS">超过目标 ACOS</option><option value="LOW_MARGIN">低于毛利底线</option></select></div>
         <button id="run" type="submit">查询</button>
       </form>
+      <details id="column-settings" hidden>
+        <summary>自定义列</summary>
+        <fieldset id="column-options" aria-label="可见数据列" disabled></fieldset>
+        <div class="column-actions">
+          <button id="columns-defaults" type="button" disabled>恢复默认列</button>
+          <button id="columns-retry" type="button" hidden>重新保存</button>
+          <p id="columns-note" role="status" aria-live="polite"></p>
+        </div>
+      </details>
       <p id="scope" class="meta" hidden></p>
       <p id="settlement" class="meta" hidden></p>
       <p id="advertising" class="meta" hidden></p>
@@ -100,6 +117,7 @@
   </dialog>
   <script src="/pilot-session.js"></script>
   <script src="/pilot-scope.js"></script>
+  <script src="/matrix-columns.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const linked = new URLSearchParams(location.search);
@@ -109,7 +127,9 @@
     let matrixRequest;
     const number = new Intl.NumberFormat("zh-CN");
     const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
-    const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价"];
+    const amountKeys = ["fba","inbound","dos","profit"];
+    const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价",
+      "广告点击","CPC","广告 CVR"];
     const roleNames = {DRIVER:"引流",HARVESTER:"收割",NEW_TEST:"新品测试",NORMAL:"常规"};
     const stageNames = {NEW:"新品",GROWTH:"成长期",MATURE:"成熟期",CLEARANCE:"清仓期"};
     const settlementStages = [["platform_income","平台收入"],["platform_expense","平台支出"],["total_cost","商品成本"],
@@ -160,7 +180,8 @@
       const percent = value => value === null ? "—" : `${value}%`;
       return [`USD ${ads.spend}`, `USD ${ads.ad_sales}`, number.format(ads.ad_orders), number.format(ads.ad_units),
         percent(ads.acos_pct), ads.direct_ad_sales === null ? "待核验" : percent(ads.direct_acos_pct),
-        percent(ads.tacos_pct), ads.ad_order_value === null ? "—" : `USD ${ads.ad_order_value}`];
+        percent(ads.tacos_pct), ads.ad_order_value === null ? "—" : `USD ${ads.ad_order_value}`,
+        ads.ad_clicks === null ? "待核验" : number.format(ads.ad_clicks), ads.cpc === null ? "—" : `USD ${ads.cpc}`,percent(ads.cvr_pct)];
     }
 
     function renderFamily(parent, scope) {
@@ -172,22 +193,29 @@
       const values = add(summary, "span", undefined, "parent-metrics");
       const cells = [...displayed(parent)];
       const labels = [...amounts];
-      const countIndexes = scope.mode === "units" ? [3,2] : [2,3];
-      const ordered = [0,1,...countIndexes,4,5,6,7];
+      const columnKeys = [...amountKeys];
+      const units = scope.mode === "units";
+      const adKeys = ["spend","sales",...(units ? ["volumeAlt","vol"] : ["vol","volumeAlt"]),
+        "parentAcos","directAcos","tacos","orderValue","clicks","cpc","cvr"];
+      const countIndexes = units ? [3,2] : [2,3];
+      const ordered = [0,1,...countIndexes,4,5,6,7,8,9,10];
       if (parent.advertising) {
-        const indexes = [0,1,...countIndexes,4,6];
+        const indexes = [0,1,...countIndexes,4,6,8,9,10];
         const display = displayedAds(parent.advertising);
         for (const idx of indexes) {
           labels.push(idx === 4 ? "统筹 ACOS" : adFields[idx]);
           cells.push(display[idx]);
+          columnKeys.push(adKeys[idx]);
         }
       }
       cells.forEach((value, idx) => {
         const stat = add(values, "span");
+        stat.dataset.column = columnKeys[idx];
         add(stat, "span", labels[idx], "metric-label");
         add(stat, "span", value, value === "待核验" ? "metric-value pending" : "metric-value");
       });
       const reserveStat = add(values, "span");
+      reserveStat.dataset.column = "reserve";
       add(reserveStat, "span", "预计退货预提", "metric-label");
       const reserveValue = add(reserveStat, "span", undefined, "metric-value");
       const updateFamilyReserve = result => {
@@ -199,7 +227,17 @@
       updateFamilyReserve(parent);
       const table = add(add(node, "div", undefined, "table-wrap"), "table");
       const head = add(add(table, "thead"), "tr");
-      ["子 ASIN", ...amounts, ...(parent.advertising ? ordered.map(index => adFields[index]) : [])].forEach(label => {add(head, "th", label).scope = "col";});
+      add(head,"th","子 ASIN").scope = "col";
+      const headings = [...amounts,...(parent.advertising ? ordered.map(index => adFields[index]) : [])];
+      const tableKeys = [...amountKeys,...(parent.advertising ? ordered.map(index => adKeys[index]) : [])];
+      headings.forEach((label,index) => {
+        const column = add(head,"th",label);
+        column.scope = "col";
+        column.dataset.column = tableKeys[index];
+      });
+      const reserveHeading = add(head,"th","预计退货预提");
+      reserveHeading.scope = "col";
+      reserveHeading.dataset.column = "reserve";
       const body = add(table, "tbody");
       for (const child of parent.children) {
         const row = add(body, "tr");
@@ -210,19 +248,27 @@
         button.setAttribute("aria-label", `查看 ${child.child_asin} 明细`);
         const note = add(asinCell, "small");
         describeProfile(note, child);
+        let reserveCell;
         button.addEventListener("click", () => openDetail(child.child_asin, scope, result => {
           describeProfile(note, result.profile);
+          reserveCell.textContent = usd(result.profile.return_reserve_amount);
           updateFamilyReserve(result.parent);
         }));
-        const cells = displayed(child).map(value => add(row, "td", value, value === "待核验" ? "pending" : undefined));
+        const cells = displayed(child).map((value,index) => {
+          const cell = add(row,"td",value,value === "待核验" ? "pending" : undefined);
+          cell.dataset.column = amountKeys[index];
+          return cell;
+        });
         if (!child.profit_ready) add(cells[3], "small", [...new Set(child.profit_blockers.map(code => blockers[code] || "结算明细待核验"))].join("、"));
         if (parent.advertising) {
           const values = child.advertising ? displayedAds(child.advertising) : adFields.map(() => "待核验");
           for (const index of ordered) {
             const value = values[index];
-            add(row, "td", value, value === "待核验" ? "pending" : undefined);
+            add(row, "td", value, value === "待核验" ? "pending" : undefined).dataset.column = adKeys[index];
           }
         }
+        reserveCell = add(row,"td",usd(child.return_reserve_amount));
+        reserveCell.dataset.column = "reserve";
       }
     }
 
@@ -525,6 +571,7 @@
       $("status").textContent = "读取中";
       try {
         const global = PilotScope.get();
+        const columns = MatrixColumns.useStore(global.store_id);
         const params = new URLSearchParams({...PilotScope.window({closed:true}),search:$("search").value.trim(),sort_by:$("sort").value,
           alert_filter:$("alert").value,stage:$("stage").value,metric_mode:global.metric_mode});
         if (global.category !== "ALL") params.set("category",global.category);
@@ -532,6 +579,7 @@
         const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store",signal});
         if (!response.ok) throw new Error("read failed");
         const data = await response.json();
+        await columns;
         if (signal.aborted) return;
         if (data.status !== "ready") {
           $("status").textContent = states[data.status] || "父子体摘要暂不可读。";
@@ -551,6 +599,7 @@
         $("status").textContent = "未找到符合查询的父子体。";
         const scope = {storeId:data.store_id,start:data.sales_start_date,end:data.sales_end_date,mode:data.metric_mode};
         data.parents.forEach(parent => renderFamily(parent, scope));
+        MatrixColumns.apply();
         $("families").hidden = !data.parents.length;
         if (linkedChild) {
           const open = $("families").querySelector(`button[data-asin="${linkedChild}"]`);

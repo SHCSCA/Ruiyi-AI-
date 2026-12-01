@@ -124,6 +124,10 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 试点结算毛利润采用领星账号口径。页面另提供运营使用的预计退货预提。 [领星 MSKU 利润接口字段](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/) · [领星利润公式与广告费分摊](https://www.lingxing.com/help/article/ProfitStatementnew1)
 
+### 父子体广告点击、CPC 和 CVR
+
+按当前矩阵区间汇总已核验领星广告日明细的 `ad_clicks`。CPC 等于广告花费除以广告点击量，CVR 等于广告归因订单数除以广告点击量再乘 100%。父体先合计各子体分子、分母，再计算比率。日期缺少点击或任一子体缺少点击覆盖时，对应汇总保持空值。点击量为零时，CPC 和 CVR 留空。切换销量件数显示不会改变 CVR 的订单口径。
+
 ### 退货预提与目标 ACOS
 
 - 生效退货预提率优先取单品覆盖，其次取店铺规则的品类默认。首次保存店铺规则前，品类默认来自范围文件。0% 为有效覆盖。两个来源都缺失时，预计金额留空。
