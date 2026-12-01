@@ -112,3 +112,5 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 趋势结果返回 `rank`、`rank_date`、`baseline_rank`、`baseline_date`、`rank_delta_7d` 和缺失日期。在同一维度下取展示日和 7 个自然日前的有效快照，变化量为 `baseline_rank - rank`。正值表示上升，负值表示下降，0 表示持平。任一日期缺少有效排名时，变化量置空并标记日期。测试服务器使用私有试点库，关键词与排名查询接入 Redis 与 PostgreSQL 两层缓存。
 
 西柚关键词接口的 ABA 排名取 `abaReport.searchFrequencyRank`，搜索量取 `weeklySearchVolume` 并保留报告周。CPC 与竞价上下限分别记录。广告点击达到配置线且广告订单数明确为 0 时，若 ABA 排名 ≤50,000（可配置），标记符合保护条件。缺订单数、缺排名或只有过期缓存时，保护状态留空。该结果供 V5 搜索词规则使用。 [西柚关键词字段与计费](https://platform.xydc.com/docs/billing)
+
+工作台按 V5 优先级复核。负面词根优先，其次是 ABA 保护、高点击无单、偶然出单、扩词及正常观察。试点使用 V5 示例词根 `rv`、`outdoor`、`plastic`、`cheap`，按完整词匹配。搜索词跨日合计的订单数或件数只要有一日缺失，汇总中对应指标保留空值。ACOS 先按总花费 ÷ 总归因销售额 ×100% 比较阈值，再按显示精度取整。正式可编辑规则配置随数仓阶段接入。

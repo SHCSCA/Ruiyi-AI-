@@ -120,6 +120,96 @@ class XiyouCache:
         except ValidationError:
             return None, None
 
+    def fresh_many(self, keys, model):
+        if not keys:
+            return {}
+        with closing(self.connect()) as db:
+            rows = db.execute(f"""
+                SELECT cache_key, value FROM {SCHEMA}.cache_xiyou_keyword_intel
+                WHERE cache_key = ANY(%s) AND expires_at > %s
+            """, (list(keys), self.clock())).fetchall()
+        result = {}
+        for key, value in rows:
+            try:
+                result[key] = model.model_validate(value, strict=True).model_dump(mode="json")
+            except ValidationError:
+                continue
+        return result
+
+    def save_live(self, db, key, model, expiry):
+        db.execute(f"""
+            INSERT INTO {SCHEMA}.cache_xiyou_keyword_intel (cache_key, value, expires_at) VALUES (%s, %s, %s)
+            ON CONFLICT (cache_key) DO UPDATE SET value=excluded.value, expires_at=excluded.expires_at
+            """, (key, Jsonb(model.model_dump(mode="json")), expiry))
+
+    def lookup_many(self, keys, model, fetch_many):
+        """Use one budget reservation and one upstream request for each batch of misses."""
+        keys = sorted(set(keys))
+        outcomes, calls = {}, 0
+        try:
+            with closing(self.connect()) as db:
+                now = self.clock()
+                day = now.astimezone(PACIFIC).date()
+                missing = {}
+                used = self.usage(db, day)
+                for key in keys:
+                    value = self.redis_get(key, model, now)
+                    if value is not None:
+                        self.audit(db, key, now, "redis", "OK")
+                        outcomes[key] = self.outcome("OK", "redis", value, used)
+                        continue
+                    db.execute("SELECT pg_advisory_lock(pg_catalog.hashtextextended(%s, 0))", (key,))
+                    value, expiry = self.stored(db, key, model)
+                    if value is not None and expiry > self.clock():
+                        self.redis_set(key, value, expiry, self.clock())
+                        self.audit(db, key, now, "postgres", "OK")
+                        outcomes[key] = self.outcome("OK", "postgres", value, used)
+                    else:
+                        missing[key] = value
+                if not missing:
+                    return outcomes, 0
+                now = self.clock()
+                day = now.astimezone(PACIFIC).date()
+                reserved = self.reserve(db, day) if fetch_many is not None else None
+                if reserved is None:
+                    status = "QUOTA_EXCEEDED" if fetch_many is not None else "PENDING_CONFIGURATION"
+                    used = self.usage(db, day)
+                    if status == "QUOTA_EXCEEDED":
+                        self.mirror_usage(day, used)
+                    return {**outcomes, **self.batch_fallback(db, missing, now, status, used, False)}, 0
+                try:
+                    calls = 1
+                    response = fetch_many(list(missing))
+                    models = {key: model.model_validate(response[key], strict=True) for key in missing}
+                except (CheckError, OSError, http.client.HTTPException, ValidationError, KeyError):
+                    return {**outcomes, **self.batch_fallback(
+                        db, missing, now, "UPSTREAM_UNAVAILABLE", reserved, True)}, 1
+                received = self.clock()
+                expiry = received + TTL
+                with db.transaction():
+                    for index, (key, value) in enumerate(models.items()):
+                        self.save_live(db, key, value, expiry)
+                        self.audit(db, key, now, "live", "OK", live=index == 0)
+                for key, value in models.items():
+                    self.redis_set(key, value, expiry, received)
+                    outcomes[key] = self.outcome("OK", "live", value, reserved)
+                return outcomes, 1
+        except (psycopg.Error, CheckError):
+            for key in keys:
+                if key not in outcomes:
+                    value = self.redis_get(key, model, self.clock())
+                    outcomes[key] = (self.outcome("OK", "redis", value, None, audit=False) if value is not None else
+                                     self.outcome("CACHE_BACKEND_UNAVAILABLE", "none", None, None, audit=False))
+            return outcomes, calls
+
+    def batch_fallback(self, db, missing, now, status, used, live):
+        result = {}
+        for index, (key, value) in enumerate(missing.items()):
+            source = "stale" if value is not None and status != "PENDING_CONFIGURATION" else "none"
+            self.audit(db, key, now, source, status, live=live and index == 0)
+            result[key] = self.outcome(status, source, value if source == "stale" else None, used)
+        return result
+
     def usage(self, db, day):
         row = db.execute(f"SELECT attempts FROM {SCHEMA}.quota_days WHERE business_date=%s", (day,)).fetchone()
         return row[0] if row else 0
@@ -197,10 +287,7 @@ class XiyouCache:
         received = self.clock()
         expiry = received + TTL
         with db.transaction():
-            db.execute(f"""
-                INSERT INTO {SCHEMA}.cache_xiyou_keyword_intel (cache_key, value, expires_at) VALUES (%s, %s, %s)
-                ON CONFLICT (cache_key) DO UPDATE SET value=excluded.value, expires_at=excluded.expires_at
-                """, (key, Jsonb(observed.model_dump(mode="json")), expiry))
+            self.save_live(db, key, observed, expiry)
             self.audit(db, key, now, "live", "OK", live=True)
         self.redis_set(key, observed, expiry, received)
         return self.outcome("OK", "live", observed, self.usage(db, day))

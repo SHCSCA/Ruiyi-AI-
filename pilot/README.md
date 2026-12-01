@@ -91,6 +91,14 @@ python xiyou_keyword.py lookup --keyword 'shower head' --clicks 30 --ad-orders 0
 
 日配额默认 1,000 次，可用 `RUIYI_XIYOU_DAILY_QUOTA` 设置。以美西日为单位，达到 80% 输出预警状态，达到 95% 后的新查询仅使用缓存。Redis 保留当日计数供观测，PostgreSQL 原子预留调用次数并记录审计，避免重启或并发使配额被重复使用。需要直查而额度已达阈值时，返回 `QUOTA_EXCEEDED` 并提供最近一份过期快照（如有）。直查失败也记录当次尝试。项目次数和西柚按工具返回的 Credits 分别核对。 [西柚 MCP 计费说明](https://platform.xydc.com/docs/billing)
 
+### 搜索词清洗工作台
+
+从试点日报页进入搜索词清洗，或打开试点服务的 `/search-terms`。可先加载内置样例。真实数据使用与样例同列的 UTF-8 CSV，按店铺和已结束的美西业务日上传。活动、广告组、子 ASIN、匹配方式和搜索词组成跨日复核键。来源尚未确认子 ASIN 或品类时可留空。相同业务日记录可覆盖重传，复核标记单独保存。
+
+可按日期、品类、匹配方式及规则筛选，批量查词、标记并导出已标记的词表。每次可选最多 20 条，重复关键词合并查词，已缓存的关键词跳过直查，剩余词每组最多 10 个。访问列表和导出均只读已有情报。高点击无单的词若仍缺可用 ABA 值，即使已标为待否定，也会显示暂缓导出。过期 ABA 快照可查看，规则继续显示待核实。样例使用本地演示情报。正式店铺的取证仍以真实领星 OpenAPI 和西柚服务端配置为准。
+
+试点词表和复核状态存入服务端私有文件，可通过 `RUIYI_SEARCH_TERM_DB` 指定。接口为 `/api/v1/ads/search-terms`，另提供 `/import`、`/enrich-xiyou`、`/mark-status`、`/export`。导出的候选词表供人工复核。
+
 ## 领星 OpenAPI 单日探针
 
 服务端注入 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 和 `LINGXING_OPENAPI_SID`，并确认服务器出口 IP 已进入领星白名单。指定一个已结束的美西业务日，探针只读取该店的 SP 推广商品报表。

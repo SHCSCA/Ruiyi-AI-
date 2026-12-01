@@ -27,7 +27,7 @@ class KeywordEvidence(BaseModel):
     maximum_suggested_bid: str | None = Field(pattern=r"^[0-9]+(?:\.[0-9]+)?$")
 
 
-def read_keyword(payloads, keyword):
+def read_keywords(payloads, keywords):
     payloads = list(payloads)
     if not payloads or not isinstance(payloads[0], dict) or any(item != payloads[0] for item in payloads[1:]):
         raise CheckError("invalid_keyword_response")
@@ -35,12 +35,22 @@ def read_keyword(payloads, keyword):
     if payload.get("status") != 200 or not isinstance(payload.get("data"), dict):
         raise CheckError("keyword_source_rejected")
     rows = payload["data"].get("list")
-    if not isinstance(rows, list) or len(rows) > 1 or payload["data"].get("total") != len(rows):
+    if not isinstance(rows, list) or payload["data"].get("total") != len(rows):
         raise CheckError("invalid_keyword_rows")
-    row = rows[0] if rows else {}
-    if rows and (not isinstance(row, dict) or not isinstance(row.get("searchTerm"), str)
-                 or row["searchTerm"].casefold() != keyword.casefold()):
-        raise CheckError("keyword_response_out_of_scope")
+    by_term = {}
+    expected = {word.casefold() for word in keywords}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("searchTerm"), str):
+            raise CheckError("invalid_keyword_rows")
+        normalized = row["searchTerm"].casefold()
+        if normalized not in expected or normalized in by_term:
+            raise CheckError("keyword_response_out_of_scope")
+        by_term[normalized] = row
+    return {word: keyword_fields(by_term.get(word.casefold())) for word in keywords}
+
+
+def keyword_fields(record):
+    row = record or {}
     aba, bids = row.get("abaReport"), row.get("costPerClick")
     if (aba is not None and not isinstance(aba, dict)) or (bids is not None and not isinstance(bids, dict)):
         raise CheckError("invalid_keyword_metrics")
@@ -53,12 +63,16 @@ def read_keyword(payloads, keyword):
                 raise ValueError
         except (ValueError, TypeError) as exc:
             raise CheckError("invalid_aba_report_dates") from exc
-    return {"returned": bool(rows), "aba_rank": aba.get("searchFrequencyRank"), "aba_week_start": start,
+    return {"returned": record is not None, "aba_rank": aba.get("searchFrequencyRank"), "aba_week_start": start,
             "aba_week_end": end, "weekly_search_volume": aba.get("weeklySearchVolume"), "cpc": bids.get("value"),
             "minimum_suggested_bid": bids.get("minSuggestedBid"), "maximum_suggested_bid": bids.get("maxSuggestedBid")}
 
 
-def live_keyword(token, keyword):
+def read_keyword(payloads, keyword):
+    return read_keywords(payloads, [keyword])[keyword]
+
+
+def live_keywords(token, keywords):
     if not visible_header(token):
         raise CheckError("invalid_credential_format")
     client = HTTPSClient(SERVICE, token, 15)
@@ -68,8 +82,13 @@ def live_keyword(token, keyword):
     props = schema.get("properties", {})
     if props.get("country", {}).get("type") != "string" or props.get("keywords", {}).get("type") != "array":
         raise CheckError("keyword_tool_contract_changed")
-    reply = call_wrapper(client, TOOL, {"country": "US", "keywords": [keyword]}, 2200)
-    return read_keyword(tool_data(reply), keyword)
+    words = list(dict((word.casefold(), word) for word in keywords).values())
+    reply = call_wrapper(client, TOOL, {"country": "US", "keywords": words}, 2200)
+    return read_keywords(tool_data(reply), keywords)
+
+
+def live_keyword(token, keyword):
+    return live_keywords(token, [keyword])[keyword]
 
 
 def aba_protection(result, clicks, orders, click_threshold, aba_threshold):

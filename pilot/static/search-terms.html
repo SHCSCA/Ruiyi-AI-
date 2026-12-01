@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>锐一控股 · 搜索词清洗</title>
+  <style>
+    :root{color-scheme:light;--ink:#172e32;--muted:#536b68;--line:#cedbd6;--paper:#fff;--teal:#135653;--wash:#e5f2ec;--bg:#f1f4f0}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    header{background:#173f46;color:#f9fbf9}
+    .wrap{max-width:1470px;margin:auto;padding-inline:clamp(16px,4vw,58px)}
+    nav{display:flex;align-items:center;justify-content:space-between;padding-top:23px;font-size:14px}
+    nav a{color:#dfece8;text-underline-offset:4px}
+    h1{margin:28px 0 3px;line-height:1.16;font-size:clamp(29px,4vw,44px);letter-spacing:-.05em}
+    header p{margin:0;padding:0 0 25px;color:#d5e7e1}
+    main{padding-block:20px 40px}
+    .panel{background:var(--paper);padding:16px;border:1px solid var(--line);border-radius:10px}
+    form,.toolbar{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+    .toolbar{align-items:center;margin-top:12px}
+    label{display:block;font-size:13px;font-weight:650;margin-bottom:4px}
+    input,select,button,.button{font:inherit;min-height:37px;border:1px solid #aebfb8;border-radius:6px;padding:6px 10px;background:white;color:var(--ink)}
+    input[type="checkbox"]{min-height:0;accent-color:var(--teal)}
+    input[type="file"]{max-width:238px;font-size:13px}
+    button,.button{cursor:pointer;text-decoration:none;color:var(--teal);font-weight:650}
+    button.primary{background:var(--teal);border-color:var(--teal);color:white}
+    button:disabled{opacity:.58;cursor:default}
+    :focus-visible{outline:3px solid #bd711f;outline-offset:2px}
+    .field{min-width:105px}.field input,.field select{max-width:162px;width:100%}
+    .push{margin-left:auto}
+    #status{color:var(--muted);min-height:26px;margin:12px 0 4px}
+    #status.error{color:#852d1f}
+    .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;background:white;max-height:63vh}
+    table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums}
+    th,td{padding:9px 10px;white-space:nowrap;text-align:right;border-bottom:1px solid #e4ebe7}
+    th{background:#eaf1ee;position:sticky;top:0;color:#435b55;font-weight:650}
+    .left{text-align:left}td.term{white-space:normal;min-width:170px;width:22%;overflow-wrap:anywhere}
+    .sub{display:block;color:var(--muted);font-size:11px}
+    .tag{display:inline-block;background:#eef3f1;color:#304d48;padding:2px 7px;border-radius:4px;font-weight:650}
+    .tag.PROTECTED{background:#e2efdf;color:#23522d}.tag.WASTE{background:#f7eadc;color:#874917}
+    .tag.SCALE{background:#e4f0f7;color:#264e67}.tag.ACCIDENTAL{background:#f3edf9;color:#5e407c}
+    .pager{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:10px;color:var(--muted)}
+    @media(max-width:720px){.field{flex:1;min-width:126px}.field input,.field select{max-width:none}.push{margin-left:0}}
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <nav><strong>锐一控股</strong><a href="/">广告日报</a></nav>
+    <h1>搜索词清洗</h1>
+    <p>按美西业务日复核搜索词、补充西柚 ABA 情报并导出已标记词表。</p>
+  </div></header>
+  <main class="wrap">
+    <section class="panel" aria-label="查询与导入">
+      <form id="filters">
+        <div class="field"><label for="store">店铺标识</label><input id="store" value="DEMO" required></div>
+        <div class="field"><label for="start">开始日期</label><input id="start" type="date" value="2026-11-29" required></div>
+        <div class="field"><label for="end">结束日期</label><input id="end" type="date" value="2026-11-29" required></div>
+        <div class="field"><label for="search">搜索词</label><input id="search" placeholder="关键词"></div>
+        <div class="field"><label for="category">品类</label><select id="category"><option value="ALL">全部品类</option><option value="shower">花洒</option><option value="faucet">水龙头</option><option value="tub">浴缸龙头</option></select></div>
+        <div class="field"><label for="match">匹配</label><select id="match"><option value="ALL">全部匹配</option><option>EXACT</option><option>PHRASE</option><option>BROAD</option><option>AUTO</option></select></div>
+        <div class="field"><label for="rule">规则</label><select id="rule"><option value="ALL">全部规则</option><option value="PROTECTED">核心词保护</option><option value="WASTE">无关或高点击无单</option><option value="ACCIDENTAL">偶然出单</option><option value="SCALE">扩词机会</option><option value="NORMAL">观察</option></select></div>
+        <button class="primary" type="submit" id="query">查询</button>
+      </form>
+      <div class="toolbar">
+        <button id="sample" type="button">加载样例</button>
+        <a class="button" href="/sample-search-terms.csv">下载 CSV 样例</a>
+        <input id="file" type="file" accept=".csv,text/csv" aria-label="选择搜索词 CSV">
+        <button id="upload" type="button">导入 CSV</button>
+      </div>
+    </section>
+    <div class="toolbar" aria-label="批量复核">
+      <button id="enrich" class="primary" type="button">西柚查词</button>
+      <select id="mark" aria-label="复核状态"><option value="REVIEWED">已复核</option><option value="TO_NEGATE">待否定</option><option value="TO_SCALE">待扩词</option><option value="UNMARKED">清除标记</option></select>
+      <button id="apply" type="button">批量标记</button>
+      <a id="export" class="button push" href="#">导出已标记词表</a>
+    </div>
+    <p id="status" aria-live="polite"></p>
+    <div class="table-wrap">
+      <table><thead><tr>
+        <th class="left"><input id="select-all" type="checkbox" aria-label="选择当前页"></th>
+        <th class="left">客户搜索词</th><th class="left">匹配</th><th>点击</th><th>订单</th><th>件数</th>
+        <th>花费</th><th>广告销售额</th><th>ACOS</th><th>ABA</th><th class="left">规则</th><th class="left">复核</th>
+      </tr></thead><tbody id="rows"></tbody></table>
+    </div>
+    <div class="pager"><button id="prev" type="button">上一页</button><span id="pages"></span><button id="next" type="button">下一页</button></div>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const endpoint = "/api/v1/ads/search-terms";
+    const labels = {WASTE:"待复核",PROTECTED:"核心词保护",ACCIDENTAL:"偶然出单",SCALE:"扩词机会",NORMAL:"观察"};
+    const reasons = {negative_root:"命中负面词根",high_click_no_order:"高点击无单",unknown_orders:"订单数待补全"};
+    const marks = {REVIEWED:"已复核",TO_NEGATE:"待否定",TO_SCALE:"待扩词",UNMARKED:"—"};
+    const selected = new Set();
+    let rows = [], page = 1, pages = 1, busy = false, current = null, snapshots = new Map();
+    function filters() {
+      return {store_id:$("store").value.trim(),start_date:$("start").value,end_date:$("end").value,
+        category:$("category").value,match_type:$("match").value,rule_cat:$("rule").value,search:$("search").value.trim()};
+    }
+    async function request(url, options) {
+      const response = await fetch(url, options);
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw Error(typeof data.detail === "string" ? data.detail : "请求未完成，请核对输入");
+      }
+      return response;
+    }
+    function notify(text, error = false) {
+      $("status").className = error ? "error" : "";
+      $("status").textContent = text;
+    }
+    function buttons() {
+      for (const id of ["sample","upload","query"]) $(id).disabled = busy;
+      $("enrich").disabled = busy || !selected.size || selected.size > 20;
+      $("apply").disabled = busy || !selected.size;
+      $("prev").disabled = busy || page <= 1;
+      $("next").disabled = busy || page >= pages;
+      $("select-all").disabled = busy || !rows.length;
+      $("select-all").checked = rows.length > 0 && selected.size === rows.length;
+      $("select-all").indeterminate = selected.size > 0 && selected.size < rows.length;
+    }
+    function cell(tr, text, className) {
+      const td = tr.insertCell(); td.textContent = text ?? "—";
+      if (className) td.className = className;
+      return td;
+    }
+    function sub(td, text) {
+      const span = document.createElement("span"); span.className = "sub"; span.textContent = text; td.appendChild(span);
+    }
+    function render(total) {
+      $("rows").replaceChildren();
+      for (const row of rows) {
+        const tr = $("rows").insertRow();
+        const box = document.createElement("input");
+        box.type = "checkbox"; box.checked = selected.has(row.term_id);
+        box.setAttribute("aria-label", "选择 " + row.keyword);
+        box.onchange = () => { if (box.checked) selected.add(row.term_id); else selected.delete(row.term_id); buttons(); };
+        cell(tr, "", "left").appendChild(box);
+        sub(cell(tr,row.keyword,"left term"), [row.campaign_id,row.ad_group_id,row.target_asin].filter(Boolean).join(" · "));
+        cell(tr,row.match_type,"left");
+        for (const field of ["clicks","ad_orders","ad_units","spend","ad_sales"]) cell(tr,row[field]);
+        cell(tr,row.acos_percentage === null ? null : row.acos_percentage + "%");
+        const snapshot = snapshots.get(row.term_id);
+        const aba = cell(tr,row.aba_rank ?? snapshot?.aba_rank);
+        if (row.aba_rank === null && snapshot?.aba_rank != null) sub(aba,"过期快照");
+        const rule = cell(tr,"","left"), tag = document.createElement("span");
+        tag.className = "tag " + row.rule_category; tag.textContent = labels[row.rule_category]; rule.appendChild(tag);
+        if (row.aba_review_pending) sub(rule,"ABA 待核实");
+        else if (row.b2b_bulk_flag) sub(rule,"多件订单");
+        else if (reasons[row.reason]) sub(rule,reasons[row.reason]);
+        sub(cell(tr,marks[row.ops_status],"left"),
+          row.ops_status === "TO_NEGATE" && !row.negative_export_ready ? "暂缓导出" : "");
+      }
+      if (!rows.length) {
+        const td = cell($("rows").insertRow(),"当前条件下没有搜索词","left"); td.colSpan = 12;
+      }
+      $("pages").textContent = page + " / " + pages + " 页 · " + total + " 条";
+      buttons();
+    }
+    async function load(params, target = 1, message = "", cached = new Map()) {
+      const query = new URLSearchParams({...params,page:target});
+      const data = await (await request(endpoint + "?" + query)).json();
+      current = params; rows = data.items; page = data.page; pages = Math.max(1, Math.ceil(data.total / data.page_size));
+      if (page > pages) return load(params,pages,message,cached);
+      snapshots = cached;
+      selected.clear();
+      $("export").href = endpoint + "/export?" + new URLSearchParams(params);
+      render(data.total);
+      notify(message || (params.store_id.toUpperCase() === "DEMO" ? "正在查看样例店铺。" : "已加载搜索词。"));
+    }
+    async function work(action) {
+      if (busy) return;
+      busy = true; buttons();
+      try { await action(); } catch (error) { notify(error.message, true); }
+      finally { busy = false; buttons(); }
+    }
+    async function upload(file, source) {
+      const params = filters();
+      const query = new URLSearchParams({store_id:params.store_id,source});
+      const result = await (await request(endpoint + "/import?" + query,
+        {method:"POST",headers:{"Content-Type":"text/csv"},body:file})).json();
+      await load(params,1,"已导入 " + result.rows + " 条搜索词日明细。");
+    }
+    function json(body) { return {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}; }
+    $("filters").onsubmit = e => { e.preventDefault(); work(() => load(filters())); };
+    $("sample").onclick = () => work(async () => {
+      $("store").value = "DEMO"; $("start").value = $("end").value = "2026-11-29";
+      $("search").value = ""; for (const id of ["category","match","rule"]) $(id).value = "ALL";
+      await upload(await (await request("/sample-search-terms.csv")).blob(),"sample");
+    });
+    $("upload").onclick = () => work(async () => {
+      const file = $("file").files[0];
+      if (!file) throw Error("请先选择 CSV 文件");
+      await upload(file,"upload");
+    });
+    $("select-all").onchange = () => {
+      selected.clear();
+      if ($("select-all").checked) for (const row of rows) selected.add(row.term_id);
+      for (const box of $("rows").querySelectorAll('input[type="checkbox"]')) box.checked = selected.size > 0;
+      buttons();
+    };
+    $("enrich").onclick = () => work(async () => {
+      const items = rows.filter(r => selected.has(r.term_id)).map(({term_id,keyword,target_asin}) => ({term_id,keyword,target_asin}));
+      notify("正在查词…");
+      const data = await (await request(endpoint + "/enrich-xiyou",json({...current,items}))).json();
+      const exceeded = data.items.some(row => row.xiyou_status === "QUOTA_EXCEEDED");
+      const pending = data.items.some(row => ["CACHE_BACKEND_UNAVAILABLE","PENDING_CONFIGURATION","UPSTREAM_UNAVAILABLE"].includes(row.xiyou_status));
+      const cached = new Map(data.items.filter(row => row.xiyou_cached_snapshot).map(row => [row.term_id,row.xiyou_cached_snapshot]));
+      await load(current,page,exceeded ? "当日西柚额度已达阈值。可继续复核搜索词。" :
+        pending ? "部分西柚情报暂不可用。可继续复核搜索词。" :
+        "查词完成 · 直查 " + data.live_calls + " 次 · 缓存命中 " + data.cache_hits + " 项 · 核心词保护 " + data.protected_count + " 项",cached);
+    });
+    $("apply").onclick = () => work(async () => {
+      const result = await (await request(endpoint + "/mark-status",json({store_id:current.store_id,
+        term_ids:[...selected],ops_status:$("mark").value}))).json();
+      await load(current,page,"已更新 " + result.updated + " 条复核标记。");
+    });
+    $("prev").onclick = () => work(() => load(current,page-1));
+    $("next").onclick = () => work(() => load(current,page+1));
+    $("export").onclick = e => { if (!current || busy) e.preventDefault(); };
+    work(() => load(filters()));
+  </script>
+</body>
+</html>

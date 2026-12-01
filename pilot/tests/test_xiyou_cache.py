@@ -97,3 +97,24 @@ class XiyouCacheIntegrationTest(unittest.TestCase):
         self.assertEqual((unavailable["status"], unavailable["data"]), ("QUOTA_EXCEEDED", None))
         self.assertEqual(self.cache.redis.get(day_key), "2")
         self.assertEqual(self.calls, 2)
+
+    def test_bulk_misses_share_one_quota_and_cached_members_do_not_requery(self):
+        self.now += timedelta(days=3)
+        other = key_for("", uuid4().hex)
+        requests = []
+
+        def fetch_many(keys):
+            requests.append(set(keys))
+            return {key: read_keyword([SAMPLE], TERM) for key in keys}
+
+        first, calls = self.cache.lookup_many([self.key, other, other], KeywordEvidence, fetch_many)
+        self.assertEqual(calls, 1)
+        self.assertEqual(requests, [{self.key, other}])
+        self.assertEqual({item["used_today"] for item in first.values()}, {1})
+        second, calls = self.cache.lookup_many([other, self.key], KeywordEvidence, fetch_many)
+        self.assertEqual(calls, 0)
+        self.assertEqual({item["source"] for item in second.values()}, {"redis"})
+        with closing(self.cache.connect()) as db:
+            audit = db.execute(f"SELECT COUNT(*) FROM {SCHEMA}.sys_mcp_usage_log WHERE cache_key = ANY(%s) AND live_attempt",
+                               ([self.key, other],)).fetchone()
+        self.assertEqual(audit, (1,))
