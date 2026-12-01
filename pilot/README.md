@@ -103,6 +103,26 @@ Listing 和 FBA 记录实际采集时间范围，历史业务日用于销售与�
 
 [领星 Listing](https://apidoc.lingxing.com/new/api-docs/Sale/Listing/) · [亚马逊销量统计](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinDailyLists/) · [FBA 库存明细](https://apidoc.lingxing.com/new/api-docs/Warehouse/FBAStock_v2/) · [SD 商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/sdProductAdReports/) · [SB 活动报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignReports/) · [SB 购买归因](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaPurchasedAsinReports/) · [SP 搜索词报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/queryWordReports/)
 
+### 批量采集 14 天与 30 天验收证据
+
+以下命令从期末向前取连续的已结束美西业务日，使用与单日探针相同的服务端配置。每日滚动窗口的期末取美西昨天，窗口覆盖昨天及之前 13 天。14 天模式采集现有 SP、SD、SB 报表和两类 SP 搜索词。30 天模式增加总销售额、订单数、销量件数，并在最后一个日包附 Listing 和当时的 FBA 库存快照。
+
+```bash
+install -d -m 0700 /var/lib/ruiyi-pilot/evidence/rolling-first \
+  /var/lib/ruiyi-pilot/evidence/rolling-second /var/lib/ruiyi-pilot/evidence/captures
+python lingxing_capture_batch.py --days 14 --end-date 2026-11-29 \
+  --output-dir /var/lib/ruiyi-pilot/evidence/rolling-first
+python lingxing_capture_batch.py --days 14 --end-date 2026-11-29 \
+  --output-dir /var/lib/ruiyi-pilot/evidence/rolling-second \
+  --compare-dir /var/lib/ruiyi-pilot/evidence/rolling-first
+python lingxing_capture_batch.py --days 30 --end-date 2026-11-29 \
+  --output-dir /var/lib/ruiyi-pilot/evidence/captures
+```
+
+一个日包的全部必需来源采集成功后，才写入 `lingxing-sources-YYYY-MM-DD.json`。遇到失败日期时结束本轮，已完成的日包保留。用原目录续跑会校验其店铺、日期和必需来源，跳过已有的完整日包。独立回刷使用新目录，可与上轮同窗口比较各日原始证据的行数和指纹。指纹忽略采集时间和行顺序，任一来源的行数或数据字段变化都会标出该日有变化。
+
+批次按顺序请求，同一轮复用令牌。HTTP 429 或领星限流码触发 5、15、45 秒退避，仍限流时结束本轮。每轮的私有清单记录耗时、HTTP 请求次数、限流次数、退避时长、每日报表行数及失败来源。30 天日包可以直接交给下面的对账整理程序。正式定时调度、Redis 锁和数仓幂等更新按 V5 的数仓阶段实施。
+
 ## 对账 3 个父体的 30 天数据
 
 使用领星同店铺、同日期、美元口径的报表作为基准。按运营确认的父子体清单，把领星基准和试点结果分别整理为 UTF-8 CSV。业务日期统一为美西，库存字段填写双方同一快照时点的 FBA 可售数量。

@@ -103,12 +103,12 @@ class OpenApiProbeTest(unittest.TestCase):
                           (None, {"code": 0, "total": 0, "data": []})])
         sleeps = []
         rows = self.client(self.provider(responses), sleep=sleeps.append).product_rows(42, DAY)
-        self.assertEqual((rows, sleeps), ([], [1]))
+        self.assertEqual((rows, sleeps), ([], [5]))
         denied = iter([(None, {"code": 3000001, "message": TOKEN})])
         with self.assertRaises(probe.ProbeError) as failure:
             self.client(self.provider(denied), sleep=sleeps.append).product_rows(42, DAY)
         self.assertNotIn(TOKEN, str(failure.exception))
-        self.assertEqual(sleeps, [1])
+        self.assertEqual(sleeps, [5])
 
     def test_format_scope_and_coverage_are_checked(self):
         for response in ([dict(ROW, report_date="2026-11-30")], [ROW, ROW],

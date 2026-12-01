@@ -37,6 +37,7 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE_SIZE = 100
 MAX_PAGES = 1000
 RATE_LIMIT = 3001008
+RATE_LIMIT_BACKOFF = (5, 15, 45)
 REPORT_FIELDS = ("impressions", "clicks", "cost", "orders", "units", "sales")
 CSV_FIELDS = ("store_id", *KEY_FIELDS, *METRIC_FIELDS)
 WINDOW_FIELDS = ("orders_7d", "units_7d", "sales_7d")
@@ -44,6 +45,10 @@ WINDOW_FIELDS = ("orders_7d", "units_7d", "sales_7d")
 
 class ProbeError(Exception):
     """A safe diagnostic that does not include request URLs or provider bodies."""
+
+
+class RateLimitError(ProbeError):
+    """The documented rate-limit responses persisted through every retry."""
 
 
 def signature(parameters, app_id):
@@ -87,16 +92,34 @@ class OpenApi:
         self.app_secret = app_secret
         self.clock = clock
         self.sleep = sleep
+        self.request_stats = dict.fromkeys(("http_attempts", "http_429", "provider_rate_limits", "backoff_seconds"), 0)
+
+    def request(self, send, *, success_code, declined):
+        for delay in (*RATE_LIMIT_BACKOFF, None):
+            self.request_stats["http_attempts"] += 1
+            response = send()
+            if response.status_code == 429:
+                self.request_stats["http_429"] += 1
+            else:
+                result = response_object(response)
+                code = provider_code(result)
+                if code == success_code:
+                    return result
+                if code != RATE_LIMIT:
+                    raise ProbeError(f"{declined}，状态码 {code}")
+                self.request_stats["provider_rate_limits"] += 1
+            if delay is not None:
+                self.request_stats["backoff_seconds"] += delay
+                self.sleep(delay)
+        raise RateLimitError("领星请求持续限流，已用完 5/15/45 秒退避重试")
 
     def authenticate(self):
-        response = self.transport.post(API_ORIGIN + TOKEN_PATH, files={
+        files = {
             "appId": (None, self.app_id),
             "appSecret": (None, self.app_secret),
-        })
-        result = response_object(response)
-        code = provider_code(result)
-        if code != 200:
-            raise ProbeError(f"领星鉴权未通过，状态码 {code}")
+        }
+        result = self.request(lambda: self.transport.post(API_ORIGIN + TOKEN_PATH, files=files),
+                              success_code=200, declined="领星鉴权未通过")
         data = result.get("data")
         token = data.get("access_token") if isinstance(data, dict) else None
         if not isinstance(token, str) or not re.fullmatch(r"[\x21-\x7e]{1,4096}", token):
@@ -109,23 +132,16 @@ class OpenApi:
         headers = {"Authorization": f"Bearer {token}"}
         if path in AD_REPORT_PATHS:
             headers["X-API-VERSION"] = "2"
-        for attempt in range(3):
+
+        def send():
             timestamp = int(self.clock())
             public = {"app_key": self.app_id, "timestamp": timestamp}
             sign = signature({**params, **public, "access_token": token}, self.app_id)
-            response = self.transport.post(API_ORIGIN + path, json=params,
+            return self.transport.post(API_ORIGIN + path, json=params,
                 params={**public, "sign": sign},
                 headers=headers)
-            if response.status_code != 429:
-                result = response_object(response)
-                code = provider_code(result)
-                if code == 0:
-                    return result
-                if code != RATE_LIMIT:
-                    raise ProbeError(f"领星广告报表请求未通过，状态码 {code}")
-            if attempt < 2:
-                self.sleep(2 ** attempt)
-        raise ProbeError("领星广告报表持续限流，请稍后重试")
+
+        return self.request(send, success_code=0, declined="领星报表请求未通过")
 
     def product_rows(self, sid, day):
         return self.ad_rows(self.authenticate(), REPORT_PATH, sid, day)

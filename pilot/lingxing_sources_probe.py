@@ -13,7 +13,7 @@ import httpx
 from lingxing_openapi_probe import (
     FBA_PATH, LISTING_PATH, OPENAPI_ENV_KEYS, PACIFIC, REPORT_PATH, SALES_PATH,
     SB_CAMPAIGN_PATH, SB_PURCHASED_PATH, SD_PRODUCT_PATH, SP_SEARCH_PATH,
-    OpenApi, ProbeError, integer, money, report_groups,
+    OpenApi, ProbeError, RateLimitError, integer, money, report_groups,
 )
 from private_output import private_text
 
@@ -201,13 +201,16 @@ def capture(api, token, sid, day, option):
             "source_rows": len(rows), "records": records, **details}
 
 
-def collect(api, sid, day, sources, *, clock=lambda: datetime.now(PACIFIC)):
-    token = api.authenticate()
+def collect(api, sid, day, sources, *, token=None, clock=lambda: datetime.now(PACIFIC)):
+    if token is None:
+        token = api.authenticate()
     result = {}
     for source in sources:
         begin = clock()
         try:
             evidence = capture(api, token, sid, day, source)
+        except RateLimitError as exc:
+            evidence = {"status": "failed", "reason": str(exc), "failure_kind": "rate_limit"}
         except ProbeError as exc:
             evidence = {"status": "failed", "reason": str(exc)}
         except httpx.HTTPError:
@@ -215,6 +218,8 @@ def collect(api, sid, day, sources, *, clock=lambda: datetime.now(PACIFIC)):
         evidence["collected_from"] = begin.isoformat(timespec="seconds")
         evidence["collected_to"] = clock().isoformat(timespec="seconds")
         result[source] = evidence
+        if evidence.get("failure_kind") == "rate_limit":
+            break
     return {
         "status": "partially_collected" if any(v["status"] == "failed" for v in result.values()) else "collected",
         "purpose": "source_probe", "marketplace": "US", "currency": "USD",
