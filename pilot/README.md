@@ -68,6 +68,17 @@ python mcp_check.py lingxing --read-shops
 
 前者核验服务握手、工具目录及参数字段。后续命令查领星的授权店铺和推广商品报告参数。现场工具定义匹配后，最后一条查询授权店铺。项目分别记录 sid 候选与广告 profile_id，由运营选定试点。无法识别接口字段时输出 pending_contract。退出码 0 为指定检查通过，1 为失败，2 为配置或字段待核验。西柚已验证关键词 ABA、ASIN 自然位和广告位字段，现场契约归档在测试机私有目录。
 
+### 西柚日排名与 7 天变化
+
+服务端设置 `XYDC_MCP_TOKEN` 后，以下命令调用西柚日趋势并把已结束的美西业务日排名保存到私有试点库。将示例子 ASIN 和关键词换成同一个待跟踪组合。
+
+```bash
+python xiyou_rank_history.py capture --database /var/lib/ruiyi-pilot/evidence/xiyou-ranks.sqlite3 \
+  --asin B0CHILD001 --keyword 'rain shower system' --end-date 2026-11-29
+```
+
+用相同参数执行 `show` 时只读本地，适合重复查看。每轮读取期末日至七天前的 8 个自然日，按美国站、子 ASIN、关键词、业务日和排名类型保存最新有效结果。缺少确切日期的自然位或广告位时，相应的变化值留空。试点库用于第一周验证，正式应用的 PostgreSQL 历史和 Redis 24 小时缓存按 V5 数仓阶段实施。 [西柚日趋势与调用计费](https://platform.xydc.com/docs/billing)
+
 ## 领星 OpenAPI 单日探针
 
 服务端注入 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 和 `LINGXING_OPENAPI_SID`，并确认服务器出口 IP 已进入领星白名单。指定一个已结束的美西业务日，探针只读取该店的 SP 推广商品报表。

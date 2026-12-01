@@ -105,8 +105,8 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 ## 西柚排名快照与 7 天变化
 
-试点实测的 `get_asin_keywords_daily` 返回 `organic`、`advertising` 及排位相关字段。关键词趋势接口的实测样本提供 `totalRank` 与 `pageRank`。自然位与广告位分别以明确带来源类型的日报记录归档。工具完整输入字段和实测结果分别保存在测试服务器的 `xydc_tools_schema.json` 和 `xiyou-rank-fields.json`。
+试点实测的 `get_asin_keywords_daily` 返回 `organic`、`advertising` 及排位相关字段。`get_asin_keyword_rank_trends` 按日期返回 `displayPositions`，每项带 `displayPosition`、`totalRank` 与 `pageRank`。自然位取 `or` 的绝对排名，广告位取 `sp`、`sb`、`sbv` 中最靠前的有效绝对排名。推荐位保留其独立含义。工具完整输入字段和实测结果分别保存在测试服务器的 `xydc_tools_schema.json` 和 `xiyou-rank-fields.json`。 [西柚 MCP 工具说明](https://platform.xydc.com/mcp)
 
-计划在排名快照中记录 `marketplace`、`child_asin`、`keyword`、`rank_type`、`snapshot_date`、`observed_at` 和 `total_rank`。同一站点、子 ASIN、关键词、排名类型在同一个美西业务日取最新有效快照。自然位和广告位分别使用各自的总排名比较，页面内名次作为补充信息。
+试点快照记录 `marketplace`、`child_asin`、`keyword`、`rank_type`、`snapshot_date`、`observed_at` 和 `total_rank`。同一站点、子 ASIN、关键词、排名类型在同一个美西业务日取最新有效快照。自然位和广告位分别使用各自的总排名比较，页面内名次作为补充信息。
 
-趋势结果约定返回 `rank`、`rank_date`、`baseline_rank`、`baseline_date` 和 `rank_delta_7d`。在同一维度下取展示日和 7 个自然日前的有效快照，变化量为 `baseline_rank - rank`。正值表示上升，负值表示下降，0 表示持平。任一日期缺少有效排名时，变化量置空并标记对应日期待补充。快照持久化与趋势接口在正式建表阶段实现。
+趋势结果返回 `rank`、`rank_date`、`baseline_rank`、`baseline_date`、`rank_delta_7d` 和缺失日期。在同一维度下取展示日和 7 个自然日前的有效快照，变化量为 `baseline_rank - rank`。正值表示上升，负值表示下降，0 表示持平。任一日期缺少有效排名时，变化量置空并标记日期。测试服务器使用私有试点库，正式服务按 V5 接入 PostgreSQL 和 Redis。
