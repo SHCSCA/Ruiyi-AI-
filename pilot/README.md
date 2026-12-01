@@ -109,7 +109,7 @@ Listing、FBA、活动预算和创意配置均带实际采集时间。FBA 使用
 
 ### 批量采集 14 天与 30 天验收证据
 
-以下命令从期末向前取连续的已结束美西业务日，使用与单日探针相同的服务端配置。每日滚动窗口的期末取美西昨天，窗口覆盖昨天及之前 13 天。14 天模式采集 SP、SD、SB 报表、SB 创意日报和两类 SP 搜索词。两种模式都在最后一个日包附当前活动与创意配置。30 天模式还采集总销售额、订单数和销量件数，并在最后一个日包附 Listing 和当时的 FBA 库存快照。
+以下命令从期末向前取连续的已结束美西业务日，使用与单日探针相同的服务端配置。每日滚动窗口的期末取美西昨天，窗口覆盖昨天及之前 13 天。14 天模式采集 SP、SD、SB 报表、SB 创意日报和两类 SP 搜索词。两种模式都在最后一个日包附当前活动与创意配置。30 天模式还采集销售额、订单数、销量与产品表现流量字段，并在最后一个日包附 Listing 和当时的 FBA 库存快照。
 
 ```bash
 install -d -m 0700 /var/lib/ruiyi-pilot/evidence/rolling-first \
@@ -126,6 +126,18 @@ python lingxing_capture_batch.py --days 30 --end-date 2026-11-29 \
 一个日包的全部必需来源采集成功后，才写入 `lingxing-sources-YYYY-MM-DD.json`。遇到失败日期时结束本轮，已完成的日包保留。用原目录续跑会校验其店铺、日期和必需来源，跳过已有的完整日包。独立回刷使用新目录，可与上轮同窗口比较各日证据行数和指纹。有新增必需来源的版本使用新目录重新采集。指纹根据日表行数与字段计算，忽略采集时间、行顺序及当前配置和库存快照。
 
 批次按顺序请求，同一轮复用令牌。HTTP 429 或领星限流码触发 5、15、45 秒退避，仍限流时结束本轮。每轮的私有清单记录耗时、HTTP 请求次数、限流次数、退避时长、每日报表行数及失败来源。30 天日包可以直接交给下面的对账整理程序。正式定时调度、Redis 锁和数仓幂等更新按 V5 的数仓阶段实施。
+
+### 观察美西今日的小时数据
+
+使用同店铺的 Listing 证据和试点范围。日期由服务器按美西时区计算。可重复追加 `--asin` 从试点子体中缩小取样。要同时观察 SP，追加 `--sp-campaign`，活动和广告账号须包含在同一个证据文件的 SP 活动配置里。
+
+```bash
+python lingxing_today_probe.py --scope scope.json \
+  --listing-capture /var/lib/ruiyi-pilot/evidence/captures/lingxing-sources-2026-11-29.json \
+  --output /var/lib/ruiyi-pilot/evidence/today-observation-first.json
+```
+
+同一美西日复测时换新文件名，并用 `--previous` 指向上一次同范围的私有快照。程序记录采集起止、请求耗时、最近有指标活动的小时和两次观察之间的变化。小时接口目前提供的是时段汇总，真实的上游同步延迟还需要参考按时间记录的事件或领星回传的更新时间。实时结果标为暂定且不进入历史日报或 30 天对账。正式应用的 5 分钟 Redis 缓存按 V5 调度阶段实现。 [ASIN360 小时销售](https://apidoc.lingxing.com/new/api-docs/Statistics/performanceTrendByHour/) · [SP 投放小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
 
 ## 对账 3 个父体的 30 天数据
 

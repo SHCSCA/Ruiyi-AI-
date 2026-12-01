@@ -5,13 +5,13 @@ import os
 import re
 import sys
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 import httpx
 
 from lingxing_openapi_probe import (
-    FBA_PATH, LISTING_PATH, OPENAPI_ENV_KEYS, PACIFIC, REPORT_PATH, SALES_PATH, SB_CAMPAIGN_PATH,
+    FBA_PATH, LISTING_PATH, OPENAPI_ENV_KEYS, PACIFIC, PRODUCT_PERFORMANCE_PATH, REPORT_PATH, SALES_PATH, SB_CAMPAIGN_PATH,
     SB_CAMPAIGN_SETTINGS_PATH, SB_CREATIVE_REPORT_PATH, SB_CREATIVE_SETTINGS_PATH, SB_PURCHASED_PATH,
     SD_CAMPAIGN_PATH, SD_CAMPAIGN_SETTINGS_PATH, SD_PRODUCT_PATH,
     SP_CAMPAIGN_PATH, SP_CAMPAIGN_SETTINGS_PATH, SP_SEARCH_PATH,
@@ -38,7 +38,8 @@ CREATIVE_SETTINGS = "sb_creative_settings"
 AD_SNAPSHOTS = (*CAMPAIGN_SETTINGS, CREATIVE_SETTINGS)
 SALES_TYPES = {"sales_amount": 1, "sales_units": 2, "sales_orders": 3}
 SEARCH_TYPES = {"sp_search_keywords": "keyword", "sp_search_targets": "target"}
-SOURCE_NAMES = ("listing", *SALES_TYPES, "fba_inventory", *AD_SOURCE_PATHS, CREATIVE_DAILY,
+PRODUCT_PERFORMANCE = "product_performance"
+SOURCE_NAMES = ("listing", *SALES_TYPES, PRODUCT_PERFORMANCE, "fba_inventory", *AD_SOURCE_PATHS, CREATIVE_DAILY,
                 *SEARCH_TYPES, *AD_SNAPSHOTS)
 CREATIVE_TYPES = {"VIDEO": "SBV", "PRODUCT_COLLECTION": "SB"}
 CREATIVE_KEY = ("profile_id", "campaign_id", "ad_group_id", "ad_creative_id")
@@ -112,6 +113,61 @@ def sales_rows(rows, sid, day, kind):
             integer(value, "map_value")
         )
     return [{"child_asin": k, "value": v} for k, v in sorted(values.items())], {"currency": "USD"}
+
+
+def report_percentage(numerator, denominator):
+    if numerator is None or denominator is None or denominator <= 0:
+        return None
+    return (Decimal(100 * numerator) / denominator).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+
+def product_performance_rows(rows, sid):
+    result = {}
+    for row in rows:
+        entries = row.get("asins")
+        ids = row.get("sids")
+        if (not isinstance(ids, list) or not ids or any(integer(v, "sid", minimum=1) != sid for v in ids)
+                or not isinstance(entries, list) or not entries or row.get("currency_code") != "USD"):
+            raise ProbeError("产品表现缺少美国站单店铺、子 ASIN 或美元范围")
+        children = set()
+        for item in entries:
+            if not isinstance(item, dict) or integer(item.get("sid"), "sid", minimum=1) != sid:
+                raise ProbeError("产品表现包含其他店铺的子 ASIN")
+            children.add(asin(item.get("asin")))
+        if len(children) != 1:
+            raise ProbeError("产品表现返回了混合子 ASIN")
+        child, = children
+        if child in result:
+            raise ProbeError("产品表现重复返回同一子 ASIN")
+        values = {key: optional_count(row, field) for key, field in (
+            ("total_units", "volume"), ("total_orders", "order_items"),
+            ("sessions", "sessions_total"), ("page_views", "page_views_total"),
+            ("b2b_units", "b2b_volume"), ("b2b_orders", "b2b_order_items"),
+            ("promotion_units", "promotion_volume"), ("promotion_orders", "promotion_order_items"),
+            ("ad_orders", "ad_order_quantity"),
+            *((field, field) for field in ("sessions_mobile", "page_views_mobile")),
+        )}
+        amounts = {key: None if row.get(field) in (None, "") else money(row[field], field, nonnegative=False)
+                   for key, field in (("total_sales", "amount"), ("b2b_sales", "b2b_amount"),
+                                      ("promotion_sales", "promotion_amount"), ("volume_cvr_provider", "volume_cvr"),
+                                      ("tacos_provider", "tacos"), ("spend", "spend"),
+                                      *((field, field) for field in ("shared_ads_sb_cost", "shared_ads_sbv_cost",
+                                                                    "shared_ads_sb_sales", "shared_ads_sbv_sales")))}
+        units, sessions = values["total_units"], values["sessions"]
+        total_orders, ad_orders = values["total_orders"], values["ad_orders"]
+        natural = total_orders - ad_orders if (
+            total_orders is not None and ad_orders is not None and ad_orders <= total_orders
+        ) else None
+        values["unit_session_percentage"] = report_percentage(units, sessions)
+        values["natural_orders_derived"] = natural
+        values["natural_order_percentage"] = report_percentage(natural, total_orders)
+        values["tacos_percentage"] = report_percentage(amounts["spend"], amounts["total_sales"])
+        result[child] = {"child_asin": child, **values, **amounts}
+    return [result[child] for child in sorted(result)], {
+        "currency": "USD", "missing_sessions_rows": sum(row["sessions"] is None for row in result.values()),
+        "missing_page_views_rows": sum(row["page_views"] is None for row in result.values()),
+        "zero_sessions_rows": sum(row["sessions"] == 0 for row in result.values()),
+    }
 
 
 def fba_rows(rows, sid):
@@ -283,6 +339,11 @@ def capture(api, token, sid, day, option):
         params = {"sid": sid, "event_date": day, "asin_type": 1, "type": SALES_TYPES[option]}
         rows = api.offset_rows(token, SALES_PATH, params)
         records, details = sales_rows(rows, sid, day, option)
+    elif option == PRODUCT_PERFORMANCE:
+        params = {"sid": str(sid), "start_date": day, "end_date": day, "summary_field": "asin",
+                  "sort_field": "volume", "sort_type": "desc", "currency_code": "USD", "is_recently_enum": False}
+        rows = api.offset_rows(token, PRODUCT_PERFORMANCE_PATH, params)
+        records, details = product_performance_rows(rows, sid)
     elif option == "fba_inventory":
         params = {"sid": str(sid), "is_cost_page": 0, "fulfillment_channel_type": "FBA",
                   "is_hide_zero_stock": "0", "is_parant_asin_merge": "0"}

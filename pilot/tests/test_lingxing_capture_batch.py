@@ -37,6 +37,10 @@ class BatchTest(unittest.TestCase):
         body = json.loads(request.content)
         self.calls.append((route, body))
         self.assertEqual(request.headers["Authorization"], "Bearer mock-token")
+        if route == api.PRODUCT_PERFORMANCE_PATH:
+            self.assertEqual(body["summary_field"], "asin")
+            self.assertIs(body["is_recently_enum"], False)
+            return httpx.Response(200, json={"code": 0, "data": {"total": 0, "list": []}})
         if route == api.REPORT_PATH and body["report_date"] == self.limited_date:
             return httpx.Response(429, content=b"mock response body")
         rows = []

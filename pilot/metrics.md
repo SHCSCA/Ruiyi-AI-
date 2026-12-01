@@ -51,6 +51,19 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 [SP 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/spCampaigns/) · [SD 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/sdCampaigns/) · [SB 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/hsaCampaigns/) · [领星关于 SB 创意分类的说明](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignPlacementReports/)
 
+## 产品表现流量与今日小时证据
+
+| 指标 | 领星字段与验证口径 |
+| --- | --- |
+| 日销售、订单、销量 | 单店子 ASIN 的产品表现取 `amount`、`order_items`、`volume`。B2B 和促销分项单独保留，取消订单、站外促销与统计报表的实际差异待按真实明细核验。 |
+| Sessions 与 PV | 总会话量和总浏览量分别取 `sessions_total`、`page_views_total`。父 ASIN 流量是领星单独取得的业务数据，父体页面需要独立核对。 |
+| 销量转化率 | `volume ÷ sessions_total × 100%`，保留 4 位百分比小数，同存领星 `volume_cvr` 原值。分母为零或字段缺失时留空。 |
+| TACOS 与自然订单 | `spend ÷ amount × 100%`。自然订单按领星的总订单减广告订单计算，自然订单占比再除以总订单并乘 100%。分母为零、输入缺失，或广告订单超过总订单时，相应比率留空。 |
+| SB 与 SBV 商品分摊 | 采集 `shared_ads_sb_cost`、`shared_ads_sbv_cost` 和相应的销售额字段作为同店同日分摊证据。子 ASIN 的 SB/SBV 订单数和销量件数仍需按领星同口径基准核验。 |
+| 今日实际更新 | ASIN360 小时销售保留订单、销量和金额，SP 小时样本记录已核实活动下的曝光、点击、花费、订单与件数。观察间隔为本次结束时点减上次结束时点，变动表示这段时间内看到了新值，最近有活动的小时仅用于查看记录分布。上游实际延迟等真实账号采样验证。 |
+
+[领星产品表现字段](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinListNew/) · [领星流量来源与转化率](https://www.lingxing.com/help/article/productExpressionNew) · [领星 SP 小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
+
 ## 利润沿用领星报表
 
 一期以领星对应报表返回的毛利润和毛利率为准。订单利润基于下单口径，结算利润按账号在领星选择的结算时间、含预结算或发货时间计算。两类利润各自保留数据日期、币种和报表来源。

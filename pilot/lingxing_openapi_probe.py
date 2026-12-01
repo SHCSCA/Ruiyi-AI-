@@ -38,12 +38,17 @@ LISTING_PATH = "/erp/sc/data/mws/listing"
 SALES_PATH = "/erp/sc/data/sales_report/asinDailyLists"
 FBA_PATH = "/basicOpen/openapi/storage/fbaWarehouseDetail"
 PROFIT_MSKU_PATH = "/bd/profit/report/open/report/msku/list"
+PRODUCT_PERFORMANCE_PATH = "/bd/productPerformance/openApi/asinList"
+ASIN_HOUR_PATH = "/basicOpen/salesAnalysis/productPerformance/performanceTrendByHour"
+SP_TARGET_HOUR_PATH = "/pb/openapi/newad/spTargetHourData"
 AD_REPORT_PATHS = {REPORT_PATH, SD_PRODUCT_PATH, SP_CAMPAIGN_PATH, SD_CAMPAIGN_PATH,
                    SB_CAMPAIGN_PATH, SB_PURCHASED_PATH, SP_SEARCH_PATH}
 AD_SETTINGS_PATHS = {SP_CAMPAIGN_SETTINGS_PATH, SD_CAMPAIGN_SETTINGS_PATH,
                      SB_CAMPAIGN_SETTINGS_PATH, SB_CREATIVE_SETTINGS_PATH}
 AD_V2_PATHS = AD_REPORT_PATHS | (AD_SETTINGS_PATHS - {SB_CREATIVE_SETTINGS_PATH})
-OFFSET_REPORT_PATHS = {LISTING_PATH, SALES_PATH, FBA_PATH, SB_CREATIVE_REPORT_PATH, PROFIT_MSKU_PATH}
+NESTED_REPORT_ROWS = {PROFIT_MSKU_PATH: "records", PRODUCT_PERFORMANCE_PATH: "list"}
+OFFSET_REPORT_PATHS = {LISTING_PATH, SALES_PATH, FBA_PATH, SB_CREATIVE_REPORT_PATH, *NESTED_REPORT_ROWS}
+HOURLY_REPORT_PATHS = {ASIN_HOUR_PATH, SP_TARGET_HOUR_PATH}
 OPENAPI_ENV_KEYS = ("LINGXING_OPENAPI_APP_ID", "LINGXING_OPENAPI_APP_SECRET", "LINGXING_OPENAPI_SID")
 PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE_SIZE = 100
@@ -139,7 +144,7 @@ class OpenApi:
         return token
 
     def report_page(self, token, path, params):
-        if path not in AD_REPORT_PATHS | AD_SETTINGS_PATHS | OFFSET_REPORT_PATHS:
+        if path not in AD_REPORT_PATHS | AD_SETTINGS_PATHS | OFFSET_REPORT_PATHS | HOURLY_REPORT_PATHS:
             raise ProbeError("不支持该领星只读报表路由")
         headers = {"Authorization": f"Bearer {token}"}
         if path in AD_V2_PATHS:
@@ -207,11 +212,11 @@ class OpenApi:
         for _ in range(MAX_PAGES):
             params = {**filters, "offset": len(rows), "length": PAGE_SIZE}
             response = self.report_page(token, path, params)
-            if path == PROFIT_MSKU_PATH:
+            if path in NESTED_REPORT_ROWS:
                 response = response.get("data")
                 if not isinstance(response, dict):
-                    raise ProbeError("领星利润报表缺少嵌套分页数据")
-                response = {"data": response.get("records"), "total": response.get("total")}
+                    raise ProbeError("领星报表缺少嵌套分页数据")
+                response = {"data": response.get(NESTED_REPORT_ROWS[path]), "total": response.get("total")}
             page, total = response.get("data"), response.get("total")
             if not isinstance(page, list) or any(not isinstance(row, dict) for row in page) or (
                 total is not None and (type(total) is not int or total < 0)

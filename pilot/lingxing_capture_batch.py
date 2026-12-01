@@ -14,13 +14,13 @@ import httpx
 from assemble_reconciliation import read_json, records, source_scope
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, integer
 from lingxing_sources_probe import (
-    AD_SNAPSHOTS, AD_SOURCE_PATHS, CREATIVE_DAILY, SALES_TYPES, SEARCH_TYPES, collect, decimal_json,
+    AD_SNAPSHOTS, AD_SOURCE_PATHS, CREATIVE_DAILY, PRODUCT_PERFORMANCE, SALES_TYPES, SEARCH_TYPES, collect, decimal_json,
 )
 from private_output import private_text
 from reconcile_30d import ScopeError
 
 ROLLING_SOURCES = (*AD_SOURCE_PATHS, CREATIVE_DAILY, *SEARCH_TYPES)
-RECONCILIATION_SOURCES = (*SALES_TYPES, *ROLLING_SOURCES)
+RECONCILIATION_SOURCES = (*SALES_TYPES, PRODUCT_PERFORMANCE, *ROLLING_SOURCES)
 CURRENT_SNAPSHOTS = (*AD_SNAPSHOTS, "listing", "fba_inventory")
 
 
