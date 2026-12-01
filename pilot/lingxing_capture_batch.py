@@ -13,18 +13,23 @@ import httpx
 
 from assemble_reconciliation import read_json, records, source_scope
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, integer
-from lingxing_sources_probe import AD_SOURCE_PATHS, SALES_TYPES, SEARCH_TYPES, collect, decimal_json
+from lingxing_sources_probe import (
+    AD_SNAPSHOTS, AD_SOURCE_PATHS, CREATIVE_DAILY, SALES_TYPES, SEARCH_TYPES, collect, decimal_json,
+)
 from private_output import private_text
 from reconcile_30d import ScopeError
 
-ROLLING_SOURCES = (*AD_SOURCE_PATHS, *SEARCH_TYPES)
+ROLLING_SOURCES = (*AD_SOURCE_PATHS, CREATIVE_DAILY, *SEARCH_TYPES)
 RECONCILIATION_SOURCES = (*SALES_TYPES, *ROLLING_SOURCES)
+CURRENT_SNAPSHOTS = (*AD_SNAPSHOTS, "listing", "fba_inventory")
 
 
 def plan(end, count):
     days = [end - timedelta(days=offset) for offset in range(count - 1, -1, -1)]
     daily = ROLLING_SOURCES if count == 14 else RECONCILIATION_SOURCES
-    return {day: (*daily, "listing", "fba_inventory") if count == 30 and day == end else daily for day in days}
+    schedule = dict.fromkeys(days, daily)
+    schedule[end] = (*daily, *(AD_SNAPSHOTS if count == 14 else CURRENT_SNAPSHOTS))
+    return schedule
 
 
 def evidence_path(directory, day):
@@ -38,6 +43,8 @@ def day_summary(payload, sid, day, sources):
     for name in sorted(sources):
         rows = records(available, name, day.isoformat())
         counts[name] = available[name]["source_rows"]
+        if name in CURRENT_SNAPSHOTS:
+            continue
         serialized = sorted(json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
                                        default=decimal_json) for row in rows)
         digest.update(json.dumps([name, counts[name], serialized], ensure_ascii=False,

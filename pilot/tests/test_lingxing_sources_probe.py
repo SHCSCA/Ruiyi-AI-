@@ -89,7 +89,9 @@ class SourcesProbeTest(unittest.TestCase):
                          "orders_7d": 1, "orders_14d": 1, "units_14d": 3, "sales_14d": "20.00"}]
             return httpx.Response(200, json={"code": 0, "total": 1, "data": rows})
 
-        report = probe.collect(self.api(handler), SID, DAY, probe.SOURCE_NAMES, clock=self.clock)
+        sources = ("listing", *probe.SALES_TYPES, "fba_inventory", "sp_products", "sd_products",
+                   "sb_campaigns", "sb_purchases", *probe.SEARCH_TYPES)
+        report = probe.collect(self.api(handler), SID, DAY, sources, clock=self.clock)
         self.assertEqual(report["status"], "collected")
         result = report["sources"]
         self.assertEqual([route for route, _ in calls].count(sp.TOKEN_PATH), 1)
@@ -110,6 +112,75 @@ class SourcesProbeTest(unittest.TestCase):
         self.assertEqual((term["target_type"], term["ad_orders"], term["ad_units"]), ("target", None, 3))
         self.assertNotIn("child_asin", term)
         self.assertEqual(result["sp_search_keywords"]["missing_order_rows"], 1)
+
+    def test_campaign_windows_budget_snapshots_and_creative_identity_match(self):
+        profile = 9007199254740993
+        campaign = {"profile_id": profile, "campaign_id": 20, "report_date": DAY, "impressions": 40,
+                    "clicks": 5, "cost": "3.2100", "sales": "16.00", "orders": 1, "units": 4}
+        creative_id = {"profile_id": profile, "campaign_id": 20, "ad_group_id": 7, "ad_creative_id": 50}
+        settings = {"profile_id": profile, "campaign_id": 20, "name": "fixture", "state": "enabled"}
+        calls = []
+
+        def handler(req):
+            path = req.url.path
+            if path == sp.TOKEN_PATH:
+                return httpx.Response(200, json={"code": 200, "data": {"access_token": "fixture-token"}})
+            params = json.loads(req.content)
+            calls.append((path, params))
+            self.assertEqual(params["sid"], SID)
+            self.assertEqual(req.headers.get("X-API-VERSION"), "2" if path in sp.AD_V2_PATHS else None)
+            if path == sp.SP_CAMPAIGN_PATH:
+                self.assertEqual(params.get("show_detail"), 1)
+                rows = [dict(campaign, orders_7d=1, units_7d=4, sales_7d="16.00")]
+            elif path == sp.SD_CAMPAIGN_PATH:
+                self.assertEqual(params.get("show_detail"), 1)
+                rows = [dict(campaign, orders=None, orders_14d=None, units_14d=4, sales_14d="16.00")]
+            elif path == sp.SP_CAMPAIGN_SETTINGS_PATH:
+                self.assertNotIn("report_date", params)
+                self.assertNotIn("state", params)
+                rows = [dict(settings, daily_budget="15.00")]
+            elif path == sp.SD_CAMPAIGN_SETTINGS_PATH:
+                rows = [dict(settings, budget_type="lifetime", budget="200.00")]
+            elif path == sp.SB_CAMPAIGN_SETTINGS_PATH:
+                rows = [dict(settings, budget_type="DAILY", budget="10.50")]
+            elif path == sp.SB_CREATIVE_REPORT_PATH:
+                self.assertEqual(params["report_date"], DAY)
+                if params["offset"] == 0:
+                    rows = [{**campaign, **creative_id}]
+                else:
+                    self.assertEqual(params["offset"], 1)
+                    rows = [{**campaign, **dict(creative_id, ad_group_id=8), "units": None},
+                            {**campaign, **dict(creative_id, ad_creative_id=51)}]
+                return httpx.Response(200, json={"code": 0, "total": 3, "data": rows})
+            else:
+                self.assertEqual(path, sp.SB_CREATIVE_SETTINGS_PATH)
+                self.assertNotIn("report_date", params)
+                if "next_token" not in params:
+                    rows = [dict(creative_id, creative={"type": "VIDEO"}, creative_type="PRODUCT_COLLECTION")]
+                    return httpx.Response(200, json={"code": 0, "total": 2, "data": rows, "next_token": "second"})
+                self.assertEqual(params["next_token"], "second")
+                rows = [dict(creative_id, ad_creative_id=51, creative_type="VIDEO")]
+                return httpx.Response(200, json={"code": 0, "total": 2, "data": rows})
+            return httpx.Response(200, json={"code": 0, "total": 1, "data": rows})
+
+        sources = (*probe.CAMPAIGN_TYPES, probe.CREATIVE_DAILY, *probe.AD_SNAPSHOTS)
+        report = probe.collect(self.api(handler), SID, DAY, sources, clock=self.clock)["sources"]
+        sp_row = report["sp_campaigns"]["records"][0]
+        self.assertEqual((sp_row["profile_id"], sp_row["ad_orders"], sp_row["ad_units"]), (profile, 1, 4))
+        self.assertEqual(sp_row["orders_7d"], 1)
+        self.assertIsNone(report["sd_campaigns"]["records"][0]["ad_orders"])
+        self.assertEqual(report["sd_campaigns"]["attribution_window_coverage"]["orders_14d"], 0)
+        self.assertEqual(report["sd_campaigns"]["attribution_window_coverage"]["units_14d"], 1)
+        self.assertEqual(report["sp_campaign_settings"]["budget_time_basis"], "current_query_interval")
+        self.assertEqual(report["sp_campaign_settings"]["records"][0]["daily_budget"], Decimal("15.00"))
+        sd_budget = report["sd_campaign_settings"]["records"][0]
+        self.assertEqual((sd_budget["budget"], sd_budget["daily_budget"]), (Decimal("200.00"), None))
+        self.assertEqual(report["sb_campaign_settings"]["records"][0]["daily_budget"], Decimal("10.50"))
+        self.assertEqual(report["sb_creative_daily"]["missing_unit_rows"], 1)
+        self.assertEqual(report["sb_creative_daily"]["current_creative_match_counts"],
+                         {"SB": 0, "SBV": 1, "unknown_type": 1, "unmatched": 1})
+        self.assertEqual(report["sb_creative_settings"]["unclassified_creative_rows"], 1)
+        self.assertEqual(len(calls), len(sources) + 2)
 
     def test_distinguishes_denied_routes_from_empty_reports_and_blocks_other_routes(self):
         def handler(req):

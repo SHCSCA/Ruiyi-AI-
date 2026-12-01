@@ -90,22 +90,26 @@ python lingxing_openapi_probe.py --date 2026-11-29 --store OPENAPI-CHECK \
 
 ### 查验多路原始报表
 
-使用与 SP 探针相同的服务端配置。下列命令采集同一店铺的 Listing 父子体、ASIN 日销售额、销量和订单量、FBA 可售库存、SP 与 SD 商品报表、SB 活动与购买归因，以及 SP 关键词和商品投放的搜索词报表。可重复追加 `--source` 只验证指定来源。
+使用与 SP 探针相同的服务端配置。下列命令采集同一店铺的 Listing 父子体、ASIN 日销售额、销量和订单量、FBA 可售库存、SP 与 SD 商品及活动报表、SB 活动与购买归因、SB 创意统计与分类证据、三类活动预算快照，以及 SP 关键词和商品投放的搜索词报表。可重复追加 `--source` 只验证指定来源。
 
 ```bash
 python lingxing_sources_probe.py --date 2026-11-29 \
   --output /var/lib/ruiyi-pilot/evidence/lingxing-sources-2026-11-29.json
 ```
 
-单次取令牌供各来源复用。广告报表使用游标分页，Listing、销量统计和 FBA 使用偏移量分页。终端输出各来源状态、行数和字段覆盖，证据 JSON 保存用于对账的必要明细。某个来源被拒绝或返回异常时，报告保留其他已成功来源及失败原因。授权成功且返回空表时显示 `empty_source`。
+单次取令牌供各来源复用。活动日表、商品日表和广告配置使用游标分页。SB 创意日表、Listing、销量统计和 FBA 使用偏移量分页。终端输出各来源状态、行数和字段覆盖，证据 JSON 保存用于对账的必要明细。某个来源被拒绝或返回异常时，报告保留其他已成功来源及失败原因。授权成功且返回空表时显示 `empty_source`。
 
-Listing 和 FBA 记录实际采集时间范围，历史业务日用于销售与广告报表。FBA 使用可售字段，共享仓分开标记。SB 活动花费与购买 ASIN 的 14 天归因数据保留各自粒度，子体分摊与 SB/SBV 分类待和领星商品表现核对。SP 搜索词按关键词、商品投放分开采集，子 ASIN 映射待核对。
+Listing、FBA、活动预算和创意配置均带实际采集时间。FBA 使用可售字段，共享仓分开标记。SP 与 SD 活动日报保留 7 天与 14 天的归因字段及非空行数。SB 活动花费与购买 ASIN 的 14 天归因数据保留各自粒度，子体分摊待和领星商品表现核对。SP 搜索词按关键词、商品投放分开采集，子 ASIN 映射待核对。
+
+同一日包同时取得 SB 创意日表和配置时，按广告账号、活动、广告组、创意 ID 匹配 `creative.type`，报告 SB、SBV、类型未知与匹配失败的行数。匹配结果以采集时创意配置为依据，历史类型仍待核对。
 
 [领星 Listing](https://apidoc.lingxing.com/new/api-docs/Sale/Listing/) · [亚马逊销量统计](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinDailyLists/) · [FBA 库存明细](https://apidoc.lingxing.com/new/api-docs/Warehouse/FBAStock_v2/) · [SD 商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/sdProductAdReports/) · [SB 活动报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignReports/) · [SB 购买归因](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaPurchasedAsinReports/) · [SP 搜索词报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/queryWordReports/)
 
+[SP 活动日报](https://apidoc.lingxing.com/new/api-docs/newAd/report/spCampaignReports/) · [SD 活动日报](https://apidoc.lingxing.com/new/api-docs/newAd/report/sdCampaignReports/) · [SB 创意日报](https://apidoc.lingxing.com/new/api-docs/newAd/report/listHsaProductAdReport/) · [SB 创意配置](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/sbAdHasProductAds/)
+
 ### 批量采集 14 天与 30 天验收证据
 
-以下命令从期末向前取连续的已结束美西业务日，使用与单日探针相同的服务端配置。每日滚动窗口的期末取美西昨天，窗口覆盖昨天及之前 13 天。14 天模式采集现有 SP、SD、SB 报表和两类 SP 搜索词。30 天模式增加总销售额、订单数、销量件数，并在最后一个日包附 Listing 和当时的 FBA 库存快照。
+以下命令从期末向前取连续的已结束美西业务日，使用与单日探针相同的服务端配置。每日滚动窗口的期末取美西昨天，窗口覆盖昨天及之前 13 天。14 天模式采集 SP、SD、SB 报表、SB 创意日报和两类 SP 搜索词。两种模式都在最后一个日包附当前活动与创意配置。30 天模式还采集总销售额、订单数和销量件数，并在最后一个日包附 Listing 和当时的 FBA 库存快照。
 
 ```bash
 install -d -m 0700 /var/lib/ruiyi-pilot/evidence/rolling-first \
@@ -119,7 +123,7 @@ python lingxing_capture_batch.py --days 30 --end-date 2026-11-29 \
   --output-dir /var/lib/ruiyi-pilot/evidence/captures
 ```
 
-一个日包的全部必需来源采集成功后，才写入 `lingxing-sources-YYYY-MM-DD.json`。遇到失败日期时结束本轮，已完成的日包保留。用原目录续跑会校验其店铺、日期和必需来源，跳过已有的完整日包。独立回刷使用新目录，可与上轮同窗口比较各日原始证据的行数和指纹。指纹忽略采集时间和行顺序，任一来源的行数或数据字段变化都会标出该日有变化。
+一个日包的全部必需来源采集成功后，才写入 `lingxing-sources-YYYY-MM-DD.json`。遇到失败日期时结束本轮，已完成的日包保留。用原目录续跑会校验其店铺、日期和必需来源，跳过已有的完整日包。独立回刷使用新目录，可与上轮同窗口比较各日证据行数和指纹。有新增必需来源的版本使用新目录重新采集。指纹根据日表行数与字段计算，忽略采集时间、行顺序及当前配置和库存快照。
 
 批次按顺序请求，同一轮复用令牌。HTTP 429 或领星限流码触发 5、15、45 秒退避，仍限流时结束本轮。每轮的私有清单记录耗时、HTTP 请求次数、限流次数、退避时长、每日报表行数及失败来源。30 天日包可以直接交给下面的对账整理程序。正式定时调度、Redis 锁和数仓幂等更新按 V5 的数仓阶段实施。
 

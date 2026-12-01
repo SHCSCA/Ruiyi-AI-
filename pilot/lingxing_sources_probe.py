@@ -11,8 +11,10 @@ from pathlib import Path
 import httpx
 
 from lingxing_openapi_probe import (
-    FBA_PATH, LISTING_PATH, OPENAPI_ENV_KEYS, PACIFIC, REPORT_PATH, SALES_PATH,
-    SB_CAMPAIGN_PATH, SB_PURCHASED_PATH, SD_PRODUCT_PATH, SP_SEARCH_PATH,
+    FBA_PATH, LISTING_PATH, OPENAPI_ENV_KEYS, PACIFIC, REPORT_PATH, SALES_PATH, SB_CAMPAIGN_PATH,
+    SB_CAMPAIGN_SETTINGS_PATH, SB_CREATIVE_REPORT_PATH, SB_CREATIVE_SETTINGS_PATH, SB_PURCHASED_PATH,
+    SD_CAMPAIGN_PATH, SD_CAMPAIGN_SETTINGS_PATH, SD_PRODUCT_PATH,
+    SP_CAMPAIGN_PATH, SP_CAMPAIGN_SETTINGS_PATH, SP_SEARCH_PATH,
     OpenApi, ProbeError, RateLimitError, integer, money, report_groups,
 )
 from private_output import private_text
@@ -20,12 +22,26 @@ from private_output import private_text
 AD_SOURCE_PATHS = {
     "sp_products": REPORT_PATH,
     "sd_products": SD_PRODUCT_PATH,
+    "sp_campaigns": SP_CAMPAIGN_PATH,
+    "sd_campaigns": SD_CAMPAIGN_PATH,
     "sb_campaigns": SB_CAMPAIGN_PATH,
     "sb_purchases": SB_PURCHASED_PATH,
 }
+CAMPAIGN_TYPES = {"sp_campaigns": "SP", "sd_campaigns": "SD"}
+CAMPAIGN_SETTINGS = {
+    "sp_campaign_settings": ("SP", SP_CAMPAIGN_SETTINGS_PATH),
+    "sd_campaign_settings": ("SD", SD_CAMPAIGN_SETTINGS_PATH),
+    "sb_campaign_settings": ("SB/SBV", SB_CAMPAIGN_SETTINGS_PATH),
+}
+CREATIVE_DAILY = "sb_creative_daily"
+CREATIVE_SETTINGS = "sb_creative_settings"
+AD_SNAPSHOTS = (*CAMPAIGN_SETTINGS, CREATIVE_SETTINGS)
 SALES_TYPES = {"sales_amount": 1, "sales_units": 2, "sales_orders": 3}
 SEARCH_TYPES = {"sp_search_keywords": "keyword", "sp_search_targets": "target"}
-SOURCE_NAMES = ("listing", *SALES_TYPES, "fba_inventory", *AD_SOURCE_PATHS, *SEARCH_TYPES)
+SOURCE_NAMES = ("listing", *SALES_TYPES, "fba_inventory", *AD_SOURCE_PATHS, CREATIVE_DAILY,
+                *SEARCH_TYPES, *AD_SNAPSHOTS)
+CREATIVE_TYPES = {"VIDEO": "SBV", "PRODUCT_COLLECTION": "SB"}
+CREATIVE_KEY = ("profile_id", "campaign_id", "ad_group_id", "ad_creative_id")
 FBA_FIELDS = (
     "afn_fulfillable_quantity", "afn_reserved_quantity", "afn_inbound_working_quantity",
     "afn_inbound_shipped_quantity", "afn_inbound_receiving_quantity",
@@ -50,6 +66,11 @@ def optional_text(row, field):
     if not isinstance(value, str):
         raise ProbeError(f"领星字段 {field} 的类型与报表契约不符")
     return value
+
+
+def optional_money(row, field):
+    value = row.get(field)
+    return None if value is None or value == "" else money(value, field)
 
 
 def listing_rows(rows, sid):
@@ -125,7 +146,8 @@ def sb_rows(rows, day, kind):
         campaign = optional_count(row, "campaign_id")
         base = {"campaign_id": campaign or None, "report_date": day}
         if kind == "sb_campaigns":
-            result.append({**base, "spend": money(row.get("cost"), "cost"),
+            result.append({**base, "impressions": optional_count(row, "impressions"),
+                           "clicks": optional_count(row, "clicks"), "spend": money(row.get("cost"), "cost"),
                            "ad_sales": money(row.get("sales"), "sales"),
                            "ad_orders": optional_count(row, "orders"), "ad_units": optional_count(row, "units")})
         else:
@@ -142,6 +164,94 @@ def sb_rows(rows, day, kind):
         "missing_order_rows": sum(row["ad_orders" if kind == "sb_campaigns" else "ad_orders_14d"] is None
                                   for row in result),
     }
+
+
+def daily_ad_rows(rows, day, ad_type):
+    records = []
+    seen = set()
+    is_creative = ad_type == "SB/SBV"
+    keys = CREATIVE_KEY if is_creative else CREATIVE_KEY[:2]
+    window = {"SP": "7d", "SD": "14d"}.get(ad_type)
+    coverage = dict.fromkeys((f"orders_{window}", f"units_{window}", f"sales_{window}"), 0) if window else {}
+    for row in rows:
+        if row.get("report_date") != day:
+            raise ProbeError("广告活动或创意明细日期与请求业务日不一致")
+        identity = tuple(integer(row.get(field), field, minimum=1) for field in keys)
+        if identity in seen:
+            raise ProbeError("广告活动或创意报表出现重复明细")
+        seen.add(identity)
+        record = {
+            **dict(zip(keys, identity)), "report_date": day,
+            "impressions": integer(row.get("impressions"), "impressions"), "clicks": integer(row.get("clicks"), "clicks"),
+            "spend": money(row.get("cost"), "cost"), "ad_sales": money(row.get("sales"), "sales"),
+            "ad_orders": optional_count(row, "orders"), "ad_units": optional_count(row, "units"),
+        }
+        if not is_creative:
+            record["ad_type"] = ad_type
+        for field in coverage:
+            value = optional_money(row, field) if field.startswith("sales_") else optional_count(row, field)
+            record[field] = value
+            coverage[field] += value is not None
+        records.append(record)
+    return records, {"grain": "creative" if is_creative else "campaign",
+                     "attribution_window_coverage": coverage,
+                     "missing_order_rows": sum(r["ad_orders"] is None for r in records),
+                     "missing_unit_rows": sum(r["ad_units"] is None for r in records)}
+
+
+def campaign_settings_rows(rows, ad_type):
+    records = []
+    seen = set()
+    for row in rows:
+        identity = tuple(integer(row.get(field), field, minimum=1) for field in CREATIVE_KEY[:2])
+        if identity in seen:
+            raise ProbeError("广告活动配置出现重复活动 ID")
+        seen.add(identity)
+        if ad_type == "SP":
+            budget_type, amount = "daily", optional_money(row, "daily_budget")
+        else:
+            budget_type, amount = optional_text(row, "budget_type"), optional_money(row, "budget")
+        budget_type = budget_type.lower() if budget_type else None
+        records.append({
+            **dict(zip(CREATIVE_KEY[:2], identity)), "ad_type": ad_type, "name": optional_text(row, "name"),
+            "state": optional_text(row, "state"), "budget_type": budget_type, "budget": amount,
+            "daily_budget": amount if budget_type == "daily" else None,
+        })
+    return records, {"budget_time_basis": "current_query_interval",
+                     "missing_budget_rows": sum(r["budget"] is None for r in records),
+                     "daily_budget_rows": sum(r["daily_budget"] is not None for r in records)}
+
+
+def creative_settings_rows(rows):
+    records = []
+    seen = set()
+    for row in rows:
+        identity = tuple(integer(row.get(field), field, minimum=1) for field in CREATIVE_KEY)
+        if identity in seen:
+            raise ProbeError("SB 广告创意清单出现重复创意 ID")
+        seen.add(identity)
+        creative = row.get("creative")
+        if isinstance(creative, str):
+            try:
+                creative = json.loads(creative)
+            except (ValueError, RecursionError):
+                creative = None
+        raw_type = optional_text(creative, "type") if isinstance(creative, dict) else None
+        normalized = raw_type.upper() if raw_type else None
+        records.append({**dict(zip(CREATIVE_KEY, identity)), "creative_type": normalized,
+                        "ad_type": CREATIVE_TYPES.get(normalized)})
+    return records, {"creative_time_basis": "current_query_interval",
+                     "unclassified_creative_rows": sum(r["ad_type"] is None for r in records)}
+
+
+def creative_coverage(daily_rows, settings_rows):
+    by_id = {tuple(row[key] for key in CREATIVE_KEY): row["ad_type"] for row in settings_rows}
+    counts = dict.fromkeys(("SB", "SBV", "unknown_type", "unmatched"), 0)
+    for row in daily_rows:
+        identity = tuple(row[key] for key in CREATIVE_KEY)
+        match = by_id.get(identity, "unmatched")
+        counts[match or "unknown_type"] += 1
+    return counts
 
 
 def search_rows(rows, day, target_type):
@@ -178,6 +288,16 @@ def capture(api, token, sid, day, option):
                   "is_hide_zero_stock": "0", "is_parant_asin_merge": "0"}
         rows = api.offset_rows(token, FBA_PATH, params)
         records, details = fba_rows(rows, sid)
+    elif option in CAMPAIGN_SETTINGS:
+        ad_type, path = CAMPAIGN_SETTINGS[option]
+        rows = api.ad_settings_rows(token, path, sid)
+        records, details = campaign_settings_rows(rows, ad_type)
+    elif option == CREATIVE_SETTINGS:
+        rows = api.ad_settings_rows(token, SB_CREATIVE_SETTINGS_PATH, sid)
+        records, details = creative_settings_rows(rows)
+    elif option == CREATIVE_DAILY:
+        rows = api.offset_rows(token, SB_CREATIVE_REPORT_PATH, {"sid": sid, "report_date": day})
+        records, details = daily_ad_rows(rows, day, "SB/SBV")
     elif option in SEARCH_TYPES:
         target_type = SEARCH_TYPES[option]
         rows = api.ad_rows(token, SP_SEARCH_PATH, sid, day, target_type=target_type)
@@ -195,6 +315,8 @@ def capture(api, token, sid, day, option):
             ]
             details = {"attribution_window_coverage": coverage,
                        "missing_order_groups": sum(r["ad_orders"] is None for r in records)}
+        elif option in CAMPAIGN_TYPES:
+            records, details = daily_ad_rows(rows, day, CAMPAIGN_TYPES[option])
         else:
             records, details = sb_rows(rows, day, option)
     return {"status": "records_returned" if rows else "empty_source",
@@ -220,6 +342,10 @@ def collect(api, sid, day, sources, *, token=None, clock=lambda: datetime.now(PA
         result[source] = evidence
         if evidence.get("failure_kind") == "rate_limit":
             break
+    if (daily := result.get(CREATIVE_DAILY, {}).get("records")) is not None and (
+        settings := result.get(CREATIVE_SETTINGS, {}).get("records")
+    ) is not None:
+        result[CREATIVE_DAILY]["current_creative_match_counts"] = creative_coverage(daily, settings)
     return {
         "status": "partially_collected" if any(v["status"] == "failed" for v in result.values()) else "collected",
         "purpose": "source_probe", "marketplace": "US", "currency": "USD",

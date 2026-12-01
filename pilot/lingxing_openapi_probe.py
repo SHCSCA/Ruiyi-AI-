@@ -24,14 +24,25 @@ API_ORIGIN = "https://openapi.lingxing.com"
 TOKEN_PATH = "/api/auth-server/oauth/access-token"
 REPORT_PATH = "/pb/openapi/newad/spProductAdReports"
 SD_PRODUCT_PATH = "/pb/openapi/newad/sdProductAdReports"
+SP_CAMPAIGN_PATH = "/pb/openapi/newad/spCampaignReports"
+SD_CAMPAIGN_PATH = "/pb/openapi/newad/sdCampaignReports"
 SB_CAMPAIGN_PATH = "/pb/openapi/newad/hsaCampaignReports"
 SB_PURCHASED_PATH = "/pb/openapi/newad/hsaPurchasedAsinReports"
+SB_CREATIVE_REPORT_PATH = "/pb/openapi/newad/listHsaProductAdReport"
+SP_CAMPAIGN_SETTINGS_PATH = "/pb/openapi/newad/spCampaigns"
+SD_CAMPAIGN_SETTINGS_PATH = "/pb/openapi/newad/sdCampaigns"
+SB_CAMPAIGN_SETTINGS_PATH = "/pb/openapi/newad/hsaCampaigns"
+SB_CREATIVE_SETTINGS_PATH = "/pb/openapi/newad/hsaProductAds"
 SP_SEARCH_PATH = "/pb/openapi/newad/queryWordReports"
 LISTING_PATH = "/erp/sc/data/mws/listing"
 SALES_PATH = "/erp/sc/data/sales_report/asinDailyLists"
 FBA_PATH = "/basicOpen/openapi/storage/fbaWarehouseDetail"
-AD_REPORT_PATHS = {REPORT_PATH, SD_PRODUCT_PATH, SB_CAMPAIGN_PATH, SB_PURCHASED_PATH, SP_SEARCH_PATH}
-OFFSET_REPORT_PATHS = {LISTING_PATH, SALES_PATH, FBA_PATH}
+AD_REPORT_PATHS = {REPORT_PATH, SD_PRODUCT_PATH, SP_CAMPAIGN_PATH, SD_CAMPAIGN_PATH,
+                   SB_CAMPAIGN_PATH, SB_PURCHASED_PATH, SP_SEARCH_PATH}
+AD_SETTINGS_PATHS = {SP_CAMPAIGN_SETTINGS_PATH, SD_CAMPAIGN_SETTINGS_PATH,
+                     SB_CAMPAIGN_SETTINGS_PATH, SB_CREATIVE_SETTINGS_PATH}
+AD_V2_PATHS = AD_REPORT_PATHS | (AD_SETTINGS_PATHS - {SB_CREATIVE_SETTINGS_PATH})
+OFFSET_REPORT_PATHS = {LISTING_PATH, SALES_PATH, FBA_PATH, SB_CREATIVE_REPORT_PATH}
 OPENAPI_ENV_KEYS = ("LINGXING_OPENAPI_APP_ID", "LINGXING_OPENAPI_APP_SECRET", "LINGXING_OPENAPI_SID")
 PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE_SIZE = 100
@@ -127,10 +138,10 @@ class OpenApi:
         return token
 
     def report_page(self, token, path, params):
-        if path not in AD_REPORT_PATHS | OFFSET_REPORT_PATHS:
+        if path not in AD_REPORT_PATHS | AD_SETTINGS_PATHS | OFFSET_REPORT_PATHS:
             raise ProbeError("不支持该领星只读报表路由")
         headers = {"Authorization": f"Bearer {token}"}
-        if path in AD_REPORT_PATHS:
+        if path in AD_V2_PATHS:
             headers["X-API-VERSION"] = "2"
 
         def send():
@@ -150,12 +161,20 @@ class OpenApi:
         if path not in AD_REPORT_PATHS:
             raise ProbeError("不支持该领星广告报表路由")
         params = {"sid": sid, "report_date": day, "length": PAGE_SIZE}
-        if path in {REPORT_PATH, SD_PRODUCT_PATH, SP_SEARCH_PATH}:
+        if path in {REPORT_PATH, SD_PRODUCT_PATH, SP_CAMPAIGN_PATH, SD_CAMPAIGN_PATH, SP_SEARCH_PATH}:
             params["show_detail"] = 1
         if path == SP_SEARCH_PATH:
             if target_type not in {"keyword", "target"}:
                 raise ProbeError("SP 搜索词须明确查询关键词或商品投放")
             params["target_type"] = target_type
+        return self.cursor_rows(token, path, params)
+
+    def ad_settings_rows(self, token, path, sid):
+        if path not in AD_SETTINGS_PATHS:
+            raise ProbeError("不支持该领星广告配置路由")
+        return self.cursor_rows(token, path, {"sid": sid, "length": PAGE_SIZE})
+
+    def cursor_rows(self, token, path, params):
         rows, cursors = [], set()
         expected = None
         for _ in range(MAX_PAGES):

@@ -40,6 +40,17 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 产品表现和广告后台按各自报表粒度对账。领星产品表现对 SP、SD 与 SB、SBV 使用相应来源。SB、SBV 在商品维度优先按归因 ASIN 分摊，缺少归因 ASIN 时按创意 ASIN 分摊。对账记录须保存报表名称、日期范围、币种、筛选和分摊口径。[领星新版产品表现数据来源](https://www.lingxing.com/help/article/productExpressionNew) · [领星 SP 广告报表说明](https://www.lingxing.com/help/article/spadvertising)
 
+## 广告活动与预算取证
+
+| 指标或维度 | 来源与口径 |
+| --- | --- |
+| 活动日指标 | SP、SD 分别用活动日报，在同一广告账号、活动、业务日读取曝光、点击、花费、归因销售额、订单数和销量件数。基础字段和 SP 的 7 天、SD 的 14 天归因字段分开记录。字段覆盖率为对应字段非空明细数 ÷ 报表明细数。空报表的覆盖率留空。 |
+| 当前活动预算 | SP 取设置的 `daily_budget`。SD、SB 记录 `budget` 与 `budget_type`，类型为 `daily` 时填入日预算，其他类型保留原预算及其类型。每次记录查询起止时间。 |
+| 历史预算消耗率 | 定义为同一业务日的活动花费 ÷ 该日有来源可核实的日预算 × 100%。日预算为零或缺少历史证据时留空。已有取证提供当前快照，历史预算来源仍待核验。 |
+| SB 与 SBV 创意分类 | 按 `profile_id`、`campaign_id`、`ad_group_id`、`ad_creative_id` 连接创意日报和配置。配置的 `creative.type` 为 `VIDEO` 时归入 SBV，为 `PRODUCT_COLLECTION` 时归入 SB。其他类型和匹配失败分开计数。活动级预算、创意级指标与购买 ASIN 的归因证据各自保留，子体分摊继续按领星商品表现核对。 |
+
+[SP 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/spCampaigns/) · [SD 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/sdCampaigns/) · [SB 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/hsaCampaigns/) · [领星关于 SB 创意分类的说明](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignPlacementReports/)
+
 ## 利润沿用领星报表
 
 一期以领星对应报表返回的毛利润和毛利率为准。订单利润基于下单口径，结算利润按账号在领星选择的结算时间、含预结算或发货时间计算。两类利润各自保留数据日期、币种和报表来源。

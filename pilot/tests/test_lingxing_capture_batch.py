@@ -27,7 +27,7 @@ class BatchTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name)
         self.calls, self.sleeps = [], []
-        self.limited_date = self.changed_date = None
+        self.limited_date = self.changed_date = self.budget = None
 
     def provider(self, request):
         route = request.url.path
@@ -40,6 +40,8 @@ class BatchTest(unittest.TestCase):
         if route == api.REPORT_PATH and body["report_date"] == self.limited_date:
             return httpx.Response(429, content=b"mock response body")
         rows = []
+        if route == api.SP_CAMPAIGN_SETTINGS_PATH and self.budget is not None:
+            rows.append({"campaign_id": 3, "profile_id": 5, "daily_budget": self.budget})
         if route == api.SP_SEARCH_PATH and body["report_date"] == self.changed_date:
             rows.append({"report_date": self.changed_date, "query": "mock term", "campaign_id": 1,
                          "ad_group_id": 2, "clicks": 3, "cost": "1.2500", "sales": "20.00",
@@ -71,7 +73,7 @@ class BatchTest(unittest.TestCase):
         self.limited_date = str(second)
         failed = self.run_batch(self.output, schedule)
         self.assertEqual((failed["status"], failed["completed_days"]), ("incomplete", 1))
-        self.assertEqual(failed["requests"], {"http_attempts": 11, "http_429": 4,
+        self.assertEqual(failed["requests"], {"http_attempts": 5 + len(batch.ROLLING_SOURCES), "http_429": 4,
                                               "provider_rate_limits": 0, "backoff_seconds": 65})
         self.assertEqual(self.sleeps, [5, 15, 45])
         self.assertEqual(failed["days"][str(second)]["stage"], "capture")
@@ -85,7 +87,8 @@ class BatchTest(unittest.TestCase):
         self.calls.clear()
         resumed = self.run_batch(self.output, schedule)
         self.assertEqual((resumed["status"], resumed["completed_days"], resumed["reused_days"]), ("complete", 14, 1))
-        self.assertEqual(resumed["requests"]["http_attempts"], 1 + 13 * len(batch.ROLLING_SOURCES))
+        self.assertEqual(resumed["requests"]["http_attempts"],
+                         1 + 13 * len(batch.ROLLING_SOURCES) + len(batch.AD_SNAPSHOTS))
         self.assertEqual(sum(route == api.TOKEN_PATH for route, _ in self.calls), 1)
         self.assertNotIn(str(first), {body.get("report_date") for _, body in self.calls})
         self.assertEqual(len(list(self.output.glob("lingxing-sources-*.json"))), 14)
@@ -105,7 +108,20 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(report["comparison"]["compared_days"], 14)
         self.assertEqual(report["comparison"]["days"][str(END)], "changed")
         self.assertEqual(report["comparison"]["days"][min(schedule).isoformat()], "same")
-        self.assertEqual(len(self.calls), 1 + 14 * len(batch.ROLLING_SOURCES))
+        self.assertEqual(len(self.calls), 1 + 14 * len(batch.ROLLING_SOURCES) + len(batch.AD_SNAPSHOTS))
+
+    def test_current_campaign_budget_changes_do_not_change_historical_fingerprints(self):
+        schedule = batch.plan(END, 14)
+        previous = self.output / "previous"
+        previous.mkdir()
+        self.budget = "10"
+        self.run_batch(previous, schedule)
+        self.budget = "20"
+        code, result = self.cli(14, "--compare-dir", str(previous))
+        self.assertEqual((code, result["completed_days"], result["changed_days"]), (0, 14, 0))
+        old = batch.read_json(batch.evidence_path(previous, END))["sources"]["sp_campaign_settings"]
+        new = batch.read_json(batch.evidence_path(self.output, END))["sources"]["sp_campaign_settings"]
+        self.assertEqual((old["records"][0]["daily_budget"], new["records"][0]["daily_budget"]), ("10", "20"))
 
     def test_thirty_day_cli_writes_compatible_daily_files_and_one_snapshot(self):
         code, result = self.cli(30)
@@ -115,7 +131,7 @@ class BatchTest(unittest.TestCase):
         first = min(report["days"])
         self.assertEqual(set(report["days"][first]["source_rows"]), set(batch.RECONCILIATION_SOURCES))
         last = batch.read_json(batch.evidence_path(self.output, END))
-        self.assertEqual(set(last["sources"]), {*batch.RECONCILIATION_SOURCES, "listing", "fba_inventory"})
+        self.assertEqual(set(last["sources"]), {*batch.RECONCILIATION_SOURCES, *batch.CURRENT_SNAPSHOTS})
         self.assertEqual(sum(route == api.LISTING_PATH for route, _ in self.calls), 1)
         self.assertEqual(sum(route == api.FBA_PATH for route, _ in self.calls), 1)
         self.assertEqual(sum(route == api.TOKEN_PATH for route, _ in self.calls), 1)
