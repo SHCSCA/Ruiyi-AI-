@@ -328,6 +328,17 @@ def make_report(scope_bytes, baseline_bytes, observed_bytes, *, baseline_grain="
     return result
 
 
+def baseline_export_digests(paths, *separate_from):
+    exports = []
+    for path in paths:
+        if any(path.samefile(other) for other in separate_from):
+            raise ScopeError("请单独保留领星原始导出供追溯")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        exports.append({"file": path.name, "sha256": digest})
+    return exports
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", required=True, type=Path, help="父子体与日期范围 JSON")
@@ -348,16 +359,8 @@ def main(argv=None):
                              baseline_grain=args.baseline_grain, baseline_inventory_at=args.baseline_inventory_at,
                              observed_receipt=args.observed_receipt.read_bytes() if args.observed_receipt else None)
         if args.baseline_export:
-            exports = []
-            for path in args.baseline_export:
-                if path.samefile(args.observed) or path.samefile(args.baseline):
-                    raise ScopeError("请单独保留领星原始导出供追溯")
-                with path.open("rb") as stream:
-                    digest = hashlib.sha256()
-                    while chunk := stream.read(128 * 1024):
-                        digest.update(chunk)
-                exports.append({"file": path.name, "sha256": digest.hexdigest()})
-            report["evidence"]["baseline_exports"] = exports
+            report["evidence"]["baseline_exports"] = baseline_export_digests(
+                args.baseline_export, args.observed, args.baseline)
         if args.output is not None:
             with private_text(args.output) as out:
                 json.dump(report, out, ensure_ascii=False, indent=2)

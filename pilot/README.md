@@ -298,6 +298,23 @@ python reconcile_30d.py --scope "$PILOT_SCOPE" --baseline "$PILOT_BASELINE_CSV" 
 
 退出码 0 表示 18 项数值均在阈值内且所见差异有说明。退出码 1 表示超阈值或有待解释差异，2 表示输入或文件错误。报告记录基准、试点结果和范围的 SHA-256。指定取数凭据时，还会核对实际 CSV 的指纹、试点映射及 30 个日包的来源指纹清单。仅核对到库存日期时，报告标注 `date_only`，正式验收仍须用领星原始库存证据核实共同快照时点。
 
+### 合并首周领星核验证据
+
+单日多路探针、两轮独立回刷、30 天取数及领星基准导出齐备后，用同一个试点范围生成首周报告。两轮 14 天回刷与 30 天对账使用同一期末。单日探针可选任意已结束的美西业务日，店铺与 Listing 须覆盖同一批试点父子体。
+
+```bash
+python verify_first_week.py --scope "$PILOT_SCOPE" --first-day-capture "$PILOT_FIRST_DAY" \
+  --rolling-first "$PILOT_ROLLING_FIRST" --rolling-second "$PILOT_ROLLING_SECOND" \
+  --captures "$PILOT_CAPTURE_DIR" --baseline "$PILOT_BASELINE_CSV" \
+  --baseline-grain period --baseline-export "$LINGXING_ORIGINAL_EXPORT" \
+  --baseline-inventory-at "$LINGXING_INVENTORY_AS_OF" \
+  --output "$PILOT_EVIDENCE_DIR/lingxing-first-week.json"
+```
+
+命令在私有目录中复验单日各来源、重放两轮 SP/SD 商品明细，并从 30 个原始日包重新生成对账实际值。基准支持 `daily` 或 `period`。使用 `--baseline-export` 可附多个领星原始导出，库存时点须带时区且落在实际 FBA 采集区间内。可选的 `--listing-capture`、`--stock-capture` 和 `--brand-allocation` 沿用前文格式。
+
+退出码 0 表示所给领星证据通过复验。退出码 1 保存待审阅报告，列出 14 天有效记录不足、超阈值或待解释差异。退出码 2 输出失败环节。报告包含取数指纹、两轮重放记录、18 项差异和领星原件指纹，Linux 上以 `0600` 权限创建，复验时使用新文件名。领星基准的导出来源由提交记录和原件核对。该命令仅读取本地证据，服务端西柚令牌与真实查询单独核验。
+
 ## 核验 FBA 可售天数
 
 用同店铺的 30 天日包、Listing 及 FBA 快照生成私有 DOS 核验 JSON。范围文件使用 `lingxing_sid`、`end_date`、`inventory_date` 和已确认的试点父子体。默认使用期末日包内的 Listing 和库存，若另外采集则分别传入 `--listing-capture` 或 `--stock-capture`。`inventory_date` 填实际库存采集的美西日期。
