@@ -1,0 +1,292 @@
+"""Prepare the observed 30-day reconciliation CSV from private LingXing captures."""
+import argparse
+import csv
+import io
+import json
+import sys
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from private_output import private_text
+from reconcile_30d import METRICS, MONEY, Scope, ScopeError, parse_day, read_metric, unique_json_object
+
+TZ = "America/Los_Angeles"
+PACIFIC = ZoneInfo(TZ)
+AD_FIELDS = ("spend", "ad_sales", "ad_orders", "ad_units")
+OUTPUT_FIELDS = ("store_id", "report_date", "parent_asin", "child_asin", "currency", *METRICS)
+BRAND_FIELDS = {"sid", "report_date", "child_asin", "currency", *AD_FIELDS}
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"), parse_float=Decimal,
+                      object_pairs_hook=unique_json_object)
+
+
+def source_scope(payload, sid, day=None):
+    if not isinstance(payload, dict) or (
+        payload.get("purpose"), payload.get("marketplace"), payload.get("currency"), payload.get("timezone")
+    ) != ("source_probe", "US", "USD", TZ):
+        raise ScopeError("取数证据与美国站、美元、美西业务日口径不一致")
+    if type(payload.get("sid")) is not int or payload["sid"] != sid:
+        raise ScopeError("取数证据与试点店铺 sid 不一致")
+    if day is not None and payload.get("report_date") != day.isoformat():
+        raise ScopeError(f"取数证据日期与 {day} 不一致")
+    sources = payload.get("sources")
+    if not isinstance(sources, dict):
+        raise ScopeError("取数证据缺少各来源的报告")
+    return sources
+
+
+def records(sources, name, label):
+    item = sources.get(name)
+    if not isinstance(item, dict) or item.get("status") not in {"records_returned", "empty_source"}:
+        raise ScopeError(f"{label} 缺少成功采集的 {name} 来源")
+    rows, count = item.get("records"), item.get("source_rows")
+    if (not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows)
+            or type(count) is not int or len(rows) > count
+            or (item["status"] == "empty_source" and (count or rows))
+            or (item["status"] == "records_returned" and not rows)):
+        raise ScopeError(f"{label} 的 {name} 明细与来源状态不一致")
+    return rows
+
+
+def selected_values(scope, row, label):
+    child = row.get("child_asin")
+    if not isinstance(child, str):
+        raise ScopeError(f"{label} 缺少有效子 ASIN")
+    return child if child in scope.parent_by_child else None
+
+
+def captured_metric(row, source_field, metric, label, line):
+    value = row.get(source_field)
+    raw = None if value is None else str(value)
+    if raw is not None and metric in MONEY:
+        whole, dot, fractional = raw.partition(".")
+        if len(fractional) > 4 and set(fractional[4:]) == {"0"}:
+            raw = whole + dot + fractional[:4]
+    return read_metric(raw, metric, label, line)
+
+
+def check_listing(scope, sources):
+    covered = set()
+    for row in records(sources, "listing", "Listing"):
+        child = selected_values(scope, row, "Listing")
+        if child and row.get("parent_asin") is not None:
+            if row["parent_asin"] != scope.parent_by_child[child]:
+                raise ScopeError(f"Listing 中 {child} 的父体与试点范围不同")
+            covered.add(child)
+    if missing := sorted(scope.parent_by_child.keys() - covered):
+        raise ScopeError(f"Listing 缺少 {missing[0]} 的有效父体映射")
+
+
+def collect_stock(scope, sources):
+    rows = records(sources, "fba_inventory", "FBA")
+    stamp = sources["fba_inventory"]
+    if stamp.get("stock_time_basis") != "current_query_interval":
+        raise ScopeError("FBA 证据缺少当前库存采集时间口径")
+    moments = []
+    for field in ("collected_from", "collected_to"):
+        try:
+            value = datetime.fromisoformat(stamp[field])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ScopeError("FBA 证据缺少有效的库存采集时间") from exc
+        if value.utcoffset() is None or value.astimezone(PACIFIC).date() != scope.inventory_date:
+            raise ScopeError("FBA 采集时间与范围文件中的库存快照日不同")
+        moments.append(value)
+    if moments[0] > moments[1]:
+        raise ScopeError("FBA 库存采集时间范围无效")
+    inventory, seen = {}, set()
+    for line, row in enumerate(rows, 1):
+        child = selected_values(scope, row, "FBA")
+        if not child:
+            continue
+        count = captured_metric(row, "afn_fulfillable_quantity", "fba_available", "FBA", line)
+        if row.get("scope") == "shared_pool_pending":
+            if count:
+                raise ScopeError(f"FBA 共享库存 {child} 的店铺归属尚待核验")
+            continue
+        if row.get("scope") != "selected_store":
+            raise ScopeError("FBA 库存归属与试点店铺不一致")
+        key = tuple(row.get(field) for field in ("seller_sku", "fnsku", "warehouse", "warehouse_type"))
+        if any(value is not None and not isinstance(value, str) for value in key) or (child, key) in seen:
+            raise ScopeError("FBA 证据包含重复或无效的仓库 SKU 明细")
+        seen.add((child, key))
+        inventory[child] = inventory.get(child, Decimal(0)) + count
+    if missing := sorted(scope.parent_by_child.keys() - inventory.keys()):
+        raise ScopeError(f"FBA 证据缺少 {missing[0]} 的店铺可售库存")
+    return inventory
+
+
+def confirmed_zero_days(spec, scope):
+    evidence = spec.get("confirmed_zero_sales", {})
+    if not isinstance(evidence, dict):
+        raise ScopeError("已核实为零的日销售额说明须按日期和子 ASIN 填写")
+    result = set()
+    for day, children in evidence.items():
+        parsed = parse_day(day, "销售额零值日期")
+        if not scope.start <= parsed <= scope.end or not isinstance(children, dict):
+            raise ScopeError("销售额零值说明超出试点日期范围")
+        for child, reason in children.items():
+            if child not in scope.parent_by_child or not isinstance(reason, str) or not reason.strip():
+                raise ScopeError("销售额零值说明需要试点子 ASIN 和来源凭据")
+            result.add((parsed, child))
+    return result
+
+
+def read_brand(stream, scope, sid):
+    if stream is None:
+        return {}
+    reader = csv.DictReader(stream, strict=True)
+    if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames) or (
+        not BRAND_FIELDS.issubset(reader.fieldnames)
+    ):
+        raise ScopeError("SB/SBV 分摊 CSV 缺少列或有重复列名")
+    result = {}
+    for row in reader:
+        date = parse_day(row["report_date"], "SB/SBV 分摊业务日期")
+        child = row["child_asin"]
+        key = (date, child)
+        if (None in row or row["sid"] != str(sid) or row["currency"] != "USD" or
+                child not in scope.parent_by_child or not scope.start <= date <= scope.end or key in result):
+            raise ScopeError("SB/SBV 分摊记录重复或超出试点店铺、子体、日期和币种范围")
+        result[key] = {field: read_metric(row[field], field, "SB/SBV 分摊", reader.line_num)
+                       for field in AD_FIELDS}
+    return result
+
+
+def requires_brand(sources, day):
+    activity = False
+    for name, fields in (
+        ("sb_campaigns", AD_FIELDS),
+        ("sb_purchases", ("ad_sales_14d", "ad_orders_14d", "ad_units_14d")),
+    ):
+        for line, row in enumerate(records(sources, name, day.isoformat()), 1):
+            if row.get("report_date") != day.isoformat():
+                raise ScopeError(f"{day} 的 {name} 明细日期与取数证据不同")
+            for field in fields:
+                if row.get(field) is None or captured_metric(row, field, field.removesuffix("_14d"), name, line):
+                    activity = True
+    return activity
+
+
+def daily_values(scope, sources, day, zeros, brand):
+    sales = {}
+    for line, row in enumerate(records(sources, "sales_amount", day.isoformat()), 1):
+        child = selected_values(scope, row, "销售额")
+        if child:
+            if child in sales:
+                raise ScopeError(f"{day} 的销售额证据包含重复子 ASIN")
+            sales[child] = captured_metric(row, "value", "total_sales", "销售额", line)
+    values = {child: dict.fromkeys(AD_FIELDS, Decimal(0)) for child in scope.parent_by_child}
+    brand_required = requires_brand(sources, day)
+    confirmed_zeros = 0
+    for child, current in values.items():
+        key = (day, child)
+        if child not in sales and key in zeros:
+            sales[child] = Decimal(0)
+            confirmed_zeros += 1
+        if child not in sales:
+            raise ScopeError(f"{day} {child} 的总销售额尚未返回或确认为零")
+        if key in zeros and sales[child]:
+            raise ScopeError(f"{day} {child} 的已确认零值与领星销售额不同")
+        current["total_sales"] = sales[child]
+        if brand_required and key not in brand:
+            raise ScopeError(f"{day} {child} 缺少领星确认的 SB/SBV 子 ASIN 分摊")
+        if key in brand:
+            if not brand_required and any(brand[key].values()):
+                raise ScopeError(f"{day} 的非零 SB/SBV 分摊与已采集的零活动来源不一致")
+            current.update(brand[key])
+
+    for option, ad_type in (("sp_products", "SP"), ("sd_products", "SD")):
+        seen = set()
+        for line, row in enumerate(records(sources, option, day.isoformat()), 1):
+            child = selected_values(scope, row, option)
+            if not child:
+                continue
+            campaign, group = row.get("campaign_id"), row.get("ad_group_id")
+            if (row.get("report_date") != day.isoformat() or row.get("ad_type") != ad_type
+                    or not isinstance(campaign, str) or not campaign or not isinstance(group, str) or not group
+                    or (child, campaign, group) in seen):
+                raise ScopeError(f"{day} 的 {option} 含有重复或范围不一致的广告明细")
+            seen.add((child, campaign, group))
+            for field in AD_FIELDS:
+                values[child][field] += captured_metric(row, field, field, option, line)
+    return values, confirmed_zeros, brand_required
+
+
+def assemble(scope, inputs, stock, listings, zeros, brand):
+    check_listing(scope, listings)
+    inventory = collect_stock(scope, stock)
+    confirmed_zeros, brand_days = 0, 0
+    rows = []
+    for day in scope.days:
+        values, used_zeros, used_brand = daily_values(scope, inputs[day], day, zeros, brand)
+        confirmed_zeros += used_zeros
+        brand_days += int(used_brand)
+        for child, metrics in sorted(values.items()):
+            stock_value = inventory[child] if day == scope.inventory_date else ""
+            rows.append(row_for(scope, day, child, metrics, stock_value))
+    if scope.inventory_date not in inputs:
+        for child, stock_value in sorted(inventory.items()):
+            rows.append(row_for(scope, scope.inventory_date, child, {}, stock_value))
+    for line, row in enumerate(rows, 1):
+        for metric in METRICS:
+            if metric in row and row[metric] != "":
+                read_metric(str(row[metric]), metric, "整理结果", line)
+    return rows, confirmed_zeros, brand_days
+
+
+def row_for(scope, day, child, metrics, stock):
+    return {"store_id": scope.store, "report_date": day.isoformat(), "parent_asin": scope.parent_by_child[child],
+            "child_asin": child, "currency": "USD", "fba_available": stock, **metrics}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scope", required=True, type=Path, help="试点范围 JSON，含官方 lingxing_sid")
+    parser.add_argument("--captures", required=True, type=Path, help="按业务日保存取数证据的私有目录")
+    parser.add_argument("--stock-capture", type=Path, help="FBA 证据，默认取区间最后一个日包")
+    parser.add_argument("--listing-capture", type=Path, help="Listing 证据，默认取区间最后一个日包")
+    parser.add_argument("--brand-allocation", type=Path, help="来自领星已确认口径的 SB/SBV 子 ASIN CSV")
+    parser.add_argument("--output", required=True, type=Path, help="私有目录内新建的实际结果 CSV")
+    args = parser.parse_args(argv)
+    try:
+        spec = read_json(args.scope)
+        scope = Scope.from_json(spec)
+        sid = spec.get("lingxing_sid")
+        if type(sid) is not int or sid <= 0:
+            raise ScopeError("试点范围缺少有效的领星 OpenAPI 店铺 lingxing_sid")
+        inputs = {}
+        for day in scope.days:
+            path = args.captures / f"lingxing-sources-{day}.json"
+            if not path.is_file():
+                raise ScopeError(f"缺少 {day} 的领星取数证据文件")
+            inputs[day] = source_scope(read_json(path), sid, day)
+        stock = source_scope(read_json(args.stock_capture), sid) if args.stock_capture else inputs[scope.end]
+        listings = source_scope(read_json(args.listing_capture), sid) if args.listing_capture else inputs[scope.end]
+        brand = {}
+        if args.brand_allocation:
+            with args.brand_allocation.open(encoding="utf-8-sig", newline="") as stream:
+                brand = read_brand(stream, scope, sid)
+        output, zeros, days_with_brand = assemble(scope, inputs, stock, listings, confirmed_zero_days(spec, scope), brand)
+
+        with private_text(args.output, encoding="utf-8-sig", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS)
+            writer.writeheader()
+            writer.writerows(output)
+    except ScopeError as exc:
+        print(json.dumps({"status": "incomplete_input", "reason": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    except (OSError, UnicodeError, json.JSONDecodeError, csv.Error):
+        print(json.dumps({"status": "file_error", "reason": "取数证据无法读取或结果 CSV 无法新建"},
+                         ensure_ascii=False), file=sys.stderr)
+        return 2
+    print(json.dumps({"status": "prepared_observed_csv", "day_count": len(inputs), "row_count": len(output),
+                      "verified_zero_sales_rows": zeros, "days_with_sb_sbv_allocation": days_with_brand}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
