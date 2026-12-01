@@ -369,6 +369,8 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 昨日异动 `GET /api/v1/daily/anomalies` 跟随店铺、品类和父体筛选，固定用美西昨日及其前一日。接口返回可判定子体数、实际库存快照日、已触发异动的证据及 `drawer_id`。`ready` 表示所选子体的三个指标均可判定，`partial` 表示有证据的部分已核验，`awaiting_daily_evidence` 表示当前没有可判定数据。每项异动可打开单品详情并复制领星与西柚诊断提问。提问按需人工提交，页面加载读取已发布的证据。 [异动判定公式](metrics.md#昨日重点异动)
 
+经营流水 `GET /api/v1/daily/period-logs` 支持同样的店铺、品类和父体筛选。`granularity=day|week|month` 分别默认 14 天、6 周和 6 个月。`limit` 可分别指定 1–366 天、1–52 周或 1–12 个月。以美西昨日为截止倒序排列，保留无证据的周期和每项指标的 `covered_days`。`period_to_date` 标记进行中的自然周或自然月，`provisional` 标记有近三日广告数据。`profit_basis` 返回领星结算字段、已核验结算区间和交易状态。 [经营流水口径](metrics.md#日周月经营流水)
+
 ## 测试
 
 ```bash

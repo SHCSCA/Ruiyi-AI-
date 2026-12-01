@@ -11,6 +11,7 @@ from overview_evidence import DATA_ENV, DailyFact
 
 API = "/api/v1/daily/snapshot"
 ANOMALIES = "/api/v1/daily/anomalies"
+PERIODS = "/api/v1/daily/period-logs"
 FIRST = fixture.CHILD
 SECOND = "B0CHILD002"
 
@@ -156,3 +157,60 @@ class DailySnapshotTest(unittest.TestCase):
         stock = self.client.get(ANOMALIES,params=self.params).json()
         self.assertEqual((stock["status"],stock["daily_evidence_status"]),("partial","awaiting_evidence"))
         self.assertTrue(any(row["type"] == "LOW_STOCK_CRIT" for row in stock["items"]))
+
+    def seed_ledger(self):
+        self.seed()
+        for rows in self.source.facts.values():
+            rows[FIRST].ad_sales, rows[SECOND].ad_sales = "20.0000", "10.0000"
+            rows[FIRST].gross_profit, rows[SECOND].gross_profit = "3.1200", "-5.1200"
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+
+    def test_period_ledger_recomputes_ratios_keeps_closed_dates_and_preserves_profit_sign(self):
+        self.seed_ledger()
+        response = self.client.get(PERIODS,params={**self.params,"granularity":"week"})
+        self.assertEqual(response.headers["cache-control"],"no-store")
+        data = response.json()
+        self.assertEqual((data["status"],data["cutoff_date"],data["limit"]),("ready","2026-11-30",6))
+        self.assertEqual(data["profit_basis"]["field"],"grossProfit")
+        self.assertEqual(data["profit_basis"]["order_status"],"Disbursed")
+        current, prior = data["items"][:2]
+        self.assertEqual([current[k] for k in ("start_date","end_date","calendar_end_date","period_to_date","days","observed_days")],
+                         ["2026-11-30","2026-11-30","2026-12-06",True,1,0])
+        self.assertIsNone(current["spend"])
+        self.assertEqual([prior[k] for k in ("start_date","end_date","period_to_date","days","observed_days","provisional")],
+                         ["2026-11-23","2026-11-29",False,7,7,True])
+        metrics = ("sales","orders","natural_order_share","spend","ad_clicks","cpc","ad_orders","cvr","acos","tacos","settlement_profit")
+        self.assertEqual([prior[k] for k in metrics],
+                         ["600.0000",150,"70.00","85.0000",60,"1.42",21,"35.00","40.48","14.17","-14.0000"])
+        self.assertEqual(set(prior["covered_days"].values()),{7})
+        daily = self.client.get(PERIODS,params=self.params).json()
+        self.assertEqual((daily["granularity"],len(daily["items"]),daily["items"][1]["ad_clicks"]),("day",14,30))
+        monthly = self.client.get(PERIODS,params={**self.params,"granularity":"month"}).json()
+        self.assertEqual(len(monthly["items"]),6)
+        november = monthly["items"][0]
+        self.assertEqual((november["start_date"],november["end_date"],november["covered_days"]["sales"],november["sales"]),
+                         ("2026-11-01","2026-11-30",8,None))
+        self.assertEqual(self.client.get(PERIODS,params={**self.params,"limit":1}).json()["status"],"awaiting_daily_evidence")
+
+    def test_period_ledger_checks_profit_status_evidence_gaps_and_calendar_boundaries(self):
+        self.seed_ledger()
+        self.source.settlement_status = "DisbursedAndPreSettled"
+        self.source.facts[self.date][FIRST].ad_sales = None
+        for row in self.source.facts[self.date].values():
+            row.ad_clicks = 0
+        self.path.write_text(self.source.model_dump_json(),encoding="utf-8")
+        data = self.client.get(PERIODS,params={**self.params,"limit":2}).json()
+        row = data["items"][1]
+        self.assertEqual((row["ad_clicks"],row["cpc"],row["cvr"],row["acos"],row["settlement_profit"]),(0,None,None,None,None))
+        self.assertEqual([row["covered_days"][k] for k in ("cpc","cvr","acos","settlement_profit")],[1,1,0,0])
+        self.assertIsNone(data["profit_basis"]["order_status"])
+        self.assertEqual(self.client.get(PERIODS,params={**self.params,"category":"faucet"}).json()["status"],"scope_empty")
+        self.assertEqual(self.client.get(PERIODS,params={**self.params,"granularity":"month","limit":13}).status_code,422)
+        self.assertEqual(self.client.get(PERIODS,params={**self.params,"limit":0}).status_code,422)
+        self.assertEqual(self.client.get(PERIODS,params={**self.params,"granularity":"quarter"}).status_code,422)
+
+        self.clock.now.return_value = datetime(2024,4,2,12,tzinfo=PACIFIC)
+        data = self.client.get(PERIODS,params={**self.params,"granularity":"month","limit":3}).json()
+        april, march, february = data["items"]
+        self.assertEqual((april["end_date"],april["calendar_end_date"],april["period_to_date"]),("2024-04-01","2024-04-30",True))
+        self.assertEqual((march["days"],february["end_date"],february["days"]),(31,"2024-02-29",29))

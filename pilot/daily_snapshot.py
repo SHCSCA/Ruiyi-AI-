@@ -19,9 +19,13 @@ METRIC_INPUTS = {
     "sales": ("total_sales",), "orders": ("total_orders",), "spend": ("spend",),
     "natural_order_share": ("natural_orders", "total_orders"), "cpc": ("spend", "ad_clicks"),
     "cvr": ("ad_orders", "ad_clicks"),
+    "ad_clicks": ("ad_clicks",), "ad_orders": ("ad_orders",),
+    "acos": ("spend", "ad_sales"), "tacos": ("spend", "total_sales"),
+    "settlement_profit": ("gross_profit",),
 }
+SNAPSHOT_METRICS = ("sales", "orders", "spend", "natural_order_share", "cpc", "cvr")
 FIELDS = tuple(dict.fromkeys(field for fields in METRIC_INPUTS.values() for field in fields))
-PERCENT = {"natural_order_share", "cvr"}
+PERCENT = {"natural_order_share", "cvr", "acos", "tacos"}
 router = APIRouter()
 
 
@@ -41,13 +45,15 @@ def latest_observed(report, end):
 
 
 def totals(report, day, children):
-    rows = report.facts.get(day, {})
+    facts = report.facts.get(day, {})
+    rows = [facts.get(child) for child in children]
     result = {}
     for field in FIELDS:
-        values = [getattr(rows[child], field) if child in rows else None for child in children]
+        values = [getattr(row, field) if row is not None else None for row in rows]
         result[field] = total_if_complete(Decimal(value) if value is not None else None for value in values)
-    natural, total = result["natural_orders"], result["total_orders"]
-    if natural is not None and total is not None and natural > total:
+    if result["natural_orders"] is not None and any(
+        row.total_orders is None or row.natural_orders > row.total_orders for row in rows
+    ):
         result["natural_orders"] = None
     return result
 
@@ -66,16 +72,17 @@ def raw_metric(field, parts, days=1):
 def human_value(field, value, *, average=False):
     if value is None:
         return None
-    if field == "orders" and not average:
+    if field in ("orders", "ad_clicks", "ad_orders") and not average:
         return int(value)
-    precision = Decimal(".0001") if field in ("sales", "spend") else Decimal(".01")
+    precision = Decimal(".0001") if field in ("sales", "spend", "settlement_profit") else Decimal(".01")
     return format(value.quantize(precision, rounding=ROUND_HALF_UP), "f")
 
 
 def snapshot_metrics(current, baselines):
     comparison = {field: total_if_complete(day[field] for day in baselines) for field in FIELDS}
     out = []
-    for field, inputs in METRIC_INPUTS.items():
+    for field in SNAPSHOT_METRICS:
+        inputs = METRIC_INPUTS[field]
         value = raw_metric(field, current)
         base = raw_metric(field, comparison, len(baselines))
         delta = None if value is None or base is None else value - base

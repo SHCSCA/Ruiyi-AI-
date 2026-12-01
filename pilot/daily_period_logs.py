@@ -1,0 +1,79 @@
+"""Group closed Pacific business dates into ledger periods for the pilot."""
+from calendar import monthrange
+from datetime import timedelta
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Query
+
+from asin_matrix_routes import matrix_response
+from daily_snapshot import (FIELDS, METRIC_INPUTS, daily_scope, human_value, previous_business_day,
+                            raw_metric, totals)
+from overview_metrics import load_evidence, total_if_complete
+from overview_routes import SearchCategory
+
+Granularity = Literal["day", "week", "month"]
+DEFAULT_LIMITS = {"day": 14, "week": 6, "month": 6}
+MAX_LIMITS = {"day": 366, "week": 52, "month": 12}
+router = APIRouter()
+
+
+def period_bounds(anchor, granularity):
+    if granularity == "week":
+        first = anchor - timedelta(days=anchor.weekday())
+        return first, first + timedelta(days=6)
+    if granularity == "month":
+        return anchor.replace(day=1), anchor.replace(day=monthrange(anchor.year, anchor.month)[1])
+    return anchor, anchor
+
+
+def period_record(report, children, start, end, cutoff, settlement):
+    last = min(cutoff, end)
+    day_count = (last - start).days + 1
+    days = [start + timedelta(days=offset) for offset in range(day_count)]
+    records = [totals(report, day, children) for day in days]
+    for day, parts in zip(days, records):
+        if settlement is None or not settlement.start_date <= day <= settlement.end_date:
+            parts["gross_profit"] = None
+    combined = {name: total_if_complete(record[name] for record in records) for name in FIELDS}
+    covered = {name: sum(all(day[field] is not None for field in fields) for day in records)
+               for name, fields in METRIC_INPUTS.items()}
+    values = {name: human_value(name, raw_metric(name, combined)) for name in METRIC_INPUTS}
+    return {"start_date": str(start), "end_date": str(last), "calendar_end_date": str(end),
+            "days": day_count, "period_to_date": last < end,
+            "observed_days": sum(any(value is not None for value in record.values()) for record in records),
+            "provisional": any(day >= cutoff - timedelta(days=2) and record["spend"] is not None
+                               for day, record in zip(days, records)),
+            "covered_days": covered, **values}
+
+
+@router.get("/api/v1/daily/period-logs")
+def period_logs(store_id: str | None = None, granularity: Granularity = "day", parent_asin: str = "ALL",
+                category: SearchCategory = "ALL", limit: Annotated[int | None, Query(ge=1, le=366)] = None):
+    count = DEFAULT_LIMITS[granularity] if limit is None else limit
+    if count > MAX_LIMITS[granularity]:
+        raise ValueError(f"该时间粒度最多可查询 {MAX_LIMITS[granularity]} 期")
+    status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
+    if status != "ready":
+        return matrix_response(status, items=[], **context)
+    context.update(granularity=granularity, limit=count, child_count=len(scoped))
+    status, report = load_evidence(matrix)
+    if report is None:
+        return matrix_response(status, items=[], **context)
+
+    cutoff = previous_business_day()
+    anchor = cutoff
+    children = [child.child_asin for _, child in scoped]
+    settlement = matrix.settlement
+    if settlement is not None and settlement.order_status != report.settlement_status:
+        settlement = None
+    profit_basis = {"source": "lingxing", "field": "grossProfit", "date_basis": "settlement_date",
+                    "order_status": settlement.order_status if settlement else None,
+                    "window_start_date": str(settlement.start_date) if settlement else None,
+                    "window_end_date": str(settlement.end_date) if settlement else None}
+    items = []
+    for _ in range(count):
+        first, last = period_bounds(anchor, granularity)
+        items.append(period_record(report, children, first, last, cutoff, settlement))
+        anchor = first - timedelta(days=1)
+    status = "ready" if any(row["observed_days"] for row in items) else "awaiting_daily_evidence"
+    return matrix_response(status, **context, cutoff_date=str(cutoff), profit_basis=profit_basis, items=items)
