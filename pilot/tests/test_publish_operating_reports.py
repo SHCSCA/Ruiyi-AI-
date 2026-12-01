@@ -199,17 +199,23 @@ class OperatingReportPostgresTest(unittest.TestCase):
             daily = client.get("/api/v1/daily/snapshot").json()
             self.assertEqual((daily["report_date"],daily["brand_allocation_pending"]),(str(sb_day),True))
             metrics = {item["metric"]:item["value"] for item in daily["metrics"]}
-            self.assertEqual((metrics["sales"],metrics["orders"],metrics["spend"],metrics["acos"]),
+            self.assertEqual((metrics["sales"],metrics["orders"],metrics["spend"],metrics["cvr"]),
                              ("108.0000",18,"16.5000",None))
+            cards = client.get("/api/v1/overview/summary-cards",params={"date_preset":"custom",
+                               "start_date":str(sb_day),"end_date":str(sb_day)}).json()["cards"]
+            self.assertIsNone(next(card["value"] for card in cards if card["metric"] == "acos"))
             for day,ad_units in ((sp_day,"6"),(sb_day,"")):
                 result = client.get("/api/v1/daily/export",params={"report_date":str(day)})
                 self.assertEqual(result.status_code,200)
-                rows = csv.DictReader(io.StringIO(result.content.decode("utf-8-sig"),newline=""))
+                rows = list(csv.DictReader(io.StringIO(result.content.decode("utf-8-sig"),newline="")))
                 row = next(item for item in rows if item["child_asin"] == first_week.fixture.CHILD)
                 self.assertEqual((row["total_orders"],row["total_units"],row["ad_orders"],row["ad_units"]),
                                  ("3","5","",ad_units))
                 self.assertEqual((row["spend"],row["ad_sales"]),("2.7500","66.0000") if day == sb_day
                                  else ("2.3142","56.1250"))
+                if day == sb_day:
+                    incomplete = next(item for item in rows if item["child_asin"] != first_week.fixture.CHILD)
+                    self.assertEqual((incomplete["spend"],incomplete["ad_sales"]),("2.7500",""))
             with patch("daily_morning_brief.previous_business_day",return_value=sb_day):
                 brief = client.get("/api/v1/daily/morning-brief").json()
             self.assertIn("108.0000",brief["brief_text"])
