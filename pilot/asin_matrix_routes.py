@@ -6,23 +6,25 @@ from pathlib import Path
 import sqlite3
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Path as PathParam, Query
+from fastapi import APIRouter, HTTPException, Path as PathParam, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from asin_matrix import Matrix
+from asin_matrix import Matrix, category_code
+from asin_profiles import ProfilePatch, family_reserve, load_profiles, profile_path, profile_view, save_profile
 from assemble_reconciliation import PACIFIC
 from reconcile_30d import parse_day
-from search_terms_routes import fresh_evidence
+from search_terms_routes import fresh_evidence, reject_cross_site
 from xiyou_rank_history import RANK_DB_ENV, reports
 
 ENV_FILE = "RUIYI_ASIN_MATRIX_FILE"
 MAX_BYTES = 1024 * 1024
 PAGE = Path(__file__).resolve().parent / "static" / "asin-matrix.html"
 router = APIRouter()
+ChildAsin = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9]{10}$")]
 
 
-def matrix_response(status, **values):
-    return JSONResponse({"status": status, **values}, headers={"Cache-Control": "no-store"})
+def matrix_response(status, *, status_code=200, **values):
+    return JSONResponse({"status": status, **values}, status_code=status_code, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/asin-matrix")
@@ -61,6 +63,20 @@ def available_window(matrix):
     return {"sales_start_date": str(matrix.sales_start_date), "sales_end_date": str(matrix.sales_end_date)} if matrix else {}
 
 
+def selected_family(matrix, child_asin):
+    asin = child_asin.upper()
+    for parent in matrix.parents:
+        for child in parent.children:
+            if child.child_asin == asin:
+                return parent, child
+    return None, None
+
+
+def family_profiles(matrix, parent, profiles):
+    rate = matrix.category_return_rates.get(category_code(parent.category))
+    return {child.child_asin: profile_view(child, profiles.get(child.child_asin), rate) for child in parent.children}
+
+
 @router.get("/api/v1/ads/parent-matrix")
 def parent_matrix(store_id: str | None = None, start_date: str | None = None, end_date: str | None = None,
                   category: str | None = Query(default=None, max_length=80), search: str = Query(default="", max_length=80),
@@ -83,8 +99,15 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
 
     parents.sort(key=sort_key)
     data = matrix.model_copy(update={"parents": parents}).model_dump(mode="json", exclude={
-        "purpose": True, "parents": {"__all__": {"children": {"__all__": {"rank_keywords", "settlement_breakdown"}}}}
+        "purpose": True, "category_return_rates": True,
+        "parents": {"__all__": {"children": {"__all__": {"rank_keywords", "settlement_breakdown"}}}}
     })
+    saved = load_profiles(profile_path(), matrix.store_id)
+    for source, parent in zip(parents, data["parents"]):
+        settings = family_profiles(matrix, source, saved)
+        parent.update(family_reserve(settings.values()))
+        for child in parent["children"]:
+            child.update(settings[child["child_asin"]])
     today = datetime.now(PACIFIC).date()
     days = (today - timedelta(days=offset) for offset in (3, 2, 1))
     provisional = [str(day) for day in days if window[0] <= day <= window[1]] if matrix.advertising_basis else []
@@ -121,22 +144,44 @@ def top_ranks(store_id, asin, words, end_date):
 
 
 @router.get("/api/v1/asins/{child_asin}/detail")
-def child_detail(child_asin: Annotated[str, PathParam(pattern=r"^[A-Za-z0-9]{10}$")],
+def child_detail(child_asin: ChildAsin,
                  store_id: str | None = None, start_date: str | None = None, end_date: str | None = None):
     status, matrix = scoped_matrix(store_id, start_date, end_date)
     if status != "ready":
         return matrix_response(status, **available_window(matrix))
-    asin = child_asin.upper()
-    for parent in matrix.parents:
-        for child in parent.children:
-            if child.child_asin == asin:
-                profile = child.model_dump(mode="json", exclude={"rank_keywords", "advertising", "settlement_breakdown"})
-                profile.update(parent_asin=parent.parent_asin, category=parent.category)
-                context = matrix.model_dump(mode="json", exclude={"purpose", "parents"})
-                advertising = child.advertising.model_dump(mode="json") if child.advertising else None
-                breakdown = child.settlement_breakdown.model_dump(mode="json") if child.settlement_breakdown else None
-                return matrix_response("ready", **context, profile=profile, advertising=advertising,
-                                       profit_waterfall=breakdown,
-                                       xiyou_top5_ranks=top_ranks(matrix.store_id, asin, child.rank_keywords,
-                                                                 matrix.sales_end_date))
-    return matrix_response("asin_unavailable")
+    parent, child = selected_family(matrix, child_asin)
+    if child is None:
+        return matrix_response("asin_unavailable")
+    path = profile_path()
+    settings = load_profiles(path, matrix.store_id).get(child.child_asin)
+    profile = child.model_dump(mode="json", exclude={"rank_keywords", "advertising", "settlement_breakdown"})
+    profile.update(parent_asin=parent.parent_asin, category=parent.category)
+    profile.update(profile_view(child, settings, matrix.category_return_rates.get(category_code(parent.category))))
+    context = matrix.model_dump(mode="json", exclude={"purpose", "parents", "category_return_rates"})
+    advertising = child.advertising.model_dump(mode="json") if child.advertising else None
+    breakdown = child.settlement_breakdown.model_dump(mode="json") if child.settlement_breakdown else None
+    return matrix_response("ready", **context, profile=profile, profile_editable=path is not None, advertising=advertising,
+                           profit_waterfall=breakdown,
+                           xiyou_top5_ranks=top_ranks(matrix.store_id, child.child_asin, child.rank_keywords, matrix.sales_end_date))
+
+
+@router.patch("/api/v1/asins/{child_asin}/profile")
+def edit_profile(child_asin: ChildAsin, changes: ProfilePatch, request: Request, store_id: str,
+                 start_date: str | None = None, end_date: str | None = None):
+    reject_cross_site(request)
+    if request.headers.get("origin", str(request.base_url).rstrip("/")) != str(request.base_url).rstrip("/"):
+        raise HTTPException(403, "请在试点页面执行此操作")
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        raise HTTPException(415, "请提交 JSON 格式的单品档案")
+    status, matrix = scoped_matrix(store_id, start_date, end_date)
+    if status != "ready":
+        return matrix_response(status, status_code=409, **available_window(matrix))
+    parent, child = selected_family(matrix, child_asin)
+    if child is None:
+        return matrix_response("asin_unavailable", status_code=404)
+    path = profile_path()
+    if path is None:
+        return matrix_response("profile_storage_pending", status_code=503)
+    save_profile(path, matrix.store_id, child.child_asin, changes)
+    settings = family_profiles(matrix, parent, load_profiles(path, matrix.store_id))
+    return matrix_response("saved", profile=settings[child.child_asin], parent=family_reserve(settings.values()))

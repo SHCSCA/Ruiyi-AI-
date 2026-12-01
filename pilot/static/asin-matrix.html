@@ -61,6 +61,9 @@
       border-radius:2px;background:#23756a}
     .waterfall-bar.decrease{background:#ac6047}
     .waterfall-bar.total{background:#214f63}
+    .profile-form{margin-top:8px}
+    .profile-form button{align-self:end}
+    .over-target{color:#934a32}
     [hidden]{display:none!important}
   </style>
 </head>
@@ -93,6 +96,7 @@
     const number = new Intl.NumberFormat("zh-CN");
     const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
     const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价"];
+    const roleNames = {DRIVER:"引流",HARVESTER:"收割",NEW_TEST:"新品测试",NORMAL:"常规"};
     const settlementStages = [["platform_income","平台收入"],["platform_expense","平台支出"],["total_cost","商品成本"],
       ["tax","合计税费"],["unclassified_adjustment","口径差额"]];
     const settlementDetails = [["sales","结算销售额"],["purchase_cost","采购成本"],["first_mile_cost","头程成本"],
@@ -101,7 +105,7 @@
       ["sales_refunds","销售收入退款"],["fee_refunds","费用退款"],["gross_profit_income","毛利率分母"]];
     const states = {pending_configuration:"父子体摘要路径待配置。",awaiting_data:"等待试点范围与领星核验报告。",
       data_unavailable:"当前摘要无法读取。",store_unavailable:"没有该店铺的核验摘要。",range_unavailable:"没有该日期范围的核验摘要。",
-      asin_unavailable:"该子 ASIN 已不在当前核验摘要内。"};
+      asin_unavailable:"该子 ASIN 已不在当前核验摘要内。",profile_storage_pending:"单品档案存储待配置。"};
     const rankStates = {keywords_pending:"该子 ASIN 的核心词待确认。",awaiting_snapshots:"比较日期的西柚排名快照待采集。",
       history_unavailable:"西柚排名快照暂时无法读取。"};
     let detailRequest;
@@ -157,16 +161,30 @@
         add(stat, "span", labels[idx], "metric-label");
         add(stat, "span", value, value === "待核验" ? "metric-value pending" : "metric-value");
       });
+      const reserveStat = add(values, "span");
+      add(reserveStat, "span", "预计退货预提", "metric-label");
+      const reserveValue = add(reserveStat, "span", undefined, "metric-value");
+      const updateFamilyReserve = result => {
+        reserveValue.textContent = result.return_reserve_amount === null
+          ? `${result.missing_child_reserve} 个子体待核验` : usd(result.return_reserve_amount);
+      };
+      updateFamilyReserve(parent);
       const table = add(add(node, "div", undefined, "table-wrap"), "table");
       const head = add(add(table, "thead"), "tr");
       ["子 ASIN", ...amounts, ...(parent.advertising ? adFields : [])].forEach(label => {add(head, "th", label).scope = "col";});
       const body = add(table, "tbody");
       for (const child of parent.children) {
         const row = add(body, "tr");
-        const button = add(add(row, "td"), "button", child.child_asin, "asin-link");
+        const asinCell = add(row, "td");
+        const button = add(asinCell, "button", child.child_asin, "asin-link");
         button.type = "button";
         button.setAttribute("aria-label", `查看 ${child.child_asin} 明细`);
-        button.addEventListener("click", () => openDetail(child.child_asin, scope));
+        const note = add(asinCell, "small");
+        describeProfile(note, child);
+        button.addEventListener("click", () => openDetail(child.child_asin, scope, result => {
+          describeProfile(note, result.profile);
+          updateFamilyReserve(result.parent);
+        }));
         const cells = displayed(child).map(value => add(row, "td", value, value === "待核验" ? "pending" : undefined));
         if (!child.profit_ready) add(cells[3], "small", [...new Set(child.profit_blockers.map(code => blockers[code] || "结算明细待核验"))].join("、"));
         if (parent.advertising) {
@@ -189,6 +207,91 @@
     }
 
     const usd = value => value === null ? "待核验" : `USD ${value}`;
+
+    function describeProfile(note, profile) {
+      const parts = [roleNames[profile.variant_role]];
+      if (profile.target_acos !== null) parts.push(`目标 ACOS ${profile.target_acos}%`);
+      if (profile.over_target_acos) parts.push("已超目标");
+      note.textContent = parts.join(" · ");
+      note.classList.toggle("over-target", Boolean(profile.over_target_acos));
+    }
+
+    function renderProfile(target, data, base, params, onSaved) {
+      const section = add(target, "section");
+      add(section, "h3", "单品档案");
+      const form = add(section, "form", undefined, "profile-form");
+      const roleField = add(form, "div");
+      add(roleField, "label", "变体角色").htmlFor = "profile-role";
+      const role = add(roleField, "select");
+      role.id = "profile-role";
+      for (const [code, label] of Object.entries(roleNames)) add(role, "option", label).value = code;
+      const inputs = {variant_role:role};
+      for (const [key, label, max] of [["target_acos","目标 ACOS（%）",9999.99],
+        ["return_reserve_rate","退货预提率覆盖（%）",100]]) {
+        const slot = add(form, "div");
+        const id = `profile-${key}`;
+        add(slot, "label", label).htmlFor = id;
+        const input = add(slot, "input");
+        input.id = id;
+        input.type = "number";
+        input.min = "0";
+        input.max = max;
+        input.step = "0.01";
+        input.placeholder = key === "target_acos" ? "未设置" : "沿用品类默认";
+        inputs[key] = input;
+      }
+      const save = add(form, "button", "保存档案");
+      save.type = "submit";
+      const effective = add(section, "p", undefined, "meta");
+      const feedback = add(section, "p", undefined, "status");
+      feedback.setAttribute("role", "status");
+      feedback.hidden = data.profile_editable;
+      if (!data.profile_editable) feedback.textContent = states.profile_storage_pending;
+      let original;
+      function display(profile) {
+        const source = {override:"单品覆盖",category:"品类默认"}[profile.return_reserve_source];
+        const rate = source ? `${profile.effective_return_rate}%（${source}）` : "待配置";
+        effective.textContent = `生效退货预提率 ${rate} · 预计预提 ${usd(profile.return_reserve_amount)}`;
+        for (const [key, input] of Object.entries(inputs)) input.value = profile[key] ?? "";
+        original = Object.fromEntries(Object.entries(inputs).map(([key,input]) => [key,input.value]));
+      }
+      for (const input of Object.values(inputs)) input.disabled = !data.profile_editable;
+      save.disabled = !data.profile_editable;
+      display(data.profile);
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const patch = {};
+        for (const [key,input] of Object.entries(inputs)) {
+          if (input.value !== original[key]) patch[key] = input.value || null;
+        }
+        feedback.hidden = false;
+        if (!Object.keys(patch).length) {
+          feedback.textContent = "档案没有改动。";
+          return;
+        }
+        for (const input of Object.values(inputs)) input.disabled = true;
+        save.disabled = true;
+        feedback.textContent = "正在保存档案";
+        try {
+          const response = await fetch(`${base}/profile?${params}`, {
+            method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(patch),cache:"no-store"
+          });
+          const result = await response.json();
+          if (!response.ok || result.status !== "saved") {
+            feedback.textContent = states[result.status] || "档案未能保存，请检查后重试。";
+            return;
+          }
+          display(result.profile);
+          onSaved(result);
+          feedback.textContent = "档案已保存。";
+        } catch {
+          feedback.textContent = "档案保存结果暂未确认，请重新打开单品明细核对。";
+        } finally {
+          for (const input of Object.values(inputs)) input.disabled = false;
+          save.disabled = false;
+        }
+      });
+    }
 
     function renderWaterfall(target, settlement, amounts, profile) {
       const section = add(target, "section");
@@ -282,7 +385,7 @@
       }
     }
 
-    async function openDetail(asin, scope) {
+    async function openDetail(asin, scope, onSaved) {
       detailRequest?.abort();
       detailRequest = new AbortController();
       const signal = detailRequest.signal;
@@ -294,7 +397,8 @@
       $("detail").showModal();
       try {
         const params = new URLSearchParams({store_id:scope.storeId,start_date:scope.start,end_date:scope.end});
-        const response = await fetch(`/api/v1/asins/${encodeURIComponent(asin)}/detail?${params}`, {cache:"no-store",signal});
+        const base = `/api/v1/asins/${encodeURIComponent(asin)}`;
+        const response = await fetch(`${base}/detail?${params}`, {cache:"no-store",signal});
         if (!response.ok) throw new Error("read failed");
         const data = await response.json();
         if (signal.aborted) return;
@@ -304,6 +408,7 @@
         }
         const profile = data.profile;
         add(target, "p", `父 ASIN ${profile.parent_asin}${profile.category ? " · " + profile.category : ""} · 库存快照 ${data.inventory_date}（美西）`, "meta");
+        renderProfile(target, data, base, params, onSaved);
         metricSection(target, "FBA 库存", amounts.slice(0, 3), displayed(profile).slice(0, 3));
         renderWaterfall(target, data.settlement, data.profit_waterfall, profile);
         if (data.advertising) {

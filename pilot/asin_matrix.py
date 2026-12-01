@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from asin_profiles import ReturnRate
 from assemble_reconciliation import PACIFIC, decode_json, read_json
 from private_output import private_text
 from reconcile_30d import DAILY, DIRECT_AD_SALES, Scope, ScopeError, checked_receipt, parse_day, period_totals, read_report
@@ -24,6 +25,8 @@ Quantity = Annotated[int, Field(strict=True, ge=0)]
 Amount = Annotated[str, Field(pattern=r"^-?[0-9]+(?:\.[0-9]{1,4})?$")]
 Issue = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,95}$")]
 Keyword = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$")]
+CATEGORY_CODES = {"花洒": "shower", "水龙头": "faucet", "浴缸龙头": "tub"}
+Category = Literal["shower", "faucet", "tub"]
 
 
 class Advertising(BaseModel):
@@ -112,7 +115,13 @@ class Matrix(BaseModel):
     inventory_date: date
     settlement: SettlementWindow | None
     advertising_basis: Literal["lingxing_30d_observed"] | None = None
+    category_return_rates: dict[Category, ReturnRate] = Field(default_factory=dict)
     parents: list[Parent]
+
+
+def category_code(category):
+    label = category.strip() if category else ""
+    return CATEGORY_CODES.get(label, label.lower())
 
 
 def evidence(path):
@@ -292,7 +301,8 @@ def build(spec, inventory=None, profit=None, *, ad_evidence=None):
                               dos_days=with_all(children, "dos_days", min), missing_child_dos=sum(row.dos_days is None for row in children)))
     return Matrix(purpose=PURPOSE, store_id=scope.store, currency="USD", sales_start_date=scope.start, sales_end_date=scope.end,
                   inventory_date=scope.inventory_date, settlement=window,
-                  advertising_basis="lingxing_30d_observed" if ad_totals else None, parents=parents)
+                  advertising_basis="lingxing_30d_observed" if ad_totals else None,
+                  category_return_rates=spec.get("category_return_rates", {}), parents=parents)
 
 
 def main(argv=None):

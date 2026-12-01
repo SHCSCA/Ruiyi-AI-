@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import app
 from asin_matrix import build, main
 from asin_matrix_routes import ENV_FILE
+from asin_profiles import PROFILE_DB_ENV
 from assemble_reconciliation import PACIFIC
 from lingxing_inventory_audit import build as build_inventory
 from lingxing_profit_audit import SETTLEMENT_COMPONENTS
@@ -27,6 +28,7 @@ import test_lingxing_inventory_audit as inventory_fixture
 
 URL = "/api/v1/ads/parent-matrix"
 DETAIL = f"/api/v1/asins/{CHILD.lower()}/detail"
+PROFILE = f"/api/v1/asins/{CHILD.lower()}/profile"
 
 
 class MatrixEvidenceTest(unittest.TestCase):
@@ -193,9 +195,65 @@ class MatrixEvidenceTest(unittest.TestCase):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 build({**self.spec, "rank_keywords": bindings})
 
+    def test_profile_edit_is_scoped_and_persists_across_evidence_replacement(self):
+        self.spec["category_return_rates"] = {"shower": 6.5}
+        matrix = build(self.spec, self.inventory, self.profit)
+        self.output.write_text(matrix.model_dump_json(), encoding="utf-8")
+        store = matrix.store_id
+        path = self.directory / "profiles.sqlite3"
+        with patch.dict(os.environ, {ENV_FILE: str(self.output), PROFILE_DB_ENV: str(path)}, clear=True), TestClient(app) as client:
+            summary = client.get(DETAIL).json()["profile"]
+            self.assertEqual((summary["variant_role"], summary["target_acos"], summary["return_reserve_source"]),
+                             ("NORMAL", None, "category"))
+            self.assertEqual(summary["effective_return_rate"], "6.50")
+            self.assertIsNone(summary["return_reserve_amount"])
+            target = {"target_acos": "25.00"}
+            self.assertEqual(client.patch(PROFILE, json=target).status_code, 422)
+            self.assertEqual(client.patch(PROFILE, params={"store_id": "wrong-store"}, json=target).status_code, 409)
+            self.assertEqual(client.patch(PROFILE, params={"store_id": store, "start_date": "2026-11-01",
+                                                          "end_date": "2026-11-29"}, json=target).status_code, 409)
+            self.assertEqual(client.patch("/api/v1/asins/B0UNKNOWN0/profile", params={"store_id": store},
+                                          json=target).status_code, 404)
+            for headers in ({"origin": "https://other.example"}, {"sec-fetch-site": "cross-site"}):
+                self.assertEqual(client.patch(PROFILE, params={"store_id": store}, json=target, headers=headers).status_code, 403)
+            for body in ({}, {"return_reserve_rate": "100.01"}, {"target_acos": "1.001"},
+                         {"target_acos": True}, {"variant_role": None}, {"grossProfit": 1}):
+                self.assertEqual(client.patch(PROFILE, params={"store_id": store}, json=body).status_code, 422)
+            self.assertFalse(path.exists())
+            settings = {"variant_role": "HARVESTER", "target_acos": "25.30", "return_reserve_rate": "0"}
+            response = client.patch(PROFILE, params={"store_id": store.lower()}, json=settings, headers={"origin": "http://testserver"})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertEqual(response.json()["profile"]["effective_return_rate"], "0.00")
+            self.assertEqual(response.json()["profile"]["return_reserve_source"], "override")
+            edit = {"return_reserve_rate": None}
+            response = client.patch(PROFILE, params={"store_id": store}, json=edit)
+            self.assertEqual(response.json()["profile"]["effective_return_rate"], "6.50")
+            self.assertEqual(response.json()["profile"]["variant_role"], "HARVESTER")
+            self.assertEqual(response.json()["profile"]["target_acos"], "25.30")
+            self.assertEqual(response.json()["parent"]["missing_child_reserve"], 2)
+            self.assertEqual(self.output.read_text(encoding="utf-8"), matrix.model_dump_json())
+            other = matrix.model_copy(update={"store_id": "OTHER", "category_return_rates": {}})
+            self.output.write_text(other.model_dump_json(), encoding="utf-8")
+            self.assertEqual(client.get(DETAIL).json()["profile"]["variant_role"], "NORMAL")
+            self.assertEqual(client.get(DETAIL, params={"store_id": store}).json()["status"], "store_unavailable")
+            changed = build({**self.spec, "category_return_rates": {"shower": 7}}, self.inventory, self.profit)
+            self.output.write_text(changed.model_dump_json(), encoding="utf-8")
+            profile = client.get(DETAIL).json()["profile"]
+            self.assertEqual((profile["variant_role"], profile["target_acos"], profile["effective_return_rate"]),
+                             ("HARVESTER", "25.30", "7.00"))
+            self.assertEqual(profile["settlement_gross_profit"], summary["settlement_gross_profit"])
+            family = client.get(URL, params={"search": CHILD}).json()["parents"][0]
+            self.assertEqual(family["children"][0]["target_acos"], "25.30")
+        with patch.dict(os.environ, {ENV_FILE: str(self.output)}, clear=True), TestClient(app) as client:
+            self.assertFalse(client.get(DETAIL).json()["profile_editable"])
+            self.assertEqual(client.patch(PROFILE, params={"store_id": store}, json=settings).status_code, 503)
+
     def test_native_ads_receipt_preserves_weighted_acos_and_incomplete_direct_sales(self):
         fixture = reconciliation_fixture.AssemblyTest()
         fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.spec["parent_categories"] = {PARENT: "花洒"}
+        fixture.spec["category_return_rates"] = {"shower": "6.50"}
         root = self.directory
         scope, stock, listing, brand, output = [root / name for name in (
             "scope.json", "ads-stock.json", "ads-listing.json", "ads-brand.csv", "ads-observed.csv")]
@@ -240,12 +298,26 @@ class MatrixEvidenceTest(unittest.TestCase):
             self.assertEqual(main(["--scope", str(scope), "--ads", str(output), "--ads-receipt", str(receipt_file),
                                    "--output", str(self.output)]), 0)
         self.assertTrue(json.loads(out.getvalue())["ads_ready"])
-        with (patch.dict(os.environ, {ENV_FILE: str(self.output)}, clear=True), TestClient(app) as client,
+        env = {ENV_FILE: str(self.output), PROFILE_DB_ENV: str(root / "ad-profiles.sqlite3")}
+        with (patch.dict(os.environ, env, clear=True), TestClient(app) as client,
               patch("asin_matrix_routes.datetime") as clock):
             clock.now.return_value = datetime(2026, 12, 1, 12, tzinfo=PACIFIC)
             data = client.get(URL, params={"sort_by": "acos_desc"}).json()
             self.assertEqual(data["parents"][0]["parent_asin"], PARENT)
             self.assertEqual(data["advertising_provisional_dates"], ["2026-11-28", "2026-11-29"])
-            self.assertEqual(client.get(DETAIL).json()["advertising"], matrix.parents[0].children[0].advertising.model_dump())
+            original = client.get(DETAIL).json()
+            self.assertEqual(original["advertising"], matrix.parents[0].children[0].advertising.model_dump())
+            self.assertEqual(data["parents"][0]["return_reserve_amount"], "39.0784")
+            result = client.patch(PROFILE, params={"store_id": fixture.spec["store_id"]},
+                                  json={"return_reserve_rate": "2.50", "target_acos": "10.00"}).json()
+            self.assertTrue(result["profile"]["over_target_acos"])
+            self.assertEqual(result["profile"]["return_reserve_amount"], "7.5151")
+            self.assertEqual(result["parent"]["return_reserve_amount"], "27.0543")
+            self.assertEqual(result["parent"]["missing_child_reserve"], 0)
+            refreshed = client.get(URL, params={"sort_by": "acos_desc"}).json()["parents"][0]
+            self.assertEqual(refreshed["return_reserve_amount"], "27.0543")
+            self.assertEqual(refreshed["advertising"], data["parents"][0]["advertising"])
+            self.assertEqual(client.get(DETAIL).json()["profile"]["settlement_gross_profit"],
+                             original["profile"]["settlement_gross_profit"])
         with self.assertRaisesRegex(ScopeError, "CSV 的指纹不一致"):
             build(self.spec, ad_evidence=(ads + b"\r\n", receipt))

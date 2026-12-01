@@ -315,13 +315,21 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 库存、结算和广告核验可独立导入。广告 CSV 使用 `assemble_reconciliation.py --include-receipt` 所得的实际明细和对应取数凭据，两个文件需同时传入。SP/SD 商品报表的直接成交销售额用 `same_sales`，有 SB/SBV 分摊的业务日可在分摊 CSV 中补入领星已核实的 `direct_ad_sales` 列。旧日包缺直接成交时，归因 ACOS 仍可计算，直接 ACOS 标记待核验。
 
-生成的精简文件以 `0640` 权限发布至私有目录 `/var/lib/ruiyi-pilot/asin-matrix/current.json`，组为 `ruiyi-pilot`。用 `deploy/ruiyi-pilot-asin-matrix.conf` 配置试点服务的 `RUIYI_ASIN_MATRIX_FILE`。`GET /api/v1/ads/parent-matrix` 读取已发布的数据，支持 `store_id`、同一已发布销量窗口的 `start_date` 和 `end_date`、`category`、`search` 与 `sort_by=dos_asc|profit_desc|spend_desc|acos_desc`。按子体搜索仍保留父体及其全部子体的汇总范围。配置编辑随矩阵后续开发接入。
+生成的精简文件以 `0640` 权限发布至私有目录 `/var/lib/ruiyi-pilot/asin-matrix/current.json`，组为 `ruiyi-pilot`。用 `deploy/ruiyi-pilot-asin-matrix.conf` 配置试点服务的 `RUIYI_ASIN_MATRIX_FILE`。`GET /api/v1/ads/parent-matrix` 读取已发布的数据，支持 `store_id`、同一已发布销量窗口的 `start_date` 和 `end_date`、`category`、`search` 与 `sort_by=dos_asc|profit_desc|spend_desc|acos_desc`。按子体搜索仍保留父体及其全部子体的汇总范围。
 
 点击变体行的子 ASIN 打开单品明细，查看库存、领星结算毛利润、广告归因和西柚核心词排名。`GET /api/v1/asins/{child_asin}/detail` 使用同一店铺、同一已发布销量窗口，支持 `store_id`、`start_date` 和 `end_date`。范围文件的可选 `rank_keywords` 将最多 5 个已确认核心词绑定到各子 ASIN，例如 `{"B0CHILD001":["matte black shower","rain shower"]}`。核心词去首尾空格后转小写，按配置顺序显示。
 
-用 `deploy/ruiyi-pilot-xiyou-ranks.conf` 配置 `RUIYI_XIYOU_RANK_DB`。试点排名快照库为 `/var/lib/ruiyi-pilot/xiyou-ranks/ranks.sqlite3`，由 `ruiyi-pilot` 用户以 `0600` 权限写入。使用前文 `xiyou_rank_history.py capture` 按绑定的 ASIN、核心词和期末美西日期采集。单品页只读快照和已有的有效关键词缓存。配置了核心词但缺期末日或 7 天前的快照时，页面保留关键词并明确标注待采集。后续开发接入排名主动刷新与单品档案编辑。
+用 `deploy/ruiyi-pilot-xiyou-ranks.conf` 配置 `RUIYI_XIYOU_RANK_DB`。试点排名快照库为 `/var/lib/ruiyi-pilot/xiyou-ranks/ranks.sqlite3`，由 `ruiyi-pilot` 用户以 `0600` 权限写入。使用前文 `xiyou_rank_history.py capture` 按绑定的 ASIN、核心词和期末美西日期采集。单品页只读快照和已有的有效关键词缓存。配置了核心词但缺期末日或 7 天前的快照时，页面保留关键词并明确标注待采集。后续开发接入排名主动刷新。
 
 单品明细用 `profit_waterfall` 返回领星结算构成。用新版 `lingxing_profit_audit.py` 采集结算结果，再用 `asin_matrix.py --profit` 发布到私有试点。旧版核验报告仍可显示原有毛利润，分项会显示待核验。平台收入、支出、成本、税费和毛利润在口径齐全时以瀑布展示。结算广告费按领星利润报表原值展示在费用分项中，销量窗口的归因广告花费仍在广告区单独显示。 [领星结算利润构成与公式](metrics.md#单品结算利润构成)
+
+### 单品档案
+
+在单品页可维护变体角色、目标 ACOS 和退货预提率覆盖。用 `deploy/ruiyi-pilot-asin-profiles.conf` 配置 SQLite 私有档案库，目录 `/var/lib/ruiyi-pilot/asin-profiles` 权限为 `0700`，服务账号为 `ruiyi-pilot`。档案以已发布的店铺和子 ASIN 为键，跟随店铺保留到下次证据发布。
+
+`PATCH /api/v1/asins/{child_asin}/profile` 必填查询参数 `store_id`，可同时提交页面所用的 `start_date` 和 `end_date`。只提交需要修改的 JSON 字段。角色使用 `DRIVER`、`HARVESTER`、`NEW_TEST` 或 `NORMAL`，默认常规。两个比率用最多两位小数的百分数填写，例 `6.50` 表示 6.5%。以 `null` 清除目标 ACOS 或恢复类目默认退货预提率。需要类目默认时，在范围文件明确配置 `category_return_rates`，键使用 `shower`、`faucet` 和 `tub`。
+
+保存后即时更新子体档案提示和父体预计退货预提。预计退货预提属于经营测算。试点的正式利润看领星结算结果。 [退货预提及目标 ACOS](metrics.md#退货预提与目标-acos)
 
 ## 测试
 

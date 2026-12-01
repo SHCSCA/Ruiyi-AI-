@@ -110,7 +110,13 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 | 费用与退款分项 | 平台费、FBA 发货费、多渠道履约费分别取 `platformFee`、`fbaDeliveryFee` 和 `mcFbaDeliveryFee`。销售收入退款和费用退款分别取 `totalSalesRefunds` 和 `totalFeeRefunds`。 |
 | 结算广告费 | 取 `totalAdsCost` 的同范围有符号合计。领星账号的分摊配置决定该值的来源及其是否纳入毛利润；从广告归因模块查到的花费用于 ACOS 与 TACOS。页面毛利润直接呈现报表结果。 |
 
-试点默认使用领星结算口径。V5 的退货预提和贡献利润若启用，属于单独的经营估算，不混入结算毛利润。 [领星 MSKU 利润接口字段](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/) · [领星利润公式与广告费分摊](https://www.lingxing.com/help/article/ProfitStatementnew1)
+试点结算毛利润采用领星账号口径。页面另提供运营使用的预计退货预提。 [领星 MSKU 利润接口字段](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/) · [领星利润公式与广告费分摊](https://www.lingxing.com/help/article/ProfitStatementnew1)
+
+### 退货预提与目标 ACOS
+
+- 生效退货预提率优先取单品覆盖，其次取范围文件中的品类默认。0% 为有效覆盖。两个来源都缺失时，预计金额留空。
+- 子体预计退货预提 = 已核验销量窗口的领星销售额 × 生效预提率 ÷ 100。结果四舍五入到四位美元小数。父体对各子体已四舍五入的金额求和，缺任一子体就显示待核验并标注缺项数量。项目的正式利润继续使用结算报表。
+- 目标 ACOS 为运营人工设定的百分比。使用当前销量窗口中未舍入的归因口径判断超标，即 `广告花费 × 100 > 广告归因销售额 × 目标 ACOS`。缺少目标或广告数据、归因销售额小于等于零时不判定。变体角色用于运营识别。
 
 ## 一期对账
 
