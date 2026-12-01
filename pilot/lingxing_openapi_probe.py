@@ -1,4 +1,4 @@
-"""Read one SP product-report day through the official LingXing OpenAPI."""
+"""Verify a pilot store or read one closed SP product-report day through LingXing OpenAPI."""
 import argparse
 import base64
 import csv
@@ -22,6 +22,7 @@ from private_output import private_text
 
 API_ORIGIN = "https://openapi.lingxing.com"
 TOKEN_PATH = "/api/auth-server/oauth/access-token"
+SELLER_LIST_PATH = "/erp/sc/data/seller/lists"
 REPORT_PATH = "/pb/openapi/newad/spProductAdReports"
 SD_PRODUCT_PATH = "/pb/openapi/newad/sdProductAdReports"
 SP_CAMPAIGN_PATH = "/pb/openapi/newad/spCampaignReports"
@@ -143,6 +144,23 @@ class OpenApi:
             raise ProbeError("领星未返回可用的 access token")
         return token
 
+    def signed_query(self, token, params):
+        public = {"app_key": self.app_id, "timestamp": int(self.clock())}
+        return {**public, "sign": signature({**params, **public, "access_token": token}, self.app_id)}
+
+    def seller_rows(self):
+        token = self.authenticate()
+
+        def send():
+            return self.transport.get(API_ORIGIN + SELLER_LIST_PATH, params=self.signed_query(token, {}),
+                                      headers={"Authorization": f"Bearer {token}"})
+
+        result = self.request(send, success_code=0, declined="领星店铺列表请求未通过")
+        rows = result.get("data")
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ProbeError("领星未返回有效的授权店铺列表")
+        return rows
+
     def report_page(self, token, path, params):
         if path not in AD_REPORT_PATHS | AD_SETTINGS_PATHS | OFFSET_REPORT_PATHS | HOURLY_REPORT_PATHS:
             raise ProbeError("不支持该领星只读报表路由")
@@ -151,11 +169,8 @@ class OpenApi:
             headers["X-API-VERSION"] = "2"
 
         def send():
-            timestamp = int(self.clock())
-            public = {"app_key": self.app_id, "timestamp": timestamp}
-            sign = signature({**params, **public, "access_token": token}, self.app_id)
             return self.transport.post(API_ORIGIN + path, json=params,
-                params={**public, "sign": sign},
+                params=self.signed_query(token, params),
                 headers=headers)
 
         return self.request(send, success_code=0, declined="领星报表请求未通过")
@@ -324,35 +339,70 @@ def write_private_csv(output, store, groups):
             writer.writerow((store, *key, *values))
 
 
+def us_sellers(rows):
+    result, seen = [], set()
+    for row in rows:
+        sid = integer(row.get("sid"), "sid", minimum=1)
+        country = row.get("country")
+        if sid in seen or not isinstance(country, str) or not country.strip():
+            raise ProbeError("领星授权店铺列表的 SID 或国家字段不完整")
+        seen.add(sid)
+        if country.strip().casefold() not in {"us", "usa", "united states", "united states of america", "美国"}:
+            continue
+        name = row.get("name")
+        status = integer(row.get("status"), "status")
+        ads = integer(row.get("has_ads_setting"), "has_ads_setting")
+        if not isinstance(name, str) or not name.strip() or status not in (0, 1, 2, 3) or ads not in (0, 1):
+            raise ProbeError("领星美国站店铺的名称、状态或广告授权字段无效")
+        result.append({"sid": sid, "name": name.strip(), "marketplace": "US",
+                       "status": status, "advertising_authorized": bool(ads)})
+    return sorted(result, key=lambda item: item["sid"])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--date", required=True, type=date.fromisoformat,
-                        help="已结束的美西业务日 YYYY-MM-DD")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--date", type=date.fromisoformat, help="已结束的美西业务日 YYYY-MM-DD")
+    mode.add_argument("--list-us-stores", action="store_true", help="查询领星 OpenAPI 已授权的美国站 SID 候选")
     parser.add_argument("--store", help="日报中独立的试点标识，写 CSV 时必填")
-    parser.add_argument("--output", type=Path, help="可选，私有目录中尚未存在的 CSV 文件")
+    parser.add_argument("--output", type=Path, help="可选，私有目录中尚未存在的 CSV 或店铺摘要 JSON")
     args = parser.parse_args(argv)
 
-    day = args.date.isoformat()
-    if args.date >= datetime.now(PACIFIC).date():
+    if args.date is not None and args.date >= datetime.now(PACIFIC).date():
         parser.error("请选择一个已结束的美西业务日")
-    if args.output is not None and (
+    if args.list_us_stores and args.store is not None:
+        parser.error("查询授权店铺时无需指定试点标识")
+    if not args.list_us_stores and args.output is not None and (
         not isinstance(args.store, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.store)
         or args.store.upper() == "DEMO"
     ):
         parser.error("写 CSV 时需提供独立的试点标识，使用字母、数字、短横或下划线")
     if args.output is not None and (args.output.exists() or not args.output.parent.is_dir()):
-        parser.error("CSV 输出目录须已存在，文件名须可用")
+        parser.error("输出目录须已存在，文件名须可用")
 
-    env = {key: os.environ.get(key) for key in OPENAPI_ENV_KEYS}
+    keys = OPENAPI_ENV_KEYS[:2] if args.list_us_stores else OPENAPI_ENV_KEYS
+    env = {key: os.environ.get(key) for key in keys}
     missing = [key for key, val in env.items() if not val]
     if missing:
         print(json.dumps({"status": "pending_configuration", "missing": missing}, ensure_ascii=False))
         return 2
-    app_id, app_secret, raw_sid = (env[key] for key in OPENAPI_ENV_KEYS)
+    app_id, app_secret = (env[key] for key in OPENAPI_ENV_KEYS[:2])
     try:
         if len(app_id.encode("utf-8")) not in (16, 24, 32):
             raise ProbeError("领星 OpenAPI 的 AppID 无法用作平台要求的签名密钥")
-        sid = integer(raw_sid, "sid", minimum=1)
+        if args.list_us_stores:
+            with httpx.Client(follow_redirects=False, timeout=20) as transport:
+                stores = us_sellers(OpenApi(transport, app_id, app_secret).seller_rows())
+            usable = sum(row["status"] == 1 and row["advertising_authorized"] for row in stores)
+            if args.output is not None:
+                with private_text(args.output) as stream:
+                    json.dump({"purpose": "lingxing_openapi_us_sellers", "stores": stores}, stream, ensure_ascii=False)
+                    stream.write("\n")
+            print(json.dumps({"status": "verified", "us_stores": len(stores),
+                              "active_ad_stores": usable, "private_output_written": args.output is not None}))
+            return 0
+        day = args.date.isoformat()
+        sid = integer(env[OPENAPI_ENV_KEYS[2]], "sid", minimum=1)
         with httpx.Client(follow_redirects=False, timeout=20) as transport:
             rows = OpenApi(transport, app_id, app_secret).product_rows(sid, day)
         groups, coverage = report_groups(rows, day)
@@ -366,7 +416,10 @@ def main(argv=None):
     except ProbeError as exc:
         print(json.dumps({"status": "failed", "reason": str(exc)}, ensure_ascii=False), file=sys.stderr)
     except (httpx.HTTPError, OSError) as exc:
-        reason = "领星网络请求失败" if isinstance(exc, httpx.HTTPError) else "私有 CSV 写入失败"
+        if isinstance(exc, httpx.ConnectTimeout):
+            reason = "连接领星 OpenAPI 的 443 端口超时"
+        else:
+            reason = "领星网络请求失败" if isinstance(exc, httpx.HTTPError) else "私有输出写入失败"
         print(json.dumps({"status": "failed", "reason": reason}, ensure_ascii=False), file=sys.stderr)
     return 1
 

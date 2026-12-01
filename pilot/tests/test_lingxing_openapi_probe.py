@@ -87,6 +87,52 @@ class OpenApiProbeTest(unittest.TestCase):
                 probe.write_private_csv(out, "OPENAPI-CHECK", {})
             self.assertEqual(next(csv.DictReader(io.StringIO(out.read_text(encoding="utf-8-sig")))), record)
 
+    def test_us_store_mode_uses_documented_get_and_private_sid_output(self):
+        secret = "example-app-secret"
+        requests = []
+
+        def handler(request):
+            requests.append(request.method)
+            self.assertEqual(request.url.host, "openapi.lingxing.com")
+            if request.url.path == probe.TOKEN_PATH:
+                self.assertIn(secret.encode(), request.content)
+                return httpx.Response(200, json={"code":200,"data":{"access_token":TOKEN}})
+            self.assertEqual((request.method,request.url.path),("GET",probe.SELLER_LIST_PATH))
+            self.assertEqual(request.content,b"")
+            self.assertEqual(request.headers["Authorization"],"Bearer "+TOKEN)
+            self.assertEqual(set(request.url.params),{"app_key","timestamp","sign"})
+            expected = probe.signature({"app_key":APP_ID,"timestamp":int(request.url.params["timestamp"]),
+                                        "access_token":TOKEN},APP_ID)
+            self.assertEqual(request.url.params["sign"],expected)
+            return httpx.Response(200,json={"code":0,"total":0,"data":[
+                {"sid":31,"country":"美国","status":1,"has_ads_setting":1,"name":"US fixture","seller_id":"private"},
+                {"sid":32,"country":"United States","status":2,"has_ads_setting":1,"name":"Inactive fixture"},
+                {"sid":33,"country":"加拿大","status":1,"has_ads_setting":1,"name":"CA fixture"},
+            ]})
+
+        transport = httpx.Client(transport=httpx.MockTransport(handler),follow_redirects=False)
+        with (tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,dict(zip(probe.OPENAPI_ENV_KEYS,(APP_ID,secret))),clear=True),
+              patch.object(probe.httpx,"Client",return_value=transport), redirect_stdout(io.StringIO()) as out):
+            path = Path(tmp)/"us-stores.json"
+            self.assertEqual(probe.main(["--list-us-stores","--output",str(path)]),0)
+            self.assertEqual(json.loads(out.getvalue()),{"status":"verified","us_stores":2,"active_ad_stores":1,
+                                                          "private_output_written":True})
+            record = json.loads(path.read_bytes())
+            self.assertEqual(record["stores"][0],{"sid":31,"name":"US fixture","marketplace":"US",
+                                                  "status":1,"advertising_authorized":True})
+            self.assertEqual([row["sid"] for row in record["stores"]],[31,32])
+        self.assertEqual(requests,["POST","GET"])
+
+    def test_us_store_discovery_does_not_require_a_configured_sid(self):
+        with (patch.dict(os.environ,{},clear=True),patch.object(probe.httpx,"Client") as transport,
+              redirect_stdout(io.StringIO()) as out):
+            self.assertEqual(probe.main(["--list-us-stores"]),2)
+        self.assertEqual(json.loads(out.getvalue())["missing"],list(probe.OPENAPI_ENV_KEYS[:2]))
+        transport.assert_not_called()
+        row = {"sid":31,"country":"美国","status":1,"has_ads_setting":1,"name":"US fixture"}
+        with self.assertRaisesRegex(probe.ProbeError,"SID"):
+            probe.us_sellers([row,row])
+
     def test_incomplete_and_repeated_cursor_fail(self):
         scenarios = [
             ([(None, {"code": 0, "total": 2, "data": [ROW]})], "明细行数不完整"),

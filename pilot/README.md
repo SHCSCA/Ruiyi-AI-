@@ -146,6 +146,19 @@ python import_lingxing_search_terms.py --scope "$PILOT_SCOPE" --captures "$PILOT
 
 服务端注入 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 和 `LINGXING_OPENAPI_SID`，并确认服务器出口 IP 已进入领星白名单。指定一个已结束的美西业务日，探针只读取该店的 SP 推广商品报表。
 
+首次联调可在回刷服务所在的服务器查验公网出口和连接。领星白名单填写服务实际对外使用的公网 IPv4。若第二条命令超时且没有 HTTP 状态，先排查服务器到 OpenAPI 域名的 443 路径。普通 HTTP 错误回应可用于确认 HTTPS 已连通，应用授权由后续取令牌请求核验。 [领星 API 信息查询与白名单配置](https://apidoc.lingxing.com/new/guides/app-id/)
+
+```bash
+curl -4fsS --max-time 12 https://toolbox.lingxing.com/api/getIp
+curl -4sSI --connect-timeout 10 --max-time 15 https://openapi.lingxing.com/
+```
+
+应用凭据和白名单就绪后，可先核对 OpenAPI 授权的美国站店铺。此步仅需 `LINGXING_OPENAPI_APP_ID` 和 `LINGXING_OPENAPI_APP_SECRET`。摘要显示美国站店铺数和其中可用的广告店铺数。提供 `--output` 后，SID、名称及授权状态写入私有 JSON。再用运营确认的店铺设置单日探针中的 `LINGXING_OPENAPI_SID`。 [领星 OpenAPI 店铺列表及 SID](https://apidoc.lingxing.com/new/api-docs/BasicData/SellerLists/)
+
+```bash
+python lingxing_openapi_probe.py --list-us-stores --output "$PILOT_PRIVATE_STORE_LIST"
+```
+
 ```bash
 python -m pip install -r requirements-openapi.txt
 python lingxing_openapi_probe.py --date 2026-11-29
