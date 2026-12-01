@@ -43,7 +43,8 @@ def query_period(matrix, preset, start, end, today):
     elif start is not None or end is not None:
         raise ValueError("自定义日期须使用 custom")
     elif preset is None:
-        first, last = matrix.sales_start_date, matrix.sales_end_date
+        first, last = (matrix.published_overview.available_window if isinstance(matrix, PublishedMatrix)
+                       else (matrix.sales_start_date,matrix.sales_end_date))
     else:
         first, last = preset_dates(preset, today)
     days = (last - first).days + 1
@@ -78,9 +79,10 @@ def load_evidence(matrix):
         if report is None:
             return status, None
     scope = {child.child_asin: parent.parent_asin for parent in matrix.parents for child in parent.children}
+    limit = report.available_end_date if isinstance(matrix, PublishedMatrix) else matrix.sales_end_date
     if (report.store_id != matrix.store_id or report.parent_by_child != scope
             or (report.sales_start_date, report.sales_end_date) != (matrix.sales_start_date, matrix.sales_end_date)
-            or any(day > matrix.sales_end_date or rows.keys() - scope.keys() for day, rows in report.facts.items())):
+            or any(day > limit or rows.keys() - scope.keys() for day, rows in report.facts.items())):
         return "evidence_scope_mismatch", None
     return "ready", report
 
@@ -148,7 +150,8 @@ def selected_window(store_id, preset, start, end, category, mode):
         return None, matrix_response(status, **context)
     if report.last_sync:
         context["last_sync_pst"] = report.last_sync.astimezone(PACIFIC).isoformat()
-    context.update(settlement_status=report.settlement_status, window_days=count)
+    context.update(settlement_status=report.settlement_status, window_days=count,
+                   brand_allocation_pending_days=sum(first <= day <= last for day in report.brand_pending_days))
     dates = [first + timedelta(days=offset) for offset in range(count)]
     return SelectedWindow(context, matrix, report, dates, today), None
 

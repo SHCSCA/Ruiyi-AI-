@@ -61,7 +61,7 @@ def history(db, store):
 
 
 def capture_evidence(matrix, report, scoped, context, day):
-    if day > matrix.sales_end_date or (daily := daily_csv(report,day,scoped,context)) is None:
+    if day > report.available_end_date or (daily := daily_csv(report,day,scoped,context)) is None:
         return "awaiting_daily_evidence", None
     brief = compose_brief(matrix,scoped,context,day,report,"ready")
     if not brief["brief_text"]:

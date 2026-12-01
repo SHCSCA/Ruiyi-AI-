@@ -80,13 +80,15 @@ def anomaly_text(item, currency):
     return f"{item['child_asin']}  {value}"
 
 
-def brief_text(context, day, prior, metrics, alerts, ranking):
+def brief_text(context, day, prior, metrics, alerts, ranking, *, brand_pending=False):
     parent = "全部父体" if context["parent_asin"] == "ALL" else context["parent_asin"]
     scope = f"{context['store_id']} · 美国站 · {CATEGORY_LABELS[context['category']]} · {parent}"
     lines = [f"运营早会简报｜美西 {day}", f"{scope}（对比 {prior}）", "", "领星昨日经营"]
     lines.extend(metric_text(metric, context["currency"]) for metric in metrics)
     if any(metric["metric"] == "spend" and metric["value"] is not None for metric in metrics):
         lines.append("昨日广告数据仍可能回补。")
+    if brand_pending:
+        lines.append("SB/SBV 子体分摊待核验，相关广告指标待补。")
 
     lines.extend(("", "昨日重点异动"))
     if alerts:
@@ -137,7 +139,9 @@ def compose_brief(matrix, scoped, context, day, report, evidence_status):
     return {"status":status, **context, "report_date":str(day), "baseline_date":str(prior),
             "metrics_ready":metric_count, "lingxing_status":evidence_status, "anomalies_status":anomaly_status,
             "ranking":{"status":rank_status,"compared_series":compared,"configured_series":total},
-            "brief_text":brief_text(context,day,prior,metrics,alerts,ranking) if has_content else None}
+            "brief_text":brief_text(context,day,prior,metrics,alerts,ranking,
+                                    brand_pending=report is not None and day in report.brand_pending_days)
+                         if has_content else None}
 
 
 @router.get("/api/v1/daily/morning-brief")

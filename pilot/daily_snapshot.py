@@ -130,14 +130,14 @@ def scoped_report(store_id, parent_asin, category):
 @router.get("/api/v1/daily/snapshot")
 def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
                    compare_base: Literal["t2", "avg7"] = "t2", metric_mode: MODE = "orders"):
-    status, matrix, scoped, context, report = scoped_report(store_id, parent_asin, category)
+    status, _, scoped, context, report = scoped_report(store_id, parent_asin, category)
     if "store_id" in context:
         context["compare_base"] = compare_base
     if report is None:
         return matrix_response(status, **context)
     children = [child.child_asin for _, child in scoped]
     expected_day = previous_business_day()
-    day = latest_observed(report, min(expected_day, matrix.sales_end_date))
+    day = latest_observed(report, min(expected_day, report.available_end_date))
     if day is None:
         return matrix_response("awaiting_daily_evidence", **context)
     length = 1 if compare_base == "t2" else 7
@@ -152,6 +152,7 @@ def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", catego
         "ready", **context, report_date=str(day), expected_date=str(expected_day), lag_days=(expected_day-day).days,
         baseline_start_date=str(first), baseline_end_date=str(dates[-1]), baseline_days=length,
         provisional=expected_day - timedelta(days=2) <= day and current["spend"] is not None,
+        brand_allocation_pending=day in report.brand_pending_days,
         child_count=len(children), metric_mode=metric_mode, metrics=data,
         export_revision=sha256(exported).hexdigest() if exported is not None else None,
     )
@@ -160,11 +161,11 @@ def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", catego
 @router.get("/api/v1/daily/export")
 def export_daily(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
                  report_date: str | None = None, revision: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None):
-    status, matrix, scoped, context, report = scoped_report(store_id, parent_asin, category)
+    status, _, scoped, context, report = scoped_report(store_id, parent_asin, category)
     if report is None:
         unavailable = status in {"pending_configuration", "data_unavailable", "evidence_scope_mismatch"}
         return matrix_response(status, status_code=503 if unavailable else 404, **context)
-    cutoff = min(previous_business_day(), matrix.sales_end_date)
+    cutoff = min(previous_business_day(), report.available_end_date)
     day = latest_observed(report, cutoff) if report_date is None else parse_day(report_date, "导出业务日")
     if day is not None and day > cutoff:
         return matrix_response("date_unavailable", status_code=404, **context)

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -15,7 +16,7 @@ from app import app
 from lingxing_backfill_queue import DB_ENV, OPERATOR_ENV, claim, heartbeat, report_progress, state, submit
 from lingxing_backfill_worker import execute_job, work
 from lingxing_capture_batch import evidence_path
-from lingxing_openapi_probe import OpenApi, PACIFIC, REPORT_PATH, SALES_PATH, TOKEN_PATH
+from lingxing_openapi_probe import OpenApi, PACIFIC, PRODUCT_PERFORMANCE_PATH, REPORT_PATH, SALES_PATH, TOKEN_PATH
 from lingxing_schedule import schedule_tick
 from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV, SEARCH_DB_ENV, WarehouseUnavailable, WorkbenchUnavailable
 
@@ -183,6 +184,12 @@ class BackfillTest(unittest.TestCase):
         self.assertEqual(state(self.path)["jobs"][0]["status"],"complete")
 
     def test_scheduled_publication_collects_business_days_before_independent_period_audit(self):
+        self.scheduled_operating()
+
+    def test_scheduled_operating_report_captures_only_dates_after_the_verified_publication(self):
+        self.scheduled_operating(SimpleNamespace(sales_end_date=END-timedelta(days=2)))
+
+    def scheduled_operating(self, matrix=None):
         day = datetime(2026,11,30,3,tzinfo=PACIFIC)
         self.assertEqual(schedule_tick(self.path,"ready",day),"queued")
         job = claim(self.path)
@@ -192,11 +199,24 @@ class BackfillTest(unittest.TestCase):
         env = {DSN_ENV:"fixture-dsn",SCOPE_ENV:str(scope),LISTING_ENV:str(listing)}
         fake, client = self.provider()
         outcome = {"snapshot":{"status":"saved","snapshot_date":str(day.date())}}
+        result = {"pending":[str(END)]} if matrix else {"pending":[]}
         with (patch("lingxing_backfill_worker.publish_captures",return_value=outcome) as publish,
+              patch("lingxing_backfill_worker.published_matrix",return_value=matrix),
+              patch("lingxing_backfill_worker.publish_operating_days",return_value=result) as operating,
               patch("lingxing_backfill_worker.audit_job") as audit):
             execute_job(self.path,self.runs,job,client,42,warehouse_env=env)
         daily = [body for route,body in fake.calls if route == SALES_PATH]
         self.assertEqual((len(daily),{body["type"] for body in daily}),(28,{1,3}))
         self.assertTrue(publish.call_args.kwargs["business_dir"].is_dir())
         audit.assert_called_once_with("fixture-dsn",42,END,client,scheduled_job_id=job["id"])
-        self.assertEqual(state(self.path)["jobs"][0]["status"],"complete")
+        performance = [body["start_date"] for route,body in fake.calls if route == PRODUCT_PERFORMANCE_PATH]
+        record = state(self.path)["jobs"][0]
+        if matrix:
+            self.assertEqual(performance,[str(END-timedelta(days=1)),str(END)])
+            operating.assert_called_once()
+            self.assertEqual((record["status"],record["failure_stage"],record["failure_date"],record["failure_kind"]),
+                             ("failed","operating",str(END),"operating_publish"))
+        else:
+            self.assertEqual(performance,[])
+            operating.assert_not_called()
+            self.assertEqual(record["status"],"complete")

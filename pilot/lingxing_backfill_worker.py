@@ -8,10 +8,14 @@ from uuid import uuid4
 
 import httpx
 
+from assemble_reconciliation import read_json
 from lingxing_backfill_queue import DB_ENV, RUNS_ENV, claim, heartbeat, report_progress
 from lingxing_capture_batch import plan, run_batch, write_report
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, integer
 from lingxing_schedule import readiness, schedule_tick
+from lingxing_sources_probe import PRODUCT_PERFORMANCE
+from operating_day import publish_operating_days
+from operating_report_store import published_matrix
 from warehouse import (DSN_ENV, SEARCH_DB_ENV, WarehouseUnavailable, WorkbenchUnavailable, project_search_terms,
                        publish_captures, warehouse_inputs)
 from warehouse_audit import audit_job
@@ -65,10 +69,11 @@ def execute_job(path, runs, job, api, sid, *, warehouse_env=None):
             business = capture_business(api,sid,schedule,output) if scheduled_for else None
             failure = publish_job(output, min(schedule), end, sid, warehouse_env, scheduled_for, business)
             if not failure and scheduled_for:
+                failure = refresh_operating(api,sid,schedule,output,business,warehouse_env)
                 try:
                     audit_job(warehouse_env[DSN_ENV],sid,end,api,scheduled_job_id=job["id"])
                 except WarehouseUnavailable:
-                    failure = ("audit", None, "audit_publish", [])
+                    failure = failure or ("audit", None, "audit_publish", [])
             if failure:
                 result = "failed"
     report_progress(path, job["id"], completed, reused, pending, result=result, failure=failure)
@@ -84,6 +89,30 @@ def capture_business(api, sid, schedule, output):
     except (OSError, ValueError, ProbeError):
         print("Store sales evidence could not be captured completely.",file=sys.stderr)
     return directory
+
+
+def refresh_operating(api, sid, schedule, output, sales_dir, env):
+    try:
+        matrix = published_matrix(env)
+        if matrix is None:
+            return None
+        selected = {day:(PRODUCT_PERFORMANCE,) for day in schedule if day > matrix.sales_end_date}
+        if not selected:
+            return None
+        inputs = warehouse_inputs(env)
+        if inputs is None:
+            return "operating", None, "operating_publish", []
+        directory = output / "operating-performance"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        capture = run_batch(api,sid,selected,directory)
+        write_report(directory / f"performance-attempt-{uuid4().hex}.json", capture)
+        result = publish_operating_days(env[DSN_ENV],read_json(inputs[0]),schedule,output,sales_dir,directory)
+        write_report(output / f"operating-attempt-{uuid4().hex}.json", result)
+        if result["pending"]:
+            return "operating", result["pending"][0], "operating_publish", []
+    except (OSError, ValueError, ProbeError, WarehouseUnavailable):
+        return "operating", None, "operating_publish", []
+    return None
 
 
 def publish_job(output, first, end, sid, env, scheduled_for, business_dir=None):

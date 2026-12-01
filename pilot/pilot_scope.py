@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from asin_matrix_routes import scoped_matrix
 from assemble_reconciliation import PACIFIC
+from operating_report_store import PublishedMatrix
 from warehouse import WarehouseUnavailable, campaign_workbench
 
 
@@ -52,6 +53,8 @@ def stores():
     today = datetime.now(PACIFIC).date()
     items = [{"store_id": matrix.store_id, "marketplace": "US",
               **dates(matrix.sales_start_date, matrix.sales_end_date)}] if matrix else []
+    if isinstance(matrix, PublishedMatrix):
+        items[0]["operating_window"] = dates(*matrix.published_overview.available_window)
     try:
         rolling = campaign_workbench(os.environ)
     except WarehouseUnavailable:

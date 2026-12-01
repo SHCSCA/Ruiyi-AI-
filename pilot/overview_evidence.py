@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
 
 from asin_matrix import ASIN, Amount, Quantity, StoreID, report_children, settlement_window
 from assemble_reconciliation import PACIFIC, capture_with_digest, captured_metric, decode_json, read_json, records, selected_values
@@ -47,7 +47,18 @@ class OverviewEvidence(BaseModel):
     parent_by_child: dict[ASIN, ASIN]
     last_sync: AwareDatetime | None = None
     settlement_status: Literal["Disbursed", "DisbursedAndPreSettled"] | None = None
+    brand_pending_days: set[date] = Field(default_factory=set, exclude=True)
     facts: dict[date, dict[ASIN, DailyFact]]
+
+    @property
+    def available_end_date(self):
+        return max(self.sales_end_date, max(self.facts, default=self.sales_end_date))
+
+    @property
+    def available_window(self):
+        if self.available_end_date == self.sales_end_date:
+            return self.sales_start_date, self.sales_end_date
+        return self.available_end_date - timedelta(days=DAYS-1), self.available_end_date
 
 
 def load_ads(scope, sid, pairs, facts):
@@ -89,6 +100,29 @@ def read_time(raw, latest):
     return time if latest is None else max(time, latest)
 
 
+def load_business_source(scope, day, sources, name, facts):
+    rows = records(sources, name, day.isoformat())
+    if len(rows) != sources[name]["source_rows"]:
+        raise ScopeError(f"{day} {name} 来源条数不完整")
+    seen = set()
+    for row in rows:
+        child = selected_values(scope, row, name)
+        if child is None:
+            continue
+        if child in seen:
+            raise ScopeError(f"{day} {name} 包含重复子 ASIN")
+        seen.add(child)
+        target = facts[(day, child)]
+        if name == "sales_amount" and "total_sales" not in target and row.get("value") is not None:
+            target["total_sales"] = format(captured_metric(row, "value", "total_sales", day.isoformat(), len(seen)), ".4f")
+        if name == "product_performance":
+            for field in ("total_orders", "total_units"):
+                target[field] = row.get(field)
+            total, advertised = row.get("total_orders"), row.get("ad_orders")
+            if type(total) is int and type(advertised) is int and 0 <= advertised <= total:
+                target["natural_orders"] = total - advertised
+
+
 def load_business(scope, sid, directory, hashes, facts, *, verified_only=False):
     latest = None
     if directory is None:
@@ -109,27 +143,8 @@ def load_business(scope, sid, directory, hashes, facts, *, verified_only=False):
             node = sources.get(name)
             if not isinstance(node, dict) or node.get("status") not in {"records_returned", "empty_source"}:
                 continue
-            rows = records(sources, name, day.isoformat())
-            if len(rows) != node["source_rows"]:
-                raise ScopeError(f"{day} {name} 来源条数不完整")
             latest = read_time(node.get("collected_to"), latest)
-            seen = set()
-            for row in rows:
-                child = selected_values(scope, row, name)
-                if child is None:
-                    continue
-                if child in seen:
-                    raise ScopeError(f"{day} {name} 包含重复子 ASIN")
-                seen.add(child)
-                target = facts[(day, child)]
-                if name == "sales_amount" and "total_sales" not in target and row.get("value") is not None:
-                    target["total_sales"] = format(captured_metric(row, "value", "total_sales", day.isoformat(), len(seen)), ".4f")
-                if name == "product_performance":
-                    for field in ("total_orders", "total_units"):
-                        target[field] = row.get(field)
-                    total, advertised = row.get("total_orders"), row.get("ad_orders")
-                    if type(total) is int and type(advertised) is int and 0 <= advertised <= total:
-                        target["natural_orders"] = total - advertised
+            load_business_source(scope,day,sources,name,facts)
     return latest
 
 

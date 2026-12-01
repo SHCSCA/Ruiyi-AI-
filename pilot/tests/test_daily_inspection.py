@@ -40,19 +40,26 @@ class InspectionPostgresTest(unittest.TestCase):
         store, sid = "FIXTURE-INSPECTION", 675119
         inspection_dates = workdays(datetime.now(PACIFIC).date()-timedelta(days=3))[::-1]
         data_days = [day-timedelta(days=1) for day in inspection_dates]
-        spec = {**SPEC,"store_id":store,"lingxing_sid":sid,"end_date":str(data_days[-1]),
-                "inventory_date":str(inspection_dates[-1])}
+        spec = {**SPEC,"store_id":store,"lingxing_sid":sid,"end_date":str(data_days[0]),
+                "inventory_date":str(inspection_dates[0])}
         scope_path.write_text(json.dumps(spec),encoding="utf-8")
         listing_path.write_text("{}",encoding="utf-8")
         matrix = build(spec)
         parent_by_child = {child:parent for parent,children in spec["parents"].items() for child in children}
+        facts = DailyFact(total_sales="1.00",total_orders=1,spend="0",ad_orders=0,ad_clicks=0)
         report = OverviewEvidence(purpose="lingxing_overview_daily",store_id=store,parent_by_child=parent_by_child,
             sales_start_date=matrix.sales_start_date,sales_end_date=matrix.sales_end_date,
-            facts={day:{child:DailyFact(total_sales="1.00",total_orders=1,spend="0",ad_orders=0,ad_clicks=0)
-                        for child in parent_by_child} for day in data_days})
+            facts={data_days[0]:dict.fromkeys(parent_by_child,facts)})
         with connect(DSN) as db:
             initialize(db)
             db.execute("INSERT INTO public.dwd_store_scope VALUES (%s,%s,%s)",store_identity(spec))
+            for day in data_days[1:]:
+                db.execute("INSERT INTO public.dwd_load_day VALUES (%s,%s,%s,now(),now(),0,0)",
+                           (store,day,"b"*64))
+                day_facts = json.dumps(dict.fromkeys(parent_by_child,facts.model_dump(exclude_none=True)))
+                db.execute("""INSERT INTO public.dwd_operating_day VALUES
+                    (%s,%s,%s,now(),%s,now(),%s,now(),%s::jsonb,false)""",
+                    (store,day,"b"*64,"c"*64,"d"*64,day_facts))
         published = publish(DSN,spec,matrix,report,{"first_week":"a"*64})
         env = {DSN_ENV:DSN,SCOPE_ENV:str(scope_path),LISTING_ENV:str(listing_path),SEARCH_DB_ENV:str(search)}
         headers = auth.bearer("operator")

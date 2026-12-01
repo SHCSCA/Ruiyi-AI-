@@ -77,7 +77,7 @@
     <h1>运营总览</h1>
   </div></header>
   <main class="wrap">
-    <div data-pilot-scope></div>
+    <div data-pilot-scope data-scope-source="operating"></div>
     <section class="metrics" aria-labelledby="metrics-title">
       <h2 id="metrics-title">经营指标</h2>
       <form class="filters metric-controls" id="metric-filters">
@@ -192,7 +192,7 @@
       $("status").textContent = "读取待办";
       try {
         const scope = PilotScope.get();
-        const params = new URLSearchParams({...PilotScope.window({closed:true}),category:scope.category});
+        const params = new URLSearchParams({...PilotScope.window({closed:true,source:"verified"}),category:scope.category});
         if (scope.store_id) params.set("store_id",scope.store_id);
         const response = await fetch(`/api/v1/overview/action-center?${params}`, {cache:"no-store",signal});
         if (!response.ok) throw new Error("unavailable");

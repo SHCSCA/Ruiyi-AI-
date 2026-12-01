@@ -1,7 +1,7 @@
 """Exercise verified publication from raw captures through the existing operating APIs."""
 from contextlib import redirect_stdout
 import csv
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 import io
 import json
@@ -14,7 +14,9 @@ from fastapi.testclient import TestClient
 import test_verify_first_week as first_week
 from app import app
 from asin_matrix_routes import ENV_FILE
-from lingxing_capture_batch import evidence_path
+from lingxing_capture_batch import day_summary, evidence_path, plan
+from lingxing_openapi_probe import PACIFIC
+from operating_day import publish_operating_days
 from operating_report_store import publish
 from overview_evidence import DATA_ENV
 from publish_operating_reports import main, rebuild
@@ -45,6 +47,52 @@ def sample(test):
     evidence_path(week.captures, old).write_text("{}",encoding="utf-8")
     week.invoke(0)
     return week
+
+
+def rolling_days(week):
+    rolling = week.rolling
+    ads, sales, performance = (rolling.root/name for name in ("daily-ads","daily-sales","daily-performance"))
+    for folder in (ads,sales,performance):
+        folder.mkdir()
+    blue = week.scope.end + timedelta(days=1)
+    brand = blue + timedelta(days=1)
+    missing = brand + timedelta(days=1)
+    schedule = plan(missing,3)
+    child = first_week.fixture.CHILD
+    children = week.scope.parent_by_child
+    now = datetime.now(PACIFIC)
+    ended = now - timedelta(hours=1)
+
+    def source(rows):
+        return {"status":"records_returned" if rows else "empty_source","source_rows":len(rows),"records":rows,
+                "collected_from":(ended-timedelta(seconds=1)).isoformat(),"collected_to":ended.isoformat(),
+                "currency":"USD"}
+
+    sid = first_week.fixture.SID
+    with connect(DSN) as db:
+        for day,names in schedule.items():
+            nodes = {name:source([]) for name in names}
+            if day == brand:
+                nodes["sb_campaigns"] = source([{"report_date":str(day),"clicks":3,"spend":"1.00",
+                                               "ad_sales":"0","ad_orders":0,"ad_units":0}])
+            ad_file = evidence_path(ads,day)
+            rolling.write_capture(ad_file,day,nodes,sid=sid)
+            digest = day_summary(json.loads(ad_file.read_bytes()),sid,day,names)["data_sha256"]
+            db.execute("INSERT INTO public.dwd_load_day VALUES (%s,%s,%s,%s,%s,0,0)",
+                       (week.scope.store,day,digest,ended-timedelta(seconds=1),ended))
+            if day == missing:
+                continue
+            db.execute("""INSERT INTO public.dwd_ads_daily VALUES
+                (%s,%s,'SP','42','7',%s,%s,120,7,2.3142,NULL,6,56.1250,true)""",
+                (week.scope.store,day,child,children[child]))
+            rolling.write_capture(evidence_path(sales,day),day,{
+                "sales_amount":source([{"child_asin":asin,"value":"18"} for asin in children]),
+            },sid=sid)
+            rolling.write_capture(evidence_path(performance,day),day,{
+                "product_performance":source([{"child_asin":asin,"total_orders":3,"total_units":5,"ad_orders":1}
+                                              for asin in children]),
+            },sid=sid)
+    return (schedule,ads,sales,performance),blue,brand,missing
 
 
 class OperatingReportCheckTest(unittest.TestCase):
@@ -114,3 +162,40 @@ class OperatingReportPostgresTest(unittest.TestCase):
                              ("2","4","1","3"))
             self.assertEqual(client.get("/api/v1/ads/parent-matrix",
                                        params={"store_id":"OTHER-STORE"}).json()["status"],"store_unavailable")
+
+            inputs,sp_day,sb_day,missing = rolling_days(week)
+            expected = {"status":"awaiting_business_evidence","days":{str(sp_day):"published",str(sb_day):"published"},
+                        "pending":[str(missing)],"brand_pending":[str(sb_day)]}
+            self.assertEqual(publish_operating_days(DSN,package[0],*inputs),expected)
+            self.assertEqual(publish_operating_days(DSN,package[0],*inputs),
+                             {**expected,"days":dict.fromkeys(expected["days"],"unchanged")})
+            with connect(DSN) as db:
+                db.execute("UPDATE public.dwd_load_day SET source_sha256=%s WHERE store_id=%s AND report_date=%s",
+                           ("f"*64,week.scope.store,sp_day))
+            with self.assertRaisesRegex(ScopeError,"与数仓当前版本不一致"):
+                publish_operating_days(DSN,package[0],*inputs)
+
+            stores, = client.get("/api/v1/stores").json()["data"]["stores"]
+            self.assertEqual(stores["end_date"],str(week.scope.end))
+            self.assertEqual(stores["operating_window"],
+                             {"start_date":str(week.scope.start+timedelta(days=2)),"end_date":str(sb_day)})
+            overview = client.get("/api/v1/overview/summary-cards").json()
+            self.assertEqual((overview["end_date"],overview["window_days"],overview["brand_allocation_pending_days"]),
+                             (str(sb_day),30,1))
+            total = next(item["value"] for item in overview["cards"] if item["metric"] == "sales")
+            self.assertEqual(Decimal(total),Decimal(1896))
+            daily = client.get("/api/v1/daily/snapshot").json()
+            self.assertEqual((daily["report_date"],daily["brand_allocation_pending"]),(str(sb_day),True))
+            metrics = {item["metric"]:item["value"] for item in daily["metrics"]}
+            self.assertEqual((metrics["sales"],metrics["orders"],metrics["spend"]),("108.0000",18,None))
+            for day,ad_units in ((sp_day,"6"),(sb_day,"")):
+                result = client.get("/api/v1/daily/export",params={"report_date":str(day)})
+                self.assertEqual(result.status_code,200)
+                rows = csv.DictReader(io.StringIO(result.content.decode("utf-8-sig"),newline=""))
+                row = next(item for item in rows if item["child_asin"] == first_week.fixture.CHILD)
+                self.assertEqual((row["total_orders"],row["total_units"],row["ad_orders"],row["ad_units"]),
+                                 ("3","5","",ad_units))
+            with patch("daily_morning_brief.previous_business_day",return_value=sb_day):
+                brief = client.get("/api/v1/daily/morning-brief").json()
+            self.assertIn("108.0000",brief["brief_text"])
+            self.assertIn("SB/SBV 子体分摊待核验",brief["brief_text"])

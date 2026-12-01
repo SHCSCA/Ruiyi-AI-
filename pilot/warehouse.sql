@@ -169,6 +169,21 @@ CREATE TABLE IF NOT EXISTS public.dwd_operating_report_publication (
 CREATE INDEX IF NOT EXISTS operating_report_current
     ON public.dwd_operating_report_publication (store_id,end_date DESC,id DESC);
 
+CREATE TABLE IF NOT EXISTS public.dwd_operating_day (
+    store_id text NOT NULL,
+    report_date date NOT NULL,
+    ad_sha256 text NOT NULL CHECK (length(ad_sha256) = 64),
+    ad_captured_to timestamptz NOT NULL,
+    sales_sha256 text NOT NULL CHECK (length(sales_sha256) = 64),
+    sales_captured_to timestamptz NOT NULL,
+    performance_sha256 text NOT NULL CHECK (length(performance_sha256) = 64),
+    performance_captured_to timestamptz NOT NULL,
+    facts jsonb NOT NULL,
+    brand_pending boolean NOT NULL,
+    PRIMARY KEY (store_id,report_date),
+    FOREIGN KEY (store_id,report_date) REFERENCES public.dwd_load_day
+);
+
 CREATE TABLE IF NOT EXISTS public.sys_pilot_inspection (
     store_id text NOT NULL,
     inspection_date date NOT NULL,
