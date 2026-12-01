@@ -32,6 +32,20 @@ def payload():
     ]}}
 
 
+def daily_payload(words):
+    def row(word, *ranks_for_word):
+        return {"country": "US", "searchTerm": word, "ranks": list(ranks_for_word)}
+    def daily(position, rank, page_rank, day=END):
+        return {"position": position, "totalRank": rank, "pageRank": page_rank,
+                "rankTime": f"{day}T10:20:00-08:00"}
+    return {"status": 200, "cost_credits": 1, "data": {"total": 3,
+        "queryPeriod": {"startDate": str(END), "endDate": str(END), "granularity": "daily"},
+        "list": [row(words[0].upper(), daily("OR", 18, 8), daily("SP", 35, 15), daily("SB", 32, 12),
+                     daily("OR", 1, 1, START)),
+                 row(words[0] + " extra", daily("OR", 3, 3)),
+                 row(words[1], daily("SP", 3, 3, START))]}}
+
+
 class RankHistoryTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -76,6 +90,29 @@ class RankHistoryTest(unittest.TestCase):
             ranks.parse_trends([raw], START, END)
         with self.assertRaisesRegex(ranks.CheckError, "invalid_absolute_rank"):
             ranks.candidate_rank(place("or", True))
+
+    def test_daily_batch_uses_one_page_and_extracts_only_exact_day_and_terms(self):
+        words = [TERM, "brushed faucet", "matte black faucet"]
+        provider = daily_payload(words)
+        params = {"country":"US", "asin":ASIN, "start_date":str(END), "end_date":str(END),
+                  "filters":[{"field":"searchTerm", "type":"or", "filter":words}], "page":1, "page_size":20}
+        schema = {"required": ["country", "asin", "start_date", "end_date"],
+                  "properties": {key: {"type": kind} for key, kind in
+                                 zip(params, ("string", "string", "string", "string", "array", "integer", "integer"))}}
+        reply = {"structuredContent": provider, "content": [{"type": "text", "text": json.dumps(provider)}]}
+        with (patch.object(ranks, "HTTPSClient"), patch.object(ranks, "catalog", return_value={ranks.XIYOU_DAILY_RANK: schema}),
+              patch.object(ranks, "call_wrapper", return_value=reply) as call):
+            result = ranks.fetch_daily_ranks("fixture-token", ASIN, words, END)
+        call.assert_called_once()
+        self.assertEqual(call.call_args.args[1:3], (ranks.XIYOU_DAILY_RANK, params))
+        self.assertEqual([r["rank"] for r in result[TERM]["rows"]], [18, 32])
+        self.assertEqual(result[words[1]]["rows"], [])
+        self.assertEqual(result[words[2]]["rows"], [])
+        self.assertEqual(set(result), set(words))
+        with self.assertRaisesRegex(ranks.CheckError, "source_rejected"):
+            ranks.parse_daily_ranks([{**provider, "cost_credits": 2}], words, END, STAMP.isoformat())
+        with self.assertRaisesRegex(ranks.CheckError, "scope"):
+            ranks.parse_daily_ranks([provider], words, START, STAMP.isoformat())
 
     def test_normal_entry_calls_only_the_trend_tool_and_can_read_without_token(self):
         names = ("country", "asin", "keyword", "start_date", "end_date")

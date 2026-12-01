@@ -319,7 +319,9 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 点击变体行的子 ASIN 打开单品明细，查看库存、领星结算毛利润、广告归因和西柚核心词排名。`GET /api/v1/asins/{child_asin}/detail` 使用同一店铺、同一已发布销量窗口，支持 `store_id`、`start_date` 和 `end_date`。范围文件的可选 `rank_keywords` 将最多 5 个已确认核心词绑定到各子 ASIN，例如 `{"B0CHILD001":["matte black shower","rain shower"]}`。核心词去首尾空格后转小写，按配置顺序显示。
 
-用 `deploy/ruiyi-pilot-xiyou-ranks.conf` 配置 `RUIYI_XIYOU_RANK_DB`。试点排名快照库为 `/var/lib/ruiyi-pilot/xiyou-ranks/ranks.sqlite3`，由 `ruiyi-pilot` 用户以 `0600` 权限写入。使用前文 `xiyou_rank_history.py capture` 按绑定的 ASIN、核心词和期末美西日期采集。单品页只读快照和已有的有效关键词缓存。配置了核心词但缺期末日或 7 天前的快照时，页面保留关键词并明确标注待采集。后续开发接入排名主动刷新。
+用 `deploy/ruiyi-pilot-xiyou-ranks.conf` 配置 `RUIYI_XIYOU_RANK_DB`。试点排名快照库为 `/var/lib/ruiyi-pilot/xiyou-ranks/ranks.sqlite3`，由 `ruiyi-pilot` 用户以 `0600` 权限写入。使用前文 `xiyou_rank_history.py capture` 按绑定的 ASIN、核心词和期末美西日期补采含 7 天前的历史快照。打开单品页时只读快照和已有的有效关键词缓存。
+
+`POST /api/v1/asins/{child_asin}/refresh-ranks` 提交当前 `store_id`，可同时提供同一已发布窗口的 `start_date` 和 `end_date`。按钮一次查询当前子体期末日最多 5 个已绑定核心词。服务端用 `get_asin_keywords_daily` 单页获取最多 20 条，按词精确匹配后才保存。一次直查预留一份项目日配额，按西柚规则最多 1 Credit。余额达到日熔断阈值、查询失败或本次缺词时，页面保留可用快照。轮换后的服务端令牌就绪后可启用主动刷新。 [西柚 MCP 计费](https://platform.xydc.com/docs/billing)
 
 单品明细用 `profit_waterfall` 返回领星结算构成。用新版 `lingxing_profit_audit.py` 采集结算结果，再用 `asin_matrix.py --profit` 发布到私有试点。旧版核验报告仍可显示原有毛利润，分项会显示待核验。平台收入、支出、成本、税费和毛利润在口径齐全时以瀑布展示。结算广告费按领星利润报表原值展示在费用分项中，销量窗口的归因广告花费仍在广告区单独显示。 [领星结算利润构成与公式](metrics.md#单品结算利润构成)
 

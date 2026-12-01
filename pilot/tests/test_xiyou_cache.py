@@ -134,6 +134,27 @@ class XiyouCacheIntegrationTest(unittest.TestCase):
                                ([self.key, other],)).fetchone()
         self.assertEqual(audit, (1,))
 
+    def test_forced_batch_refreshes_fresh_entries_once_and_retains_them_when_quota_blocks(self):
+        self.now += timedelta(days=5)
+        keys = [self.key, key_for("", uuid4().hex)]
+        requests = []
+        def fetch_many(tokens):
+            requests.append(tokens)
+            self.now += timedelta(seconds=2)
+            return {key: read_keyword([SAMPLE], TERM) for key in tokens}
+        self.assertEqual(self.cache.lookup_many(keys, KeywordEvidence, fetch_many)[1], 1)
+        self.now += timedelta(hours=2)
+        forced, calls = self.cache.lookup_many(keys, KeywordEvidence, fetch_many, force=True)
+        self.assertEqual(calls, 1)
+        self.assertEqual({item["used_today"] for item in forced.values()}, {2})
+        self.assertTrue(all(self.cache.redis.ttl(key) >= 86395 for key in keys))
+        blocked, calls = self.cache.lookup_many(keys, KeywordEvidence, fetch_many, force=True)
+        self.assertEqual(calls, 0)
+        self.assertEqual(requests, [sorted(keys), sorted(keys)])
+        for item in blocked.values():
+            self.assertEqual((item["status"], item["source"], item["data"]["aba_rank"]),
+                             ("QUOTA_EXCEEDED", "postgres", 50000))
+
     def test_monitor_counts_batch_quota_and_refresh_without_calling_upstream(self):
         self.now = datetime(2026, 9, 11, 6, 59, 50, tzinfo=timezone.utc)
         other = key_for("", uuid4().hex)

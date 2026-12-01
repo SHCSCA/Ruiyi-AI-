@@ -14,7 +14,7 @@ from asin_profiles import ProfilePatch, family_reserve, load_profiles, profile_p
 from assemble_reconciliation import PACIFIC
 from reconcile_30d import parse_day
 from search_terms_routes import fresh_evidence, reject_cross_site
-from xiyou_rank_history import RANK_DB_ENV, reports
+from xiyou_rank_history import refresh_configured, refresh_daily, reports, snapshot_path
 
 ENV_FILE = "RUIYI_ASIN_MATRIX_FILE"
 MAX_BYTES = 1024 * 1024
@@ -25,6 +25,13 @@ ChildAsin = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9]{10}$")]
 
 def matrix_response(status, *, status_code=200, **values):
     return JSONResponse({"status": status, **values}, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
+def require_same_origin(request):
+    reject_cross_site(request)
+    base = str(request.base_url).rstrip("/")
+    if request.headers.get("origin", base) != base:
+        raise HTTPException(403, "请在试点页面执行此操作")
 
 
 @router.get("/asin-matrix")
@@ -127,9 +134,8 @@ def cached_aba(entry, end_date):
 
 def top_ranks(store_id, asin, words, end_date):
     if not words:
-        return {"status": "keywords_pending", "items": []}
-    location = os.environ.get(RANK_DB_ENV)
-    path = Path(location) if location else None
+        return {"status": "keywords_pending", "items": [], "refresh_available": False}
+    path = snapshot_path()
     try:
         trends = reports(path, asin, words, end_date)
         recorded = any(series["rank"] is not None or series["baseline_rank"] is not None
@@ -140,7 +146,8 @@ def top_ranks(store_id, asin, words, end_date):
         trends = reports(None, asin, words, end_date)
     cached_terms = fresh_evidence(store_id, [{"keyword": word} for word in words])
     items = [{"keyword": word, **trends[word], "aba": cached_aba(cached_terms.get(word), end_date)} for word in words]
-    return {"status": status, "items": items}
+    available = status != "history_unavailable" and end_date < datetime.now(PACIFIC).date() and refresh_configured()
+    return {"status": status, "items": items, "refresh_available": available}
 
 
 @router.get("/api/v1/asins/{child_asin}/detail")
@@ -168,9 +175,7 @@ def child_detail(child_asin: ChildAsin,
 @router.patch("/api/v1/asins/{child_asin}/profile")
 def edit_profile(child_asin: ChildAsin, changes: ProfilePatch, request: Request, store_id: str,
                  start_date: str | None = None, end_date: str | None = None):
-    reject_cross_site(request)
-    if request.headers.get("origin", str(request.base_url).rstrip("/")) != str(request.base_url).rstrip("/"):
-        raise HTTPException(403, "请在试点页面执行此操作")
+    require_same_origin(request)
     if request.headers.get("content-type", "").split(";")[0] != "application/json":
         raise HTTPException(415, "请提交 JSON 格式的单品档案")
     status, matrix = scoped_matrix(store_id, start_date, end_date)
@@ -185,3 +190,21 @@ def edit_profile(child_asin: ChildAsin, changes: ProfilePatch, request: Request,
     save_profile(path, matrix.store_id, child.child_asin, changes)
     settings = family_profiles(matrix, parent, load_profiles(path, matrix.store_id))
     return matrix_response("saved", profile=settings[child.child_asin], parent=family_reserve(settings.values()))
+
+
+@router.post("/api/v1/asins/{child_asin}/refresh-ranks")
+def refresh_child_ranks(child_asin: ChildAsin, request: Request, store_id: str,
+                        start_date: str | None = None, end_date: str | None = None):
+    require_same_origin(request)
+    status, matrix = scoped_matrix(store_id, start_date, end_date)
+    if status != "ready":
+        return matrix_response(status, status_code=409, **available_window(matrix))
+    _, child = selected_family(matrix, child_asin)
+    if child is None:
+        return matrix_response("asin_unavailable", status_code=404)
+    end = matrix.sales_end_date
+    if not child.rank_keywords or end >= datetime.now(PACIFIC).date():
+        return matrix_response("keywords_pending" if not child.rank_keywords else "range_unavailable", status_code=409)
+    result = refresh_daily(child.child_asin, child.rank_keywords, end)
+    ranks = top_ranks(matrix.store_id, child.child_asin, child.rank_keywords, end)
+    return matrix_response(result.pop("status"), **result, xiyou_top5_ranks=ranks)

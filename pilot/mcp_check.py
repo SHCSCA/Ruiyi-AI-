@@ -5,10 +5,12 @@ import http.client
 import json
 import math
 import os
+import re
 import ssl
 import sys
 import time
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,8 @@ XIYOU_INPUTS = {
     "get_account_credit_quota": frozenset(),
 }
 XIYOU_CONTEXT_FIELDS = frozenset(("intent_summary", "user_task"))
+XIYOU_DAILY_RANK = "get_asin_keywords_daily"
+XIYOU_RANK_PAGE_SIZE = 20
 
 
 class CheckError(Exception):
@@ -229,7 +233,36 @@ def lingxing_call_allowed(name, args):
     return not searching and len(fields) == 1 and all(key in PAYLOAD_KEYS and value == {} for key, value in fields.items())
 
 
+def xiyou_daily_rank_allowed(args):
+    if (args.keys() != {"country", "asin", "start_date", "end_date", "filters", "page", "page_size"}
+            or args["country"] != "US" or not isinstance(args["asin"], str)
+            or not re.fullmatch(r"[A-Z0-9]{10}", args["asin"])
+            or type(args["page"]) is not int or args["page"] != 1
+            or type(args["page_size"]) is not int or args["page_size"] != XIYOU_RANK_PAGE_SIZE):
+        return False
+    day = args["start_date"]
+    try:
+        if day != args["end_date"] or date.fromisoformat(day).isoformat() != day:
+            return False
+    except (TypeError, ValueError):
+        return False
+    filters = args["filters"]
+    if not isinstance(filters, list) or len(filters) != 1 or not isinstance(filters[0], dict):
+        return False
+    term_filter = filters[0]
+    if (term_filter.keys() != {"field", "type", "filter"} or term_filter["field"] != "searchTerm"
+            or term_filter["type"] != "or"):
+        return False
+    words = term_filter["filter"]
+    return isinstance(words, list) and 1 <= len(words) <= 5 and all(
+        isinstance(word, str) and 1 <= len(word) <= 160 and word == word.strip()
+        and not any(ord(char) < 32 or ord(char) == 127 for char in word) for word in words
+    )
+
+
 def xiyou_call_allowed(name, args):
+    if name == XIYOU_DAILY_RANK:
+        return xiyou_daily_rank_allowed(args)
     required = XIYOU_INPUTS.get(name)
     if required is None or not required <= args.keys() <= required | XIYOU_CONTEXT_FIELDS:
         return False

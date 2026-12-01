@@ -15,7 +15,9 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
-from mcp_check import CheckError, HTTPSClient, SERVICES, call_wrapper, catalog, tool_data, visible_header
+from mcp_check import (
+    XIYOU_DAILY_RANK, XIYOU_RANK_PAGE_SIZE, CheckError, HTTPSClient, SERVICES, call_wrapper, catalog, tool_data, visible_header,
+)
 
 TOOL = "get_asin_keyword_rank_trends"
 SERVICE = SERVICES["xiyou"]
@@ -82,8 +84,8 @@ def strict_date(value):
     raise CheckError("invalid_snapshot_date")
 
 
-def candidate_rank(entry):
-    position = entry.get("displayPosition")
+def candidate_rank(entry, position_field="displayPosition"):
+    position = entry.get(position_field)
     if not isinstance(position, str):
         raise CheckError("invalid_rank_position")
     position = position.lower()
@@ -98,6 +100,22 @@ def candidate_rank(entry):
     if page is not None and (type(page) is not int or not 0 <= page <= 2 ** 31 - 1):
         raise CheckError("invalid_page_rank")
     return POSITION_TYPES[position], (rank, position, page or None)
+
+
+def best_positions(entries, position_field="displayPosition"):
+    positions = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise CheckError("invalid_rank_entry")
+        if (candidate := candidate_rank(entry, position_field)) is None:
+            continue
+        rank_type, item = candidate
+        current = positions.get(rank_type)
+        if current is None or (item[0], item[1], item[2] or 2 ** 31) < (
+            current[0], current[1], current[2] or 2 ** 31
+        ):
+            positions[rank_type] = item
+    return positions
 
 
 def parse_trends(payloads, start, end):
@@ -120,18 +138,7 @@ def parse_trends(payloads, start, end):
         if day in dates or not start <= day <= end:
             raise CheckError("duplicate_or_out_of_scope_rank_date")
         dates.add(day)
-        for entry in point["displayPositions"]:
-            if not isinstance(entry, dict):
-                raise CheckError("invalid_rank_entry")
-            if (candidate := candidate_rank(entry)) is None:
-                continue
-            rank_type, item = candidate
-            key = day, rank_type
-            current = snapshots.get(key)
-            if current is None or (item[0], item[1], item[2] or 2 ** 31) < (
-                current[0], current[1], current[2] or 2 ** 31
-            ):
-                snapshots[key] = item
+        snapshots.update({(day, kind): item for kind, item in best_positions(point["displayPositions"]).items()})
     return snapshots, len(dates)
 
 
@@ -150,21 +157,146 @@ def live_read(credential, asin, keyword, start, end):
     return parse_trends(tool_data(reply), start, end)
 
 
-def write_snapshots(path, asin, keyword, snapshots, observed_at):
+def parse_daily_ranks(payloads, words, day, observed_at):
+    payloads = list(payloads)
+    if not payloads or not isinstance(payloads[0], dict) or any(panel != payloads[0] for panel in payloads[1:]):
+        raise CheckError("invalid_daily_rank_response")
+    payload = payloads[0]
+    data = payload.get("data")
+    cost = payload.get("cost_credits")
+    if payload.get("status") != 200 or not isinstance(data, dict) or type(cost) is not int or cost not in (0, 1):
+        raise CheckError("daily_rank_source_rejected")
+    period, rows, total = data.get("queryPeriod"), data.get("list"), data.get("total")
+    if (not isinstance(period, dict) or (period.get("startDate"), period.get("endDate")) != (day.isoformat(),) * 2
+            or not isinstance(rows, list) or len(rows) > XIYOU_RANK_PAGE_SIZE
+            or type(total) is not int or total < len(rows)):
+        raise CheckError("invalid_daily_rank_scope")
+    result = {word: {"observed_at": observed_at, "source_days": 0, "rows": []} for word in words}
+    matched = set()
+    for row in rows:
+        if not isinstance(row, dict) or row.get("country") != "US" or not isinstance(row.get("searchTerm"), str):
+            raise CheckError("invalid_daily_rank_keyword")
+        word = row["searchTerm"].strip().lower()
+        if word not in result:
+            continue
+        if word in matched or not isinstance(row.get("ranks"), list):
+            raise CheckError("invalid_daily_rank_keyword")
+        matched.add(word)
+        dated = []
+        for entry in row["ranks"]:
+            try:
+                rank_time = datetime.fromisoformat(entry["rankTime"])
+                if rank_time.utcoffset() is None or rank_time.date() != day:
+                    continue
+            except (KeyError, TypeError, ValueError):
+                raise CheckError("invalid_daily_rank_time") from None
+            dated.append(entry)
+        by_kind = best_positions(dated, "position")
+        result[word].update(source_days=1, rows=[
+            {"day": day.isoformat(), "rank_type": kind, "rank": rank, "position": position, "page_rank": page_rank}
+            for kind, (rank, position, page_rank) in by_kind.items()
+        ])
+    return result
+
+
+def fetch_daily_ranks(token, asin, words, day):
+    client = HTTPSClient(SERVICE, token, 15)
+    schema = catalog(client, token).get(XIYOU_DAILY_RANK)
+    required = set(("country", "asin", "start_date", "end_date"))
+    properties = schema.get("properties", {}) if isinstance(schema, dict) else {}
+    if (not isinstance(schema, dict) or set(schema.get("required", [])) != required
+            or any(properties.get(key, {}).get("type") != expected for key, expected in
+                   (("country", "string"), ("asin", "string"), ("start_date", "string"), ("end_date", "string"),
+                    ("filters", "array"), ("page", "integer"), ("page_size", "integer")))):
+        raise CheckError("daily_rank_tool_contract_changed")
+    args = {"country": "US", "asin": asin, "start_date": day.isoformat(), "end_date": day.isoformat(),
+            "filters": [{"field": "searchTerm", "type": "or", "filter": words}], "page": 1, "page_size": XIYOU_RANK_PAGE_SIZE}
+    reply = call_wrapper(client, XIYOU_DAILY_RANK, args, 2110)
+    return parse_daily_ranks(tool_data(reply), words, day, datetime.now(timezone.utc).isoformat())
+
+
+def snapshot_rows(asin, keyword, snapshots, observed_at):
     if observed_at.utcoffset() is None:
         raise CheckError("invalid_observation_time")
     observed = observed_at.astimezone(timezone.utc).isoformat(timespec="microseconds")
+    return [("US", asin, keyword.strip().lower(), rank_type, day.isoformat(), observed, *item)
+            for (day, rank_type), item in snapshots.items()]
+
+
+def write_batch(path, rows):
     path.touch(mode=0o600, exist_ok=True)
     if os.name != "nt" and stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise CheckError("rank_database_requires_private_permissions")
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute(SCHEMA)
         before = connection.total_changes
-        connection.executemany(UPSERT, [
-            ("US", asin, keyword.strip().lower(), rank_type, day.isoformat(), observed, *item)
-            for (day, rank_type), item in snapshots.items()
-        ])
+        connection.executemany(UPSERT, rows)
         return connection.total_changes - before
+
+
+def write_snapshots(path, asin, keyword, snapshots, observed_at):
+    return write_batch(path, snapshot_rows(asin, keyword, snapshots, observed_at))
+
+
+def snapshot_path():
+    location = os.environ.get(RANK_DB_ENV)
+    return Path(location) if location else None
+
+
+def refresh_configured():
+    path = snapshot_path()
+    if not path or not path.parent.is_dir() or not visible_header(os.environ.get(SERVICE.key_env)):
+        return False
+    from xiyou_cache import ENV_KEYS
+
+    return all(os.environ.get(name) for name in ENV_KEYS)
+
+
+def refresh_daily(asin, words, day):
+    path, token = snapshot_path(), os.environ.get(SERVICE.key_env)
+    if not refresh_configured():
+        return {"status": "PENDING_CONFIGURATION", "live_calls": 0, "refreshed_keywords": 0, "requested_keywords": len(words)}
+    from xiyou_cache import cache_from_env, key_for
+
+    live_calls = 0
+    rows = []
+    refreshed = 0
+    keys = {"daily:" + key_for(asin, word, day): word for word in words}
+
+    def fetch(missing):
+        values = fetch_daily_ranks(token, asin, [keys[key] for key in missing], day)
+        return {key: values[keys[key]] for key in missing}
+
+    try:
+        if not os.access(path.parent, os.W_OK) or (path.exists() and (
+            not path.is_file() or (os.name != "nt" and stat.S_IMODE(path.stat().st_mode) & 0o077)
+        )):
+            raise CheckError("rank_database_requires_private_permissions")
+        try:
+            cache = cache_from_env()
+        except CheckError:
+            return {"status": "PENDING_CONFIGURATION", "live_calls": 0, "refreshed_keywords": 0, "requested_keywords": len(words)}
+        outcomes, live_calls = cache.lookup_many(keys, RankEvidence, fetch, force=True)
+        statuses = {item["status"] for item in outcomes.values()}
+        for key, outcome in outcomes.items():
+            evidence = outcome["data"]
+            if not evidence:
+                continue
+            snapshots = {(strict_date(row["day"]), row["rank_type"]): (row["rank"], row["position"], row["page_rank"])
+                         for row in evidence["rows"]}
+            if len(snapshots) != len(evidence["rows"]) or any(item_day != day for item_day, _ in snapshots):
+                raise CheckError("invalid_cached_daily_rank_scope")
+            if snapshots:
+                rows.extend(snapshot_rows(asin, keys[key], snapshots, datetime.fromisoformat(evidence["observed_at"])))
+                refreshed += outcome["status"] == "OK"
+        if rows:
+            write_batch(path, rows)
+        status = next((code for code in ("QUOTA_EXCEEDED", "UPSTREAM_UNAVAILABLE", "CACHE_BACKEND_UNAVAILABLE",
+                                         "PENDING_CONFIGURATION") if code in statuses), None)
+        status = status or ("OK" if refreshed == len(words) else "PARTIAL" if refreshed else "NO_DATA")
+    except (OSError, sqlite3.Error, CheckError, ValueError):
+        status, refreshed = "HISTORY_UNAVAILABLE", 0
+    return {"status": status, "live_calls": live_calls, "refreshed_keywords": refreshed, "requested_keywords": len(words)}
 
 
 def reports(path, asin, keywords, end):

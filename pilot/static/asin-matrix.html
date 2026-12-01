@@ -64,6 +64,7 @@
     .profile-form{margin-top:8px}
     .profile-form button{align-self:end}
     .over-target{color:#934a32}
+    .rank-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
     [hidden]{display:none!important}
   </style>
 </head>
@@ -108,6 +109,14 @@
       asin_unavailable:"该子 ASIN 已不在当前核验摘要内。",profile_storage_pending:"单品档案存储待配置。"};
     const rankStates = {keywords_pending:"该子 ASIN 的核心词待确认。",awaiting_snapshots:"比较日期的西柚排名快照待采集。",
       history_unavailable:"西柚排名快照暂时无法读取。"};
+    const refreshStates = {
+      NO_DATA:"西柚本次没有返回这些核心词的有效排名。下方保留已有快照。",
+      QUOTA_EXCEEDED:"已达到西柚日配额阈值，下方显示已有快照。",
+      PENDING_CONFIGURATION:"西柚服务端配置待就绪，下方保留已有快照。",
+      UPSTREAM_UNAVAILABLE:"西柚本次查询失败，下方保留已有快照。",
+      CACHE_BACKEND_UNAVAILABLE:"西柚缓存暂不可用，下方保留已有快照。",
+      HISTORY_UNAVAILABLE:"西柚排名快照暂时无法保存，下方保留已有快照。"
+    };
     let detailRequest;
     const blockers = {profit_evidence_unavailable:"结算报告待接入",unverified_fba_inventory:"可售库存待核实",
       inventory_snapshot_mismatch:"库存快照待对齐",missing_settlement_rows:"结算记录待补",
@@ -361,14 +370,61 @@
       if (series.missing_dates.length) delta.title = `缺少 ${series.missing_dates.join("、")} 的有效排名`;
     }
 
-    function renderRanks(target, ranks) {
+    function renderRanks(target, ranks, base, params) {
       const section = add(target, "section");
-      add(section, "h3", "西柚核心词排名");
-      if (rankStates[ranks.status]) add(section, "p", rankStates[ranks.status], "meta");
+      const heading = add(section, "div", undefined, "rank-heading");
+      add(heading, "h3", "西柚核心词排名");
+      const feedback = add(section, "p", undefined, "status");
+      feedback.setAttribute("role", "status");
+      feedback.hidden = true;
+      const results = add(section, "div");
+      renderRankTable(results, ranks);
+      if (!ranks.items.length) return;
+      const refresh = add(heading, "button", "刷新排名");
+      refresh.type = "button";
+      refresh.disabled = !ranks.refresh_available;
+      const hint = add(section, "p", ranks.refresh_available ? "一次刷新期末日的已绑定核心词，最多 1 Credit。" :
+        "主动刷新待西柚服务配置就绪。", "meta");
+      section.insertBefore(hint, feedback);
+      refresh.addEventListener("click", async () => {
+        refresh.disabled = true;
+        refresh.textContent = "刷新中";
+        feedback.hidden = false;
+        feedback.textContent = "正在读取西柚排名";
+        try {
+          const response = await fetch(`${base}/refresh-ranks?${params}`, {method:"POST",cache:"no-store"});
+          const result = await response.json();
+          if (!response.ok || !result.xiyou_top5_ranks) {
+            feedback.textContent = states[result.status] || "西柚排名暂时无法刷新。";
+            return;
+          }
+          ranks = result.xiyou_top5_ranks;
+          renderRankTable(results, ranks);
+          const count = `${result.refreshed_keywords}/${result.requested_keywords} 个核心词`;
+          if (result.status === "OK") {
+            feedback.textContent = result.live_calls ? `已刷新 ${count}。` : `已读取刚完成的刷新结果，共 ${count}。`;
+          } else if (result.status === "PARTIAL") {
+            feedback.textContent = `已刷新 ${count}。其余核心词继续显示已保存的快照。`;
+          } else {
+            feedback.textContent = refreshStates[result.status] || "西柚排名暂时无法刷新。";
+          }
+        } catch {
+          feedback.textContent = "刷新结果暂未确认，可重新打开明细查看已保存快照。";
+        } finally {
+          refresh.textContent = "刷新排名";
+          refresh.disabled = !ranks.refresh_available;
+          if (refresh.disabled) hint.textContent = "主动刷新待西柚服务配置就绪。";
+        }
+      });
+    }
+
+    function renderRankTable(target, ranks) {
+      target.replaceChildren();
+      if (rankStates[ranks.status]) add(target, "p", rankStates[ranks.status], "meta");
       if (!ranks.items.length) return;
       const dates = ranks.items[0].organic;
-      add(section, "p", `绝对排名 ${dates.rank_date} · 对比 ${dates.baseline_date}（美西） · 正值表示排名上升`, "meta");
-      const table = add(add(section, "div", undefined, "table-wrap"), "table");
+      add(target, "p", `绝对排名 ${dates.rank_date} · 对比 ${dates.baseline_date}（美西） · 正值表示排名上升`, "meta");
+      const table = add(add(target, "div", undefined, "table-wrap"), "table");
       const head = add(add(table, "thead"), "tr");
       ["核心词", "自然位", "7 天变化", "广告位", "7 天变化", "ABA 排名", "周搜索量"].forEach(label => {
         add(head, "th", label).scope = "col";
@@ -417,7 +473,7 @@
         } else {
           add(target, "p", "领星广告取数凭据待接入。", "meta");
         }
-        renderRanks(target, data.xiyou_top5_ranks);
+        renderRanks(target, data.xiyou_top5_ranks, base, params);
         $("detail-status").hidden = true;
       } catch {
         if (!signal.aborted) $("detail-status").textContent = "单品明细读取失败，请重试。";

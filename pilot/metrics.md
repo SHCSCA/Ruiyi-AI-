@@ -147,6 +147,8 @@ FBA 可售取 `afn_fulfillable_quantity`，预留取 `afn_reserved_quantity`。�
 
 单品明细的展示日取已发布销量窗口的期末美西业务日。只展示确认绑定到该子 ASIN 的最多 5 个词。自然位和广告位分别显示绝对排名、可用的页内名次与 7 天变化。ABA 排名和周搜索量只读有效缓存，报告周结束日不晚于展示日，页面按西柚报告周原值展示。
 
+手动刷新使用西柚 `get_asin_keywords_daily`，开始和结束日期均为展示日。`searchTerm` 与绑定关键词按去除首尾空格和忽略大小写后的值精确匹配。只接受查询日对应的 `rankTime`，同一展示类型取最靠前有效总排名。手动刷新仅更新期末日，7 天前仍读取已有快照。刷新结果的查询缓存为 24 小时。已保存的排名历史用于跨日比较，超出查询缓存有效期的历史仍可作为既有快照显示。 [西柚日级反查与计费](https://platform.xydc.com/docs/billing)
+
 西柚关键词接口的 ABA 排名取 `abaReport.searchFrequencyRank`，搜索量取 `weeklySearchVolume` 并保留报告周。CPC 与竞价上下限分别记录。广告点击达到配置线且广告订单数明确为 0 时，若 ABA 排名 ≤50,000（可配置），标记符合保护条件。缺订单数、缺排名或只有过期缓存时，保护状态留空。该结果供 V5 搜索词规则使用。 [西柚关键词字段与计费](https://platform.xydc.com/docs/billing)
 
 

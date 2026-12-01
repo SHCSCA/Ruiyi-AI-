@@ -145,8 +145,9 @@ class XiyouCache:
             ON CONFLICT (cache_key) DO UPDATE SET value=excluded.value, expires_at=excluded.expires_at
             """, (key, Jsonb(model.model_dump(mode="json")), expiry))
 
-    def lookup_many(self, keys, model, fetch_many):
+    def lookup_many(self, keys, model, fetch_many, *, force=False):
         """Use one budget reservation and one upstream request for each batch of misses."""
+        refresh_after = self.clock() + TTL if force else None
         keys = sorted(set(keys))
         outcomes, calls = {}, 0
         try:
@@ -156,19 +157,19 @@ class XiyouCache:
                 missing = {}
                 used = self.usage(db, day)
                 for key in keys:
-                    value = self.redis_get(key, model, now)
+                    value = None if force else self.redis_get(key, model, now)
                     if value is not None:
                         self.audit(db, key, now, "redis", "OK")
                         outcomes[key] = self.outcome("OK", "redis", value, used)
                         continue
                     db.execute("SELECT pg_advisory_lock(pg_catalog.hashtextextended(%s, 0))", (key,))
                     value, expiry = self.stored(db, key, model)
-                    if value is not None and expiry > self.clock():
+                    if value is not None and expiry > self.clock() and (refresh_after is None or expiry > refresh_after):
                         self.redis_set(key, value, expiry, self.clock())
                         self.audit(db, key, now, "postgres", "OK")
                         outcomes[key] = self.outcome("OK", "postgres", value, used)
                     else:
-                        missing[key] = value
+                        missing[key] = (value, expiry)
                 if not missing:
                     return outcomes, 0
                 now = self.clock()
@@ -201,16 +202,18 @@ class XiyouCache:
             for key in keys:
                 if key not in outcomes:
                     value = self.redis_get(key, model, self.clock())
-                    outcomes[key] = (self.outcome("OK", "redis", value, None, audit=False) if value is not None else
-                                     self.outcome("CACHE_BACKEND_UNAVAILABLE", "none", None, None, audit=False))
+                    status = "OK" if value is not None and not force else "CACHE_BACKEND_UNAVAILABLE"
+                    outcomes[key] = self.outcome(status, "redis" if value is not None else "none", value, None, audit=False)
             return outcomes, calls
 
     def batch_fallback(self, db, missing, now, status, used, live):
         result = {}
-        for index, (key, value) in enumerate(missing.items()):
-            source = "stale" if value is not None and status != "PENDING_CONFIGURATION" else "none"
+        for index, (key, (value, expiry)) in enumerate(missing.items()):
+            source = "none"
+            if value is not None and status != "PENDING_CONFIGURATION":
+                source = "postgres" if expiry > now else "stale"
             self.audit(db, key, now, source, status, live=live and index == 0)
-            result[key] = self.outcome(status, source, value if source == "stale" else None, used)
+            result[key] = self.outcome(status, source, value if source != "none" else None, used)
         return result
 
     def usage(self, db, day):

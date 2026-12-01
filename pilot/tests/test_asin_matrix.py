@@ -21,14 +21,18 @@ from lingxing_inventory_audit import build as build_inventory
 from lingxing_profit_audit import SETTLEMENT_COMPONENTS
 from reconcile_30d import ScopeError
 from xiyou_rank_history import RANK_DB_ENV, write_snapshots
+from xiyou_cache import ENV_KEYS as XIYOU_CACHE_ENV
 
 from test_assemble_reconciliation import CHILD, PARENT, SID
+from test_xiyou_rank_history import STAMP, daily_payload
 import test_assemble_reconciliation as reconciliation_fixture
 import test_lingxing_inventory_audit as inventory_fixture
+import xiyou_rank_history
 
 URL = "/api/v1/ads/parent-matrix"
 DETAIL = f"/api/v1/asins/{CHILD.lower()}/detail"
 PROFILE = f"/api/v1/asins/{CHILD.lower()}/profile"
+REFRESH = f"/api/v1/asins/{CHILD.lower()}/refresh-ranks"
 
 
 class MatrixEvidenceTest(unittest.TestCase):
@@ -194,6 +198,61 @@ class MatrixEvidenceTest(unittest.TestCase):
                                 ({CHILD: ["rain", "shower", "faucet", "black", "white", "bath"]}, "at most 5")):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 build({**self.spec, "rank_keywords": bindings})
+
+    def test_rank_refresh_uses_published_scope_and_preserves_baseline_and_quota_fallback(self):
+        words = ["fixture faucet", "brushed faucet"]
+        self.spec["rank_keywords"] = {CHILD: words}
+        matrix = build(self.spec, self.inventory, self.profit)
+        self.output.write_text(matrix.model_dump_json(), encoding="utf-8")
+        rank_path = self.directory / "daily-ranks.sqlite3"
+        day = matrix.sales_end_date
+        baseline = day - timedelta(days=7)
+        write_snapshots(rank_path, CHILD, words[0], {(baseline,"organic"): (30,"or",10)}, STAMP - timedelta(days=1))
+        write_snapshots(rank_path, CHILD, words[1], {(day,"advertising"): (77,"sp",17)}, STAMP - timedelta(days=1))
+        env = {ENV_FILE: str(self.output), RANK_DB_ENV: str(rank_path)}
+        params = {"store_id":matrix.store_id, "start_date":matrix.sales_start_date, "end_date":day}
+        with (patch.dict(os.environ, env, clear=True), TestClient(app) as client,
+              patch("asin_matrix_routes.fresh_evidence", return_value={}),
+              patch("xiyou_cache.cache_from_env") as backend,
+              patch.object(xiyou_rank_history, "fetch_daily_ranks") as provider):
+            def payload(token, asin, requested, end):
+                self.assertEqual((token, asin, set(requested), end), ("fixture-token", CHILD, set(words), day))
+                return xiyou_rank_history.parse_daily_ranks([daily_payload(words)], requested, end, STAMP.isoformat())
+
+            result = {}
+            def bulk(keys, model, fetch, *, force):
+                self.assertTrue(force)
+                self.assertTrue(all(key.startswith("daily:xydc:rank:") for key in keys))
+                result.update({key: {"data": model.model_validate(value, strict=True).model_dump(mode="json"), "status": "OK"}
+                               for key, value in fetch(list(keys)).items()})
+                return result, 1
+
+            provider.side_effect = payload
+            backend.return_value.lookup_many.side_effect = bulk
+            self.assertFalse(client.get(DETAIL).json()["xiyou_top5_ranks"]["refresh_available"])
+            self.assertEqual(client.post(REFRESH, params=params).json()["status"], "PENDING_CONFIGURATION")
+            self.assertEqual(client.post(REFRESH).status_code, 422)
+            self.assertEqual(client.post(REFRESH, params={**params, "store_id": "wrong"}).status_code, 409)
+            self.assertEqual(client.post(REFRESH, params=params, headers={"origin": "https://other.example"}).status_code, 403)
+            self.assertEqual(client.post("/api/v1/asins/B0UNKNOWN0/refresh-ranks", params=params).status_code, 404)
+            sibling = client.post("/api/v1/asins/B0CHILD002/refresh-ranks", params=params)
+            self.assertEqual((sibling.status_code, sibling.json()["status"]), (409, "keywords_pending"))
+            backend.assert_not_called()
+            provider.assert_not_called()
+            with patch.dict(os.environ, {"XYDC_MCP_TOKEN": "fixture-token", **dict.fromkeys(XIYOU_CACHE_ENV, "fixture")}):
+                self.assertTrue(client.get(DETAIL).json()["xiyou_top5_ranks"]["refresh_available"])
+                refreshed = client.post(REFRESH, params=params).json()
+                self.assertEqual((refreshed["status"], refreshed["live_calls"], refreshed["refreshed_keywords"]), ("PARTIAL", 1, 1))
+                first, second = refreshed["xiyou_top5_ranks"]["items"]
+                self.assertEqual((first["organic"]["rank"], first["organic"]["rank_delta_7d"]), (18, 12))
+                self.assertEqual(second["advertising"]["rank"], 77)
+                backend.return_value.lookup_many.side_effect = None
+                backend.return_value.lookup_many.return_value = (
+                    {key: {**value, "status": "QUOTA_EXCEEDED", "source": "postgres"} for key, value in result.items()}, 0)
+                blocked = client.post(REFRESH, params=params).json()
+                self.assertEqual((blocked["status"], blocked["live_calls"]), ("QUOTA_EXCEEDED", 0))
+                self.assertEqual(blocked["xiyou_top5_ranks"]["items"], refreshed["xiyou_top5_ranks"]["items"])
+            provider.assert_called_once()
 
     def test_profile_edit_is_scoped_and_persists_across_evidence_replacement(self):
         self.spec["category_return_rates"] = {"shower": 6.5}

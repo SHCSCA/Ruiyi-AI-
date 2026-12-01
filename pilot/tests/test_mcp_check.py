@@ -70,6 +70,16 @@ class MCPCheckTests(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
 
+    def test_daily_rank_read_is_limited_to_one_page_one_day_and_five_bound_terms(self):
+        args = {"country": "US", "asin": "B0CHILD001", "start_date": "2026-11-29", "end_date": "2026-11-29",
+                "filters": [{"field": "searchTerm", "type": "or", "filter": ["fixture faucet"]}],
+                "page": 1, "page_size": 20}
+        self.assertTrue(mcp.xiyou_call_allowed(mcp.XIYOU_DAILY_RANK, args))
+        for override in ({"page": 2}, {"page_size": 21}, {"end_date": "2026-11-30"}, {"country": "GB"},
+                         {"filters": [{"field": "searchTerm", "type": "or", "filter": ["fixture"] * 6}]},
+                         {"filters": [{"field": "searchTerm", "type": "not", "filter": ["fixture"]}]}):
+            self.assertFalse(mcp.xiyou_call_allowed(mcp.XIYOU_DAILY_RANK, {**args, **override}))
+
     def run_check(self, responses, name="lingxing", **options):
         server = OfflineServer(responses)
         with (patch.object(mcp.http.client, "HTTPSConnection", server.connect),
