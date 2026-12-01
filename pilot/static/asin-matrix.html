@@ -51,6 +51,16 @@
     #detail-content h3{font-size:16px;margin:12px 0 5px}
     #detail-content .table-wrap{margin-top:9px}
     #detail-content td:first-child{white-space:normal;min-width:130px}
+    .waterfall{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+    .waterfall li{display:grid;grid-template-columns:minmax(104px,1fr) minmax(52px,2fr) minmax(88px,auto);
+      align-items:center;gap:8px;font-size:14px}
+    .waterfall .value{text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .waterfall-track{position:relative;min-width:0;height:13px;border-radius:3px;background:#f0f3f1}
+    .waterfall-track::before{content:"";position:absolute;inset-block:0;left:var(--zero);width:1px;background:#748a85}
+    .waterfall-bar{position:absolute;inset-block:2px;left:var(--left);width:var(--width);
+      border-radius:2px;background:#23756a}
+    .waterfall-bar.decrease{background:#ac6047}
+    .waterfall-bar.total{background:#214f63}
     [hidden]{display:none!important}
   </style>
 </head>
@@ -83,6 +93,12 @@
     const number = new Intl.NumberFormat("zh-CN");
     const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
     const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价"];
+    const settlementStages = [["platform_income","平台收入"],["platform_expense","平台支出"],["total_cost","商品成本"],
+      ["tax","合计税费"],["unclassified_adjustment","口径差额"]];
+    const settlementDetails = [["sales","结算销售额"],["purchase_cost","采购成本"],["first_mile_cost","头程成本"],
+      ["other_cost","其他成本"],["platform_fee","平台费"],["fba_delivery_fee","FBA 发货费"],
+      ["multichannel_delivery_fee","多渠道履约费"],["settlement_ads_cost","结算广告费"],
+      ["sales_refunds","销售收入退款"],["fee_refunds","费用退款"],["gross_profit_income","毛利率分母"]];
     const states = {pending_configuration:"父子体摘要路径待配置。",awaiting_data:"等待试点范围与领星核验报告。",
       data_unavailable:"当前摘要无法读取。",store_unavailable:"没有该店铺的核验摘要。",range_unavailable:"没有该日期范围的核验摘要。",
       asin_unavailable:"该子 ASIN 已不在当前核验摘要内。"};
@@ -172,6 +188,67 @@
       return section;
     }
 
+    const usd = value => value === null ? "待核验" : `USD ${value}`;
+
+    function renderWaterfall(target, settlement, amounts, profile) {
+      const section = add(target, "section");
+      add(section, "h3", "领星结算利润");
+      if (settlement) {
+        add(section, "p", `按结算日 ${settlement.start_date} 至 ${settlement.end_date} · ${settlement.order_status === "Disbursed" ? "已发放" : "含预结算"}`, "meta");
+      }
+      if (!profile.profit_ready) {
+        const reasons = [...new Set(profile.profit_blockers.map(code => blockers[code] || "结算明细待核验"))];
+        add(section, "p", reasons.join("、"), "meta");
+      }
+      const rows = settlementStages.map(([field,label]) => ({label,value:amounts?.[field] ?? null}));
+      rows.push({label:"结算毛利润",value:profile.settlement_gross_profit});
+      const canPlot = rows.every(row => row.value !== null && Number.isFinite(Number(row.value)));
+      let level = 0;
+      const stages = rows.map((row,index) => {
+        const total = index === rows.length - 1;
+        const start = total ? 0 : level;
+        level = start + Number(row.value);
+        return {...row,start,end:level,total};
+      });
+      const low = Math.min(0,...stages.map(row => row.end));
+      const high = Math.max(0,...stages.map(row => row.end));
+      const scale = value => (value - low) / (high - low || 1) * 100;
+      const list = add(section, "ul", undefined, "waterfall");
+      for (const row of stages) {
+        const li = add(list, "li");
+        add(li, row.total ? "strong" : "span", row.label);
+        const track = add(li, "span", undefined, canPlot ? "waterfall-track" : undefined);
+        track.setAttribute("aria-hidden", "true");
+        if (canPlot) {
+          track.style.setProperty("--zero", `${scale(0)}%`);
+          const kind = row.total ? " total" : row.end < row.start ? " decrease" : "";
+          const bar = add(track, "span", undefined, `waterfall-bar${kind}`);
+          bar.style.setProperty("--left", `${scale(Math.min(row.start,row.end))}%`);
+          bar.style.setProperty("--width", `${Math.abs(scale(row.end) - scale(row.start))}%`);
+        }
+        add(li, row.total ? "strong" : "span", usd(row.value), "value");
+      }
+      if (!amounts) {
+        add(section, "p", "等待含费用分项的领星结算核验报告。", "meta");
+        return;
+      }
+      add(section, "p", "口径差额为领星毛利润与上列已知分组之差。", "meta");
+      const detail = add(section, "details");
+      add(detail, "summary", "费用分项和毛利率");
+      const table = add(add(detail, "div", undefined, "table-wrap"), "table");
+      const head = add(add(table, "thead"), "tr");
+      ["结算指标","金额或比例"].forEach(label => {add(head, "th", label).scope = "col";});
+      const body = add(table, "tbody");
+      const margin = amounts.gross_margin_pct;
+      const fields = settlementDetails.map(([key, label]) => [label, usd(amounts[key])]);
+      fields.push(["结算毛利率", margin === null ? "待核验" : `${margin}%`]);
+      for (const [label,value] of fields) {
+        const row = add(body, "tr");
+        add(row, "td", label);
+        add(row, "td", value);
+      }
+    }
+
     function appendRank(row, series) {
       const rank = add(row, "td", series.rank === null ? "待快照" : number.format(series.rank));
       if (series.observed_at) rank.title = `采集时间 ${series.observed_at}`;
@@ -227,12 +304,8 @@
         }
         const profile = data.profile;
         add(target, "p", `父 ASIN ${profile.parent_asin}${profile.category ? " · " + profile.category : ""} · 库存快照 ${data.inventory_date}（美西）`, "meta");
-        const stock = metricSection(target, "库存和领星结算", amounts, displayed(profile));
-        if (data.settlement) {
-          const profit = data.settlement;
-          add(stock, "p", `按结算日 ${profit.start_date} 至 ${profit.end_date} · ${profit.order_status === "Disbursed" ? "已发放" : "含预结算"}`, "meta");
-        }
-        if (!profile.profit_ready) add(stock, "p", [...new Set(profile.profit_blockers.map(code => blockers[code] || "结算明细待核验"))].join("、"), "meta");
+        metricSection(target, "FBA 库存", amounts.slice(0, 3), displayed(profile).slice(0, 3));
+        renderWaterfall(target, data.settlement, data.profit_waterfall, profile);
         if (data.advertising) {
           const ads = metricSection(target, "领星广告归因", adFields, displayedAds(data.advertising));
           add(ads, "p", `${data.sales_start_date} 至 ${data.sales_end_date}（美西业务日）`, "meta");

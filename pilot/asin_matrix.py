@@ -39,6 +39,26 @@ class Advertising(BaseModel):
     direct_acos_pct: Amount | None = None
 
 
+class SettlementBreakdown(BaseModel):
+    sales: Amount | None = None
+    platform_income: Amount | None = None
+    platform_expense: Amount | None = None
+    total_cost: Amount | None = None
+    tax: Amount | None = None
+    purchase_cost: Amount | None = None
+    first_mile_cost: Amount | None = None
+    other_cost: Amount | None = None
+    platform_fee: Amount | None = None
+    fba_delivery_fee: Amount | None = None
+    multichannel_delivery_fee: Amount | None = None
+    settlement_ads_cost: Amount | None = None
+    sales_refunds: Amount | None = None
+    fee_refunds: Amount | None = None
+    gross_profit_income: Amount | None = None
+    gross_margin_pct: Amount | None = None
+    unclassified_adjustment: Amount | None = None
+
+
 class Metrics(BaseModel):
     fba_available: Quantity | None
     fba_inbound: Quantity | None
@@ -59,6 +79,7 @@ class Child(Metrics):
     dos_state: Literal["pending_coverage", "no_sales", "calculated"]
     profit_blockers: list[Issue]
     rank_keywords: list[Keyword] = Field(default_factory=list, max_length=5)
+    settlement_breakdown: SettlementBreakdown | None = None
 
     @field_validator("rank_keywords")
     @classmethod
@@ -148,6 +169,25 @@ def stock_hash(report):
     return source_hashes.get("stock") if isinstance(source_hashes, dict) else None
 
 
+def settlement_breakdown(profit, gross):
+    components = profit.get("settlement_components")
+    if components is None:
+        return None
+    from lingxing_profit_audit import SETTLEMENT_COMPONENTS
+
+    if not isinstance(components, dict) or components.keys() != SETTLEMENT_COMPONENTS.keys():
+        raise ScopeError("领星结算构成字段不完整")
+    data = SettlementBreakdown.model_validate(components)
+    if gross is None:
+        return data
+    gross_amount = Decimal(gross)
+    income = Decimal(data.gross_profit_income) if data.gross_profit_income is not None else None
+    groups = (data.platform_income, data.platform_expense, data.total_cost, data.tax)
+    adjustment = None if None in groups else format(gross_amount - sum(map(Decimal, groups)), ".4f")
+    return data.model_copy(update={"gross_margin_pct": ratio(gross_amount, income, positive_only=False),
+                                   "unclassified_adjustment": adjustment})
+
+
 def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None, *, rank_keywords):
     available = optional_units(inventory, "fba_available")
     inbound = optional_units(inventory, "fba_inbound")
@@ -183,7 +223,7 @@ def child_metrics(asin, inventory, profit, hashes_disagree, advertising=None, *,
             gross = format(money(profit["grossProfit"], "grossProfit", nonnegative=False), ".4f")
     return Child(child_asin=asin, fba_available=available, fba_inbound=inbound, dos_days=dos, dos_state=dos_state,
                  settlement_gross_profit=gross, profit_ready=gross is not None, profit_blockers=sorted(set(blockers)),
-                 advertising=advertising, rank_keywords=rank_keywords)
+                 advertising=advertising, rank_keywords=rank_keywords, settlement_breakdown=settlement_breakdown(profit, gross))
 
 
 def with_all(children, field, combine):
@@ -201,8 +241,8 @@ def read_advertising(evidence, scope, sid):
     return {child: values for (_, child), values in period_totals(details).items()}
 
 
-def ratio(numerator, denominator, *, percentage=True):
-    if denominator is None or denominator <= 0:
+def ratio(numerator, denominator, *, percentage=True, positive_only=True):
+    if not denominator or (positive_only and denominator < 0):
         return None
     value = numerator * (100 if percentage else 1) / denominator
     return format(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")

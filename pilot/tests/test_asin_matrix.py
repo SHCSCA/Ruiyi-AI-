@@ -17,6 +17,7 @@ from asin_matrix import build, main
 from asin_matrix_routes import ENV_FILE
 from assemble_reconciliation import PACIFIC
 from lingxing_inventory_audit import build as build_inventory
+from lingxing_profit_audit import SETTLEMENT_COMPONENTS
 from reconcile_30d import ScopeError
 from xiyou_rank_history import RANK_DB_ENV, write_snapshots
 
@@ -155,6 +156,35 @@ class MatrixEvidenceTest(unittest.TestCase):
                              "keywords_pending")
             cache.assert_not_called()
             self.assertNotIn("rank_keywords", client.get(URL).json()["parents"][0]["children"][0])
+
+    def test_settlement_waterfall_preserves_source_amounts_and_keeps_unknowns(self):
+        amounts = dict.fromkeys(SETTLEMENT_COMPONENTS)
+        amounts.update(platform_income="100.0000", platform_expense="-33.0000", total_cost="-46.0000",
+                       tax="0.0000", gross_profit_income="90.0000", settlement_ads_cost="-12.0000",
+                       sales_refunds="-10.0000")
+        self.profit["children"][CHILD]["settlement_components"] = amounts
+        self.profit["children"]["B0CHILD002"]["settlement_components"] = {**amounts, "gross_profit_income": "0.0000"}
+        self.profit["children"]["B0CHILD003"]["settlement_components"] = amounts
+        matrix = build(self.spec, self.inventory, self.profit)
+        self.output.write_text(matrix.model_dump_json(), encoding="utf-8")
+        with patch.dict(os.environ, {ENV_FILE: str(self.output)}, clear=True), TestClient(app) as client:
+            child = client.get(DETAIL).json()
+            flow = child["profit_waterfall"]
+            self.assertEqual((child["profile"]["settlement_gross_profit"], flow["gross_margin_pct"],
+                              flow["unclassified_adjustment"]), ("17.1001", "19.00", "-3.8999"))
+            self.assertEqual((flow["settlement_ads_cost"], flow["tax"], flow["sales_refunds"]),
+                             ("-12.0000", "0.0000", "-10.0000"))
+            self.assertIsNone(flow["platform_fee"])
+            self.assertNotIn("settlement_breakdown", child["profile"])
+            other = client.get("/api/v1/asins/B0CHILD002/detail").json()
+            self.assertIsNone(other["profit_waterfall"]["gross_margin_pct"])
+            blocked = client.get("/api/v1/asins/B0CHILD003/detail").json()
+            self.assertIsNone(blocked["profile"]["settlement_gross_profit"])
+            self.assertIsNone(blocked["profit_waterfall"]["unclassified_adjustment"])
+            self.assertIsNone(blocked["profit_waterfall"]["gross_margin_pct"])
+            self.assertNotIn("999999.1234", json.dumps(blocked))
+            self.assertIsNone(client.get("/api/v1/asins/B0CHILD004/detail").json()["profit_waterfall"])
+            self.assertNotIn("settlement_breakdown", client.get(URL).json()["parents"][0]["children"][0])
 
     def test_core_keywords_require_no_duplicates_and_an_in_scope_child(self):
         for bindings, error in (({PARENT: ["rain"]}, "绑定到试点范围"),

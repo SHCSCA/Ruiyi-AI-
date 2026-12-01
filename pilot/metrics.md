@@ -96,6 +96,22 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 
 [领星费用与退货口径](https://www.lingxing.com/help/article/ProfitStatementnew1) · [领星产品主档与默认头程字段](https://apidoc.lingxing.com/new/api-docs/Product/ProductDetails/) · [领星 FBA 成本计价流水](https://apidoc.lingxing.com/new/api-docs/Finance/CostStream/)
 
+### 单品结算利润构成
+
+所有金额以美元展示。对同店铺、同交易状态和结算日期范围内的子 ASIN，每个来源字段分别按已核定的 MSKU 日结算行求和，保留领星返回的正负号。任一应核验 MSKU 整段缺失时，子体分项留空。任一纳入的行缺字段时，该字段的合计留空，来源明确返回的零照常计入。结算区间随报告在页面单独显示。
+
+| 页面指标 | 报表字段与算法 |
+| --- | --- |
+| 瀑布分组 | 平台收入取 `platformIncome`，平台支出取 `platformExpense`，商品成本取 `totalCost`，合计税费取 `grossProfitTax`。使用报表汇总字段，页面内的明细用于追溯。 |
+| 毛利润 | 已通过库存、成本和结算覆盖校验后，对 `grossProfit` 求和。该字段沿用领星账号当期生效的利润公式。 |
+| 口径差额 | `Σ grossProfit − (Σ platformIncome + Σ platformExpense + Σ totalCost + Σ grossProfitTax)`。四项齐全且毛利润通过校验时才计算。该差额只用于对齐展示，实际归属需用账号的费用和公式设置回读。 |
+| 汇总毛利率 | `Σ grossProfit ÷ Σ grossProfitIncome × 100%`，四舍五入到两位小数。分母采用接口返回的毛利润收入，缺数据或分母为零时留空。账号实际勾选的收入项和汇总率仍需用同口径领星报表验证。 |
+| 销售额与成本分项 | 结算销售额取 `totalSalesAmount`，采购取 `cgPriceTotal`，头程取 `cgTransportCostsTotal`，其他成本取 `cgOtherCostsTotal`。 |
+| 费用与退款分项 | 平台费、FBA 发货费、多渠道履约费分别取 `platformFee`、`fbaDeliveryFee` 和 `mcFbaDeliveryFee`。销售收入退款和费用退款分别取 `totalSalesRefunds` 和 `totalFeeRefunds`。 |
+| 结算广告费 | 取 `totalAdsCost` 的同范围有符号合计。领星账号的分摊配置决定该值的来源及其是否纳入毛利润；从广告归因模块查到的花费用于 ACOS 与 TACOS。页面毛利润直接呈现报表结果。 |
+
+试点默认使用领星结算口径。V5 的退货预提和贡献利润若启用，属于单独的经营估算，不混入结算毛利润。 [领星 MSKU 利润接口字段](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/) · [领星利润公式与广告费分摊](https://www.lingxing.com/help/article/ProfitStatementnew1)
+
 ## 一期对账
 
 先对一个已结束的美西业务日核对字段、金额、订单与件数，再以确认的 3 个父体近 30 天数据验证销售额、广告花费、广告销售额、订单数、销量件数及 FBA 可售库存。单项误差目标 ≤1%，差异逐项注明来源和原因。基准为领星同口径报表。原始样本和对账凭证留在测试服务器的私有目录。

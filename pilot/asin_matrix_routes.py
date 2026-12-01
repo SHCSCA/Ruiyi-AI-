@@ -83,7 +83,7 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
 
     parents.sort(key=sort_key)
     data = matrix.model_copy(update={"parents": parents}).model_dump(mode="json", exclude={
-        "purpose": True, "parents": {"__all__": {"children": {"__all__": {"rank_keywords"}}}}
+        "purpose": True, "parents": {"__all__": {"children": {"__all__": {"rank_keywords", "settlement_breakdown"}}}}
     })
     today = datetime.now(PACIFIC).date()
     days = (today - timedelta(days=offset) for offset in (3, 2, 1))
@@ -130,11 +130,13 @@ def child_detail(child_asin: Annotated[str, PathParam(pattern=r"^[A-Za-z0-9]{10}
     for parent in matrix.parents:
         for child in parent.children:
             if child.child_asin == asin:
-                profile = child.model_dump(mode="json", exclude={"rank_keywords", "advertising"})
+                profile = child.model_dump(mode="json", exclude={"rank_keywords", "advertising", "settlement_breakdown"})
                 profile.update(parent_asin=parent.parent_asin, category=parent.category)
                 context = matrix.model_dump(mode="json", exclude={"purpose", "parents"})
                 advertising = child.advertising.model_dump(mode="json") if child.advertising else None
+                breakdown = child.settlement_breakdown.model_dump(mode="json") if child.settlement_breakdown else None
                 return matrix_response("ready", **context, profile=profile, advertising=advertising,
+                                       profit_waterfall=breakdown,
                                        xiyou_top5_ranks=top_ranks(matrix.store_id, asin, child.rank_keywords,
                                                                  matrix.sales_end_date))
     return matrix_response("asin_unavailable")

@@ -91,7 +91,12 @@ class ProfitAuditTest(unittest.TestCase):
 
         rows = [profit_row(sku, body["startDate"]) for sku in MSKUS if sku != "M-6"]
         rows[0].update(fbaSalesQuantity=4, fbmSalesQuantity=6, mcFbaFulfillmentFeesQuantity=20,
-                       fbaReturnsUnsaleableQuantity=2, mcFbaDeliveryFee="-3")
+                       fbaReturnsUnsaleableQuantity=2, mcFbaDeliveryFee="-3", totalSalesAmount="170.0000",
+                       platformIncome="150.0000", platformExpense="-72.0000", totalCost="-62.0000",
+                       grossProfitTax="0.0000", cgPriceTotal="-34.0000", cgTransportCostsTotal="-11.0000",
+                       cgOtherCostsTotal="-17.0000", totalAdsCost="-14.0000", totalFeeRefunds="2.5000")
+        if body["startDate"] == "2026-10-01":
+            del rows[0]["totalAdsCost"]
         rows[2].update(cgUnitPrice="0", hasCgPriceDetail=0)
         rows = self.modify(rows)
         page = {0: rows[:2], 2: rows[2:]}[body["offset"]]
@@ -128,6 +133,12 @@ class ProfitAuditTest(unittest.TestCase):
         self.assertEqual(faucet["totalSalesRefunds"], "-140.7000")
         self.assertEqual(report["source_rows"][0]["grossRate"], "0.1140")
         self.assertEqual(report["children"][MSKUS["M-1"]]["fba_available"], "0")
+        breakdown = report["children"][MSKUS["M-1"]]["settlement_components"]
+        self.assertEqual((breakdown["platform_income"], breakdown["platform_expense"], breakdown["purchase_cost"]),
+                         ("450.0000", "-216.0000", "-102.0000"))
+        self.assertEqual((breakdown["tax"], breakdown["fee_refunds"], breakdown["settlement_ads_cost"]),
+                         ("0.0000", "7.5000", None))
+        self.assertTrue(all(value is None for value in report["children"][MSKUS["M-6"]]["settlement_components"].values()))
         self.assertIn("nonpositive_cgUnitPrice", report["children"][MSKUS["M-3"]]["profit_blockers"])
         self.assertIn("unverified_fba_inventory", report["children"][MSKUS["M-4"]]["profit_blockers"])
         self.assertIsNone(report["category_results"]["浴缸龙头"]["return_rate_percent"])

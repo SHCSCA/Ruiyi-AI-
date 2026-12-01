@@ -20,9 +20,19 @@ from reconcile_30d import Scope, ScopeError, parse_day
 SETTLEMENT_STATUSES = ("Disbursed", "DisbursedAndPreSettled")
 QUANTITIES = ("fbaSalesQuantity", "fbmSalesQuantity", "mcFbaFulfillmentFeesQuantity",
               "fbaReturnsSaleableQuantity", "fbaReturnsUnsaleableQuantity", "refundsQuantity")
+SETTLEMENT_COMPONENTS = {
+    "sales": "totalSalesAmount", "platform_income": "platformIncome", "platform_expense": "platformExpense",
+    "total_cost": "totalCost", "tax": "grossProfitTax", "purchase_cost": "cgPriceTotal",
+    "first_mile_cost": "cgTransportCostsTotal", "other_cost": "cgOtherCostsTotal",
+    "platform_fee": "platformFee", "fba_delivery_fee": "fbaDeliveryFee",
+    "multichannel_delivery_fee": "mcFbaDeliveryFee", "settlement_ads_cost": "totalAdsCost",
+    "sales_refunds": "totalSalesRefunds", "fee_refunds": "totalFeeRefunds",
+    "gross_profit_income": "grossProfitIncome",
+}
 SIGNED_AMOUNTS = ("cgPriceTotal", "cgTransportCostsTotal", "platformFee", "fbaDeliveryFee", "mcFbaDeliveryFee",
                   "totalSalesRefunds", "fbaSalesRefunds", "fbmSalesRefunds", "totalFeeRefunds",
                   "grossProfit", "grossProfitIncome", "grossRate", "fbaReturnsQuantityRate")
+SETTLEMENT_AMOUNTS = tuple(dict.fromkeys((*SIGNED_AMOUNTS, *SETTLEMENT_COMPONENTS.values())))
 UNIT_COSTS = {"cgUnitPrice": "hasCgPriceDetail", "cgTransportUnitCosts": "hasCgTransportCostsDetail"}
 
 
@@ -102,7 +112,7 @@ def settlement_rows(api, sid, mskus, end, days, order_status):
                 raise ProbeError("利润报表出现重复的结算日、MSKU、ASIN 与延时状态")
             keys.add(key)
             fields = {field: optional_count(row, field) for field in QUANTITIES}
-            fields.update({field: observed_amount(row, field) for field in (*UNIT_COSTS, *SIGNED_AMOUNTS)})
+            fields.update({field: observed_amount(row, field) for field in (*UNIT_COSTS, *SETTLEMENT_AMOUNTS)})
             fields.update({field: optional_count(row, field) for field in UNIT_COSTS.values()})
             result.append({"settlement_date": day.isoformat(), "msku": msku, "child_asin": child,
                            "deferred_status": deferred, **fields})
@@ -113,6 +123,16 @@ def settlement_rows(api, sid, mskus, end, days, order_status):
 def all_units(row, fields):
     values = [row[field] for field in fields]
     return None if None in values else sum(values)
+
+
+def settlement_components(rows, missing_mskus):
+    if missing_mskus or not rows:
+        return dict.fromkeys(SETTLEMENT_COMPONENTS)
+    components = {}
+    for component, field in SETTLEMENT_COMPONENTS.items():
+        values = [row.get(field) for row in rows]
+        components[component] = None if None in values else sum(values)
+    return components
 
 
 def return_summary(rows, missing_mskus):
@@ -163,6 +183,7 @@ def group_results(scope, mskus, rows, quantities, unavailable, parent_categories
         children[child] = {"parent_asin": parent, "missing_mskus": missing,
                            "fba_available": quantities.get(child), "inventory_reason": unavailable.get(child),
                            "profit_ready": not issues, "profit_blockers": sorted(issues),
+                           "settlement_components": settlement_components(entries, missing),
                            **return_summary(entries, missing)}
         if (category := parent_categories.get(parent)) is not None:
             category_rows[category].extend(entries)
