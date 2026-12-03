@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import sys
 import time
 from datetime import date, datetime
@@ -57,6 +58,10 @@ PAGE_SIZE = 100
 MAX_PAGES = 1000
 RATE_LIMIT = 3001008
 RATE_LIMIT_BACKOFF = (5, 15, 45)
+TRANSIENT_BACKOFF = (1, 3)
+TRANSIENT_HTTP = {502, 503, 504}
+TRANSIENT_TRANSPORT = (httpx.ConnectTimeout, httpx.ConnectError, httpx.ReadTimeout, httpx.WriteTimeout,
+                       httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError)
 REPORT_FIELDS = ("impressions", "clicks", "cost", "orders", "units", "sales")
 CSV_FIELDS = ("store_id", *KEY_FIELDS, *METRIC_FIELDS)
 WINDOW_FIELDS = ("orders_7d", "units_7d", "sales_7d")
@@ -68,6 +73,14 @@ class ProbeError(Exception):
 
 class RateLimitError(ProbeError):
     """The documented rate-limit responses persisted through every retry."""
+
+    failure_kind = "rate_limit"
+
+
+class TransientRequestError(ProbeError):
+    """A temporary network or gateway error exhausted the immediate retries."""
+
+    failure_kind = "transient_request"
 
 
 def signature(parameters, app_id):
@@ -111,25 +124,50 @@ class OpenApi:
         self.app_secret = app_secret
         self.clock = clock
         self.sleep = sleep
-        self.request_stats = dict.fromkeys(("http_attempts", "http_429", "provider_rate_limits", "backoff_seconds"), 0)
+        self.request_stats = dict.fromkeys(("http_attempts", "http_429", "provider_rate_limits",
+                                           "transient_failures", "backoff_seconds"), 0)
 
     def request(self, send, *, success_code, declined):
-        for delay in (*RATE_LIMIT_BACKOFF, None):
+        """Retry the token exchange and read-only routes with separate, finite budgets."""
+        delays = {RateLimitError: iter(RATE_LIMIT_BACKOFF), TransientRequestError: iter(TRANSIENT_BACKOFF)}
+        while True:
             self.request_stats["http_attempts"] += 1
-            response = send()
-            if response.status_code == 429:
-                self.request_stats["http_429"] += 1
-            else:
-                result = response_object(response)
-                code = provider_code(result)
-                if code == success_code:
-                    return result
-                if code != RATE_LIMIT:
-                    raise ProbeError(f"{declined}，状态码 {code}")
-                self.request_stats["provider_rate_limits"] += 1
-            if delay is not None:
+            try:
+                return self._request_once(send, success_code, declined)
+            except (RateLimitError, TransientRequestError) as exc:
+                delay = next(delays[type(exc)], None)
+                if delay is None:
+                    raise
                 self.request_stats["backoff_seconds"] += delay
                 self.sleep(delay)
+
+    def _request_once(self, send, success_code, declined):
+        try:
+            response = send()
+        except TRANSIENT_TRANSPORT as exc:
+            cause = exc.__cause__
+            while cause is not None:
+                if isinstance(cause, ssl.SSLCertVerificationError):
+                    raise ProbeError("领星 HTTPS 证书校验失败") from exc
+                cause = cause.__cause__
+            self.request_stats["transient_failures"] += 1
+            reason = ("连接领星 OpenAPI 的 443 端口超时" if isinstance(exc, httpx.ConnectTimeout)
+                      else "领星网络请求失败")
+            raise TransientRequestError(reason) from exc
+        status = response.status_code
+        if status in TRANSIENT_HTTP:
+            self.request_stats["transient_failures"] += 1
+            raise TransientRequestError(f"领星网关暂时无法响应，HTTP {status}")
+        if status == 429:
+            self.request_stats["http_429"] += 1
+        else:
+            result = response_object(response)
+            code = provider_code(result)
+            if code == success_code:
+                return result
+            if code != RATE_LIMIT:
+                raise ProbeError(f"{declined}，状态码 {code}")
+            self.request_stats["provider_rate_limits"] += 1
         raise RateLimitError("领星请求持续限流，已用完 5/15/45 秒退避重试")
 
     def authenticate(self):

@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import ssl
 import sys
 import tempfile
 import unittest
@@ -155,6 +156,63 @@ class OpenApiProbeTest(unittest.TestCase):
             self.client(self.provider(denied), sleep=sleeps.append).product_rows(42, DAY)
         self.assertNotIn(TOKEN, str(failure.exception))
         self.assertEqual(sleeps, [5])
+
+    def test_transient_auth_and_ad_failures_retry_with_fresh_signatures(self):
+        replies = iter([
+            httpx.ConnectTimeout("fixture timeout"),
+            httpx.Response(200, json={"code": 200, "data": {"access_token": TOKEN}}),
+            httpx.ReadTimeout("fixture timeout"),
+            httpx.Response(503, content=b"fixture gateway body"),
+            httpx.Response(200, json={"code": 0, "total": 1, "data": [ROW]}),
+        ])
+        routes, timestamps, signatures, sleeps = [], [], [], []
+
+        def handler(request):
+            routes.append(request.url.path)
+            if request.url.path == probe.REPORT_PATH:
+                self.assertEqual(json.loads(request.content)["report_date"], DAY)
+                timestamps.append(int(request.url.params["timestamp"]))
+                signatures.append(request.url.params["sign"])
+            reply = next(replies)
+            if isinstance(reply, httpx.RequestError):
+                raise reply
+            return reply
+
+        api = self.client(handler, sleep=sleeps.append)
+        api.clock = iter(range(TIMESTAMP, TIMESTAMP + 3)).__next__
+        self.assertEqual(api.product_rows(42, DAY), [ROW])
+        self.assertEqual(routes, [probe.TOKEN_PATH] * 2 + [probe.REPORT_PATH] * 3)
+        self.assertEqual(timestamps, list(range(TIMESTAMP, TIMESTAMP + 3)))
+        self.assertEqual(len(set(signatures)), 3)
+        self.assertEqual(sleeps, [1, 1, 3])
+        self.assertEqual((api.request_stats["http_attempts"], api.request_stats["transient_failures"],
+                          api.request_stats["backoff_seconds"]), (5, 3, 5))
+
+    def test_inventory_retry_budget_and_permanent_http_rejection(self):
+        cases = ((503, probe.TransientRequestError, 3, [1, 3]), (403, probe.ProbeError, 1, []))
+        for status, error_type, tries, expected_delays in cases:
+            calls, sleeps = [], []
+
+            def handler(request):
+                calls.append((request.url.path, json.loads(request.content)))
+                return httpx.Response(status, content=b"private-provider-error-body")
+
+            with self.subTest(status=status), self.assertRaises(error_type) as failed:
+                self.client(handler, sleep=sleeps.append).offset_rows(TOKEN, probe.FBA_PATH, {"sid": "42"})
+            self.assertEqual(calls, [(probe.FBA_PATH, {"sid": "42", "offset": 0, "length": 100})] * tries)
+            self.assertEqual(sleeps, expected_delays)
+            self.assertNotIn("private-provider-error-body", str(failed.exception))
+
+    def test_certificate_error_is_reported_without_retrying(self):
+        sleeps = []
+
+        def handler(request):
+            raise httpx.ConnectError("private-response-detail", request=request) from ssl.SSLCertVerificationError()
+
+        api = self.client(handler, sleep=sleeps.append)
+        with self.assertRaisesRegex(probe.ProbeError, "证书校验失败"):
+            api.authenticate()
+        self.assertEqual((api.request_stats["http_attempts"], sleeps), (1, []))
 
     def test_format_scope_and_coverage_are_checked(self):
         for response in ([dict(ROW, report_date="2026-11-30")], [ROW, ROW],

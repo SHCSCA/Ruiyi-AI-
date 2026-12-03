@@ -15,7 +15,7 @@ from lingxing_openapi_probe import (
     SB_CAMPAIGN_SETTINGS_PATH, SB_CREATIVE_REPORT_PATH, SB_CREATIVE_SETTINGS_PATH, SB_PURCHASED_PATH,
     SD_CAMPAIGN_PATH, SD_CAMPAIGN_SETTINGS_PATH, SD_PRODUCT_PATH,
     SP_CAMPAIGN_PATH, SP_CAMPAIGN_SETTINGS_PATH, SP_SEARCH_PATH,
-    OpenApi, ProbeError, RateLimitError, integer, money, report_groups,
+    OpenApi, ProbeError, RateLimitError, TransientRequestError, integer, money, report_groups,
 )
 from lingxing_sync_log import DIR_ENV, journal_state
 from private_output import private_text
@@ -400,8 +400,8 @@ def collect(api, sid, day, sources, *, token=None, clock=lambda: datetime.now(PA
         begin = clock()
         try:
             evidence = capture(api, token, sid, day, source)
-        except RateLimitError as exc:
-            evidence = {"status": "failed", "reason": str(exc), "failure_kind": "rate_limit"}
+        except (RateLimitError, TransientRequestError) as exc:
+            evidence = {"status": "failed", "reason": str(exc), "failure_kind": exc.failure_kind}
         except ProbeError as exc:
             evidence = {"status": "failed", "reason": str(exc)}
         except httpx.HTTPError:
@@ -409,7 +409,7 @@ def collect(api, sid, day, sources, *, token=None, clock=lambda: datetime.now(PA
         evidence["collected_from"] = begin.isoformat(timespec="seconds")
         evidence["collected_to"] = clock().isoformat(timespec="seconds")
         result[source] = evidence
-        if evidence.get("failure_kind") == "rate_limit":
+        if "failure_kind" in evidence:
             break
     if (daily := result.get(CREATIVE_DAILY, {}).get("records")) is not None and (
         settings := result.get(CREATIVE_SETTINGS, {}).get("records")

@@ -81,7 +81,7 @@ class BatchTest(unittest.TestCase):
         failed = self.run_batch(self.output, schedule)
         self.assertEqual((failed["status"], failed["completed_days"]), ("incomplete", 1))
         self.assertEqual(failed["requests"], {"http_attempts": 5 + len(batch.ROLLING_SOURCES), "http_429": 4,
-                                              "provider_rate_limits": 0, "backoff_seconds": 65})
+                                              "provider_rate_limits": 0, "transient_failures": 0, "backoff_seconds": 65})
         self.assertEqual(self.sleeps, [5, 15, 45])
         self.assertEqual(failed["days"][str(second)]["stage"], "capture")
         self.assertIn("sp_products", failed["days"][str(second)]["failed_sources"])
@@ -100,6 +100,25 @@ class BatchTest(unittest.TestCase):
         self.assertNotIn(str(first), {body.get("report_date") for _, body in self.calls})
         self.assertEqual(len(list(self.output.glob("lingxing-sources-*.json"))), 14)
         self.assertEqual(first_file.read_bytes(), original)
+
+    def test_exhausted_inventory_gateway_error_keeps_reports_pending(self):
+        provider = self.provider
+
+        def handler(request):
+            if request.url.path == api.FBA_PATH:
+                self.calls.append((request.url.path, json.loads(request.content)))
+                return httpx.Response(503, content=b"private-provider-error-body")
+            return provider(request)
+
+        schedule = {END: ("fba_inventory", "sp_products")}
+        with patch.object(self, "provider", side_effect=handler):
+            result = self.run_batch(self.output, schedule)
+        self.assertEqual((result["status"], result["completed_days"]), ("incomplete", 0))
+        self.assertEqual([route for route, _ in self.calls], [api.TOKEN_PATH] + [api.FBA_PATH] * 3)
+        self.assertEqual(result["requests"]["transient_failures"], 3)
+        self.assertEqual(result["days"][str(END)]["failed_sources"],
+                         {"fba_inventory": "领星网关暂时无法响应，HTTP 503"})
+        self.assertFalse(batch.evidence_path(self.output, END).exists())
 
     def test_comparison_repulls_full_period_and_detects_only_changed_day(self):
         schedule = batch.plan(END, 14)

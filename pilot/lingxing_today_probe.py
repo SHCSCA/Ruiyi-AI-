@@ -11,7 +11,7 @@ import httpx
 
 from assemble_reconciliation import check_listing, read_json, records, source_scope
 from lingxing_openapi_probe import ASIN_HOUR_PATH, OPENAPI_ENV_KEYS, PACIFIC, SP_TARGET_HOUR_PATH
-from lingxing_openapi_probe import OpenApi, ProbeError, RateLimitError, integer, money
+from lingxing_openapi_probe import OpenApi, ProbeError, RateLimitError, TransientRequestError, integer, money
 from lingxing_sources_probe import asin, decimal_json, optional_count
 from private_output import private_text
 from reconcile_30d import Scope, ScopeError
@@ -108,8 +108,8 @@ def sample(call, clock, active_fields):
         result = {"status": "observed" if rows else "empty_source", "records": rows, "provider_total": total,
                   "latest_active_hour": max((row["hour"] for row in rows
                                              if any(row[field] not in (None, 0) for field in active_fields)), default=None)}
-    except RateLimitError as exc:
-        result = {"status": "failed", "reason": str(exc), "failure_kind": "rate_limit"}
+    except (RateLimitError, TransientRequestError) as exc:
+        result = {"status": "failed", "reason": str(exc), "failure_kind": exc.failure_kind}
     except ProbeError as exc:
         result = {"status": "failed", "reason": str(exc)}
     except httpx.HTTPError:
@@ -121,17 +121,17 @@ def sample(call, clock, active_fields):
 
 def observe(api, sid, children, campaigns, day, clock):
     token = api.authenticate()
-    sales, limited = {}, False
-    skipped = {"status": "skipped", "reason": "已用完领星限流退避重试"}
+    sales, skipped = {}, None
     for child in children:
-        sales[child] = skipped if limited else sample(lambda: sales_hours(api.report_page(token, ASIN_HOUR_PATH, {
+        sales[child] = skipped if skipped is not None else sample(lambda: sales_hours(api.report_page(token, ASIN_HOUR_PATH, {
             "sids": str(sid), "date_start": day, "date_end": day,
             "summary_field": "asin", "summary_field_value": child,
         })), clock, ("total_orders", "total_units", "total_sales"))
-        limited = limited or sales[child].get("failure_kind") == "rate_limit"
+        if "failure_kind" in sales[child]:
+            skipped = {"status": "skipped", "reason": sales[child]["reason"]}
     ads = None
     if campaigns:
-        ads = skipped if limited else sample(lambda: (sp_hours(api.report_page(token, SP_TARGET_HOUR_PATH, {
+        ads = skipped if skipped is not None else sample(lambda: (sp_hours(api.report_page(token, SP_TARGET_HOUR_PATH, {
             "report_date": day, "campaign_ids": sorted(campaigns), "agg_dimension": "both_ad_target",
         }), campaigns, day), None), clock, ("impressions", "clicks", "spend", "ad_orders", "ad_units", "ad_sales"))
     return {"sales": sales, "sp": ads}
