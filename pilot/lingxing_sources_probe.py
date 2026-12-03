@@ -228,6 +228,12 @@ def sb_rows(rows, day, kind):
     }
 
 
+def creative_identity(row):
+    group = tuple(integer(row.get(field), field, minimum=1) for field in CREATIVE_KEY[:-1])
+    creative_id = integer(row.get("ad_creative_id"), "ad_creative_id")
+    return (*group, creative_id or None)
+
+
 def daily_ad_rows(rows, day, ad_type):
     records = []
     seen = set()
@@ -238,10 +244,11 @@ def daily_ad_rows(rows, day, ad_type):
     for row in rows:
         if row.get("report_date") != day:
             raise ProbeError("广告活动或创意明细日期与请求业务日不一致")
-        identity = tuple(integer(row.get(field), field, minimum=1) for field in keys)
-        if identity in seen:
-            raise ProbeError("广告活动或创意报表出现重复明细")
-        seen.add(identity)
+        identity = creative_identity(row) if is_creative else tuple(integer(row.get(field), field, minimum=1) for field in keys)
+        if identity[-1] is not None:
+            if identity in seen:
+                raise ProbeError("广告活动或创意报表出现重复明细")
+            seen.add(identity)
         record = {
             **dict(zip(keys, identity)), "report_date": day,
             "impressions": integer(row.get("impressions"), "impressions"), "clicks": integer(row.get("clicks"), "clicks"),
@@ -255,10 +262,12 @@ def daily_ad_rows(rows, day, ad_type):
             record[field] = value
             coverage[field] += value is not None
         records.append(record)
-    return records, {"grain": "creative" if is_creative else "campaign",
-                     "attribution_window_coverage": coverage,
-                     "missing_order_rows": sum(r["ad_orders"] is None for r in records),
-                     "missing_unit_rows": sum(r["ad_units"] is None for r in records)}
+    details = {"grain": "creative" if is_creative else "campaign", "attribution_window_coverage": coverage,
+               "missing_order_rows": sum(r["ad_orders"] is None for r in records),
+               "missing_unit_rows": sum(r["ad_units"] is None for r in records)}
+    if is_creative:
+        details["missing_creative_id_rows"] = sum(r["ad_creative_id"] is None for r in records)
+    return records, details
 
 
 def campaign_settings_rows(rows, ad_type):
@@ -288,10 +297,11 @@ def creative_settings_rows(rows):
     records = []
     seen = set()
     for row in rows:
-        identity = tuple(integer(row.get(field), field, minimum=1) for field in CREATIVE_KEY)
-        if identity in seen:
-            raise ProbeError("SB 广告创意清单出现重复创意 ID")
-        seen.add(identity)
+        identity = creative_identity(row)
+        if identity[-1] is not None:
+            if identity in seen:
+                raise ProbeError("SB 广告创意清单出现重复创意 ID")
+            seen.add(identity)
         creative = row.get("creative")
         if isinstance(creative, str):
             try:
@@ -303,11 +313,13 @@ def creative_settings_rows(rows):
         records.append({**dict(zip(CREATIVE_KEY, identity)), "creative_type": normalized,
                         "ad_type": CREATIVE_TYPES.get(normalized)})
     return records, {"creative_time_basis": "current_query_interval",
+                     "missing_creative_id_rows": sum(r["ad_creative_id"] is None for r in records),
                      "unclassified_creative_rows": sum(r["ad_type"] is None for r in records)}
 
 
 def creative_coverage(daily_rows, settings_rows):
-    by_id = {tuple(row[key] for key in CREATIVE_KEY): row["ad_type"] for row in settings_rows}
+    by_id = {tuple(row[key] for key in CREATIVE_KEY): row["ad_type"] for row in settings_rows
+             if row["ad_creative_id"] is not None}
     counts = dict.fromkeys(("SB", "SBV", "unknown_type", "unmatched"), 0)
     for row in daily_rows:
         identity = tuple(row[key] for key in CREATIVE_KEY)
@@ -337,7 +349,7 @@ def search_rows(rows, day, target_type):
                       "missing_unit_rows": sum(row["ad_units"] is None for row in evidence)}
 
 
-def capture(api, token, sid, day, option):
+def capture(api, token, sid, day, option, *, product_asins=None):
     if option == "listing":
         rows = api.offset_rows(token, LISTING_PATH, {"sid": str(sid)})
         records, details = listing_rows(rows, sid)
@@ -348,8 +360,17 @@ def capture(api, token, sid, day, option):
     elif option == PRODUCT_PERFORMANCE:
         params = {"sid": str(sid), "start_date": day, "end_date": day, "summary_field": "asin",
                   "sort_field": "volume", "sort_type": "desc", "currency_code": "USD", "is_recently_enum": False}
-        rows = api.offset_rows(token, PRODUCT_PERFORMANCE_PATH, params)
+        if product_asins is None:
+            rows = api.offset_rows(token, PRODUCT_PERFORMANCE_PATH, params)
+        else:
+            selected = sorted({asin(value) for value in product_asins})
+            rows = []
+            for start in range(0, len(selected), 50):
+                query = {**params, "search_field": "asin", "search_value": selected[start:start + 50], "stat_scope": "ALL"}
+                rows.extend(api.offset_rows(token, PRODUCT_PERFORMANCE_PATH, query))
         records, details = product_performance_rows(rows, sid)
+        if product_asins is not None and {row["child_asin"] for row in records} - set(selected):
+            raise ProbeError("领星产品表现返回试点范围外的子 ASIN")
     elif option == "fba_inventory":
         params = {"sid": str(sid), "is_cost_page": 0, "fulfillment_channel_type": "FBA",
                   "is_hide_zero_stock": "0", "is_parant_asin_merge": "0"}
@@ -392,14 +413,14 @@ def capture(api, token, sid, day, option):
             "source_rows": len(rows), "records": records, **details}
 
 
-def collect(api, sid, day, sources, *, token=None, clock=lambda: datetime.now(PACIFIC)):
+def collect(api, sid, day, sources, *, token=None, clock=lambda: datetime.now(PACIFIC), product_asins=None):
     if token is None:
         token = api.authenticate()
     result = {}
     for source in sources:
         begin = clock()
         try:
-            evidence = capture(api, token, sid, day, source)
+            evidence = capture(api, token, sid, day, source, product_asins=product_asins)
         except (RateLimitError, TransientRequestError) as exc:
             evidence = {"status": "failed", "reason": str(exc), "failure_kind": exc.failure_kind}
         except ProbeError as exc:

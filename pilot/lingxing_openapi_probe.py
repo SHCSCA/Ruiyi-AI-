@@ -57,6 +57,7 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 PAGE_SIZE = 100
 MAX_PAGES = 1000
 RATE_LIMIT = 3001008
+PRODUCT_PERFORMANCE_RATE_LIMIT = 103
 RATE_LIMIT_BACKOFF = (5, 15, 45)
 TRANSIENT_BACKOFF = (1, 3)
 TRANSIENT_HTTP = {502, 503, 504}
@@ -127,13 +128,13 @@ class OpenApi:
         self.request_stats = dict.fromkeys(("http_attempts", "http_429", "provider_rate_limits",
                                            "transient_failures", "backoff_seconds"), 0)
 
-    def request(self, send, *, success_code, declined):
+    def request(self, send, *, success_code, declined, rate_limit_codes=(RATE_LIMIT,)):
         """Retry the token exchange and read-only routes with separate, finite budgets."""
         delays = {RateLimitError: iter(RATE_LIMIT_BACKOFF), TransientRequestError: iter(TRANSIENT_BACKOFF)}
         while True:
             self.request_stats["http_attempts"] += 1
             try:
-                return self._request_once(send, success_code, declined)
+                return self._request_once(send, success_code, declined, rate_limit_codes)
             except (RateLimitError, TransientRequestError) as exc:
                 delay = next(delays[type(exc)], None)
                 if delay is None:
@@ -141,7 +142,7 @@ class OpenApi:
                 self.request_stats["backoff_seconds"] += delay
                 self.sleep(delay)
 
-    def _request_once(self, send, success_code, declined):
+    def _request_once(self, send, success_code, declined, rate_limit_codes):
         try:
             response = send()
         except TRANSIENT_TRANSPORT as exc:
@@ -165,7 +166,7 @@ class OpenApi:
             code = provider_code(result)
             if code == success_code:
                 return result
-            if code != RATE_LIMIT:
+            if code not in rate_limit_codes:
                 raise ProbeError(f"{declined}，状态码 {code}")
             self.request_stats["provider_rate_limits"] += 1
         raise RateLimitError("领星请求持续限流，已用完 5/15/45 秒退避重试")
@@ -212,7 +213,8 @@ class OpenApi:
                 params=self.signed_query(token, params),
                 headers=headers)
 
-        return self.request(send, success_code=0, declined="领星报表请求未通过")
+        rate_limit_codes = (RATE_LIMIT, PRODUCT_PERFORMANCE_RATE_LIMIT) if path == PRODUCT_PERFORMANCE_PATH else (RATE_LIMIT,)
+        return self.request(send, success_code=0, declined="领星报表请求未通过", rate_limit_codes=rate_limit_codes)
 
     def product_rows(self, sid, day):
         return self.ad_rows(self.authenticate(), REPORT_PATH, sid, day)

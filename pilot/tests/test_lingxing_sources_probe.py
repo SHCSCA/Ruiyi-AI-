@@ -189,6 +189,16 @@ class SourcesProbeTest(unittest.TestCase):
         self.assertEqual(report["sb_creative_settings"]["unclassified_creative_rows"], 1)
         self.assertEqual(len(calls), len(sources) + 2)
 
+    def test_zero_creative_ids_remain_unmatched_even_with_video_settings(self):
+        key = dict(profile_id=42, campaign_id=20, ad_group_id=7, ad_creative_id=0)
+        row = dict(key, report_date=DAY, impressions=20, clicks=1, cost="0.50", sales="0")
+        daily, details = probe.daily_ad_rows([row, dict(row, clicks=2)], DAY, "SB/SBV")
+        settings, configured = probe.creative_settings_rows([dict(key, creative={"type": "VIDEO"})])
+        self.assertEqual([item["ad_creative_id"] for item in daily], [None, None])
+        self.assertEqual((details["missing_creative_id_rows"], configured["missing_creative_id_rows"]), (2, 1))
+        self.assertEqual(probe.creative_coverage(daily, settings),
+                         {"SB": 0, "SBV": 0, "unknown_type": 0, "unmatched": 2})
+
     def test_distinguishes_denied_routes_from_empty_reports_and_blocks_other_routes(self):
         def handler(req):
             if req.url.path == sp.TOKEN_PATH:
@@ -232,10 +242,13 @@ class SourcesProbeTest(unittest.TestCase):
             self.assertEqual(req.url.path, sp.PRODUCT_PERFORMANCE_PATH)
             params = json.loads(req.content)
             self.assertEqual((params["sid"], params["start_date"], params["end_date"]), ("42", DAY, DAY))
+            self.assertEqual((params["search_field"], params["search_value"], params["stat_scope"]),
+                             ("asin", ["B0CHILD001", "B0CHILD002"], "ALL"))
             page = {0: row, 1: followup}[params["offset"]]
             return httpx.Response(200, json={"code": 0, "data": {"total": 2, "list": [page]}})
 
-        report = probe.capture(self.api(handler), "fixture-token", SID, DAY, probe.PRODUCT_PERFORMANCE)
+        report = probe.capture(self.api(handler), "fixture-token", SID, DAY, probe.PRODUCT_PERFORMANCE,
+                               product_asins=("B0CHILD001", "B0CHILD002"))
         first, second = report["records"]
         self.assertEqual((first["sessions"], first["page_views"], first["unit_session_percentage"]),
                          (8, 13, Decimal("37.5000")))

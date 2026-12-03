@@ -80,11 +80,18 @@ def complete_rows(sources, name, label):
     return rows
 
 
+def row_identity(row, keys, label):
+    key = tuple(row.get(field) for field in keys)
+    if any(type(value) is not int or not 1 <= value <= 2**63-1 for value in key):
+        raise ScopeError(f"{label} 包含无效或重复的活动或创意 ID")
+    return key
+
+
 def by_identity(rows, keys, label):
     result = {}
     for row in rows:
-        key = tuple(row.get(field) for field in keys)
-        if any(type(value) is not int or not 1 <= value <= 2**63-1 for value in key) or key in result:
+        key = row_identity(row, keys, label)
+        if key in result:
             raise ScopeError(f"{label} 包含无效或重复的活动或创意 ID")
         result[key] = row
     return result
@@ -136,7 +143,8 @@ def collect_settings(captures, now, *, sources_by_type=SETTINGS):
         rows = complete_rows(sources, CREATIVE_SETTINGS, "创意设置")
         if rows is not None:
             observation_interval(sources[CREATIVE_SETTINGS], "creative_time_basis", now)
-            for identity, row in by_identity(rows, CREATIVE_KEY, CREATIVE_SETTINGS).items():
+            identified = (row for row in rows if row.get("ad_creative_id", 0) is not None)
+            for identity, row in by_identity(identified, CREATIVE_KEY, CREATIVE_SETTINGS).items():
                 if row.get("ad_type") != (kind := CREATIVE_TYPES.get(row.get("creative_type"))):
                     raise ScopeError("SB 创意配置的类型与原始字段不一致")
                 creative_types[identity].add(kind)
@@ -197,9 +205,16 @@ def daily_campaigns(daily_sources, classifications):
         source_days["SBV"].append(day)
         by_video, incomplete = defaultdict(list), set()
         gaps[day] = 0
-        for identity, row in by_identity(rows, CREATIVE_KEY, "SB 创意日报").items():
+        identified = []
+        for row in rows:
             if row.get("report_date") != str(day):
                 raise ScopeError("活动或创意指标日期与日包日期不同")
+            if row.get("ad_creative_id", 0) is None:
+                incomplete.add(row_identity(row, CREATIVE_KEY[:-1], "SB 创意日报")[:2])
+                gaps[day] += 1
+            else:
+                identified.append(row)
+        for identity, row in by_identity(identified, CREATIVE_KEY, "SB 创意日报").items():
             kind = classifications.get(identity)
             if kind == "SBV":
                 by_video[identity[:2]].append(row)

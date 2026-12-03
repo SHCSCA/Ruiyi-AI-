@@ -326,10 +326,23 @@ python reconcile_30d.py --scope "$PILOT_SCOPE" --baseline "$PILOT_BASELINE_CSV" 
 
 ### 首次真实接入检查
 
+#### 通过白名单本机采集并更新测试服
+
+在已加入领星白名单的 Windows 本机运行采集命令。程序通过固定主机指纹的 SSH 读取测试服现有应用配置，凭据只在本次采集进程的内存中使用。领星 HTTPS 请求由本机发出，采集包通过同一 SSH 登录交给测试服。
+
+```powershell
+$login = 'C:\path\to\ssh-identity'
+$known = 'C:\path\to\known_hosts'
+$bundle = Join-Path $env:LOCALAPPDATA 'ruiyi-lingxing-first-day.json.gz'
+python pilot/lingxing_local_sync.py collect --target 'root@TEST_HOST' --port 28 --identity-file $login --known-hosts $known --egress-ip 'ALLOWLISTED_IP' --bundle $bundle
+```
+
+将目标主机、出口 IP 和 SSH 文件路径替换为实际配置。默认按测试服已确认的期末业务日采集一天。两个独立的 14 天回刷和 30 天取证分别使用 `--days 14` 和 `--days 30`，每轮使用独立采集包。SSH 传输失败后可沿用同一包，将命令的 `collect` 换成 `send` 并去掉采集参数。测试服将采集包保存在 `/var/lib/ruiyi-pilot/local-intake/` 下，按现有的范围、Listing 和日包校验规则入仓。部分采集保留凭据和待补来源。FBA 库存沿用查询实际时间，首周验收同时核对独立的领星基准原件。
+
 | 顺序 | 检查内容 | 通过凭据 |
 | --- | --- | --- |
-| 1 | 从测试服务器以试点服务账号执行 `lingxing_openapi_probe.py --check-connection --status-dir /var/lib/ruiyi-pilot/lingxing-status`。确认服务器实际出口 IP 已加入领星应用白名单。 | 同步监控保存的 HTTPS 状态和检查时刻。应用授权以步骤 2 的实际取令牌结果核验。 |
-| 2 | 把 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 写入服务器私有 `/etc/ruiyi-pilot/lingxing-openapi.env`，运行 `--list-us-stores`。 | OpenAPI 返回的美国站店铺及广告授权状态保存在私有文件。领星 MCP 的广告授权店铺列表可供运营核对候选。 |
+| 1 | 从白名单本机确认领星 HTTPS 可达，并核对领星返回的本机公网 IP。 | 本机 HTTPS 响应及实际出口地址。应用授权以步骤 2 的实际取令牌结果核验。 |
+| 2 | 将应用配置保存在测试服私有 `/etc/ruiyi-pilot/lingxing-openapi.env`，通过本机发起取令牌及授权店铺查询。 | OpenAPI 返回的美国站店铺及广告授权状态。店铺列表权限有待更新时，另用已确认的 SID 和成功获取的 OpenAPI Listing 验证试点范围。 |
 | 3 | 运营确认一家美国站试点店铺和三个父体，每个父体至少两个子 ASIN。在同一服务端配置里填写 `LINGXING_OPENAPI_SID`，写入该店的 `scope.json` 和 `listing.json`。 | `/var/lib/ruiyi-pilot/warehouse-source/` 下的两份文件通过 SID、店铺和父子体映射校验。 |
 | 4 | 采集一个已结束的美西业务日、两轮独立的 14 天日包和同一期末的 30 天日包。另取领星同口径报表及共同的 FBA 库存时点。 | `verify_first_week.py` 读回三组原始证据，生成对账和差异说明。通过后由 `publish_operating_reports.py` 发布试点日报与总览。 |
 | 5 | 通过服务器私有 `/etc/ruiyi-pilot/xiyou-token.env` 提供已轮换的西柚令牌，再用确认的试点关键词、子 ASIN 做直连与重复读取。 | 响应字段、缓存命中、调用计数及用量记录可核对。 |

@@ -157,6 +157,22 @@ class OpenApiProbeTest(unittest.TestCase):
         self.assertNotIn(TOKEN, str(failure.exception))
         self.assertEqual(sleeps, [5])
 
+    def test_product_performance_rate_limit_code_is_route_specific(self):
+        attempts, sleeps = [], []
+
+        def handler(request):
+            attempts.append(request.url.path)
+            if len(attempts) == 1 or request.url.path == probe.FBA_PATH:
+                return httpx.Response(200, json={"code": 103, "message": "请勿频繁请求"})
+            return httpx.Response(200, json={"code": 0, "data": {"total": 0, "list": []}})
+
+        api = self.client(handler, sleep=sleeps.append)
+        self.assertEqual(api.offset_rows(TOKEN, probe.PRODUCT_PERFORMANCE_PATH, {"sid": "42"}), [])
+        with self.assertRaisesRegex(probe.ProbeError, "103"):
+            api.offset_rows(TOKEN, probe.FBA_PATH, {"sid": "42"})
+        self.assertEqual(attempts, [probe.PRODUCT_PERFORMANCE_PATH, probe.PRODUCT_PERFORMANCE_PATH, probe.FBA_PATH])
+        self.assertEqual(sleeps, [5])
+
     def test_transient_auth_and_ad_failures_retry_with_fresh_signatures(self):
         replies = iter([
             httpx.ConnectTimeout("fixture timeout"),

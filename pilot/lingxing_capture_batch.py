@@ -71,7 +71,7 @@ def write_report(path, report):
         out.write("\n")
 
 
-def run_batch(api, sid, schedule, output, *, prior=None, progress=None):
+def run_batch(api, sid, schedule, output, *, prior=None, progress=None, product_asins=None):
     started = time.monotonic()
     entries = {day: {"status": "reused", **summary}
                for day, summary in load_completed(output, sid, schedule).items()}
@@ -85,7 +85,7 @@ def run_batch(api, sid, schedule, output, *, prior=None, progress=None):
         try:
             if token is None:
                 token = api.authenticate()
-            payload = collect(api, sid, day.isoformat(), sources, token=token)
+            payload = collect(api, sid, day.isoformat(), sources, token=token, product_asins=product_asins)
         except ProbeError as exc:
             entries[day] = {"status": "failed", "stage": "authentication", "reason": str(exc),
                             "failure_kind": "rate_limit" if isinstance(exc, RateLimitError) else "request"}
