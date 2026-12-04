@@ -47,6 +47,18 @@ def script():
     return FileResponse(SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
+@router.get("/pilot-workspace.js", include_in_schema=False)
+def workspace_script():
+    return FileResponse(SCRIPT.with_name("pilot-workspace.js"),media_type="text/javascript",
+                        headers={"Cache-Control":"no-cache"})
+
+
+@router.get("/pilot-workspace.css", include_in_schema=False)
+def workspace_styles():
+    return FileResponse(SCRIPT.with_name("pilot-workspace.css"),media_type="text/css",
+                        headers={"Cache-Control":"no-cache"})
+
+
 @router.get("/api/v1/stores")
 def stores():
     status, matrix = scoped_matrix(None, None, None)

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#173f46">
   <title>锐一控股 · 规则设置</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
   <style>
     :root{color-scheme:light;--ink:#172e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
     *{box-sizing:border-box}
@@ -38,7 +39,7 @@
     @media(max-width:700px){.rules-grid{grid-template-columns:minmax(0,1fr)}}
   </style>
 </head>
-<body>
+<body data-pilot-view="rules">
   <header><div class="wrap">
     <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a></nav>
     <h1>规则设置</h1>
@@ -51,6 +52,7 @@
       <div class="actions"><button id="save" class="primary" type="submit" data-pilot-role-min="admin">保存规则</button></div>
     </form>
   </main>
+  <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
   <script>
     const $ = id => document.getElementById(id);

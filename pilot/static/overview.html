@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#173f46">
   <title>锐一控股 · 运营总览</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
   <style>
     :root{color-scheme:light;--ink:#182e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
     *{box-sizing:border-box}
@@ -30,38 +31,50 @@
     .task header{background:none;padding:0;color:inherit;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:7px}
     .task p{overflow-wrap:anywhere}
     .task details{margin-top:9px}
-    .metrics{margin-bottom:22px}
-    .metrics h2,.metrics h3{margin:0}
-    .metrics h2{font-size:22px}
-    .metric-controls{align-items:end;justify-content:flex-start;margin-top:9px}
-    .card-grid,.plot-grid{display:grid;gap:9px;margin-top:10px}
-    .card-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
-    .plot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .metric-card,.metric-plot{margin:0;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:11px 13px}
-    .metric-card h3,.metric-plot figcaption{font-size:14px;font-weight:650}
-    .metric-value{display:block;font-size:clamp(19px,3vw,26px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-    .trend-controls{margin-top:12px;align-items:flex-start}
-    .trend-controls fieldset{border:0;padding:0;margin:0}
-    .metric-picks{display:flex;flex-wrap:wrap;gap:4px 9px}
-    .metric-picks label{white-space:nowrap;font-size:14px}
-    .metric-plot canvas{display:block;width:100%;height:142px;margin:8px 0}
-    .metric-key{font-size:13px;color:var(--muted);margin:3px 0 0}
+    .v5-insight,.v5-panel{min-width:0;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 1px 2px #0f172a08}
+    .v5-insight{padding:20px}
+    .v5-insight-title,.v5-panel-title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}
+    .v5-insight-title>div:first-child{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+    .v5-insight h2,.v5-panel h2{margin:0;font-size:14px;font-weight:700}
+    .v5-insight-title small,.v5-panel small{font-size:12px;color:#64748b}
+    .v5-metric-tools{display:flex;align-items:center;gap:8px}
+    .v5-metric-tools form{margin:0}
+    .card-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:15px}
+    .v5-insight .metric-card{position:relative;overflow:hidden;margin:0;min-width:0;text-align:left;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;padding:12px 14px;color:#0f172a}
+    .v5-insight .metric-card[aria-pressed="true"]{background:#fff;border-color:#cbd5e1;box-shadow:0 2px 10px #0f172a0f}
+    .v5-insight .metric-card[aria-pressed="true"]::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--metric-color,#2563eb)}
+    .v5-insight button.metric-card:hover:enabled{background:#fff;border-color:#cbd5e1}
+    .metric-card h3,.metric-name{display:block;margin:0;font-size:12px;font-weight:650;color:#475569}
+    .metric-value{display:block;margin:4px 0;font-size:clamp(17px,2vw,21px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .metric-card .meta{display:block;margin:3px 0 0;font-size:11px;line-height:1.4;font-weight:500}
+    .v5-trend{margin:14px 0 0}
+    .v5-trend canvas{display:block;width:100%;height:256px}
+    .v5-trend-legend{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px;margin-bottom:8px;color:#334155;font-size:12px}
+    .v5-trend-legend span{display:inline-flex;align-items:center;gap:6px}
+    .v5-trend-legend i{display:inline-block;width:12px;height:4px;border-radius:2px;background:var(--metric-color)}
+    .v5-trend-legend .is-previous i{height:0;border-top:2px dashed var(--metric-color);border-radius:0;background:none}
+    .v5-trend-legend .provisional{margin-left:auto;padding:2px 7px;border:1px solid #fde68a;border-radius:4px;background:#fffbeb;color:#92400e;font-size:11px}
+    .v5-chart-area{position:relative}
+    .v5-chart-hover{position:absolute;top:8px;display:grid;gap:3px;max-width:100%;padding:8px 10px;border-radius:6px;background:#0f172a;color:#fff;font-size:12px;pointer-events:none;box-shadow:0 2px 8px #0f172a33}
     .metric-table{max-width:100%;overflow:auto}
     .metric-table table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
     .metric-table th,.metric-table td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;white-space:nowrap}
     .metric-table th:first-child,.metric-table td:first-child{text-align:left}
-    .metrics details{margin-top:8px}
-    .contribution{margin-top:15px;padding:13px 14px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
-    .contribution h3{font-size:17px}
-    .contribution .metric-table{margin-top:8px}
-    .contribution tr > :first-child{position:sticky;left:0;background:var(--paper)}
-    .contribution thead tr > *{background:#edf3f0}
-    .contribution thead tr > :first-child{background:#edf3f0}
-    .contribution th a{color:var(--teal);text-underline-offset:3px}
-    .contribution th small{display:block;color:var(--muted);font-weight:400}
-    .share{display:grid;justify-items:end;gap:2px}
-    meter{width:68px;height:8px;accent-color:var(--teal)}
-    @media(max-width:700px){.card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.plot-grid{grid-template-columns:minmax(0,1fr)}}
+    .v5-trend details{margin-top:8px;font-size:12px}
+    .v5-overview-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px;margin-top:20px}
+    .v5-panel-title{padding:14px 20px;border-bottom:1px solid #f1f5f9}
+    .v5-panel-title>a{color:#2563eb;font-size:12px;text-decoration:none;font-weight:650}
+    .v5-panel-body{padding:16px 20px}
+    .v5-category{display:grid;gap:7px;margin-top:12px;padding-bottom:12px;border-bottom:1px solid #f1f5f9}
+    .v5-category:last-child{padding-bottom:0;border:0}
+    .v5-category h3{margin:0;color:#1e293b;font-size:13px}
+    .v5-category h3 a{color:inherit;text-underline-offset:3px}
+    .v5-category-line{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 9px;color:#475569;font-size:12px;font-variant-numeric:tabular-nums}
+    .v5-category-share{height:8px;overflow:hidden;border-radius:999px;background:#f1f5f9}
+    .v5-category-share span{display:block;height:100%;border-radius:inherit}
+    @media(min-width:1280px){.card-grid{grid-template-columns:repeat(8,minmax(0,1fr))}}
+    @media(max-width:1130px){.v5-overview-grid{grid-template-columns:minmax(0,1fr)}}
+    @media(max-width:700px){.card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.v5-insight{padding:14px}.v5-trend canvas{height:220px}}
     summary{cursor:pointer;color:var(--teal)}
     select,textarea,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
     textarea{width:100%;min-width:0;margin:8px 0 4px;resize:vertical}
@@ -71,18 +84,25 @@
     [hidden]{display:none!important}
   </style>
 </head>
-<body>
+<body data-pilot-view="overview">
   <header><div class="wrap">
     <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/campaigns">广告活动</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/rules">规则设置</a><a href="/sync">同步监控</a></nav>
     <h1>运营总览</h1>
   </div></header>
   <main class="wrap">
     <div data-pilot-scope data-scope-source="operating"></div>
-    <section class="metrics" aria-labelledby="metrics-title">
-      <h2 id="metrics-title">经营指标</h2>
-      <form class="filters metric-controls" id="metric-filters">
-        <button id="metric-refresh" type="submit">查询指标</button>
-      </form>
+    <section class="v5-insight" aria-labelledby="metrics-title">
+      <div class="v5-insight-title">
+        <div><h2 id="metrics-title">业绩走势 <span aria-hidden="true">›</span></h2><small id="trend-hint">点击指标卡片，可同时对比最多 4 项</small></div>
+        <div class="v5-metric-tools" id="trend-controls">
+          <div id="trend-mode" class="v5-segments" role="group" aria-label="走势对比方式">
+            <button type="button" data-mode="metric" aria-pressed="true">指标对比</button>
+            <button type="button" data-mode="time" aria-pressed="false">时间对比</button>
+          </div>
+          <button type="button" class="v5-button" id="metric-reset" aria-label="恢复默认指标组合" title="恢复默认指标组合">↺</button>
+          <form id="metric-filters"><button class="v5-button" id="metric-refresh" type="submit">刷新</button></form>
+        </div>
+      </div>
       <p id="metrics-context" class="meta" hidden></p>
       <p id="metrics-status" class="status" role="status">读取经营指标</p>
       <div id="today-panel" hidden>
@@ -92,31 +112,33 @@
       </div>
       <div id="cards" class="card-grid" aria-label="指标卡" hidden></div>
       <div id="trend-panel" hidden>
-        <div class="filters trend-controls">
-          <div><label for="trend-mode">趋势对比</label> <select id="trend-mode"><option value="metric">多个指标</option><option value="time">本期与前期</option></select></div>
-          <fieldset id="trend-metrics"><legend>趋势指标</legend><div class="metric-picks" id="metric-picks"></div></fieldset>
-        </div>
         <p id="trend-status" class="meta" role="status" hidden></p>
-        <div id="plots" class="plot-grid"></div>
+        <div id="plots"></div>
       </div>
-      <section id="contribution-panel" class="contribution" aria-labelledby="contribution-title" hidden>
-        <h3 id="contribution-title">品类经营贡献</h3>
-        <p id="contribution-context" class="meta"></p>
-        <div id="contribution-table" class="metric-table" role="region" aria-label="品类经营贡献明细" tabindex="0" hidden></div>
+    </section>
+    <div class="v5-overview-grid">
+      <section class="v5-panel" aria-labelledby="action-title">
+        <div class="v5-panel-title"><h2 id="action-title">经营风险与优先待办</h2>
+          <a href="/rules">调整规则 →</a>
+        </div>
+        <div class="v5-panel-body">
+          <form id="filters"><button class="v5-button" id="refresh" type="submit">刷新待办</button></form>
+          <p id="scope" class="meta" hidden></p>
+          <ul id="coverage" class="coverage" aria-label="数据覆盖" hidden></ul>
+          <p id="status" class="status" role="status">读取待办</p>
+          <ul id="tasks" class="tasks" aria-label="待办列表" hidden></ul>
+        </div>
       </section>
-    </section>
-    <section aria-labelledby="action-title">
-      <div class="toolbar"><h2 id="action-title">每日待办</h2>
-        <form class="filters" id="filters">
-          <button id="refresh" type="submit">重新查询</button>
-        </form>
-      </div>
-      <p id="scope" class="meta" hidden></p>
-      <ul id="coverage" class="coverage" aria-label="数据覆盖" hidden></ul>
-      <p id="status" class="status" role="status">读取待办</p>
-      <ul id="tasks" class="tasks" aria-label="待办列表" hidden></ul>
-    </section>
+      <section id="contribution-panel" class="v5-panel" aria-labelledby="contribution-title" hidden>
+        <div class="v5-panel-title"><h2 id="contribution-title">卫浴细分品类经营贡献</h2><a href="/asin-matrix">查看父体明细 →</a></div>
+        <div class="v5-panel-body">
+          <p id="contribution-context" class="meta"></p>
+          <div id="contribution-table" hidden></div>
+        </div>
+      </section>
+    </div>
   </main>
+  <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
   <script src="/pilot-scope.js"></script>
   <script>

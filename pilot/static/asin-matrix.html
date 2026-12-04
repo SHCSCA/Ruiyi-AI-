@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#173f46">
   <title>锐一控股 · 父子体核验</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
   <style>
     :root{--ink:#162c30;--muted:#526768;--line:#cddad7;--paper:#fff;--wash:#edf5f1;--bg:#f1f4f0}
     *{box-sizing:border-box}
@@ -85,7 +86,7 @@
     [hidden]{display:none!important}
   </style>
 </head>
-<body>
+<body data-pilot-view="matrix">
   <header><div class="wrap">
     <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/campaigns">广告活动明细</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
     <h1>父子体核验</h1>
@@ -121,6 +122,7 @@
     <p id="detail-status" class="status" role="status"></p>
     <div id="detail-content"></div>
   </dialog>
+  <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
   <script src="/pilot-scope.js"></script>
   <script src="/matrix-columns.js"></script>

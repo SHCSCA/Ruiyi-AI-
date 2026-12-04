@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#173f46">
   <title>锐一控股 · 同步监控</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
   <style>
     :root{color-scheme:light;--ink:#162c30;--muted:#526768;--line:#cddad7;--accent:#135653;--paper:#fff;--bg:#f1f4f0;--wash:#ecf4f0}
     *{box-sizing:border-box}
@@ -55,7 +56,7 @@
     [hidden]{display:none!important}
   </style>
 </head>
-<body>
+<body data-pilot-view="sync">
   <header><div class="wrap">
     <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/">广告日报</a><a href="/search-terms">搜索词清洗</a><a href="/rules">规则设置</a></nav>
     <h1>同步监控</h1>
@@ -128,6 +129,7 @@
       <ul id="backfill-jobs" class="tasks" aria-label="手动回刷任务" hidden></ul>
     </section>
   </main>
+  <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
   <script>
     const $ = id => document.getElementById(id);

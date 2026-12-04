@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>双核问数 · 锐一</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
   <style>
     :root{font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:#192f29;background:#f1f5f1;color-scheme:light}
     *{box-sizing:border-box}
@@ -43,7 +44,7 @@
     @media(max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}}
   </style>
 </head>
-<body>
+<body data-pilot-view="ask">
   <header><nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a></nav></header>
   <main>
     <h1>双核问数</h1>
@@ -88,6 +89,7 @@
       </section>
     </div>
   </main>
+  <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
   <script>
     const api = "/api/v1/ai/mcp-chat";

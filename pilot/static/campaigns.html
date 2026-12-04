@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#173f46">
   <title>锐一控股 · 广告活动明细</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
   <style>
     :root{color-scheme:light;--ink:#182e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
     *{box-sizing:border-box}
@@ -37,7 +38,7 @@
     @media(max-width:670px){form{gap:8px 11px}.pagination{justify-content:start}}
   </style>
 </head>
-<body>
+<body data-pilot-view="campaigns">
   <header><div class="wrap">
     <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a></nav>
     <h1>广告活动明细</h1>
@@ -59,6 +60,7 @@
     </div>
     <nav id="pagination" class="pagination" aria-label="广告活动分页" hidden><button id="previous" type="button">上一页</button><span id="page"></span><button id="next" type="button">下一页</button></nav>
   </main>
+  <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
   <script src="/pilot-scope.js"></script>
   <script>

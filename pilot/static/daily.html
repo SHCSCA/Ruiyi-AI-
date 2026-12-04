@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#173f46">
   <title>锐一控股 · 运营日报</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
   <style>
     :root{color-scheme:light;--ink:#182e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
     *{box-sizing:border-box}
@@ -64,7 +65,7 @@
     @media(max-width:700px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}form{gap:9px}}
   </style>
 </head>
-<body>
+<body data-pilot-view="daily">
   <header><div class="wrap">
     <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/asin-matrix">父子体核验</a><a href="/campaigns">广告活动</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/sync">同步监控</a></nav>
     <h1>运营日报</h1>
@@ -122,6 +123,7 @@
       </div>
     </section>
   </main>
+  <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
   <script src="/pilot-scope.js"></script>
   <script>

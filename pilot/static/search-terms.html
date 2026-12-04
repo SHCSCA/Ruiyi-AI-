@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>锐一控股 · 搜索词清洗</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
   <style>
     :root{color-scheme:light;--ink:#172e32;--muted:#536b68;--line:#cedbd6;--paper:#fff;--teal:#135653;--wash:#e5f2ec;--bg:#f1f4f0}
     *{box-sizing:border-box}
@@ -51,7 +52,7 @@
     @media(max-width:720px){.field{flex:1;min-width:126px}.field input,.field select{max-width:none}.push{margin-left:0}}
   </style>
 </head>
-<body>
+<body data-pilot-view="terms">
   <header><div class="wrap">
     <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/campaigns">广告活动</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
     <h1>搜索词清洗</h1>
@@ -102,6 +103,7 @@
     </div>
     <div class="pager"><button id="prev" type="button">上一页</button><span id="pages"></span><button id="next" type="button">下一页</button></div>
   </main>
+  <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
   <script src="/pilot-scope.js"></script>
   <script>

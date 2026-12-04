@@ -27,7 +27,8 @@
 
   function render(user) {
     document.documentElement.dataset.pilotRole = user.role;
-    const nav = document.querySelector('nav[aria-label="试点导航"], header nav, header');
+    const nav = document.querySelector("[data-pilot-session]") ||
+      document.querySelector('nav[aria-label="试点导航"], header nav, header');
     if (!nav) return;
     const slot = document.createElement("span");
     slot.className = "pilot-session";
