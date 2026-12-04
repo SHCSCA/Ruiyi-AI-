@@ -207,7 +207,8 @@
           $("status").textContent = states[data.status] || "待办暂不可读。";
           return;
         }
-        $("scope").textContent = `${data.store_id} · 美西 ${data.start_date} 至 ${data.end_date} · 库存快照 ${data.inventory_date}`;
+        const captured = data.inventory_captured_to ? data.inventory_captured_to.slice(11,19) : "";
+        $("scope").textContent = `${data.store_id} · 美西 ${data.start_date} 至 ${data.end_date} · 库存快照 ${data.inventory_date}` + (captured ? " " + captured : "");
         $("scope").hidden = false;
         const {inventory,advertising,children,search_terms:terms} = data.coverage;
         const list = $("coverage");

@@ -64,7 +64,7 @@
         fields:[["click_waste","高点击无单阈值","count",1],["aba_protect","ABA 排名保护线","count",1],
           ["accidental_orders_lt","偶然出单上限（低于）","count",1],["scale_acos_max","扩词 ACOS 上限（%）","percent",0,9999.99],
           ["negative_roots","负面词根","roots"]]},
-      {key:"profit_targets",title:"经营目标",note:"利润底线用于领星结算毛利率预警。成熟期 ACOS 目标可被单品设置覆盖。",
+      {key:"profit_targets",title:"经营目标",note:"成熟期 ACOS 目标可被单品设置覆盖。",
         fields:[["min_margin","最低结算毛利率（%）","percent",-9999.99,9999.99],
           ["mature_target_acos","成熟期目标 ACOS（%）","percent",0,9999.99]]}
     ];
@@ -84,6 +84,7 @@
 
     for (const group of groups) {
       const section = add($("fields"), "section");
+      section.dataset.ruleGroup = group.key;
       add(section, "h2", group.title);
       add(section, "p", group.note, "meta");
       const slots = add(section, "div", undefined, "fields");
@@ -123,6 +124,9 @@
 
     function show(data) {
       active = data;
+      const profitAvailable = data.settlement_available === true;
+      document.querySelector('[data-rule-group="category_return_rates"]').hidden = !profitAvailable;
+      $("min_margin").parentElement.hidden = !profitAvailable;
       const updated = data.updated_at
         ? new Date(data.updated_at).toLocaleString("zh-CN", {hour12:false, timeZone:"America/Los_Angeles"}) : "";
       $("scope").textContent = `${data.store_id} · 美国站${updated ? " · 更新时间 " + updated + "（美西）" : " · 默认规则"}`;

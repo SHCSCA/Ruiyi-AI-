@@ -326,6 +326,7 @@ python reconcile_30d.py --scope "$PILOT_SCOPE" --baseline "$PILOT_BASELINE_CSV" 
 
 ### 首次真实接入检查
 
+本期验收覆盖 FBA 库存与 DOS、广告回刷与归因对账、领星搜索词复核及西柚关键词。结算利润列入后续扩展。
 #### 通过白名单本机采集并更新测试服
 
 在已加入领星白名单的 Windows 本机运行采集命令。程序通过固定主机指纹的 SSH 读取测试服现有应用配置，凭据只在本次采集进程的内存中使用。领星 HTTPS 请求由本机发出，采集包通过同一 SSH 登录交给测试服。
@@ -378,15 +379,15 @@ python publish_operating_reports.py --scope "$PILOT_SCOPE" \
   --baseline "$PILOT_BASELINE_CSV"
 ```
 
-首周验收使用了独立 Listing、库存快照或 SB/SBV 分摊时，发布沿用同样的 `--listing-capture`、`--stock-capture` 和 `--brand-allocation`。可用 `--profit` 加入同一库存快照的领星结算核验文件。订单数、销量件数和广告订单数分别读取对应领星字段。库存可售、DOS 和结算毛利润按实际证据显示，缺项保留待核验。
+首周验收使用了独立 Listing、库存快照或 SB/SBV 分摊时，发布沿用同样的 `--listing-capture`、`--stock-capture` 和 `--brand-allocation`。订单数、销量件数和广告订单数分别读取对应领星字段。库存可售和 DOS 按实际证据展示并标明对应日期。可选利润参数用于后续发布领星结算证据。
 
 父子体、运营总览和日报共用首批核验版本。重复发布相同证据复用原版本，按期末选取最新版本。同一期末的后续核验可发布修订。数仓还没有通过核验的版本时，服务继续读取已有的私有报表文件。
 
-首批版本发布后，定时回刷会给期末之后的已结束美西业务日补采领星产品表现。日报和 CSV 可读取新发布的日数据，早会、经营流水和工作日巡检使用同一批证据。运营总览默认以最新发布日向前取 30 天，父子体矩阵仍按核验区间展示，库存和结算利润沿用各自证据日。滚动日期缺少结算明细时保留空值。
+首批版本发布后，定时回刷会给期末之后的已结束美西业务日补采领星产品表现。日报和 CSV 可读取新发布的日数据，早会、经营流水和工作日巡检使用同一批证据。运营总览默认以最新发布日向前取 30 天，父子体矩阵的广告和销量仍按核验区间展示。FBA 库存单独发布，按实际美西采集时间显示。
 
 新增业务日的销售额来自领星销售额报告，订单数和销量件数分别用产品表现的 `order_items`、`volume`，自然订单用同一行的 `order_items - ad_order_quantity`。无 SB/SBV 归因的业务日使用数仓已验收日包内的 SP/SD 子体广告明细。
 
-出现 SB/SBV 活动或其归因无法确认归零时，广告花费与广告销售额分别合计领星产品表现中同一子 ASIN、同一美西业务日的 SP、SD、SB 和 SBV 分项。每项合计都需要对应的四个源字段，确认的零值参与合计。点击、广告订单和广告销量件数仍需同口径子 ASIN 分摊证据，页面和导出留空，依赖这些数量的比率也留空。补齐领星分摊后可随完整对账发布。 [滚动日报指标算法](metrics.md#sb-与-sbv-滚动日报金额)
+出现 SB/SBV 活动或其归因无法确认归零时，广告花费与广告销售额分别合计领星产品表现中同一子 ASIN、同一美西业务日的 SP、SD、SB 和 SBV 分项。每项合计都需要对应的四个源字段，确认的零值参与合计。两项合计都与同一行的总花费和归因销售额一致时，采用该行的点击、广告订单、广告销量件数原值。缺少来源或汇总范围待核时留空。 [滚动日报指标算法](metrics.md#sb-与-sbv-滚动日报金额)
 
 每个已发布的滚动业务日保留广告、销售额和产品表现三份证据的 SHA-256 与采集截止时间。原始证据与发布结果存入本轮私有目录，补采失败在同步监控中标记并按计划重试。回刷可更新同一天的证据，重复发布三份相同证据会复用已发布结果。
 
@@ -401,9 +402,13 @@ python lingxing_inventory_audit.py --scope "$PILOT_SCOPE" --captures "$PILOT_CAP
 
 工具逐日查验领星销量（件数）并汇总各仓库的可售、预留、计划入库、已发货、接收中数量。报告保留各个子体的已核验天数、缺失日期、库存字段缺失原因，以及父体最短 DOS。某个成功取数日若缺子体销量，只有核实同店同口径且为零时，才在范围文件的 `confirmed_zero_units` 中按日期和子 ASIN 记录零值依据。整个来源尚未成功时该日继续缺失。退出码 0 表示字段覆盖完整，1 表示报告已保存且仍有缺项，2 表示范围或证据无效。精确计算方式见 [FBA 可售天数核验](metrics.md#fba-可售天数核验)。
 
-## 核验成本、退款和 90 天退货率
+自动采集成功后，库存批次按店铺、范围指纹和采集时点写入独立的 FBA 快照表。页面读取最新同范围快照和采集日前 30 个已结束的美西业务日销量，计算日均销量和 DOS。销量缺日时显示缺口，未核准共享库存的子体和父体保留待核状态。停售子体保留库存并暂停断货告警。首周对账所用的原始库存快照仍可追溯。
 
-复用试点范围文件及同店铺的 Listing 证据，按父子体和卖家 MSKU 查询领星新版结算利润报表。默认取期末及之前共 90 个美西结算日，拆为三个 30 天闭区间。可用 `--days 1` 先做单日验证。默认筛选已发放交易，领星基准使用含预结算时，可显式指定 `--order-status DisbursedAndPreSettled`。父体按细分类目汇总时，在范围文件加入 `parent_categories`，例如 `{"B0PARENT01":"花洒","B0PARENT02":"水龙头","B0PARENT03":"浴缸龙头"}`。
+## 结算利润、成本和退货率扩展
+
+利润模块默认关闭。对账通过并发布结算证据后，可设置 `RUIYI_ENABLE_SETTLEMENT_PROFIT=1`，开放看板及日报 CSV 的结算字段。
+
+启用时先开通领星 MSKU 结算利润报表读取权限，再核对实际启用的利润公式、费用分摊及报表时间。复用试点范围文件及同店铺的 Listing 证据，按父子体和卖家 MSKU 查询领星新版结算利润报表。默认取期末及之前共 90 个美西结算日，拆为三个 30 天闭区间。可用 `--days 1` 先做单日验证。默认筛选已发放交易，领星基准使用含预结算时，可显式指定 `--order-status DisbursedAndPreSettled`。父体按细分类目汇总时，在范围文件加入 `parent_categories`，例如 `{"B0PARENT01":"花洒","B0PARENT02":"水龙头","B0PARENT03":"浴缸龙头"}`。
 
 ```bash
 python lingxing_profit_audit.py --scope scope.json \
@@ -413,13 +418,13 @@ python lingxing_profit_audit.py --scope scope.json \
 
 单独采集库存时，通过 `--stock-capture` 指向同店铺证据。私有结果记录采购与头程均价、费用、退款、退货件数、销量和领星返回的毛利润与利润率。汇总按试点子体和已指定的类目生成。覆盖不足的指标留空，`profit_ready` 与阻断原因逐子体记录。测试或程序成功退出仅代表取证完成，正式指标还需与同交易状态、同日期范围及币种的领星报表核对。 [领星新版 MSKU 利润报表接口](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/) · [成本与退货计算说明](metrics.md#结算成本与90天实际退货)
 
-## 查看父子体广告、库存和结算毛利润
+## 查看父子体广告和 FBA 库存
 
-从试点日报进入 `/asin-matrix`，按父体或子体 ASIN 查询，展开父体可查看变体的广告花费、归因销售额、广告订单数、售出件数、ACOS、库存、DOS 和结算毛利润。销量窗口、库存快照日、领星结算区间及交易状态分别显示。结算毛利润使用领星报表的 `grossProfit` 汇总，支持负值。子体的成本、费用或库存证据不足时，页面显示待核验及原因，父体毛利润也随之留空。 [领星新版 MSKU 利润报表](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/)
+从试点日报进入 `/asin-matrix`，按父体或子体 ASIN 查询。展开父体可查看各变体的广告花费、归因销售额、广告订单数、售出件数、ACOS、FBA 可售、在途和 DOS。页面分别标注销量窗口与库存采集日期。
 
 ```bash
 python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT" \
-  --profit "$PILOT_SETTLEMENT_AUDIT" --ads "$PILOT_OBSERVED_CSV" \
+  --ads "$PILOT_OBSERVED_CSV" \
   --ads-receipt "$PILOT_OBSERVED_RECEIPT" --output "$PILOT_EVIDENCE_DIR/asin-matrix.json"
 ```
 
@@ -427,13 +432,13 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 生成的精简文件以 `0640` 权限发布至私有目录 `/var/lib/ruiyi-pilot/asin-matrix/current.json`，组为 `ruiyi-pilot`。用 `deploy/ruiyi-pilot-asin-matrix.conf` 配置试点服务的 `RUIYI_ASIN_MATRIX_FILE`。`GET /api/v1/ads/parent-matrix` 读取已发布的数据，支持 `store_id`、同一已发布销量窗口的 `start_date` 和 `end_date`、`category`、`search` 与 `sort_by=dos_asc|profit_desc|spend_desc|acos_desc`。按子体搜索仍保留父体及其全部子体的汇总范围。
 
-点击变体行的子 ASIN 打开单品明细，查看库存、领星结算毛利润、广告归因和西柚核心词排名。`GET /api/v1/asins/{child_asin}/detail` 使用同一店铺、同一已发布销量窗口，支持 `store_id`、`start_date` 和 `end_date`。范围文件的可选 `rank_keywords` 将最多 5 个已确认核心词绑定到各子 ASIN，例如 `{"B0CHILD001":["matte black shower","rain shower"]}`。核心词去首尾空格后转小写，按配置顺序显示。
+点击变体行的子 ASIN 打开单品明细，查看 FBA 库存、广告归因和西柚核心词排名。`GET /api/v1/asins/{child_asin}/detail` 使用同一店铺、同一已发布销量窗口，支持 `store_id`、`start_date` 和 `end_date`。运营可以在单品档案为该 ASIN 保存最多 5 个已确认核心词，每行一个。未设置档案覆盖时沿用范围文件的 `rank_keywords`。保存空列表可清除该子体的绑定。核心词去首尾空格后转小写并按保存顺序展示。早会简报和双核问数读取同一份已绑定核心词。运营可用领星 SP 搜索词、广告订单和点击量筛词，再按型号、尺寸和品牌规则确认。
 
 用 `deploy/ruiyi-pilot-xiyou-ranks.conf` 配置 `RUIYI_XIYOU_RANK_DB`。试点排名快照库为 `/var/lib/ruiyi-pilot/xiyou-ranks/ranks.sqlite3`，由 `ruiyi-pilot` 用户以 `0600` 权限写入。使用前文 `xiyou_rank_history.py capture` 按绑定的 ASIN、核心词和期末美西日期补采含 7 天前的历史快照。打开单品页时只读快照和已有的有效关键词缓存。
 
-`POST /api/v1/asins/{child_asin}/refresh-ranks` 提交当前 `store_id`，可同时提供同一已发布窗口的 `start_date` 和 `end_date`。按钮一次查询当前子体期末日最多 5 个已绑定核心词。服务端用 `get_asin_keywords_daily` 单页获取最多 20 条，按词精确匹配后才保存。一次直查预留一份项目日配额，按西柚规则最多 1 Credit。余额达到日熔断阈值、查询失败或本次缺词时，页面保留可用快照。轮换后的服务端令牌就绪后可启用主动刷新。 [西柚 MCP 计费](https://platform.xydc.com/docs/billing)
+`POST /api/v1/asins/{child_asin}/refresh-ranks` 提交当前 `store_id`，可同时提供同一已发布窗口的 `start_date` 和 `end_date`。按钮一次查询当前子体最近已发布的闭合美西业务日，最多 5 个已绑定核心词。有效缓存可以在 24 小时内复用，停售子体暂停主动刷新。服务端用 `get_asin_keywords_daily` 单页获取最多 20 条，按词精确匹配后才保存。一次直查预留一份项目日配额，按西柚规则最多 1 Credit。余额达到日熔断阈值、查询失败或本次缺词时，页面保留可用快照。轮换后的服务端令牌就绪后可启用主动刷新。 [西柚 MCP 计费](https://platform.xydc.com/docs/billing)
 
-单品明细用 `profit_waterfall` 返回领星结算构成。用新版 `lingxing_profit_audit.py` 采集结算结果，再用 `asin_matrix.py --profit` 发布到私有试点。旧版核验报告仍可显示原有毛利润，分项会显示待核验。平台收入、支出、成本、税费和毛利润在口径齐全时以瀑布展示。结算广告费按领星利润报表原值展示在费用分项中，销量窗口的归因广告花费仍在广告区单独显示。 [领星结算利润构成与公式](metrics.md#单品结算利润构成)
+未来启用结算利润时，用 `lingxing_profit_audit.py` 采集并核对领星账单，再用 `asin_matrix.py --profit` 发布。单品明细通过 `profit_waterfall` 返回领星结算构成。旧版核验报告仍可显示原有毛利润，分项会显示待核验。平台收入、支出、成本、税费和毛利润在口径齐全时以瀑布展示。结算广告费按领星利润报表原值展示在费用分项中，销量窗口的归因广告花费仍在广告区单独显示。 [领星结算利润构成与公式](metrics.md#单品结算利润构成)
 
 ### 父子体自定义列
 

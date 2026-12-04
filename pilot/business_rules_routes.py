@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from asin_matrix import settlement_display_enabled
 from asin_matrix_routes import matrix_response, require_same_origin, scoped_matrix
 from asin_profiles import profile_path
 from business_rules import BusinessRules, RulesConflict, current_rules, save_rules
@@ -20,7 +21,7 @@ def page():
 
 def rules_response(matrix, state, editable):
     return matrix_response("ready", store_id=matrix.store_id, marketplace="US", editable=editable,
-                           revision=state.revision, updated_at=state.updated_at, rules=state.values.model_dump(mode="json"))
+                           settlement_available=settlement_display_enabled() and matrix.settlement is not None, revision=state.revision, updated_at=state.updated_at, rules=state.values.model_dump(mode="json"))
 
 
 @router.get("/api/v1/rules")

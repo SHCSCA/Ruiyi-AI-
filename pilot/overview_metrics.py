@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter
 
-from asin_matrix import Matrix, category_code, ratio
+from asin_matrix import Matrix, category_code, ratio, settlement_display_enabled
 from asin_matrix_routes import available_window, matrix_response, scoped_matrix
 from asin_profiles import load_profiles, profile_path
 from assemble_reconciliation import PACIFIC
@@ -150,7 +150,8 @@ def selected_window(store_id, preset, start, end, category, mode):
         return None, matrix_response(status, **context)
     if report.last_sync:
         context["last_sync_pst"] = report.last_sync.astimezone(PACIFIC).isoformat()
-    context.update(settlement_status=report.settlement_status, window_days=count,
+    context.update(settlement_status=report.settlement_status,
+                   settlement_available=settlement_display_enabled() and report.settlement_status is not None, window_days=count,
                    brand_allocation_pending_days=sum(first <= day <= last for day in report.brand_pending_days))
     dates = [first + timedelta(days=offset) for offset in range(count)]
     return SelectedWindow(context, matrix, report, dates, today), None

@@ -2,6 +2,7 @@ import copy
 import io
 import json
 import os
+import sqlite3
 from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -221,7 +222,7 @@ class MatrixEvidenceTest(unittest.TestCase):
 
             result = {}
             def bulk(keys, model, fetch, *, force):
-                self.assertTrue(force)
+                self.assertFalse(force)
                 self.assertTrue(all(key.startswith("daily:xydc:rank:") for key in keys))
                 result.update({key: {"data": model.model_validate(value, strict=True).model_dump(mode="json"), "status": "OK"}
                                for key, value in fetch(list(keys)).items()})
@@ -306,6 +307,35 @@ class MatrixEvidenceTest(unittest.TestCase):
         with patch.dict(os.environ, {ENV_FILE: str(self.output)}, clear=True), TestClient(app) as client:
             self.assertFalse(client.get(DETAIL).json()["profile_editable"])
             self.assertEqual(client.patch(PROFILE, params={"store_id": store}, json=settings).status_code, 503)
+
+    def test_rank_keywords_from_profile_override_published_defaults_after_legacy_migration(self):
+        self.spec["rank_keywords"] = {CHILD: ["old shower keyword"]}
+        matrix = build(self.spec,self.inventory,self.profit)
+        self.output.write_text(matrix.model_dump_json(),encoding="utf-8")
+        path = self.directory / "legacy-profiles.sqlite3"
+        with sqlite3.connect(path) as db:
+            db.execute("""CREATE TABLE asin_profiles(
+                store_id TEXT,child_asin TEXT,variant_role TEXT,target_acos_bp INTEGER,return_reserve_bp INTEGER,
+                PRIMARY KEY (store_id,child_asin)) WITHOUT ROWID""")
+            db.execute("INSERT INTO asin_profiles VALUES (?,?,?,?,?)",(matrix.store_id,CHILD,"HARVESTER",2530,None))
+        params = {"store_id":matrix.store_id}
+        new_words = ["rain shower head","black shower system"]
+        with patch.dict(os.environ,{ENV_FILE:str(self.output),PROFILE_DB_ENV:str(path)},clear=True), TestClient(app) as client:
+            self.assertEqual(client.get(DETAIL).json()["profile"]["rank_keywords"],["old shower keyword"])
+            for words in (None, ["Rain Shower","rain shower "], ["x\ny"], [str(i) for i in range(6)]):
+                self.assertEqual(client.patch(PROFILE,params=params,json={"rank_keywords":words}).status_code,422)
+            saved = client.patch(PROFILE,params=params,json={"rank_keywords":[" Rain Shower Head ",new_words[1]]})
+            self.assertEqual(saved.status_code,200)
+            self.assertEqual(saved.json()["profile"]["rank_keywords"],new_words)
+            self.assertEqual(saved.json()["profile"]["target_acos"],"25.30")
+            self.assertEqual([item["keyword"] for item in saved.json()["xiyou_top5_ranks"]["items"]],new_words)
+            with patch("asin_matrix_routes.refresh_daily",return_value={"status":"OK"}) as fetch:
+                self.assertEqual(client.post(REFRESH,params=params).json()["status"],"OK")
+                fetch.assert_called_once_with(CHILD,new_words,matrix.sales_end_date)
+            cleared = client.patch(PROFILE,params=params,json={"rank_keywords":[]}).json()
+            self.assertEqual(cleared["xiyou_top5_ranks"]["status"],"keywords_pending")
+            self.assertEqual(client.get(DETAIL,params=params).json()["profile"]["rank_keywords"],[])
+            self.assertEqual(self.output.read_text(encoding="utf-8"),matrix.model_dump_json())
 
     def test_native_ads_receipt_preserves_weighted_acos_and_incomplete_direct_sales(self):
         fixture = reconciliation_fixture.AssemblyTest()

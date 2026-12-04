@@ -17,6 +17,7 @@ import tempfile
 import httpx
 
 from assemble_reconciliation import decode_json, read_json, source_scope
+from fba_snapshot import publish_snapshot
 from lingxing_backfill_queue import report_progress
 from lingxing_capture_batch import day_summary, evidence_path, plan, run_batch, write_report
 from lingxing_local_jobs import next_local_job, receive_job, verify_scheduled_capture
@@ -214,6 +215,10 @@ def publish_bundle(directory, reports, schedule, env, inputs, spec, *, job=None,
             if operating["status"] != "ready":
                 raise ScopeError("定时回刷的日报证据尚未齐备")
             result["operating"] = operating
+            try:
+                result["inventory"] = publish_snapshot(env[DSN_ENV], spec, evidence_path(directory, end), end, now=now)
+            except (OSError, ScopeError, WarehouseUnavailable):
+                result["inventory"] = "pending_evidence"
             stage = "audit"
             audited = audit_job(env[DSN_ENV],sid,end,scheduled_job_id=job["id"],
                                 references=references,day_sources=day_sources)

@@ -49,7 +49,8 @@ def anomaly_report(matrix, scoped, day, report, evidence_status):
     prior_day = day - timedelta(days=1)
     yesterday = report.facts.get(day, {}) if report else {}
     previous = report.facts.get(prior_day, {}) if report else {}
-    stock_in_scope = matrix.inventory_date == day
+    stock_in_scope = matrix.inventory_date == day or (
+        matrix.inventory_captured_to is not None and matrix.inventory_date == day + timedelta(days=1))
     stock_rules = current_rules(matrix.store_id, matrix.category_return_rates).values.inventory_dos_alerts if stock_in_scope else None
     items = []
     coverage = dict.fromkeys(("inventory", "spend", "natural_order_share"), 0)
@@ -58,11 +59,13 @@ def anomaly_report(matrix, scoped, day, report, evidence_status):
         stock_covered = stock_in_scope and (child.dos_state == "no_sales" or (
             child.dos_state == "calculated" and child.dos_days is not None))
         coverage["inventory"] += stock_covered
-        if stock_covered and child.dos_state == "calculated" and dos_alert(child.dos_days, stock_rules) == "critical":
+        active = child.inventory_detail is None or child.inventory_detail.listing_active is not False
+        if stock_covered and active and child.dos_state == "calculated" and dos_alert(child.dos_days, stock_rules) == "critical":
             evidence = {"dos_days": child.dos_days, "threshold_days": stock_rules.crit_days,
-                        "fba_available": child.fba_available, "fba_inbound": child.fba_inbound}
-            question = (f"FBA 可售 {child.dos_days} 天，低于高危线 {stock_rules.crit_days} 天。"
-                            "请用领星 MCP 只读核对当日 FBA 可售、在途、近 30 天的日均销量和 DOS。")
+                        "fba_available": child.fba_available, "fba_inbound": child.fba_inbound,
+                        "snapshot_date": str(matrix.inventory_date)}
+            question = (f"FBA 快照为美西 {matrix.inventory_date}，可售 {child.dos_days} 天，低于高危线 {stock_rules.crit_days} 天。"
+                        "请用领星 MCP 只读核对该快照的可售、在途及近 30 天日均销量。")
             items.append(issue("LOW_STOCK_CRIT", evidence, matrix, parent, child, day, question))
 
         current, baseline = yesterday.get(child.child_asin, empty), previous.get(child.child_asin, empty)

@@ -19,8 +19,8 @@
     form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
     form div{flex:1;min-width:140px}
     label{display:block;font-weight:650;margin:0 0 5px;font-size:13px}
-    input,select,button{min-height:40px;border:1px solid #a9bab5;border-radius:6px;padding:6px 11px;font:inherit}
-    input,select{width:100%;min-width:0;background:white;color:inherit}
+    input,select,textarea,button{min-height:40px;border:1px solid #a9bab5;border-radius:6px;padding:6px 11px;font:inherit}
+    input,select,textarea{width:100%;min-width:0;background:white;color:inherit}
     button{background:#135653;color:white;font-weight:650;cursor:pointer}
     button:disabled{opacity:.6}
     :focus-visible{outline:3px solid #cf8d24;outline-offset:3px}
@@ -73,6 +73,8 @@
     .waterfall-bar.total{background:#214f63}
     .profile-form{margin-top:8px}
     .profile-form button{align-self:end}
+    .profile-words{grid-column:1/-1}
+    .profile-words textarea{resize:vertical}
     .over-target{color:#934a32}
     .alerts{display:block;margin-top:4px;font-size:13px;font-weight:650;color:#934a32}
     .rank-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
@@ -89,9 +91,9 @@
     <section class="panel" aria-label="筛选父子体">
       <form id="filters">
         <div><label for="search">父体或子体 ASIN</label><input id="search" maxlength="80" placeholder="输入 ASIN" autocomplete="off"></div>
-        <div><label for="sort">排序</label><select id="sort"><option value="dos_asc">可售天数从少到多</option><option value="profit_desc">结算毛利润从高到低</option><option value="spend_desc">广告花费从高到低</option><option value="acos_desc">统筹 ACOS 从高到低</option></select></div>
+        <div><label for="sort">排序</label><select id="sort"><option value="dos_asc">可售天数从少到多</option><option value="profit_desc" hidden>结算毛利润从高到低</option><option value="spend_desc">广告花费从高到低</option><option value="acos_desc">统筹 ACOS 从高到低</option></select></div>
         <div><label for="stage">生命周期</label><select id="stage"><option value="ALL">全部</option><option value="NEW">新品</option><option value="GROWTH">成长期</option><option value="MATURE">成熟期</option><option value="CLEARANCE">清仓期</option></select></div>
-        <div><label for="alert">预警</label><select id="alert"><option value="ALL">全部</option><option value="LOW_STOCK">库存不足</option><option value="OVER_ACOS">超过目标 ACOS</option><option value="LOW_MARGIN">低于毛利底线</option></select></div>
+        <div><label for="alert">预警</label><select id="alert"><option value="ALL">全部</option><option value="LOW_STOCK">库存不足</option><option value="OVER_ACOS">超过目标 ACOS</option><option value="LOW_MARGIN" hidden>低于毛利底线</option></select></div>
         <button id="run" type="submit">查询</button>
       </form>
       <details id="column-settings" hidden>
@@ -108,7 +110,7 @@
       <p id="advertising" class="meta" hidden></p>
     </section>
     <p id="status" class="status" role="status">读取中</p>
-    <section id="families" class="families" aria-label="父子体库存与结算" hidden></section>
+    <section id="families" class="families" aria-label="父子体广告与 FBA 库存" hidden></section>
   </main>
   <dialog id="detail" aria-labelledby="detail-title">
     <div class="detail-head"><h2 id="detail-title"></h2><button id="detail-close" type="button" autofocus>关闭</button></div>
@@ -171,7 +173,9 @@
     function displayed(row) {
       const noSales = row.dos_state === "no_sales" ||
         row.children?.some(item => item.dos_days === row.dos_days && item.dos_state === "no_sales");
-      const supply = row.dos_days === null ? "待核验" : noSales ? "99+ 天" : `${number.format(row.dos_days)} 天`;
+      const detail = row.inventory_detail;
+      const supply = row.dos_days === null ? (detail?.missing_sales_dates.length ? "销量待补" : "待核验") :
+        noSales ? "近 30 日无动销" : `${number.format(row.dos_days)} 天`;
       return [row.fba_available, row.fba_inbound].map(value => value === null ? "待核验" : number.format(value))
         .concat(supply, row.profit_ready ? `USD ${row.settlement_gross_profit}` : "待核验");
     }
@@ -189,6 +193,8 @@
       const summary = add(node, "summary");
       add(summary, "strong", parent.parent_asin);
       add(summary, "span", ` · ${parent.category ? parent.category + " · " : ""}${parent.children.length} 个子体`, "muted");
+      if (parent.children.some(child => [child.inventory_detail?.available_blocker, child.inventory_detail?.inbound_blocker]
+        .includes("unresolved_shared_inventory"))) add(summary, "small", "含待核共享仓", "muted");
       const familyAlerts = add(summary, "span", undefined, "alerts");
       const values = add(summary, "span", undefined, "parent-metrics");
       const cells = [...displayed(parent)];
@@ -248,6 +254,9 @@
         button.setAttribute("aria-label", `查看 ${child.child_asin} 明细`);
         const note = add(asinCell, "small");
         describeProfile(note, child);
+        if (child.inventory_detail?.listing_active === false) {
+          add(asinCell, "small", child.fba_available > 0 ? "停售余仓" : "停售");
+        }
         let reserveCell;
         button.addEventListener("click", () => openDetail(child.child_asin, scope, result => {
           describeProfile(note, result.profile);
@@ -259,6 +268,14 @@
           cell.dataset.column = amountKeys[index];
           return cell;
         });
+        const stock = child.inventory_detail;
+        if (stock?.available_blocker === "unresolved_shared_inventory") add(cells[0], "small", "共享库存待核");
+        if (stock?.inbound_blocker === "unresolved_shared_inventory") add(cells[1], "small", "共享库存待核");
+        if (stock?.missing_sales_dates.length) {
+          const dates = stock.missing_sales_dates;
+          const note = add(cells[2], "small", "缺 " + dates.length + " 日");
+          note.title = dates.join("、");
+        }
         if (!child.profit_ready) add(cells[3], "small", [...new Set(child.profit_blockers.map(code => blockers[code] || "结算明细待核验"))].join("、"));
         if (parent.advertising) {
           const values = child.advertising ? displayedAds(child.advertising) : adFields.map(() => "待核验");
@@ -314,6 +331,7 @@
       const inputs = {variant_role:role};
       for (const [key, label, max] of [["target_acos","目标 ACOS（%）",9999.99],
         ["return_reserve_rate","退货预提率覆盖（%）",100]]) {
+        if (key === "return_reserve_rate" && !data.settlement_available) continue;
         const slot = add(form, "div");
         const id = `profile-${key}`;
         add(slot, "label", label).htmlFor = id;
@@ -326,6 +344,14 @@
         input.placeholder = key === "target_acos" ? "未设置" : "沿用品类默认";
         inputs[key] = input;
       }
+      const wordField = add(form, "div", undefined, "profile-words");
+      add(wordField, "label", "西柚核心词").htmlFor = "profile-rank-words";
+      const rankWords = add(wordField, "textarea");
+      rankWords.id = "profile-rank-words";
+      rankWords.rows = 3;
+      rankWords.maxLength = 804;
+      rankWords.placeholder = "每行一词，最多 5 个";
+      inputs.rank_keywords = rankWords;
       const save = add(form, "button", "保存档案");
       save.dataset.pilotRoleMin = "operator";
       save.type = "submit";
@@ -339,8 +365,11 @@
         const source = {override:"单品覆盖",category:"品类默认"}[profile.return_reserve_source];
         const rate = source ? `${profile.effective_return_rate}%（${source}）` : "待配置";
         const acos = profile.effective_target_acos === null ? "待配置" : `${profile.effective_target_acos}%`;
-        effective.textContent = `生效目标 ACOS ${acos} · 生效退货预提率 ${rate} · 预计预提 ${usd(profile.return_reserve_amount)}`;
-        for (const [key, input] of Object.entries(inputs)) input.value = profile[key] ?? "";
+        effective.textContent = "生效目标 ACOS " + acos + (data.settlement_available ?
+          " · 生效退货预提率 " + rate + " · 预计预提 " + usd(profile.return_reserve_amount) : "");
+        for (const [key, input] of Object.entries(inputs)) {
+          input.value = key === "rank_keywords" ? (profile[key] ?? []).join("\n") : profile[key] ?? "";
+        }
         original = Object.fromEntries(Object.entries(inputs).map(([key,input]) => [key,input.value]));
       }
       for (const input of Object.values(inputs)) input.disabled = !data.profile_editable;
@@ -348,11 +377,21 @@
       display(data.profile);
       form.addEventListener("submit", async event => {
         event.preventDefault();
+        feedback.hidden = false;
         const patch = {};
         for (const [key,input] of Object.entries(inputs)) {
-          if (input.value !== original[key]) patch[key] = input.value || null;
+          if (input.value === original[key]) continue;
+          if (key === "rank_keywords") {
+            const words = input.value.split(/\r?\n/).map(word => word.trim().toLowerCase()).filter(Boolean);
+            if (words.length > 5 || words.some(word => word.length > 160) || new Set(words).size !== words.length) {
+              feedback.textContent = "核心词最多 5 个，每个不超过 160 字符，且不可重复。";
+              return;
+            }
+            patch[key] = words;
+          } else {
+            patch[key] = input.value || null;
+          }
         }
-        feedback.hidden = false;
         if (!Object.keys(patch).length) {
           feedback.textContent = "档案没有改动。";
           return;
@@ -458,12 +497,16 @@
       feedback.hidden = true;
       const results = add(section, "div");
       renderRankTable(results, ranks);
+      if (ranks.listing_inactive) {
+        add(section, "p", "停售子体保留已取得的排名记录。", "meta");
+        return;
+      }
       if (!ranks.items.length) return;
       const refresh = add(heading, "button", "刷新排名");
       refresh.dataset.pilotRoleMin = "operator";
       refresh.type = "button";
       refresh.disabled = !ranks.refresh_available;
-      const hint = add(section, "p", ranks.refresh_available ? "一次刷新期末日的已绑定核心词，最多 1 Credit。" :
+      const hint = add(section, "p", ranks.refresh_available ? "查询最近已发布美西业务日的核心词，24 小时内可复用已有结果。" :
         "主动刷新待西柚服务配置就绪。", "meta");
       section.insertBefore(hint, feedback);
       refresh.addEventListener("click", async () => {
@@ -544,16 +587,38 @@
         }
         const profile = data.profile;
         add(target, "p", `父 ASIN ${profile.parent_asin}${profile.category ? " · " + profile.category : ""} · ${stageNames[profile.lifecycle_stage]} · 库存快照 ${data.inventory_date}（美西）`, "meta");
-        renderProfile(target, data, base, params, onSaved);
+        let rankTarget;
+        renderProfile(target, data, base, params, result => {
+          onSaved(result);
+          if (result.xiyou_top5_ranks) {
+            rankTarget.replaceChildren();
+            renderRanks(rankTarget, result.xiyou_top5_ranks, base, params);
+          }
+        });
         metricSection(target, "FBA 库存", amounts.slice(0, 3), displayed(profile).slice(0, 3));
-        renderWaterfall(target, data.settlement, data.profit_waterfall, profile);
+        if (data.inventory_captured_to) {
+          add(target, "p", "库存采集 " + data.inventory_captured_to.slice(0,19).replace("T"," ") + "（美西）", "meta");
+        }
+        if (profile.inventory_detail) {
+          const stock = profile.inventory_detail;
+          const average = stock.avg_daily_units_30d;
+          add(target, "p", "快照日前 30 日平均销量 " + (average === null ? "待补" : number.format(Number(average)) + " 件"), "meta");
+          if (stock.available_blocker === "unresolved_shared_inventory" || stock.inbound_blocker === "unresolved_shared_inventory") {
+            add(target, "p", "部分共享库存归属待核。", "meta");
+          }
+          if (stock.missing_sales_dates.length) {
+            add(target, "p", "DOS 销量缺日 " + stock.missing_sales_dates.join("、"), "meta");
+          }
+        }
+        if (data.settlement_available) renderWaterfall(target, data.settlement, data.profit_waterfall, profile);
         if (data.advertising) {
           const ads = metricSection(target, "领星广告归因", adFields, displayedAds(data.advertising));
           add(ads, "p", `${data.sales_start_date} 至 ${data.sales_end_date}（美西业务日）`, "meta");
         } else {
           add(target, "p", "领星广告取数凭据待接入。", "meta");
         }
-        renderRanks(target, data.xiyou_top5_ranks, base, params);
+        rankTarget = add(target, "div");
+        renderRanks(rankTarget, data.xiyou_top5_ranks, base, params);
         $("detail-status").hidden = true;
       } catch {
         if (!signal.aborted) $("detail-status").textContent = "单品明细读取失败，请重试。";
@@ -587,10 +652,16 @@
           return;
         }
         $("scope").textContent = `${data.store_id} · 销量窗口 ${data.sales_start_date} 至 ${data.sales_end_date} · 库存快照 ${data.inventory_date}（美西）`;
+        if (data.inventory_captured_to) {
+          $("scope").textContent += " · 采集 " + data.inventory_captured_to.slice(11,19);
+        }
         $("scope").hidden = false;
-        const profit = data.settlement;
+        const profit = data.settlement_available ? data.settlement : null;
         $("settlement").textContent = profit ? `领星结算 ${profit.start_date} 至 ${profit.end_date} · ${profit.order_status === "Disbursed" ? "已发放" : "含预结算"}` : "等待领星结算报告。";
-        $("settlement").hidden = false;
+        $("settlement").hidden = !profit;
+        $("sort").querySelector('[value="profit_desc"]').hidden = !profit;
+        $("alert").querySelector('[value="LOW_MARGIN"]').hidden = !profit;
+        MatrixColumns.setProfitAvailable(Boolean(profit));
         const provisional = data.advertising_provisional_dates || [];
         $("advertising").textContent = !data.advertising_basis ? "等待领星广告取数凭据。" :
           "广告口径为领星按美西业务日归因" + (provisional.length ? ` · 归因待稳定 ${provisional.join("、")}` : "");

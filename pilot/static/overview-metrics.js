@@ -10,7 +10,10 @@
     awaiting_realtime:"今日实时证据待接入。",store_unavailable:"该店铺暂无总览。",data_unavailable:"逐日证据暂不可读。"};
   const prefs = new URLSearchParams(location.search);
   const names = Object.keys(title);
-  const initial = (prefs.get("metrics") || "sales,spend,acos").split(",").filter(name => names.includes(name)).slice(0,4);
+  const financial = new Set(["reserve","profit"]);
+  const initial = (prefs.get("metrics") || "sales,spend,acos").split(",")
+    .filter(name => names.includes(name) && !financial.has(name)).slice(0,4);
+  let profitAvailable = false;
   const checks = [];
   let request;
   let todayRetry;
@@ -32,6 +35,7 @@
   if (["metric","time"].includes(prefs.get("compare_mode"))) $("trend-mode").value = prefs.get("compare_mode");
   for (const name of names) {
     const label = add($("metric-picks"), "label");
+    label.hidden = financial.has(name);
     const input = add(label, "input");
     input.type = "checkbox";
     input.value = name;
@@ -62,8 +66,16 @@
   function renderCards(data) {
     const host = $("cards");
     host.replaceChildren();
+    profitAvailable = data.settlement_available === true;
+    for (const {input} of checks) {
+      if (financial.has(input.value)) {
+        input.parentElement.hidden = !profitAvailable;
+        if (!profitAvailable) input.checked = false;
+      }
+    }
     for (const card of data.cards) {
       const key = card.metric;
+      if (!profitAvailable && financial.has(key)) continue;
       const tile = add(host, "article", undefined, "metric-card");
       const name = key === "volume" && data.metric_mode === "units" ? "总销量件数" : title[key];
       add(tile, "h3", name);
@@ -77,7 +89,7 @@
     host.hidden = false;
     const settlement = {Disbursed:"已发放",DisbursedAndPreSettled:"含预结算"}[data.settlement_status];
     const source = data.last_sync_pst ? ` · 业务来源最近采集 ${data.last_sync_pst.slice(0,16).replace("T"," ")}` : "";
-    const basis = settlement ? ` · 结算利润按结算日（${settlement}）` : "";
+    const basis = profitAvailable && settlement ? ` · 结算利润按结算日（${settlement}）` : "";
     const today = data.realtime_pending ? " · 今日实时数据待接入" : "";
     const allocation = data.brand_allocation_pending_days ?
       ` · ${data.brand_allocation_pending_days} 天的 SB/SBV 广告指标部分待核验` : "";
@@ -107,7 +119,9 @@
     summary.textContent = segments.join(" · ");
     const table = add(host,"table");
     const head = add(add(table,"thead"),"tr");
-    for (const name of ["品类","销售额","占试点销售额","广告花费","TACOS","预计退货预提","领星结算毛利润","领星结算毛利率"]) {
+    const columns = ["品类","销售额","占试点销售额","广告花费","TACOS"];
+    if (profitAvailable) columns.push("预计退货预提","领星结算毛利润","领星结算毛利率");
+    for (const name of columns) {
       add(head,"th",name).scope = "col";
     }
     const body = add(table,"tbody");
@@ -137,8 +151,9 @@
         bar.value = percentage;
         bar.setAttribute("aria-hidden","true");
       }
-      for (const [key,value] of [["spend",row.spend],["tacos",row.tacos],["reserve",row.reserve],
-        ["profit",row.settlement_gross_profit],["acos",row.settlement_margin_pct]]) {
+      const values = [["spend",row.spend],["tacos",row.tacos]];
+      if (profitAvailable) values.push(["reserve",row.reserve],["profit",row.settlement_gross_profit],["acos",row.settlement_margin_pct]);
+      for (const [key,value] of values) {
         add(record,"td",measurement(key,value,data.currency));
       }
     }

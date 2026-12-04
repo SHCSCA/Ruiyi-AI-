@@ -276,7 +276,7 @@ def refresh_daily(asin, words, day):
             cache = cache_from_env()
         except CheckError:
             return {"status": "PENDING_CONFIGURATION", "live_calls": 0, "refreshed_keywords": 0, "requested_keywords": len(words)}
-        outcomes, live_calls = cache.lookup_many(keys, RankEvidence, fetch, force=True)
+        outcomes, live_calls = cache.lookup_many(keys, RankEvidence, fetch, force=False)
         statuses = {item["status"] for item in outcomes.values()}
         for key, outcome in outcomes.items():
             evidence = outcome["data"]

@@ -11,9 +11,9 @@ from pathlib import Path
 import sys
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from asin_profiles import ReturnRate
+from asin_profiles import RankKeywords, ReturnRate
 from assemble_reconciliation import PACIFIC, decode_json, read_json
 from private_output import private_text
 from reconcile_30d import (AD_CLICKS, DAILY, DIRECT_AD_SALES, Scope, ScopeError, checked_receipt, parse_day,
@@ -25,7 +25,6 @@ StoreID = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
 Quantity = Annotated[int, Field(strict=True, ge=0)]
 Amount = Annotated[str, Field(pattern=r"^-?[0-9]+(?:\.[0-9]{1,4})?$")]
 Issue = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,95}$")]
-Keyword = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$")]
 CATEGORY_CODES = {"花洒": "shower", "水龙头": "faucet", "浴缸龙头": "tub"}
 Category = Literal["shower", "faucet", "tub"]
 Lifecycle = Literal["NEW", "GROWTH", "MATURE", "CLEARANCE"]
@@ -82,22 +81,22 @@ class Metrics(BaseModel):
         return self
 
 
+class InventoryDetail(BaseModel):
+    listing_active: bool | None
+    available_blocker: Issue | None
+    inbound_blocker: Issue | None
+    avg_daily_units_30d: Amount | None
+    missing_sales_dates: list[date]
+
+
 class Child(Metrics):
     child_asin: ASIN
     lifecycle_stage: Lifecycle = "MATURE"
     dos_state: Literal["pending_coverage", "no_sales", "calculated"]
     profit_blockers: list[Issue]
-    rank_keywords: list[Keyword] = Field(default_factory=list, max_length=5)
+    rank_keywords: RankKeywords = Field(default_factory=list)
     settlement_breakdown: SettlementBreakdown | None = None
-
-    @field_validator("rank_keywords")
-    @classmethod
-    def distinct_rank_keywords(cls, words):
-        normalized = [word.strip().lower() for word in words]
-        if any(not word or len(word) > 160 for word in normalized) or len(set(normalized)) != len(normalized):
-            raise ValueError("核心词须有效且不重复")
-        return normalized
-
+    inventory_detail: InventoryDetail | None = None
 
 class Parent(Metrics):
     parent_asin: ASIN
@@ -119,10 +118,15 @@ class Matrix(BaseModel):
     sales_start_date: date
     sales_end_date: date
     inventory_date: date
+    inventory_captured_to: AwareDatetime | None = None
     settlement: SettlementWindow | None
     advertising_basis: Literal["lingxing_30d_observed"] | None = None
     category_return_rates: dict[Category, ReturnRate] = Field(default_factory=dict)
     parents: list[Parent]
+
+
+def settlement_display_enabled():
+    return os.environ.get("RUIYI_ENABLE_SETTLEMENT_PROFIT") == "1"
 
 
 def category_code(category):

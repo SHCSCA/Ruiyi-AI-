@@ -1,4 +1,5 @@
 """Store pilot ASIN settings independently of the published evidence bundle."""
+import json
 import os
 import sqlite3
 from contextlib import closing
@@ -6,7 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from core import StorageError
 
@@ -14,22 +15,37 @@ PROFILE_DB_ENV = "RUIYI_ASIN_PROFILE_DB"
 VariantRole = Literal["DRIVER", "HARVESTER", "NEW_TEST", "NORMAL"]
 TargetACOS = Annotated[Decimal, Field(ge=0, le=Decimal("9999.99"), decimal_places=2)]
 ReturnRate = Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)]
+Keyword = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$")]
+
+
+def normalize_rank_keywords(words):
+    normalized = [word.strip().lower() for word in words]
+    if any(not word or len(word) > 160 for word in normalized) or len(set(normalized)) != len(normalized):
+        raise ValueError("核心词须有效且不重复")
+    return normalized
+
+
+RankKeywords = Annotated[list[Keyword], Field(max_length=5), AfterValidator(normalize_rank_keywords)]
+
 SCHEMA = """
     CREATE TABLE IF NOT EXISTS asin_profiles (
         store_id TEXT NOT NULL, child_asin TEXT NOT NULL,
         variant_role TEXT NOT NULL CHECK (variant_role IN ('DRIVER', 'HARVESTER', 'NEW_TEST', 'NORMAL')),
         target_acos_bp INTEGER CHECK (target_acos_bp BETWEEN 0 AND 999999),
         return_reserve_bp INTEGER CHECK (return_reserve_bp BETWEEN 0 AND 10000),
+        rank_keywords_json TEXT,
         PRIMARY KEY (store_id, child_asin)
     ) WITHOUT ROWID
 """
-SELECT = "SELECT child_asin, variant_role, target_acos_bp, return_reserve_bp FROM asin_profiles WHERE store_id = ?"
+SELECT = """SELECT child_asin, variant_role, target_acos_bp, return_reserve_bp, {}
+            FROM asin_profiles WHERE store_id = ?"""
 
 
 class Profile(BaseModel):
     variant_role: VariantRole = "NORMAL"
     target_acos: TargetACOS | None = None
     return_reserve_rate: ReturnRate | None = None
+    rank_keywords: RankKeywords | None = None
 
 
 class ProfilePatch(BaseModel):
@@ -37,11 +53,14 @@ class ProfilePatch(BaseModel):
     variant_role: VariantRole | None = None
     target_acos: TargetACOS | None = None
     return_reserve_rate: ReturnRate | None = None
+    rank_keywords: RankKeywords | None = None
 
     @model_validator(mode="after")
     def validate_changes(self):
         if not self.model_fields_set or ("variant_role" in self.model_fields_set and self.variant_role is None):
             raise ValueError("请提供要修改的字段，变体角色须为有效选项")
+        if "rank_keywords" in self.model_fields_set and self.rank_keywords is None:
+            raise ValueError("请提供核心词列表，清除时提交空列表")
         return self
 
 
@@ -51,9 +70,14 @@ def profile_path():
 
 
 def read_settings(row):
-    role, target, reserve = row
+    role, target, reserve, rank_keywords = row
     return Profile(variant_role=role, target_acos=None if target is None else Decimal(target).scaleb(-2),
-                   return_reserve_rate=None if reserve is None else Decimal(reserve).scaleb(-2))
+                   return_reserve_rate=None if reserve is None else Decimal(reserve).scaleb(-2),
+                   rank_keywords=None if rank_keywords is None else json.loads(rank_keywords))
+
+
+def has_keyword_column(db):
+    return any(row[1] == "rank_keywords_json" for row in db.execute("PRAGMA table_info(asin_profiles)"))
 
 
 def load_profiles(path, store_id):
@@ -63,7 +87,8 @@ def load_profiles(path, store_id):
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
             if not db.execute("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'asin_profiles'").fetchone():
                 return {}
-            return {asin: read_settings(row) for asin, *row in db.execute(SELECT, (store_id,))}
+            keywords = "rank_keywords_json" if has_keyword_column(db) else "NULL"
+            return {asin: read_settings(row) for asin, *row in db.execute(SELECT.format(keywords), (store_id,))}
     except (OSError, sqlite3.Error, ValueError) as exc:
         raise StorageError("单品档案暂不可读") from exc
 
@@ -74,16 +99,21 @@ def save_profile(path, store_id, asin, changes):
         with closing(sqlite3.connect(path, timeout=5)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(SCHEMA)
-            row = db.execute(SELECT + " AND child_asin = ?", (store_id, asin)).fetchone()
+            if not has_keyword_column(db):
+                db.execute("ALTER TABLE asin_profiles ADD COLUMN rank_keywords_json TEXT")
+            row = db.execute(SELECT.format("rank_keywords_json") + " AND child_asin = ?", (store_id, asin)).fetchone()
             original = read_settings(row[1:]) if row else Profile()
             result = Profile.model_validate({**original.model_dump(), **changes.model_dump(exclude_unset=True)})
             target, reserve = result.target_acos, result.return_reserve_rate
             db.execute(
-                """INSERT INTO asin_profiles VALUES (?, ?, ?, ?, ?)
+                """INSERT INTO asin_profiles (store_id, child_asin, variant_role, target_acos_bp,
+                   return_reserve_bp, rank_keywords_json) VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT (store_id, child_asin) DO UPDATE SET variant_role=excluded.variant_role,
-                   target_acos_bp=excluded.target_acos_bp, return_reserve_bp=excluded.return_reserve_bp""",
+                   target_acos_bp=excluded.target_acos_bp, return_reserve_bp=excluded.return_reserve_bp,
+                   rank_keywords_json=excluded.rank_keywords_json""",
                 (store_id, asin, result.variant_role, None if target is None else int(target * 100),
-                 None if reserve is None else int(reserve * 100)),
+                 None if reserve is None else int(reserve * 100),
+                 None if result.rank_keywords is None else json.dumps(result.rank_keywords, ensure_ascii=False)),
             )
     except (OSError, sqlite3.Error, ValueError) as exc:
         raise StorageError("无法保存单品档案") from exc

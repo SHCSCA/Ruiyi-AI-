@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 
+from asin_matrix import settlement_display_enabled
 from asin_matrix_routes import matrix_response
 from daily_snapshot import (FIELDS, METRIC_INPUTS, daily_scope, human_value, previous_business_day,
                             raw_metric, totals)
@@ -70,6 +71,7 @@ def period_logs(store_id: str | None = None, granularity: Granularity = "day", p
     if settlement is not None and settlement.order_status != report.settlement_status:
         settlement = None
     profit_basis = {"source": "lingxing", "field": "grossProfit", "date_basis": "settlement_date",
+                    "display_enabled": settlement_display_enabled(),
                     "order_status": settlement.order_status if settlement else None,
                     "window_start_date": str(settlement.start_date) if settlement else None,
                     "window_end_date": str(settlement.end_date) if settlement else None}

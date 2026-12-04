@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 import test_verify_first_week as first_week
 from app import app
 from asin_matrix_routes import ENV_FILE
+from fba_snapshot import publish_snapshot
 from lingxing_capture_batch import day_summary, evidence_path, plan
 from lingxing_openapi_probe import PACIFIC
 from operating_day import prepare_day, publish_operating_days
@@ -243,6 +244,7 @@ class OperatingReportPostgresTest(unittest.TestCase):
                 self.assertEqual(result.status_code,200)
                 rows = list(csv.DictReader(io.StringIO(result.content.decode("utf-8-sig"),newline="")))
                 row = next(item for item in rows if item["child_asin"] == first_week.fixture.CHILD)
+                self.assertNotIn("gross_profit",row)
                 self.assertEqual((row["total_orders"],row["total_units"],row["ad_orders"],row["ad_units"]),
                                  ("3","5","",ad_units))
                 self.assertEqual((row["spend"],row["ad_sales"]),("2.7500","66.0000") if day == sb_day
@@ -254,3 +256,44 @@ class OperatingReportPostgresTest(unittest.TestCase):
                 brief = client.get("/api/v1/daily/morning-brief").json()
             self.assertIn("108.0000",brief["brief_text"])
             self.assertIn("部分 SB/SBV 广告分摊指标待核验",brief["brief_text"])
+
+            asins = week.scope.parent_by_child
+            inactive = sorted(asins)[-1]
+            shared = sorted(asins)[-2]
+            child_asin = first_week.fixture.CHILD
+            captured_to = datetime.combine(sb_day + timedelta(days=1), datetime.min.time(), tzinfo=PACIFIC)
+            stock_path = evidence_path(week.rolling.root, sb_day)
+            stock_fields = {"afn_fulfillable_quantity":61,"afn_reserved_quantity":0,"afn_inbound_working_quantity":24,
+                            "afn_inbound_shipped_quantity":3,"afn_inbound_receiving_quantity":2}
+            stock = [{"child_asin":asin,"scope":"selected_store","seller_sku":"sku-"+asin,**stock_fields}
+                     for asin in asins]
+            stock.append({"child_asin":shared,"scope":"shared_pool_pending","seller_sku":"shared",**stock_fields})
+            week.rolling.write_capture(stock_path,sb_day,{
+                "listing":week.rolling.source([{"child_asin":asin,"parent_asin":parent,"status":int(asin != inactive)}
+                                                for asin,parent in asins.items()],8),
+                "fba_inventory":{**week.rolling.source(stock,8),"stock_time_basis":"current_query_interval",
+                                 "collected_from":captured_to.isoformat(),"collected_to":captured_to.isoformat()},
+            },sid=first_week.fixture.SID)
+            self.assertEqual(publish_snapshot(DSN,package[0],stock_path,sb_day),"published")
+            self.assertEqual(publish_snapshot(DSN,package[0],stock_path,sb_day),"unchanged")
+            readback = client.get("/api/v1/ads/parent-matrix").json()
+            self.assertEqual(readback["inventory_captured_to"],captured_to.isoformat())
+            self.assertEqual(readback["sales_end_date"],str(week.scope.end))
+            children = {child["child_asin"]:child for family in readback["parents"] for child in family["children"]}
+            self.assertEqual((children[child_asin]["fba_available"],children[child_asin]["fba_inbound"],
+                              children[child_asin]["dos_days"]),(61,5,15))
+            self.assertEqual(children[child_asin]["inventory_detail"]["avg_daily_units_30d"],"4.0667")
+            self.assertIsNone(children[shared]["fba_available"])
+            self.assertEqual(children[shared]["inventory_detail"]["available_blocker"],"unresolved_shared_inventory")
+            self.assertFalse(children[inactive]["inventory_detail"]["listing_active"])
+            self.assertEqual(client.post(f"/api/v1/asins/{inactive}/refresh-ranks",
+                                         params={"store_id": week.scope.store}).json()["status"],"listing_inactive")
+            with connect(DSN) as db:
+                db.execute("""UPDATE public.dwd_operating_day SET facts=facts #- ARRAY[%s,'total_units']
+                    WHERE store_id=%s AND report_date=%s""",(child_asin,week.scope.store,sb_day))
+                saved_date, = db.execute("""SELECT matrix->>'inventory_date' FROM public.dwd_operating_report_publication
+                    WHERE store_id=%s""", (week.scope.store,)).fetchone()
+            self.assertEqual(saved_date,str(week.scope.inventory_date))
+            detail = client.get(f"/api/v1/asins/{child_asin}/detail").json()["profile"]
+            self.assertIsNone(detail["dos_days"])
+            self.assertEqual(detail["inventory_detail"]["missing_sales_dates"],[str(sb_day)])

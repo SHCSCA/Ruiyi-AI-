@@ -13,6 +13,8 @@
   const restore = document.getElementById("columns-defaults");
   const retry = document.getElementById("columns-retry");
   let state = null;
+  let profitAvailable = false;
+  const financial = new Set(["profit", "reserve"]);
   const inputs = new Map();
 
   for (const key of keys) {
@@ -49,8 +51,14 @@
 
   function apply() {
     const selected = new Set(state?.columns || defaults);
-    for (const node of document.querySelectorAll("#families [data-column]")) node.hidden = !selected.has(node.dataset.column);
-    for (const [key,box] of inputs) box.checked = selected.has(key);
+    for (const node of document.querySelectorAll("#families [data-column]")) {
+      const key = node.dataset.column;
+      node.hidden = !selected.has(key) || (!profitAvailable && financial.has(key));
+    }
+    for (const [key,box] of inputs) {
+      box.checked = selected.has(key);
+      box.parentElement.hidden = !profitAvailable && financial.has(key);
+    }
   }
 
   function show(message, canRetry = false) {
@@ -148,5 +156,10 @@
 
   restore.addEventListener("click",() => {if (state) change(state,state.defaults);});
   retry.addEventListener("click",() => {if (state) void save(state);});
-  window.MatrixColumns = Object.freeze({useStore,apply});
+  function setProfitAvailable(available) {
+    profitAvailable = available;
+    apply();
+  }
+
+  window.MatrixColumns = Object.freeze({useStore,apply,setProfitAvailable});
 })();

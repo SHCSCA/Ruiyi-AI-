@@ -184,6 +184,19 @@ CREATE TABLE IF NOT EXISTS public.dwd_operating_day (
     FOREIGN KEY (store_id,report_date) REFERENCES public.dwd_load_day
 );
 
+CREATE TABLE IF NOT EXISTS public.dwd_fba_inventory_snapshot (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    captured_to timestamptz NOT NULL,
+    scope_sha256 text NOT NULL CHECK (scope_sha256 ~ '^[a-f0-9]{64}$'),
+    source_sha256 text NOT NULL CHECK (source_sha256 ~ '^[a-f0-9]{64}$'),
+    children jsonb NOT NULL,
+    inventory_date date GENERATED ALWAYS AS ((captured_to AT TIME ZONE 'America/Los_Angeles')::date) STORED,
+    PRIMARY KEY (store_id,captured_to)
+);
+
+CREATE INDEX IF NOT EXISTS fba_inventory_snapshot_latest
+    ON public.dwd_fba_inventory_snapshot (store_id,scope_sha256,captured_to DESC);
+
 CREATE TABLE IF NOT EXISTS public.sys_pilot_inspection (
     store_id text NOT NULL,
     inspection_date date NOT NULL,

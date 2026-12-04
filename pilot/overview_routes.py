@@ -59,8 +59,10 @@ def asin_actions(matrix, category, scope, rules):
                 limit = rules.inventory_dos_alerts.crit_days if critical else rules.inventory_dos_alerts.warn_days
                 details = {"dos_days": child.dos_days, "threshold_days": limit, "snapshot_date": str(matrix.inventory_date),
                            "fba_available": child.fba_available, "fba_inbound": child.fba_inbound}
+                sales_window = (f"快照日前 30 个已结束的美西业务日" if matrix.inventory_captured_to else
+                                f"美西 {scope['start_date']} 至 {scope['end_date']}")
                 prompt = (f"{subject} 请只读核对领星 {matrix.inventory_date} 的 FBA 可售和在途库存，"
-                          f"按美西 {scope['start_date']} 至 {scope['end_date']} 的销量件数核对日均销量和 DOS。"
+                          f"按{sales_window}的销量件数核对日均销量和 DOS。"
                           f"当前核验 DOS 为 {child.dos_days} 天，低于 {limit} 天。请给出证据、可能原因和人工复核事项。")
                 items.append(action("LOW_STOCK_CRIT" if critical else "LOW_STOCK_WARN", details, link, prompt,
                                     parent=parent.parent_asin, child=child.child_asin))
@@ -134,6 +136,8 @@ def action_center(store_id: str | None = None, start_date: str | None = None, en
     term_item, term_coverage = search_action(scope, category, days, rules)
     if term_item:
         items.append(term_item)
-    return matrix_response("ready", **scope, inventory_date=str(matrix.inventory_date), currency=matrix.currency,
+    return matrix_response("ready", **scope, inventory_date=str(matrix.inventory_date),
+                           inventory_captured_to=matrix.inventory_captured_to.isoformat() if matrix.inventory_captured_to else None,
+                           currency=matrix.currency,
                            category=category, coverage={**covered, "search_terms": term_coverage},
                            items=sorted(items, key=action_order))

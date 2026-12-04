@@ -109,6 +109,9 @@ class DailySnapshotTest(unittest.TestCase):
         self.assertEqual((ledger["items"][0]["units"],ledger["items"][1]["units"]),(None,84))
 
     def test_export_preserves_same_scope_source_quantities_and_revision(self):
+        settlement = patch.dict(os.environ, {"RUIYI_ENABLE_SETTLEMENT_PROFIT": "1"})
+        settlement.start()
+        self.addCleanup(settlement.stop)
         self.seed()
         first = self.source.facts[self.date][FIRST]
         first.total_units, first.ad_units, first.gross_profit = 0, 8, "-1.25"

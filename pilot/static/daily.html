@@ -429,13 +429,13 @@
     }
 
     function renderPeriods(data) {
-      const fields = ledgerOrder.map(metric => metric === "orders" ? data.metric_mode || "orders" : metric);
+      const settlement = data.profit_basis.display_enabled ? settlementLabels[data.profit_basis.order_status] : null;
+      const fields = ledgerOrder.filter(metric => settlement || metric !== "settlement_profit")
+        .map(metric => metric === "orders" ? data.metric_mode || "orders" : metric);
       const columns = $("period-columns");
       columns.replaceChildren();
       for (const title of ["美西日期","有证据的业务日",...fields.map(metric => labels[metric])]) add(columns,"th",title).scope = "col";
-      const basis = data.profit_basis;
-      const settlement = settlementLabels[basis.order_status];
-      const profit = settlement ? ` · 毛利润按领星结算日汇总（${settlement}）` : " · 领星结算毛利润待核验";
+      const profit = settlement ? " · 毛利润按领星结算日汇总（" + settlement + "）" : "";
       const meta = $("period-meta");
       meta.textContent = `截至美西 ${data.cutoff_date}${profit} · — 表示字段未覆盖或分母为零`;
       meta.hidden = false;

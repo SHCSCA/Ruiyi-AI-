@@ -6,6 +6,7 @@ import json
 from pydantic import PrivateAttr
 
 from asin_matrix import Matrix
+from fba_snapshot import apply_inventory, latest_snapshot
 from overview_evidence import OverviewEvidence
 from reconcile_30d import ScopeError
 from warehouse import DSN_ENV, WarehouseUnavailable, configured_store, connect, lock_store, store_identity, warehouse_inputs
@@ -36,7 +37,9 @@ def publish(dsn, spec, matrix, overview, source_sha256):
         raise WarehouseUnavailable("PostgreSQL 运营报表驱动未就绪") from exc
 
     identity = store_identity(spec)
-    matrix_data = matrix.model_dump(mode="json")
+    matrix_data = matrix.model_dump(mode="json", exclude={
+        "inventory_captured_to": True, "parents": {"__all__": {"children": {"__all__": {"inventory_detail"}}}},
+    })
     overview_data = overview.model_dump(mode="json", exclude_none=True)
     sources = json.dumps(source_sha256, sort_keys=True)
     encoded = json.dumps([matrix_data, overview_data, source_sha256], sort_keys=True, separators=(",", ":"))
@@ -71,6 +74,7 @@ def published_matrix(env):
     except ImportError as exc:
         raise WarehouseUnavailable("PostgreSQL 运营报表驱动未就绪") from exc
     try:
+        identity = configured_store(inputs)
         with connect(dsn) as db:
             row = db.execute("""WITH latest AS (
                 SELECT p.*,s.sid FROM public.dwd_operating_report_publication p
@@ -83,7 +87,8 @@ def published_matrix(env):
                   max(greatest(d.ad_captured_to,d.sales_captured_to,d.performance_captured_to)) AS synced,
                   array_agg(d.report_date) FILTER (WHERE d.brand_pending) AS brand_pending_days
                 FROM public.dwd_operating_day d WHERE d.store_id=p.store_id AND d.report_date > p.end_date
-              ) r ON true""", configured_store(inputs)).fetchone()
+              ) r ON true""", identity).fetchone()
+            inventory = latest_snapshot(db, identity) if row is not None else None
         if row is None:
             return None
         matrix = PublishedMatrix.model_validate(row[0])
@@ -99,6 +104,6 @@ def published_matrix(env):
         matrix._overview = OverviewEvidence.model_validate(overview)
         matrix._publication_sha256 = row[2]
         matrix._lingxing_sid = row[3]
-        return matrix
+        return apply_inventory(matrix, inventory, matrix.published_overview.facts) if inventory else matrix
     except (psycopg.Error, KeyError, OSError, TypeError, ValueError) as exc:
         raise WarehouseUnavailable("已发布的运营报表暂不可读") from exc
