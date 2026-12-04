@@ -88,7 +88,7 @@ def brief_text(context, day, prior, metrics, alerts, ranking, *, brand_pending=F
     if any(metric["metric"] == "spend" and metric["value"] is not None for metric in metrics):
         lines.append("昨日广告数据仍可能回补。")
     if brand_pending:
-        lines.append("SB/SBV 广告订单、销量件数和点击待核验。")
+        lines.append("部分 SB/SBV 广告分摊指标待核验。")
 
     lines.extend(("", "昨日重点异动"))
     if alerts:

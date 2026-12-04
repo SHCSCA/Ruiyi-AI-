@@ -150,12 +150,14 @@ def product_performance_rows(rows, sid):
             ("b2b_units", "b2b_volume"), ("b2b_orders", "b2b_order_items"),
             ("promotion_units", "promotion_volume"), ("promotion_orders", "promotion_order_items"),
             ("ad_orders", "ad_order_quantity"),
+            ("ad_units", "ads_sales_volume_quantity"),
+            ("ad_clicks", "clicks"),
             *((field, field) for field in ("sessions_mobile", "page_views_mobile")),
         )}
         amounts = {key: None if row.get(field) in (None, "") else money(row[field], field, nonnegative=False)
                    for key, field in (("total_sales", "amount"), ("b2b_sales", "b2b_amount"),
                                       ("promotion_sales", "promotion_amount"), ("volume_cvr_provider", "volume_cvr"),
-                                      ("tacos_provider", "tacos"), ("spend", "spend"),
+                                      ("tacos_provider", "tacos"), ("spend", "spend"), ("ad_sales", "ad_sales_amount"),
                                       *((field, field) for fields in PERFORMANCE_AD_AMOUNTS.values() for field in fields))}
         units, sessions = values["total_units"], values["sessions"]
         total_orders, ad_orders = values["total_orders"], values["ad_orders"]

@@ -2,17 +2,20 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 import json
 
 from assemble_reconciliation import brand_click_count, capture_with_digest, read_json, requires_brand, source_scope
 from core import total_if_complete
 from lingxing_capture_batch import CURRENT_SNAPSHOTS, day_summary, evidence_path
-from lingxing_openapi_probe import PACIFIC, money
+from lingxing_openapi_probe import PACIFIC, integer, money
 from lingxing_sources_probe import PERFORMANCE_AD_AMOUNTS
 from overview_evidence import DailyFact, load_business_source
 from reconcile_30d import Scope, ScopeError
 from verify_lingxing_rolling import capture_times
 from warehouse import WarehouseUnavailable, connect, lock_store, store_identity
+
+AD_COUNTS = ("ad_orders", "ad_units", "ad_clicks")
 
 
 @dataclass(frozen=True)
@@ -20,10 +23,11 @@ class OperatingDay:
     evidence: tuple
     facts: dict
     brand_pending: bool
+    uses_product_ads: bool
     clicks_complete: bool
 
 
-def product_ad_amounts(row):
+def product_ads(row):
     components = {
         field: money(value,field,nonnegative=False) if (value := row.get(field)) not in (None,"") else None
         for fields in PERFORMANCE_AD_AMOUNTS.values() for field in fields
@@ -33,6 +37,13 @@ def product_ad_amounts(row):
         for name,fields in PERFORMANCE_AD_AMOUNTS.items()
         if (total := total_if_complete(components[field] for field in fields)) is not None
     }
+    # Product report counts cover its complete advertising scope. Compare the
+    # report totals with the four supported types before using those counts.
+    if totals.keys() == PERFORMANCE_AD_AMOUNTS.keys() and all(
+        row.get(field) is not None and money(row[field],field,nonnegative=False) == Decimal(total)
+        for field,total in totals.items()
+    ):
+        totals.update({field: integer(row[field],field) for field in AD_COUNTS if row.get(field) is not None})
     return totals, any(value for field,value in components.items() if field.startswith("shared_ads_"))
 
 
@@ -43,8 +54,8 @@ def prepare_day(scope, sid, day, sources, ads_dir, sales_dir, performance_dir, n
     ad_end = max(capture_times(ads[name],day,name)[1] for name in sources if name not in CURRENT_SNAPSHOTS)
     if ad_end > now:
         raise ScopeError(f"{day} 的广告日包采集时间无效")
-    brand_pending = (requires_brand(ads,day) or brand_click_count(ads,day) != 0
-                     or len(ads["sb_purchases"]["records"]) != ads["sb_purchases"]["source_rows"])
+    uses_product_ads = (requires_brand(ads,day) or brand_click_count(ads,day) != 0
+                        or len(ads["sb_purchases"]["records"]) != ads["sb_purchases"]["source_rows"])
     clicks_complete = all(len(ads[name]["records"]) == ads[name]["source_rows"]
                           for name in ("sp_products","sd_products"))
 
@@ -61,22 +72,32 @@ def prepare_day(scope, sid, day, sources, ads_dir, sales_dir, performance_dir, n
             raise ScopeError(f"{day} 的 {name} 取数时间或币种无效")
         evidence.extend((sha,closed))
         if name == "product_performance":
-            performance = {row["child_asin"]:product_ad_amounts(row) for row in data[name]["records"]
-                           if row["child_asin"] in scope.parent_by_child}
+            for row in data[name]["records"]:
+                child = row["child_asin"]
+                if child not in scope.parent_by_child:
+                    continue
+                performance[child] = product_ads(row)
+                target = facts[(day,child)]
+                if "total_sales" not in target and row.get("total_sales") is not None:
+                    if money(row["total_sales"],"total_sales",nonnegative=False) == 0:
+                        target["total_sales"] = "0.0000"
     if not any(row.get(field) is not None for row in facts.values()
                for field in ("total_sales","total_orders","total_units")):
         return None
-    brand_pending = brand_pending or any(has_brand for _,has_brand in performance.values())
-    if brand_pending:
+    uses_product_ads = uses_product_ads or any(has_brand for _,has_brand in performance.values())
+    if uses_product_ads:
         for child,(totals,_) in performance.items():
             facts[(day,child)].update(totals)
-    return OperatingDay(tuple(evidence),{child:facts[(day,child)] for child in scope.parent_by_child},
-                        brand_pending,clicks_complete)
+    published = {child:facts[(day,child)] for child in scope.parent_by_child}
+    brand_pending = uses_product_ads and any(
+        row.get(field) is None for row in published.values() for field in (*PERFORMANCE_AD_AMOUNTS,*AD_COUNTS)
+    )
+    return OperatingDay(tuple(evidence),published,brand_pending,uses_product_ads,clicks_complete)
 
 
 def operating_facts(db, store, day, data):
     ad_values = {}
-    if not data.brand_pending:
+    if not data.uses_product_ads:
         rows = db.execute("""SELECT child_asin,sum(spend),sum(ad_sales),
             CASE WHEN count(ad_orders)=count(*) THEN sum(ad_orders) END,sum(ad_units),sum(clicks)
             FROM public.dwd_ads_daily WHERE store_id=%s AND report_date=%s GROUP BY child_asin""",
@@ -84,7 +105,7 @@ def operating_facts(db, store, day, data):
         ad_values = {row[0]:row[1:] for row in rows}
     facts = {}
     for child, values in data.facts.items():
-        if not data.brand_pending:
+        if not data.uses_product_ads:
             spend, sales, orders, units, clicks = ad_values.get(child,(0,0,0,0,0))
             values = {**values,"spend":format(spend,".4f"),"ad_sales":format(sales,".4f"),
                       "ad_orders":int(orders) if orders is not None else None,

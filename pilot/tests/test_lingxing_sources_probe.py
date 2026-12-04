@@ -233,7 +233,8 @@ class SourcesProbeTest(unittest.TestCase):
         row = {"sids": [42], "asins": [{"asin": CHILD, "sid": "42"}], "currency_code": "USD",
                "volume": 3, "order_items": 2, "amount": "15.20", "sessions": 1, "sessions_total": 8,
                "page_views": 2, "page_views_total": 13, "volume_cvr": "0.3750", "b2b_order_items": 1,
-               "ad_order_quantity": 1, "spend": "1.52", "tacos": "0.1000",
+               "ad_order_quantity": 1, "ads_sales_volume_quantity": 2, "clicks": 4,
+               "ad_sales_amount": "8.00", "spend": "1.52", "tacos": "0.1000",
                "shared_ads_sb_cost": "1.20", "shared_ads_sbv_sales": "2.25"}
         followup = {**row, "asins": [{"asin": "B0CHILD002", "sid": "42"}],
                     "sessions_total": 0, "page_views_total": None, "ad_order_quantity": 3}
@@ -254,6 +255,8 @@ class SourcesProbeTest(unittest.TestCase):
                          (8, 13, Decimal("37.5000")))
         self.assertEqual((first["total_orders"], first["total_units"], first["shared_ads_sb_cost"]),
                          (2, 3, Decimal("1.20")))
+        self.assertEqual((first["ad_orders"],first["ad_units"],first["ad_clicks"],first["ad_sales"]),
+                         (1,2,4,Decimal("8.00")))
         self.assertEqual((first["natural_orders_derived"], first["natural_order_percentage"], first["tacos_percentage"]),
                          (1, Decimal("50.0000"), Decimal("10.0000")))
         self.assertIsNone(second["unit_session_percentage"])

@@ -16,7 +16,7 @@ from app import app
 from asin_matrix_routes import ENV_FILE
 from lingxing_capture_batch import day_summary, evidence_path, plan
 from lingxing_openapi_probe import PACIFIC
-from operating_day import publish_operating_days
+from operating_day import prepare_day, publish_operating_days
 from operating_report_store import publish
 from overview_evidence import DATA_ENV
 from publish_operating_reports import main, rebuild
@@ -103,6 +103,40 @@ def rolling_days(week):
 
 
 class OperatingReportCheckTest(unittest.TestCase):
+    def test_rolling_day_uses_confirmed_zero_sales_and_matching_product_ad_totals(self):
+        week = sample(self)
+        directory = week.rolling.root
+        day = week.scope.end + timedelta(days=1)
+        captured = datetime.combine(day + timedelta(days=1),datetime.min.time(),tzinfo=PACIFIC)
+        sid = first_week.fixture.SID
+        children = sorted(week.scope.parent_by_child)
+        paid = {"spend":"4","ad_sales":"5","ads_sp_cost":"3","ads_sd_cost":"0",
+                "shared_ads_sb_cost":"1","shared_ads_sbv_cost":"0","ads_sp_sales":"4",
+                "ads_sd_sales":"0","shared_ads_sb_sales":"1","shared_ads_sbv_sales":"0",
+                "ad_orders":1,"ad_units":2,"ad_clicks":4}
+        for aligned in (True, False):
+            with self.subTest(aligned=aligned):
+                inputs = plan(day,1)[day]
+                nodes = {name:week.rolling.source([],8) for name in inputs}
+                nodes["sales_amount"] = {**week.rolling.source(
+                    [{"child_asin":children[0],"value":"12.50"}],8),"currency":"USD"}
+                nodes["product_performance"] = {**week.rolling.source([
+                    {**paid,"child_asin":child,"total_sales":"0" if child != children[2] else "3",
+                     "ad_sales":"7" if not aligned and child == children[0] else "5",
+                     "total_orders":2,"total_units":3} for child in children
+                ],8),"currency":"USD"}
+                for node in nodes.values():
+                    node.update(collected_from=captured.isoformat(),collected_to=captured.isoformat())
+                week.rolling.write_capture(evidence_path(directory,day),day,nodes,sid=sid)
+                result = prepare_day(week.scope,sid,day,inputs,directory,directory,directory,captured)
+                self.assertEqual(result.facts[children[0]]["total_sales"],"12.5000")
+                self.assertEqual(result.facts[children[1]]["total_sales"],"0.0000")
+                self.assertNotIn("total_sales",result.facts[children[2]])
+                self.assertEqual(result.facts[children[0]].get("ad_clicks"),4 if aligned else None)
+                self.assertEqual(result.facts[children[1]]["ad_units"],2)
+                self.assertTrue(result.uses_product_ads)
+                self.assertEqual(result.brand_pending,not aligned)
+
     def test_check_rebuilds_exact_accepted_evidence_without_connecting(self):
         week = sample(self)
         args = ["--scope",str(week.rolling.scope),"--first-week-report",str(week.output),
@@ -219,4 +253,4 @@ class OperatingReportPostgresTest(unittest.TestCase):
             with patch("daily_morning_brief.previous_business_day",return_value=sb_day):
                 brief = client.get("/api/v1/daily/morning-brief").json()
             self.assertIn("108.0000",brief["brief_text"])
-            self.assertIn("SB/SBV 广告订单、销量件数和点击待核验",brief["brief_text"])
+            self.assertIn("部分 SB/SBV 广告分摊指标待核验",brief["brief_text"])
