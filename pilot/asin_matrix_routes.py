@@ -14,6 +14,7 @@ from asin_profiles import ProfilePatch, family_reserve, load_profiles, profile_p
 from assemble_reconciliation import PACIFIC
 from business_rules import below_margin, current_rules, dos_alert
 from operating_report_store import published_matrix
+from rank_keyword_candidates import candidates_for
 from reconcile_30d import parse_day
 from search_terms_routes import fresh_evidence, reject_cross_site
 from warehouse import WarehouseUnavailable
@@ -244,6 +245,7 @@ def child_detail(child_asin: ChildAsin,
     return matrix_response("ready", **context, profile=profile, profile_editable=path is not None, advertising=advertising,
                            profit_waterfall=breakdown,
                            settlement_available=settlement_display_enabled() and matrix.settlement is not None,
+                           keyword_candidates=candidates_for(path, matrix, child.child_asin, rank_day(matrix)),
                            xiyou_top5_ranks=child_rank_view(matrix, child, child.rank_keywords))
 
 

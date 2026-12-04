@@ -20,6 +20,8 @@ from asin_profiles import PROFILE_DB_ENV
 from assemble_reconciliation import PACIFIC
 from lingxing_inventory_audit import build as build_inventory
 from lingxing_profit_audit import SETTLEMENT_COMPONENTS
+from operating_report_store import PublishedMatrix
+from rank_keyword_candidates import FILE_NAME
 from reconcile_30d import ScopeError
 from xiyou_rank_history import RANK_DB_ENV, write_snapshots
 from xiyou_cache import ENV_KEYS as XIYOU_CACHE_ENV
@@ -192,6 +194,33 @@ class MatrixEvidenceTest(unittest.TestCase):
             self.assertNotIn("999999.1234", json.dumps(blocked))
             self.assertIsNone(client.get("/api/v1/asins/B0CHILD004/detail").json()["profit_waterfall"])
             self.assertNotIn("settlement_breakdown", client.get(URL).json()["parents"][0]["children"][0])
+
+    def test_private_candidate_pool_stays_in_scope_and_does_not_bind_or_refresh(self):
+        matrix = PublishedMatrix.model_validate(build(self.spec, self.inventory).model_dump())
+        matrix._lingxing_sid = SID
+        profile = self.directory / "profiles.sqlite3"
+        path = profile.with_name(FILE_NAME)
+        day = matrix.sales_end_date.isoformat()
+        items = {child.child_asin: {"parent_asin": parent.parent_asin, "shortlist": []}
+                 for parent in matrix.parents for child in parent.children}
+        items[CHILD]["shortlist"].append({"keyword":"rain shower","ad_orders":2,"clicks":7,"days":[day]})
+        proof = {"purpose":"pilot_core_keyword_review","state":"awaiting_operator_review",
+                 "store_id":matrix.store_id,"lingxing_sid":SID,"first_date":day,"last_date":day,"children":items}
+        path.write_text(json.dumps(proof),encoding="utf-8")
+        with (patch.dict(os.environ, {PROFILE_DB_ENV:str(profile)}, clear=True),
+              patch("asin_matrix_routes.load_matrix",return_value=("ready",matrix)),
+              patch("asin_matrix_routes.refresh_daily") as upstream, TestClient(app) as client):
+            record = client.get(DETAIL).json()
+            self.assertEqual(record["keyword_candidates"],{"first_date":day,"last_date":day,
+                "items":[{"keyword":"rain shower","ad_orders":2,"clicks":7,"observed_days":1}]})
+            self.assertEqual(record["profile"]["rank_keywords"],[])
+            self.assertEqual(record["xiyou_top5_ranks"]["status"],"keywords_pending")
+            self.assertIsNone(client.get("/api/v1/asins/B0CHILD002/detail").json()["keyword_candidates"])
+            proof["children"]["B0CHILD002"]["parent_asin"] = "B0PARENT09"
+            path.write_text(json.dumps(proof),encoding="utf-8")
+            self.assertIsNone(client.get(DETAIL).json()["keyword_candidates"])
+            self.assertFalse(profile.exists())
+            upstream.assert_not_called()
 
     def test_core_keywords_require_no_duplicates_and_an_in_scope_child(self):
         for bindings, error in (({PARENT: ["rain"]}, "绑定到试点范围"),

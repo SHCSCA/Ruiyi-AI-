@@ -432,7 +432,7 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 生成的精简文件以 `0640` 权限发布至私有目录 `/var/lib/ruiyi-pilot/asin-matrix/current.json`，组为 `ruiyi-pilot`。用 `deploy/ruiyi-pilot-asin-matrix.conf` 配置试点服务的 `RUIYI_ASIN_MATRIX_FILE`。`GET /api/v1/ads/parent-matrix` 读取已发布的数据，支持 `store_id`、同一已发布销量窗口的 `start_date` 和 `end_date`、`category`、`search` 与 `sort_by=dos_asc|profit_desc|spend_desc|acos_desc`。按子体搜索仍保留父体及其全部子体的汇总范围。
 
-点击变体行的子 ASIN 打开单品明细，查看 FBA 库存、广告归因和西柚核心词排名。`GET /api/v1/asins/{child_asin}/detail` 使用同一店铺、同一已发布销量窗口，支持 `store_id`、`start_date` 和 `end_date`。运营可以在单品档案为该 ASIN 保存最多 5 个已确认核心词，每行一个。未设置档案覆盖时沿用范围文件的 `rank_keywords`。保存空列表可清除该子体的绑定。核心词去首尾空格后转小写并按保存顺序展示。早会简报和双核问数读取同一份已绑定核心词。运营可用领星 SP 搜索词、广告订单和点击量筛词，再按型号、尺寸和品牌规则确认。
+点击变体行的子 ASIN 打开单品明细，查看 FBA 库存、广告归因和西柚核心词排名。`GET /api/v1/asins/{child_asin}/detail` 使用同一店铺、同一已发布销量窗口，支持 `store_id`、`start_date` 和 `end_date`。运营可以在单品档案为该 ASIN 保存最多 5 个已确认核心词，每行一个。未设置档案覆盖时沿用范围文件的 `rank_keywords`。保存空列表可清除该子体的绑定。核心词去首尾空格后转小写并按保存顺序展示。早会简报和双核问数读取同一份已绑定核心词。运营可展开「选取领星搜索词候选」，查看取数日期、广告订单和点击量，再按型号、尺寸和品牌规则选词。点「保存档案」完成绑定，排名通过单独的手动刷新读取。候选凭据为私有单品档案目录下的 `rank-keyword-candidates.json`，读取时核对试点 SID 和父子体范围。没有可确认候选的子体仍可手工填词。
 
 用 `deploy/ruiyi-pilot-xiyou-ranks.conf` 配置 `RUIYI_XIYOU_RANK_DB`。试点排名快照库为 `/var/lib/ruiyi-pilot/xiyou-ranks/ranks.sqlite3`，由 `ruiyi-pilot` 用户以 `0600` 权限写入。使用前文 `xiyou_rank_history.py capture` 按绑定的 ASIN、核心词和期末美西日期补采含 7 天前的历史快照。打开单品页时只读快照和已有的有效关键词缓存。
 

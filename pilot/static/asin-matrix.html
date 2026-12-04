@@ -78,6 +78,10 @@
     .over-target{color:#934a32}
     .alerts{display:block;margin-top:4px;font-size:13px;font-weight:650;color:#934a32}
     .rank-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+    .keyword-candidates{margin:6px 0 0;padding-left:20px}
+    .keyword-candidates li{margin:6px 0}
+    .keyword-candidates small{display:block}
+    .keyword-candidates button[aria-pressed="true"]{color:white;background:#135653}
     [hidden]{display:none!important}
   </style>
 </head>
@@ -352,6 +356,48 @@
       rankWords.maxLength = 804;
       rankWords.placeholder = "每行一词，最多 5 个";
       inputs.rank_keywords = rankWords;
+      const choices = [];
+      const readKeywords = () => rankWords.value.split(/\r?\n/).map(word => word.trim().toLowerCase()).filter(Boolean);
+      function showChoices() {
+        const words = readKeywords();
+        for (const [keyword, button] of choices) {
+          button.setAttribute("aria-pressed", String(words.includes(keyword)));
+        }
+      }
+      if (data.keyword_candidates?.items.length) {
+        const candidates = add(wordField, "details");
+        candidates.dataset.pilotRoleMin = "operator";
+        add(candidates, "summary", "选取领星搜索词候选");
+        const {first_date, last_date, items} = data.keyword_candidates;
+        add(candidates, "p", "美西 " + first_date + " 至 " + last_date + " · 选取后保存档案", "meta");
+        const list = add(candidates, "ul", undefined, "keyword-candidates");
+        for (const item of items) {
+          const row = add(list, "li");
+          const button = add(row, "button", item.keyword);
+          button.type = "button";
+          choices.push([item.keyword, button]);
+          const orders = item.ad_orders === null ? "待核" : number.format(item.ad_orders);
+          add(row, "small", "广告订单 " + orders + " · 点击 " + number.format(item.clicks) +
+              " · " + item.observed_days + " 个业务日", "meta");
+          button.addEventListener("click", () => {
+            let words = readKeywords();
+            if (words.includes(item.keyword)) {
+              words = words.filter(word => word !== item.keyword);
+            } else if (words.length < 5) {
+              words.push(item.keyword);
+            } else {
+              feedback.hidden = false;
+              feedback.textContent = "每个子体最多保存 5 个核心词。";
+              return;
+            }
+            rankWords.value = words.join("\n");
+            showChoices();
+            feedback.hidden = true;
+          });
+        }
+        rankWords.addEventListener("input", showChoices);
+      }
+      const editControls = [...Object.values(inputs), ...choices.map(([, button]) => button)];
       const save = add(form, "button", "保存档案");
       save.dataset.pilotRoleMin = "operator";
       save.type = "submit";
@@ -370,9 +416,10 @@
         for (const [key, input] of Object.entries(inputs)) {
           input.value = key === "rank_keywords" ? (profile[key] ?? []).join("\n") : profile[key] ?? "";
         }
+        showChoices();
         original = Object.fromEntries(Object.entries(inputs).map(([key,input]) => [key,input.value]));
       }
-      for (const input of Object.values(inputs)) input.disabled = !data.profile_editable;
+      for (const input of editControls) input.disabled = !data.profile_editable;
       save.disabled = !data.profile_editable;
       display(data.profile);
       form.addEventListener("submit", async event => {
@@ -382,7 +429,7 @@
         for (const [key,input] of Object.entries(inputs)) {
           if (input.value === original[key]) continue;
           if (key === "rank_keywords") {
-            const words = input.value.split(/\r?\n/).map(word => word.trim().toLowerCase()).filter(Boolean);
+            const words = readKeywords();
             if (words.length > 5 || words.some(word => word.length > 160) || new Set(words).size !== words.length) {
               feedback.textContent = "核心词最多 5 个，每个不超过 160 字符，且不可重复。";
               return;
@@ -396,7 +443,7 @@
           feedback.textContent = "档案没有改动。";
           return;
         }
-        for (const input of Object.values(inputs)) input.disabled = true;
+        for (const input of editControls) input.disabled = true;
         save.disabled = true;
         feedback.textContent = "正在保存档案";
         try {
@@ -414,7 +461,7 @@
         } catch {
           feedback.textContent = "档案保存结果暂未确认，请重新打开单品明细核对。";
         } finally {
-          for (const input of Object.values(inputs)) input.disabled = false;
+          for (const input of editControls) input.disabled = false;
           save.disabled = false;
         }
       });
