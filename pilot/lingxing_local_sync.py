@@ -68,6 +68,10 @@ def invoke_ssh(args, command, data):
            "-o", f'UserKnownHostsFile="{args.known_hosts}"', "-o", f"GlobalKnownHostsFile={os.devnull}",
            "-o", "ConnectTimeout=8", "--", args.target, command]
     result = subprocess.run(ssh, input=data, capture_output=True, timeout=180, check=False)
+    if command == REMOTE_RECEIVE and result.returncode == 1:
+        response = json.loads(result.stdout)
+        if isinstance(response, dict) and response.get("status") in {"evidence_saved", "warehouse_pending"}:
+            return response
     if result.returncode != 0:
         raise ScopeError("测试服 SSH 处理失败，请核对固定主机指纹、连接和已部署版本")
     return json.loads(result.stdout)
@@ -87,6 +91,8 @@ def build_bundle(args, check_ip, context):
         raise ScopeError("采集期末须为已结束的美西业务日")
 
     schedule = plan(end, args.days)
+    if args.days == 14:
+        schedule[end] = (*schedule[end], "listing")
     with httpx.Client(follow_redirects=False, trust_env=False, timeout=httpx.Timeout(22, connect=6)) as client:
         probe = client.get(EGRESS_CHECK)
         probe.raise_for_status()

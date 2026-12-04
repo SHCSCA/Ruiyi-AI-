@@ -83,6 +83,18 @@ class WarehouseFixture:
 
 
 class WarehouseCaptureTest(unittest.TestCase):
+    def test_new_listing_must_match_the_confirmed_scope(self):
+        fx = WarehouseFixture(self)
+        directory = fx.seed()
+        last = evidence_path(directory, END)
+        payload = read_json(last)
+        new_listing = read_json(fx.base.listing)["sources"]["listing"]
+        new_listing["records"][0]["parent_asin"] = "B000009999"
+        payload["sources"]["listing"] = new_listing
+        last.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(ScopeError, "父体与试点范围不同"):
+            fx.window(directory)
+
     def test_projection_requires_full_source_windows_and_verified_store_mapping(self):
         fx = WarehouseFixture(self)
         directory = fx.seed()

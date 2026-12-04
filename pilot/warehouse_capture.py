@@ -108,6 +108,8 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
             raise ScopeError(f"数仓缺少 {day} 的领星日包")
         payload = read_json(file)
         sources = source_scope(payload, sid, day)
+        if "listing" in sources:
+            check_listing(scope, sources)
         summary = day_summary(payload, sid, day, required)
         intervals = [capture_times(sources[name], day, name) for name in required if name not in CURRENT_SNAPSHOTS]
         captured_from = min(first for first, _ in intervals)

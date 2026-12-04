@@ -2,13 +2,15 @@
 from datetime import date
 import hashlib
 import json
+from subprocess import CompletedProcess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from lingxing_capture_batch import plan
-from lingxing_local_sync import receive
+from lingxing_local_sync import REMOTE_RECEIVE, invoke_ssh, receive
 from reconcile_30d import ScopeError
 from test_assemble_reconciliation import SID, SPEC, source
 from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV
@@ -54,6 +56,14 @@ class LocalIntakeTest(unittest.TestCase):
         self.scope.write_text(json.dumps(SPEC, indent=2), encoding="utf-8")
         with self.assertRaisesRegex(ScopeError, "试点范围"):
             receive(raw, self.root, self.env)
+
+    def test_ssh_returns_a_saved_receipt_when_warehouse_commit_is_pending(self):
+        args = SimpleNamespace(port=22, identity_file=self.root / "identity",
+                               known_hosts=self.root / "known_hosts", target="pilot@receiver")
+        receipt = {"status": "warehouse_pending", "receipt": "test", "reason": "父体与试点范围不同"}
+        result = CompletedProcess([], 1, stdout=json.dumps(receipt).encode(), stderr=b"")
+        with patch("lingxing_local_sync.subprocess.run", return_value=result):
+            self.assertEqual(invoke_ssh(args, REMOTE_RECEIVE, b"bundle"), receipt)
 
 
 if __name__ == "__main__":
