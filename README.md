@@ -4,7 +4,7 @@
 
 **当前进度（2026 年 12 月 4 日）** · V5 交互原型已上线。美国站私有试点的一期开发覆盖 3 组 14 个子体，含第三组的 4 个停售子体。测试数仓已覆盖 31 个美西业务日，运营页面可按美西业务日查询报表。
 
-[打开线上原型](https://ruiyi.shcai.top/) · [首次上线的 GitHub Actions 记录](https://github.com/SHCSCA/Ruiyi-AI-/actions/runs/46597731891)
+[登录真实试点看板](https://ruiyi.shcai.top/) · [打开 V5 交互原型](https://ruiyi.shcai.top/prototype/) · [首次上线的 GitHub Actions 记录](https://github.com/SHCSCA/Ruiyi-AI-/actions/runs/46597731891)
 
 ## 当前阶段
 
@@ -25,7 +25,7 @@
 
 ### 12 月 4 日一期开发交付
 
-V5 运营界面及数据接口已部署到私有测试服。主流程覆盖白名单本机取数、测试服入仓、看板查询、搜索词复核和日报导出。14 个子体都能查询到 FBA 可售库存。美西 12 月 2 日的日报 CSV 包含全部 14 个子体，来源版本与页面一致。已核对广告活动、搜索词、ROAS 和店铺问数。首批 3 个核心词可以从单品档案读回，已有西柚排名可通过手动刷新入口读取。 [草稿 PR](https://github.com/SHCSCA/Ruiyi-AI-/pull/1) · [线上原型检查](https://github.com/SHCSCA/Ruiyi-AI-/actions/runs/47294363066)
+V5 运营界面及数据接口已部署到私有测试服。访问测试域名后，使用试点账户登录运营总览。主流程覆盖白名单本机取数、测试服入仓、看板查询、搜索词复核和日报导出。14 个子体都能查询到 FBA 可售库存。美西 12 月 2 日的日报 CSV 包含全部 14 个子体，来源版本与页面一致。已核对广告活动、搜索词、ROAS 和店铺问数。首批 3 个核心词可以从单品档案读回，已有西柚排名可通过手动刷新入口读取。 [草稿 PR](https://github.com/SHCSCA/Ruiyi-AI-/pull/1) · [线上原型检查](https://github.com/SHCSCA/Ruiyi-AI-/actions/runs/47294363066)
 
 本轮全量共 203 项，200 项通过。其余 3 项的检查仍使用改版前的页面文字，分别涉及总览待办、西柚查词和同步缓存。以 `c6cbcd1` 更新了这三项检查并定向复验通过。GitHub 保留本轮全量的原始失败记录。 [全量记录](https://github.com/SHCSCA/Ruiyi-AI-/actions/runs/47280475787) · [检查修正](https://github.com/SHCSCA/Ruiyi-AI-/commit/c6cbcd17f7bf08915c682ca70b27cec4d9b9e22c)
 
@@ -106,4 +106,5 @@ python scripts/check_prototype.py prototype/index.html
 
 - 页面入口为 [`prototype/index.html`](prototype/index.html)，检查流程见 [GitHub Actions 配置](.github/workflows/validate-prototype.yml)，服务器发布脚本和定时服务配置在 [`deploy/`](deploy/)。
 - 推送到 `main` 或创建指向 `main` 的拉取请求会触发检查。服务器每分钟检查一次 `main`，只发布对应推送检查已成功的提交。站点根目录为 `/www/wwwroot/ruiyi.shcai.top`。
+- 测试域名的首页进入需要登录的运营总览，页面和业务接口通过同一域名访问。`/prototype/` 读取自动发布的 V5 演示文件。 [Nginx 配置](deploy/ruiyi-pilot-nginx.conf)
 - 在服务器上用 `journalctl -u ruiyi-prototype.service` 查看发布日志。`/var/lib/ruiyi-prototype/deployment.json` 记录当前发布的提交、检查运行编号和文件摘要。

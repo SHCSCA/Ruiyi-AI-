@@ -40,7 +40,7 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8765
 
 ### 试点登录与角色权限
 
-通过已有 SSH 通道转发服务器的 `127.0.0.1:8765`，从浏览器打开本地转发地址。页面登录后使用最长 8 小时的 HttpOnly 会话。调用接口时可向 `POST /api/v1/auth/token` 提交用户名和密码，使用响应中的 JWT 随后以 `Authorization: Bearer <token>` 访问，有效期 30 分钟。`GET /api/v1/auth/me` 查看当前身份，`POST /api/v1/auth/logout` 使当前会话或令牌失效。修改账号密码、角色或停用账号时，原有会话失效。
+从 [试点看板](https://ruiyi.shcai.top/) 用试点账户登录，进入运营总览。浏览器通过同一 HTTPS 域名请求数据接口，登录会话最长 8 小时。服务器应用监听 `127.0.0.1:8765`，管理员也可以通过已有 SSH 通道进行本地转发。调用接口时可向 `POST /api/v1/auth/token` 提交用户名和密码，使用响应中的 JWT 随后以 `Authorization: Bearer <token>` 访问，有效期 30 分钟。`GET /api/v1/auth/me` 查看当前身份，`POST /api/v1/auth/logout` 使当前会话或令牌失效。修改账号密码、角色或停用账号时，原有会话失效。
 
 | 角色 | 权限 |
 | --- | --- |
