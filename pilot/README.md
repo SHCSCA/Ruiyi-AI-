@@ -598,4 +598,4 @@ python -m unittest discover -s tests -v
 
 测试覆盖导入覆盖更新、冲突回滚、跨店隔离、金额精度、未知与零、实际 HTTP 路由、只读工具限制与错误处理。第三方连接测试使用协议应答样本。
 
-试点分支推送和面向 `main` 的 PR 会运行 [Validate pilot](../.github/workflows/validate-pilot.yml)。校验包含私有试点页面、部署脚本语法与完整 Python 测试。PostgreSQL、Redis 和套接字使用本轮临时目录，领星和西柚走模拟数据。Linux 上可用普通账户运行 `bash scripts/test_pilot_linux.sh` 复现。脚本可通过 `RUIYI_TEST_PYTHON`、`RUIYI_TEST_PG_BIN` 和 `RUIYI_TEST_REDIS_SERVER` 使用测试机已安装的程序。原型发布继续核验 `main` 对应的 Validate prototype 结果。
+试点开发分支通过面向 `main` 的 PR 运行 [Validate pilot](../.github/workflows/validate-pilot.yml)。同一次试点分支更新由 PR 检查执行一轮。`main` 上的发布提交也会由主分支流程校验。校验包含私有试点页面、部署脚本语法与完整 Python 测试。PostgreSQL、Redis 和套接字使用本轮临时目录，领星和西柚走模拟数据。Linux 上可用普通账户运行 `bash scripts/test_pilot_linux.sh` 复现。脚本可通过 `RUIYI_TEST_PYTHON`、`RUIYI_TEST_PG_BIN` 和 `RUIYI_TEST_REDIS_SERVER` 使用测试机已安装的程序。原型发布继续核验 `main` 对应的 Validate prototype 结果。
