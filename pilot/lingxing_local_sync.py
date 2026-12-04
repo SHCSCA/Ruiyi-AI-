@@ -81,7 +81,8 @@ def invoke_ssh(args, command, data):
            "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
            "-o", f'UserKnownHostsFile="{args.known_hosts}"', "-o", f"GlobalKnownHostsFile={os.devnull}",
            "-o", "ConnectTimeout=8", "--", args.target, command]
-    result = subprocess.run(ssh, input=data, capture_output=True, timeout=180, check=False)
+    result = subprocess.run(ssh, input=data, capture_output=True, timeout=180, check=False,
+                            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
     if command in {REMOTE_RECEIVE, RESTRICTED_RECEIVE} and result.returncode == 1 and result.stdout:
         response = json.loads(result.stdout)
         if isinstance(response, dict) and response.get("status") in {"evidence_saved", "warehouse_pending",

@@ -550,7 +550,7 @@ python warehouse.py load --captures /var/lib/ruiyi-pilot/backfill-runs/<任务ID
 
 ### 美西每日自动回刷
 
-当前试点由白名单 Windows 本机运行 `lingxing_local_sync.py daily`。本机读取测试服队列，于美西 02:30 后领取当日窗口，通过本机出口调用领星，再以固定主机指纹的 SSH 提交原始日包。测试服按任务编号和范围发布数仓、日报和抽样对账，并将任务与实际冻结的快照关联。专用 SSH 密钥仅用于试点配置读取及采集提交，由 [服务器接收入口](../deploy/ruiyi-pilot-local-ssh.sh) 执行。本机定时任务通过 [Windows 运行脚本](../deploy/run-ruiyi-lingxing-local.ps1) 读取私有配置，保存采集重试凭据和日志。
+当前试点由白名单 Windows 本机运行 `lingxing_local_sync.py daily`。本机读取测试服队列，于美西 02:30 后领取当日窗口，通过本机出口调用领星，再以固定主机指纹的 SSH 提交原始日包。测试服按任务编号和范围发布数仓、日报和抽样对账，并将任务与实际冻结的快照关联。专用 SSH 密钥仅用于试点配置读取及采集提交，由 [服务器接收入口](../deploy/ruiyi-pilot-local-ssh.sh) 执行。本机定时任务使用 `pythonw.exe` 启动 [Windows 采集脚本](../deploy/run-ruiyi-lingxing-local.pyw)，以私有 `local-sync.json` 为唯一参数。采集和 SSH 在后台执行，重试凭据与日志保存在原本的本机目录。
 
 回刷窗口为上一个已结束的美西业务日及之前 13 天，按调度日去重。自动任务与管理员提交的手动任务共用队列。春季夏令时当天的首轮计划为 03:00，本机当日恢复在线后可补跑。可重试的失败按第一次失败后 5 分钟、第二次失败后 15 分钟继续原任务，最多自动执行三次。跨过当日快照窗口后，剩余历史采集可由管理员重新提交手动回刷。`GET /api/v1/sync/backfill` 的 `scheduled` 展示当前状态、下一次计划时间和最近定时任务，同步监控展示相同信息。连续验收须读回同日快照中的 14 天来源指纹。
 
