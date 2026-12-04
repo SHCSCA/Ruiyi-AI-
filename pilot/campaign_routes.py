@@ -62,7 +62,7 @@ def budget_view(campaign, yesterday):
     if campaign.ad_type == "SBV":
         spend, basis = campaign.brand_spend_days.get(yesterday), "whole_brand_campaign"
     else:
-        spend, basis = (daily.spend if daily else None), "sp_campaign"
+        spend, basis = (daily.spend if daily else None), "whole_brand_campaign" if campaign.ad_type == "SB" else "sp_campaign"
     budget = observation.amount if observation else None
     utilization = ratio(Decimal(spend), Decimal(budget)) if spend is not None and budget is not None else None
     return {"settings": data, "yesterday_spend": spend, "yesterday_budget": budget,
@@ -89,7 +89,7 @@ def campaign_view(campaign, first, last, yesterday):
 
 @router.get("/api/v1/ads/campaigns")
 def campaigns(store_id: str | None = None, start_date: str | None = None, end_date: str | None = None,
-              ad_type: Literal["ALL", "SP", "SBV"] = "ALL", search: Annotated[str, Query(max_length=100)] = "",
+              ad_type: Literal["ALL", "SP", "SB", "SBV"] = "ALL", search: Annotated[str, Query(max_length=100)] = "",
               page: Annotated[int, Query(ge=1)] = 1, page_size: Annotated[int, Query(ge=1, le=100)] = 25,
               metric_mode: MODE = "orders"):
     if (start_date is None) != (end_date is None):
@@ -108,8 +108,9 @@ def campaigns(store_id: str | None = None, start_date: str | None = None, end_da
         return matrix_response("range_unavailable", items=[], **availability)
     term = search.strip().casefold()
     rows = []
+    display_types = {"SP", "SBV"} if ad_type == "ALL" else {ad_type}
     for campaign in report.campaigns:
-        if ad_type != "ALL" and campaign.ad_type != ad_type:
+        if campaign.ad_type not in display_types:
             continue
         name = campaign.snapshot.name if campaign.snapshot else None
         if term and term not in str(campaign.campaign_id) and term not in (name or "").casefold():

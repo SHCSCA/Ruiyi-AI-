@@ -46,7 +46,7 @@ PERFORMANCE_AD_AMOUNTS = {
 }
 SOURCE_NAMES = ("listing", *SALES_TYPES, PRODUCT_PERFORMANCE, "fba_inventory", *AD_SOURCE_PATHS, CREATIVE_DAILY,
                 *SEARCH_TYPES, *AD_SNAPSHOTS)
-CREATIVE_TYPES = {"VIDEO": "SBV", "PRODUCT_COLLECTION": "SB"}
+CREATIVE_TYPES = {"VIDEO": "SBV", "PRODUCT_COLLECTION": "SB", "MANUAL_COLLECTION": "SB"}
 CREATIVE_KEY = ("profile_id", "campaign_id", "ad_group_id", "ad_creative_id")
 FBA_FIELDS = (
     "afn_fulfillable_quantity", "afn_reserved_quantity", "afn_inbound_working_quantity",

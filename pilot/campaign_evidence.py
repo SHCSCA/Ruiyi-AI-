@@ -1,4 +1,4 @@
-"""Assemble private SP and SBV campaign facts from scoped LingXing source captures."""
+"""Assemble scoped SP, whole-brand and SBV campaign facts from LingXing captures."""
 import argparse
 import json
 import os
@@ -19,7 +19,7 @@ from private_output import private_text
 from reconcile_30d import Scope, ScopeError, parse_day
 
 DATA_ENV = "RUIYI_CAMPAIGNS_FILE"
-AdType = Literal["SP", "SBV"]
+AdType = Literal["SP", "SB", "SBV"]
 NumericID = Annotated[int, Field(strict=True, ge=1, le=2**63-1)]
 SETTINGS = {"SP": "sp_campaign_settings", "SBV": "sb_campaign_settings"}
 
@@ -145,7 +145,10 @@ def collect_settings(captures, now, *, sources_by_type=SETTINGS):
             observation_interval(sources[CREATIVE_SETTINGS], "creative_time_basis", now)
             identified = (row for row in rows if row.get("ad_creative_id", 0) is not None)
             for identity, row in by_identity(identified, CREATIVE_KEY, CREATIVE_SETTINGS).items():
-                if row.get("ad_type") != (kind := CREATIVE_TYPES.get(row.get("creative_type"))):
+                raw_type, captured_type = row.get("creative_type"), row.get("ad_type")
+                kind = CREATIVE_TYPES.get(raw_type)
+                old_manual_collection = raw_type == "MANUAL_COLLECTION" and captured_type is None
+                if captured_type != kind and not old_manual_collection:
                     raise ScopeError("SB 创意配置的类型与原始字段不一致")
                 creative_types[identity].add(kind)
     classified = {identity: next(iter(kinds)) for identity, kinds in creative_types.items() if len(kinds) == 1}
@@ -184,8 +187,8 @@ def daily_fact(rows, day):
 
 def daily_campaigns(daily_sources, classifications):
     metrics, brand_spend = defaultdict(dict), defaultdict(dict)
-    source_days = {"SP": [], "SBV": []}
-    gaps = {}
+    source_days = {"SP": [], "SB": [], "SBV": []}
+    gaps, brand_gaps = {}, {}
     for day, sources in daily_sources.items():
         rows = complete_rows(sources, "sp_campaigns", str(day))
         if rows is not None:
@@ -195,10 +198,17 @@ def daily_campaigns(daily_sources, classifications):
         rows = complete_rows(sources, "sb_campaigns", str(day))
         if rows is not None:
             qualified = [row for row in rows if row.get("profile_id") is not None and row.get("campaign_id") is not None]
+            missing = len(rows) - len(qualified)
+            if missing:
+                brand_gaps[day] = missing
+            else:
+                source_days["SB"].append(day)
             for key, row in by_identity(qualified, CREATIVE_KEY[:2], "SB 活动日报").items():
                 if row.get("report_date") != str(day):
                     raise ScopeError("SB 活动日报的日期与日包日期不同")
                 brand_spend[key][day] = amount(row, "spend", str(day))
+                if not missing:
+                    metrics["SB", *key][day] = daily_fact([row], day)
         rows = complete_rows(sources, CREATIVE_DAILY, str(day))
         if rows is None:
             continue
@@ -224,18 +234,20 @@ def daily_campaigns(daily_sources, classifications):
         for key, video in by_video.items():
             if key not in incomplete:
                 metrics["SBV", *key][day] = daily_fact(video, day)
-    return metrics, brand_spend, source_days, gaps
+    return metrics, brand_spend, source_days, gaps, brand_gaps
 
 
 def campaign_report(store_id, start, end, metrics, brand, source_days, gaps, snapshots, classifications, digests):
-    keys = {key for key in metrics if key[0] in SETTINGS} | {key for key in snapshots if key[0] == "SP"}
+    keys = {key for key in metrics if key[0] in {"SP", "SB", "SBV"}}
+    keys.update(("SB" if kind == "SBV" else kind, profile, campaign)
+                for kind, profile, campaign in snapshots if kind in SETTINGS)
     keys.update(("SBV", *key[:2]) for key, kind in classifications.items() if kind == "SBV")
     if not keys and not any(source_days.values()):
         raise ScopeError("未取得广告活动日指标或可归类的活动配置")
     campaigns = []
     for kind, profile, campaign in sorted(keys):
         key = kind, profile, campaign
-        observed = snapshots.get(key, {})
+        observed = snapshots.get(("SBV" if kind == "SB" else kind, profile, campaign), {})
         latest = observed[max(observed)] if observed else None
         budgets = budget_history(observed)
         campaigns.append(Campaign(ad_type=kind, profile_id=profile, campaign_id=campaign, snapshot=latest,
@@ -267,7 +279,7 @@ def build(scope_spec, directory, settings=(), *, now=None):
             configurations.append(sources)
             digests.add(digest)
     snapshots, classifications = collect_settings(configurations, now)
-    metrics, brand, source_days, gaps = daily_campaigns(captures, classifications)
+    metrics, brand, source_days, gaps, _ = daily_campaigns(captures, classifications)
     return campaign_report(scope.store, scope.start, scope.end, metrics, brand, source_days, gaps,
                            snapshots, classifications, digests)
 

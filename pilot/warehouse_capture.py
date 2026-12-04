@@ -38,18 +38,11 @@ def scope_fingerprint(scope):
 
 def campaign_records(sources_by_day, settings, today):
     snapshots, classifications = collect_settings(settings, today, sources_by_type={**SETTINGS, "SD": "sd_campaign_settings"})
-    metrics, brand, coverage, video_gaps = daily_campaigns(sources_by_day, classifications)
-    brand_gaps = {}
+    metrics, brand, coverage, video_gaps, brand_gaps = daily_campaigns(sources_by_day, classifications)
     for day, sources in sources_by_day.items():
-        for kind, source in (("SD", "sd_campaigns"), ("SB", "sb_campaigns")):
-            rows = complete_rows(sources, source, str(day))
-            if kind == "SB":
-                unqualified = sum(row.get("profile_id") is None or row.get("campaign_id") is None for row in rows)
-                if unqualified:
-                    brand_gaps[day] = unqualified
-                    continue
-            for identity, row in by_identity(rows, CREATIVE_KEY[:2], source).items():
-                metrics[kind, *identity][day] = daily_fact([row], day)
+        rows = complete_rows(sources, "sd_campaigns", str(day))
+        for identity, row in by_identity(rows, CREATIVE_KEY[:2], "SD 活动日报").items():
+            metrics["SD", *identity][day] = daily_fact([row], day)
     return metrics, snapshots, classifications, brand, coverage, brand_gaps, video_gaps
 
 

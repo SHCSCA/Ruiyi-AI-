@@ -45,7 +45,7 @@
   <main class="wrap">
     <div data-pilot-scope data-scope-source="workbench" data-scope-note="活动按店铺汇总，未分配到品类"></div>
     <form id="filters" aria-label="广告活动筛选">
-      <div><label for="kind">广告类型</label><select id="kind"><option value="ALL">SP 和 SBV</option><option value="SP">SP</option><option value="SBV">SBV</option></select></div>
+      <div><label for="kind">广告类型</label><select id="kind"><option value="ALL">SP 和 SBV</option><option value="SP">SP</option><option value="SBV">SBV 视频广告</option><option value="SB">品牌广告合计</option></select></div>
       <div><label for="query">活动名称或 ID</label><input id="query" type="search" maxlength="100"></div>
       <button id="run" type="submit">查询活动</button>
     </form>
@@ -104,7 +104,7 @@
         const title = add(row,"th",setting?.name || `活动 ${item.campaign_id}`);
         title.scope = "row";
         add(title,"small",`ID ${item.campaign_id}`);
-        add(row,"td",item.ad_type);
+        add(row,"td",item.ad_type === "SB" ? "品牌广告合计" : item.ad_type);
         const state = setting?.state?.toLowerCase();
         add(row,"td",Object.hasOwn(statuses,state) ? statuses[state] : setting?.state || "待核验");
         const budget = add(row,"td",usd(setting?.daily_budget ?? null));
@@ -125,8 +125,12 @@
         add(row,"td",item.acos_pct === null ? "—" : `${item.acos_pct}%`);
       }
       const counts = data.source_covered_days;
-      const gaps = data.unclassified_creative_rows ? ` · ${data.unclassified_creative_rows} 条创意待分类` : "";
-      $("meta").textContent = `${data.store_id} · ${data.start_date} 至 ${data.end_date}（美西） · 日报来源覆盖 SP ${counts.SP || 0}/${data.days}、SBV 创意 ${counts.SBV || 0}/${data.days} 天${gaps} · 昨日预算 ${data.yesterday}`;
+      const coverage = data.ad_type === "SB"
+        ? "品牌活动日报 " + (counts.SB || 0) + "/" + data.days + " 天 · 含视频广告"
+        : "日报来源覆盖 SP " + (counts.SP || 0) + "/" + data.days + "、SBV 创意 " + (counts.SBV || 0) + "/" + data.days + " 天";
+      const gaps = data.ad_type !== "SB" && data.ad_type !== "SP" && data.unclassified_creative_rows
+        ? " · " + data.unclassified_creative_rows + " 条缺创意编号或类型待核" : "";
+      $("meta").textContent = `${data.store_id} · ${data.start_date} 至 ${data.end_date}（美西） · ${coverage}${gaps} · 昨日预算 ${data.yesterday}`;
       $("meta").hidden = false;
       $("ledger").hidden = data.items.length === 0;
       const pages = Math.ceil(data.total / data.page_size);

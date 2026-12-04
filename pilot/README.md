@@ -563,7 +563,7 @@ python warehouse.py load --captures /var/lib/ruiyi-pilot/backfill-runs/<任务ID
 
 ### 广告活动明细
 
-在试点导航打开 `/campaigns`。`GET /api/v1/ads/campaigns` 支持 `store_id`、成对的 `start_date` 和 `end_date`、`ad_type=ALL|SP|SBV`、名称或活动 ID `search`、`page` 和 `page_size`。默认查询已发布日期范围。活动使用已确认试点店铺的领星 SID 汇总，活动和广告账号 ID 在接口中用字符串返回。页面显示最近采集到的预算与状态、昨日预算消耗率、区间广告花费、归因销售额、广告订单、ACOS 和覆盖天数。 [活动判定与取数口径](metrics.md#私有试点广告活动明细)
+在试点导航打开 `/campaigns`。`GET /api/v1/ads/campaigns` 支持 `store_id`、成对的 `start_date` 和 `end_date`、`ad_type=ALL|SP|SB|SBV`、名称或活动 ID `search`、`page` 和 `page_size`。默认查询已发布日期范围。活动使用已确认试点店铺的领星 SID 汇总，活动和广告账号 ID 在接口中用字符串返回。「品牌广告合计」来自领星独立 SB 活动日报，覆盖该品牌活动的全部格式。SBV 视图单独显示已核验的创意覆盖和待分类行。页面显示最近采集到的预算与状态、昨日预算消耗率、区间广告花费、归因销售额、广告订单、ACOS 和覆盖天数。 [活动判定与取数口径](metrics.md#私有试点广告活动明细)
 
 用同一范围文件和私有日包生成活动摘要。`--settings` 可重复提供同一 SID 的补充配置采集文件。报告业务日来自日包，预算时点来自采集时间。发布时可用 `--group-readable` 生成试点服务组可读的文件，验证后再将其原子发布到 `/var/lib/ruiyi-pilot/campaigns/current.json`，由 `RUIYI_CAMPAIGNS_FILE` 指向。
 

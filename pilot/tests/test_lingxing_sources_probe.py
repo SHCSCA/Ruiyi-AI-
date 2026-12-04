@@ -198,6 +198,9 @@ class SourcesProbeTest(unittest.TestCase):
         self.assertEqual((details["missing_creative_id_rows"], configured["missing_creative_id_rows"]), (2, 1))
         self.assertEqual(probe.creative_coverage(daily, settings),
                          {"SB": 0, "SBV": 0, "unknown_type": 0, "unmatched": 2})
+        collection, _ = probe.creative_settings_rows([
+            dict(key, ad_creative_id=51, creative={"type":"MANUAL_COLLECTION"})])
+        self.assertEqual((collection[0]["creative_type"],collection[0]["ad_type"]),("MANUAL_COLLECTION","SB"))
 
     def test_distinguishes_denied_routes_from_empty_reports_and_blocks_other_routes(self):
         def handler(req):

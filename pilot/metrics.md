@@ -49,15 +49,16 @@ OpenAPI 的 SP 推广商品报表分别返回 `cost`、`orders`、`units`、`sal
 | 活动日指标 | SP、SD 分别用活动日报，在同一广告账号、活动、业务日读取曝光、点击、花费、归因销售额、订单数和销量件数。基础字段和 SP 的 7 天、SD 的 14 天归因字段分开记录。字段覆盖率为对应字段非空明细数 ÷ 报表明细数。空报表的覆盖率留空。 |
 | 当前活动预算 | SP 取设置的 `daily_budget`。SD、SB 记录 `budget` 与 `budget_type`，类型为 `daily` 时填入日预算，其他类型保留原预算及其类型。每次记录查询起止时间。 |
 | 历史预算消耗率 | 定义为同一业务日的活动花费 ÷ 该日有来源可核实的日预算 × 100%。日预算为零或缺少历史证据时留空。已有取证提供当前快照，历史预算来源仍待核验。 |
-| SB 与 SBV 创意分类 | 按 `profile_id`、`campaign_id`、`ad_group_id`、`ad_creative_id` 连接创意日报和配置。配置的 `creative.type` 为 `VIDEO` 时归入 SBV，为 `PRODUCT_COLLECTION` 时归入 SB。其他类型和匹配失败分开计数。活动级预算、创意级指标与购买 ASIN 的归因证据各自保留，子体分摊继续按领星商品表现核对。 |
+| SB 与 SBV 创意分类 | 按 `profile_id`、`campaign_id`、`ad_group_id`、`ad_creative_id` 连接创意日报和配置。配置的 `creative.type` 为 `VIDEO` 时归入 SBV，为 `PRODUCT_COLLECTION` 或 `MANUAL_COLLECTION` 时按商品集合广告处理。编号为 0 的记录保留为待分类，当前广告组配置仅用于排查。活动级预算、创意级指标与购买 ASIN 的归因证据各自保留，子体分摊继续按领星商品表现核对。 |
 
-[SP 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/spCampaigns/) · [SD 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/sdCampaigns/) · [SB 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/hsaCampaigns/) · [领星关于 SB 创意分类的说明](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignPlacementReports/)
+[SP 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/spCampaigns/) · [SD 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/sdCampaigns/) · [SB 活动预算](https://apidoc.lingxing.com/new/api-docs/newAd/baseData/hsaCampaigns/) · [领星关于 SB 创意分类的说明](https://apidoc.lingxing.com/new/api-docs/newAd/report/hsaCampaignPlacementReports/) · [Amazon Ads 品牌广告格式](https://advertising.amazon.com/API/docs/en-us/no-code-tools/bulksheets/2-0/create-sb-multi-ad-group-campaigns)
 
 ### 私有试点广告活动明细
 
 | 页面指标 | 算法与时间口径 |
 | --- | --- |
 | SP 区间花费、归因销售额、广告订单 | 以同店铺、广告账号 `profile_id`、活动 `campaign_id` 和美西业务日，汇总 SP 活动报表的 `cost`、`sales` 和 `orders`。 |
+| 品牌广告合计 | 按领星 SB 活动日报的账号、活动、业务日取花费、归因销售、订单及销量。合计包含视频广告，按该活动总额计算 ACOS。 |
 | SBV 区间指标 | 以广告账号、活动、广告组、创意 ID 匹配 `creative.type=VIDEO` 并求和。已分类为商品集合的记录归入 SB。若同一活动同日有无法分类或配置冲突的创意，相关日期不计入 SBV 覆盖。 |
 | 区间 ACOS | `Σ 花费 ÷ Σ 归因销售额 × 100%`。两个字段需覆盖整个查询区间，分母须大于零。字段缺日时显示已核验小计与覆盖天数，明确为零的行计为零。近三个已结束美西日的广告归因仍可能回补。 |
 | 最近采集日预算和状态 | 使用该活动最近的配置快照，标出美西采集时刻。SP 取 `daily_budget`，SBV 所属品牌活动在 `budget_type=daily` 时取 `budget`。活动总预算保留其预算类型。 |

@@ -87,7 +87,7 @@ class CampaignTest(unittest.TestCase):
         response = self.client.get(API,params=self.params)
         self.assertEqual(response.headers["cache-control"],"no-store")
         data = response.json()
-        self.assertEqual(data["source_covered_days"],{"SP":2,"SBV":2})
+        self.assertEqual(data["source_covered_days"],{"SP":2,"SB":2,"SBV":2})
         sp, video = data["items"]
         self.assertEqual((sp["spend"],sp["ad_sales"],sp["acos_pct"]),("30.0000","100.0000","30.00"))
         self.assertEqual((sp["ad_orders"],sp["observed"]["ad_orders"],sp["covered_days"]["ad_orders"]),(None,1,1))
@@ -101,6 +101,9 @@ class CampaignTest(unittest.TestCase):
                          ("80.0000","20.0000","40.0000","50.00","whole_brand_campaign"))
         self.assertTrue(video["provisional"])
         self.assertEqual(self.client.get(API,params={**self.params,"ad_type":"SBV","search":"Video"}).json()["items"],[video])
+        whole_brand, = self.client.get(API,params={**self.params,"ad_type":"SB"}).json()["items"]
+        self.assertEqual((whole_brand["ad_type"],whole_brand["spend"],whole_brand["ad_sales"],whole_brand["ad_orders"]),
+                         ("SB","40.0000","240.0000",10))
         self.assertEqual(self.client.get(API,params={**self.params,"page_size":1,"page":2}).json()["items"],[video])
         self.assertEqual(self.client.get(API,params={"store_id":"OTHER"}).json()["status"],"store_unavailable")
         self.assertEqual(self.client.get(API,params={"start_date":str(END)}).status_code,422)
@@ -134,6 +137,24 @@ class CampaignTest(unittest.TestCase):
                          (None,"3.0000",1,None))
         self.assertEqual((video["settings"]["daily_budget"],video["yesterday_budget"],video["yesterday_spend"],
                           video["yesterday_budget_utilization_pct"]),("80.0000",None,None,None))
+
+    def test_manual_collection_is_recognized_but_zero_id_stays_unclassified(self):
+        self.seed()
+        path = self.captures / f"lingxing-sources-{END}.json"
+        capture = json.loads(path.read_text(encoding="utf-8"))
+        settings = capture["sources"]["sb_creative_settings"]["records"]
+        settings[1].update(creative_type="MANUAL_COLLECTION",ad_type=None)
+        node = capture["sources"]["sb_creative_daily"]
+        node["records"].append({**node["records"][0],"ad_creative_id":None})
+        node["source_rows"] += 1
+        path.write_text(json.dumps(capture),encoding="utf-8")
+        self.publish()
+        date = {"start_date":str(END),"end_date":str(END)}
+        video = self.client.get(API,params={**date,"ad_type":"SBV"}).json()
+        self.assertEqual(video["unclassified_creative_rows"],1)
+        self.assertIsNone(video["items"][0]["spend"])
+        brand = self.client.get(API,params={**date,"ad_type":"SB"}).json()
+        self.assertEqual((brand["items"][0]["spend"],brand["items"][0]["ad_sales"]),("20.0000","120.0000"))
 
     def test_capture_refuses_cross_store_and_keeps_brand_profile_when_provided(self):
         self.seed()
