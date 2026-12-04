@@ -20,6 +20,13 @@ node --check pilot/static/overview-metrics.js
 node --check pilot/static/pilot-scope.js
 node --check pilot/static/pilot-session.js
 node --check pilot/static/matrix-columns.js
+node --check pilot/static/pilot-workspace.js
+"$python" - <<'PY'
+from pathlib import Path
+
+launcher = Path("deploy/run-ruiyi-lingxing-local.pyw")
+compile(launcher.read_bytes(), str(launcher), "exec")
+PY
 bash -n deploy/install-pilot-xiyou-cache.sh
 
 work=$(mktemp -d /tmp/ruiyi-pilot-ci.XXXXXXXX)
