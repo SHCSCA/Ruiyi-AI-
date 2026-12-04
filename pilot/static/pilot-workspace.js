@@ -54,6 +54,8 @@
     topbar.append(heading);
   }
   if (Object.hasOwn(adsTabs,view)) {
+    const bars = document.createElement("div");
+    bars.className = "v5-ads-bar";
     const tabs = document.createElement("nav");
     tabs.className = "v5-ad-tabs";
     tabs.setAttribute("aria-label","广告与数据");
@@ -64,7 +66,10 @@
       if (key === view) link.setAttribute("aria-current","page");
       tabs.append(link);
     }
-    main.prepend(tabs);
+    const dates = document.createElement("span");
+    dates.dataset.pilotAdsWindow = "";
+    bars.append(tabs,dates);
+    main.prepend(bars);
   }
   frame.querySelector(".v5-main").append(main);
   originalHeader.remove();

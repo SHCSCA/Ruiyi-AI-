@@ -1,5 +1,6 @@
 (() => {
   const mount = document.querySelector("[data-pilot-scope]");
+  const adsWindow = document.querySelector("[data-pilot-ads-window]");
   const key = "ruiyi.pilot.scope.v1";
   const presets = {
     published:"已发布区间", today:"今日", yesterday:"昨日", "7d":"近 7 天", "30d":"近 30 天",
@@ -128,6 +129,11 @@
     }
     for (const button of nodes.modes) button.setAttribute("aria-pressed",String(button.dataset.scopeMode === state.metric_mode));
     const range = windowFor();
+    if (adsWindow) {
+      const dates = windowFor({closed:true});
+      adsWindow.textContent = !dates ? "等待发布统计区间" : dates.end_date > config.yesterday ? "所选美西业务日尚未结束" :
+        `统计区间 · 美西 ${dates.start_date} 至 ${dates.end_date}`;
+    }
     if (!state.start_date && range) nodes.start.value = range.start_date;
     if (!state.end_date && range) nodes.end.value = range.end_date;
     if (config.today) nodes.start.max = nodes.end.max = config.today;

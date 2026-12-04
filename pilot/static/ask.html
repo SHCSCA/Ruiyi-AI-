@@ -101,7 +101,8 @@
       return node;
     };
     const sampleQueries = {
-      query_store_summary:"已发布试点的销售额、广告花费和结算毛利润是多少？",
+      query_store_summary:"已发布试点的销售额、广告花费和广告归因销售额是多少？",
+      get_parent_attribution:"核对这个父体在所选日期的广告花费和归因。",
       check_fba_dos_and_organic:"该子体的自然单、库存和核心词排名有何变化？",
       review_search_term:"这个搜索词的广告表现和西柚 ABA 排名如何？"
     };
@@ -151,6 +152,7 @@
           byId("parent").add(new Option(family.parent_asin));
           for (const child of family.children) byId("child").add(new Option(child.child_asin));
         }
+        byId("parent").value = params.get("parent_asin") || "";
         byId("child").value = params.get("child_asin") || "";
         for (const [id,param] of [["start","date_start"],["end","date_end"]]) byId(id).value = params.get(param) || "";
       } catch {

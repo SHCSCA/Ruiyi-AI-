@@ -11,6 +11,7 @@
   const fieldset = document.getElementById("column-options");
   const note = document.getElementById("columns-note");
   const restore = document.getElementById("columns-defaults");
+  const selectAll = document.getElementById("columns-all");
   const retry = document.getElementById("columns-retry");
   let state = null;
   let profitAvailable = false;
@@ -99,7 +100,7 @@
       defaults,version:null,saving:false,dirty:false,url:key ? endpoint + "?" + new URLSearchParams({store_id:store}) : ""};
     state = current;
     document.getElementById("column-settings").hidden = false;
-    fieldset.disabled = restore.disabled = !store || Boolean(key);
+    fieldset.disabled = restore.disabled = selectAll.disabled = !store || Boolean(key);
     apply();
     if (!store) {
       show("试点店铺发布后可设置。");
@@ -111,7 +112,7 @@
     }
     show("读取账号列设置…");
     current.ready = load(current).finally(() => {
-      if (state === current) fieldset.disabled = restore.disabled = false;
+      if (state === current) fieldset.disabled = restore.disabled = selectAll.disabled = false;
     });
     return current.ready;
   }
@@ -155,6 +156,9 @@
   }
 
   restore.addEventListener("click",() => {if (state) change(state,state.defaults);});
+  selectAll.addEventListener("click",() => {
+    if (state) change(state,keys.filter(key => profitAvailable || !financial.has(key)));
+  });
   retry.addEventListener("click",() => {if (state) void save(state);});
   function setProfitAvailable(available) {
     profitAvailable = available;

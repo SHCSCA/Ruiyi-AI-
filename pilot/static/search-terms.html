@@ -30,26 +30,40 @@
     [hidden]{display:none!important}
     :focus-visible{outline:3px solid #bd711f;outline-offset:2px}
     .field{min-width:105px}.field input,.field select{max-width:162px;width:100%}
-    .push{margin-left:auto}
-    #status{color:var(--muted);min-height:26px;margin:12px 0 4px}
+    .term-filters{margin-top:10px;align-items:center}
+    .term-rules{display:flex;flex-wrap:wrap;gap:5px}
+    .v5-workspace .term-rules .v5-button{border-radius:20px}
+    .v5-workspace .term-rules button[aria-pressed="true"]{background:#1e293b;border-color:#1e293b;color:#fff}
+    .v5-workspace .term-actions .term-enrich{background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+    .v5-workspace .term-actions .term-negate{background:#fff1f2;border-color:#fecdd3;color:#9f1239}
+    .v5-workspace .term-actions .term-scale{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+    .v5-workspace .term-actions .term-export{background:#0f172a;border-color:#0f172a;color:#fff;text-decoration:none}
+    .term-secondary summary{cursor:pointer;color:#475569;font-size:12px}
+    .term-secondary .toolbar{margin-top:4px}
+    #status{color:var(--muted);margin:8px 15px}
     #status.error{color:#852d1f}
-    .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;background:white;max-height:63vh}
-    table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums}
+    .table-wrap{overflow:auto;border-radius:0 0 12px 12px;background:white;max-height:63vh}
+    table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
     th,td{padding:9px 10px;white-space:nowrap;text-align:right;border-bottom:1px solid #e4ebe7}
-    th{background:#eaf1ee;position:sticky;top:0;color:#435b55;font-weight:650}
+    th{background:#f8fafc;position:sticky;top:0;color:#475569;font-weight:650}
+    tbody tr:hover{background:#f8fafc}
+    th.term-xiyou{background:#fff7ed;color:#9a3412}
+    .term-xiyou a{color:#0f766e;text-underline-offset:2px}
+    .term-individual{display:block;margin:4px 0 0 auto}
+    .v5-workspace .term-individual{min-height:23px;padding:2px 5px}
     .left{text-align:left}td.term{white-space:normal;min-width:170px;width:22%;overflow-wrap:anywhere}
     .sub{display:block;color:var(--muted);font-size:11px}
     .tag{display:inline-block;background:#eef3f1;color:#304d48;padding:2px 7px;border-radius:4px;font-weight:650}
     .tag.PROTECTED{background:#e2efdf;color:#23522d}.tag.WASTE{background:#f7eadc;color:#874917}
     .tag.SCALE{background:#e4f0f7;color:#264e67}.tag.ACCIDENTAL{background:#f3edf9;color:#5e407c}
-    .pager{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:10px;color:var(--muted)}
-    #negative-panel{margin:12px 0;overflow-wrap:anywhere}
+    .pager{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:10px 14px 12px;color:var(--muted)}
+    #negative-panel{margin:12px 14px;overflow-wrap:anywhere}
     #negative-panel h2{font-size:18px;margin:0}
     #negative-scope,#negative-summary{margin:6px 0;color:var(--muted)}
     #negative-panel ul{padding-left:22px;margin:6px 0}
     #negative-panel details{margin:9px 0}
     #negative-panel summary{font-weight:650;cursor:pointer}
-    @media(max-width:720px){.field{flex:1;min-width:126px}.field input,.field select{max-width:none}.push{margin-left:0}}
+    @media(max-width:720px){.field{flex:1;min-width:126px}.field input,.field select{max-width:none}}
   </style>
 </head>
 <body data-pilot-view="terms">
@@ -60,48 +74,65 @@
   </div></header>
   <main class="wrap">
     <div data-pilot-scope data-scope-source="workbench" data-scope-note="搜索词仅使用已结束的美西业务日"></div>
-    <section class="panel" aria-label="查询与导入">
-      <form id="filters">
-        <div class="field" id="temporary-store" hidden><label for="store">临时店铺标识</label><input id="store" value="DEMO"></div>
-        <div class="field"><label for="search">搜索词</label><input id="search" placeholder="关键词"></div>
-        <div class="field"><label for="match">匹配</label><select id="match"><option value="ALL">全部匹配</option><option>EXACT</option><option>PHRASE</option><option>BROAD</option><option>AUTO</option><option value="UNKNOWN">匹配待确认</option></select></div>
-        <div class="field"><label for="rule">规则</label><select id="rule"><option value="ALL">全部规则</option><option value="PROTECTED">核心词保护</option><option value="WASTE">无关或高点击无单</option><option value="ACCIDENTAL">偶然出单</option><option value="SCALE">扩词机会</option><option value="NORMAL">观察</option></select></div>
-        <label class="check" for="pending"><input id="pending" type="checkbox">仅待复核</label>
-        <button class="primary" type="submit" id="query">查询</button>
-      </form>
-      <div class="toolbar" data-pilot-role-min="operator">
-        <button id="sample" type="button">加载样例</button>
-        <button id="return-to-scope" type="button" hidden>返回试点搜索词</button>
-        <a class="button" href="/sample-search-terms.csv">下载 CSV 样例</a>
-        <input id="file" type="file" accept=".csv,text/csv" aria-label="选择搜索词 CSV">
-        <button id="upload" type="button">导入 CSV</button>
+    <section class="v5-ads-panel" aria-labelledby="terms-title">
+      <div class="v5-ads-head">
+        <div class="v5-ads-row">
+          <div><h2 id="terms-title">卫浴搜索词清洗观察池</h2><p>查询西柚 ABA 排名，复核待否定及待扩词的搜索词。</p><p id="search-context" hidden></p></div>
+          <div class="v5-ads-tools term-actions" aria-label="批量复核">
+            <button id="enrich" class="v5-button term-enrich" type="button" data-pilot-role-min="operator">西柚批量查词</button>
+            <button class="v5-button term-negate" type="button" data-batch-mark="TO_NEGATE" data-pilot-role-min="operator">批量标记待否定</button>
+            <button class="v5-button term-scale" type="button" data-batch-mark="TO_SCALE" data-pilot-role-min="operator">批量标记待扩词</button>
+            <a id="export" class="v5-button term-export" href="#">导出已标记词表</a>
+            <button id="preview-negatives" class="v5-button" type="button">预览否定词 CSV</button>
+          </div>
+        </div>
+        <form id="filters" class="v5-ads-tools term-filters" aria-label="搜索词筛选">
+          <div class="field" id="temporary-store" hidden><label for="store">临时店铺标识</label><input id="store" value="DEMO"></div>
+          <label class="v5-sr-only" for="search">搜索词</label><input id="search" type="search" placeholder="搜索客户搜索词">
+          <label class="v5-sr-only" for="match">匹配方式</label><select id="match"><option value="ALL">全部匹配</option><option>EXACT</option><option>PHRASE</option><option>BROAD</option><option>AUTO</option><option value="UNKNOWN">匹配待确认</option></select>
+          <div id="rule" class="term-rules" role="group" aria-label="规则分类">
+            <button class="v5-button" type="button" value="ALL" aria-pressed="true">全部词条</button>
+            <button class="v5-button" type="button" value="WASTE" aria-pressed="false">高点击无单 / 无关词</button>
+            <button class="v5-button" type="button" value="PROTECTED" aria-pressed="false">核心词保护</button>
+            <button class="v5-button" type="button" value="ACCIDENTAL" aria-pressed="false">偶然出单</button>
+            <button class="v5-button" type="button" value="SCALE" aria-pressed="false">扩词机会</button>
+            <button class="v5-button" type="button" value="NORMAL" aria-pressed="false">观察</button>
+          </div>
+          <label class="check" for="pending"><input id="pending" type="checkbox">仅待复核</label>
+          <button class="v5-button" type="submit" id="query">查询</button>
+        </form>
+        <button id="return-to-scope" class="v5-button" type="button" hidden>返回试点搜索词</button>
+        <details class="term-secondary" data-pilot-role-min="operator">
+          <summary>其他复核和导入操作</summary>
+          <div class="toolbar">
+            <select id="mark" aria-label="复核状态"><option value="REVIEWED">已复核</option><option value="TO_NEGATE">待否定</option><option value="TO_SCALE">待扩词</option><option value="UNMARKED">清除标记</option></select>
+            <button id="apply" class="v5-button" type="button">批量标记</button>
+            <button id="sample" class="v5-button" type="button">加载样例</button>
+            <a class="v5-button" href="/sample-search-terms.csv">下载 CSV 样例</a>
+            <input id="file" type="file" accept=".csv,text/csv" aria-label="选择搜索词 CSV">
+            <button id="upload" class="v5-button" type="button">导入 CSV</button>
+          </div>
+        </details>
       </div>
+      <p id="status" aria-live="polite"></p>
+      <section id="negative-panel" class="panel" aria-labelledby="negative-heading" hidden>
+        <h2 id="negative-heading">否定词交接</h2>
+        <p id="negative-scope"></p>
+        <p id="negative-summary" role="status"></p>
+        <details id="negative-ready" open><summary>可导出条目</summary><ul></ul></details>
+        <details id="negative-withheld"><summary>暂缓原因</summary><ul></ul></details>
+        <button id="download-negatives" class="primary" type="button">下载否定词 CSV</button>
+      </section>
+      <div class="table-wrap" role="region" aria-label="搜索词列表，可横向滚动" tabindex="0">
+        <table aria-labelledby="terms-title"><thead><tr>
+          <th class="left"><input id="select-all" type="checkbox" aria-label="选择当前页"></th>
+          <th class="left">客户搜索词</th><th class="left">子 ASIN / 匹配</th><th>点击</th><th>花费 / 归因销售额</th>
+          <th id="quantity-first">广告订单 / 件数</th><th>CVR / ACOS</th><th class="term-xiyou">ABA 排名 / 周搜索量</th>
+          <th class="term-xiyou">单品关键词排名</th><th class="left">规则自动判定</th><th class="left">运营复核状态</th>
+        </tr></thead><tbody id="rows"></tbody></table>
+      </div>
+      <div class="pager"><button id="prev" class="v5-button" type="button">上一页</button><span id="pages"></span><button id="next" class="v5-button" type="button">下一页</button></div>
     </section>
-    <div class="toolbar" aria-label="批量复核">
-      <button id="enrich" class="primary" type="button" data-pilot-role-min="operator">西柚查词</button>
-      <select id="mark" aria-label="复核状态" data-pilot-role-min="operator"><option value="REVIEWED">已复核</option><option value="TO_NEGATE">待否定</option><option value="TO_SCALE">待扩词</option><option value="UNMARKED">清除标记</option></select>
-      <button id="apply" type="button" data-pilot-role-min="operator">批量标记</button>
-      <a id="export" class="button push" href="#">导出已标记词表</a>
-      <button id="preview-negatives" type="button">预览否定词 CSV</button>
-    </div>
-    <p id="search-context" hidden></p>
-    <p id="status" aria-live="polite"></p>
-    <section id="negative-panel" class="panel" aria-labelledby="negative-heading" hidden>
-      <h2 id="negative-heading">否定词交接</h2>
-      <p id="negative-scope"></p>
-      <p id="negative-summary" role="status"></p>
-      <details id="negative-ready" open><summary>可导出条目</summary><ul></ul></details>
-      <details id="negative-withheld"><summary>暂缓原因</summary><ul></ul></details>
-      <button id="download-negatives" class="primary" type="button">下载否定词 CSV</button>
-    </section>
-    <div class="table-wrap">
-      <table><thead><tr>
-        <th class="left"><input id="select-all" type="checkbox" aria-label="选择当前页"></th>
-        <th class="left">客户搜索词</th><th class="left">匹配</th><th>点击</th><th id="quantity-first">订单</th><th id="quantity-second">件数</th>
-        <th>花费</th><th>广告销售额</th><th>ACOS</th><th>ABA</th><th class="left">规则</th><th class="left">复核</th>
-      </tr></thead><tbody id="rows"></tbody></table>
-    </div>
-    <div class="pager"><button id="prev" type="button">上一页</button><span id="pages"></span><button id="next" type="button">下一页</button></div>
   </main>
   <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
@@ -116,11 +147,20 @@
       product_target:"该词为 ASIN，可按商品投放复核",keyword_format:"字词格式超出 Amazon 关键词要求",
       conflicting_group_evidence:"同广告组内存在相反的投放证据"};
     const marks = {REVIEWED:"已复核",TO_NEGATE:"待否定",TO_SCALE:"待扩词",UNMARKED:"—"};
+    const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
+    const rate = new Intl.NumberFormat("zh-CN",{style:"percent",maximumFractionDigits:2});
+    const ruleButtons = [...$("rule").querySelectorAll("button")];
+    const markButtons = [...document.querySelectorAll("[data-batch-mark]")];
     const selected = new Set();
     let rows = [], page = 1, pages = 1, busy = false, current = null, snapshots = new Map();
     let negative = null;
     let sampleMode = false, refreshPending = false, firstScope = true;
+    let selectedRule = "ALL", searchTimer, filtersPending = false;
     let appliedMode = "orders";
+    function setRule(value) {
+      selectedRule = value;
+      for (const button of ruleButtons) button.setAttribute("aria-pressed",String(button.value === value));
+    }
     function filters() {
       const scope = PilotScope.get();
       const store = sampleMode ? "DEMO" : scope.store_id || $("store").value.trim() || "DEMO";
@@ -128,7 +168,7 @@
       const range = sampleMode ? demoDates :
         PilotScope.window({closed:true}) || (store.toUpperCase() === "DEMO" ? demoDates : PilotScope.fallbackWindow());
       return {store_id:store,...range,
-        category:sampleMode ? "ALL" : scope.category,match_type:$("match").value,rule_cat:$("rule").value,search:$("search").value.trim(),
+        category:sampleMode ? "ALL" : scope.category,match_type:$("match").value,rule_cat:selectedRule,search:$("search").value.trim(),
         pending_only:$("pending").checked};
     }
     async function request(url, options) {
@@ -147,6 +187,8 @@
       for (const id of ["sample","return-to-scope","upload","query"]) $(id).disabled = busy;
       $("enrich").disabled = busy || !selected.size || selected.size > 20;
       $("apply").disabled = busy || !selected.size;
+      for (const button of markButtons) button.disabled = busy || !selected.size;
+      for (const button of $("rows").querySelectorAll(".term-individual")) button.disabled = busy;
       $("prev").disabled = busy || page <= 1;
       $("next").disabled = busy || page >= pages;
       $("select-all").disabled = busy || !rows.length;
@@ -163,11 +205,12 @@
     function sub(td, text) {
       const span = document.createElement("span"); span.className = "sub"; span.textContent = text; td.appendChild(span);
     }
+    const money = value => value == null ? "—" : "$" + number.format(value);
     function render(total) {
       $("rows").replaceChildren();
       const countFields = appliedMode === "units" ? ["ad_units","ad_orders"] : ["ad_orders","ad_units"];
-      $("quantity-first").textContent = appliedMode === "units" ? "件数" : "订单";
-      $("quantity-second").textContent = appliedMode === "units" ? "订单" : "件数";
+      const secondary = appliedMode === "units" ? "订单" : "件数";
+      $("quantity-first").textContent = appliedMode === "units" ? "广告件数 / 订单" : "广告订单 / 件数";
       for (const row of rows) {
         const tr = $("rows").insertRow();
         const box = document.createElement("input");
@@ -175,13 +218,35 @@
         box.setAttribute("aria-label", "选择 " + row.keyword);
         box.onchange = () => { if (box.checked) selected.add(row.term_id); else selected.delete(row.term_id); buttons(); };
         cell(tr, "", "left").appendChild(box);
-        sub(cell(tr,row.keyword,"left term"), [row.campaign_id,row.ad_group_id,row.target_asin || "子体待确认"].join(" · "));
-        cell(tr,row.match_type === "UNKNOWN" ? "待确认" : row.match_type,"left");
-        for (const field of ["clicks",...countFields,"spend","ad_sales"]) cell(tr,row[field]);
-        cell(tr,row.acos_percentage === null ? null : row.acos_percentage + "%");
+        sub(cell(tr,row.keyword,"left term"), [row.campaign_id,row.ad_group_id].join(" · "));
+        sub(cell(tr,row.target_asin || "子体待确认","left"),row.match_type === "UNKNOWN" ? "匹配待确认" : row.match_type);
+        cell(tr,number.format(row.clicks));
+        sub(cell(tr,money(row.spend)),money(row.ad_sales));
+        const counts = countFields.map(field => row[field] == null ? "—" : number.format(row[field]));
+        sub(cell(tr,counts[0]),secondary + " " + counts[1]);
+        const conversion = row.ad_orders == null || !row.clicks ? "—" : rate.format(row.ad_orders / row.clicks);
+        sub(cell(tr,conversion),row.acos_percentage === null ? "—" : row.acos_percentage + "%");
         const snapshot = snapshots.get(row.term_id);
-        const aba = cell(tr,row.aba_rank ?? snapshot?.aba_rank);
-        if (row.aba_rank === null && snapshot?.aba_rank != null) sub(aba,"过期快照");
+        const rank = row.aba_rank ?? snapshot?.aba_rank;
+        const aba = cell(tr,rank == null ? "—" : number.format(rank),"term-xiyou");
+        const searchVolume = row.weekly_search_volume ?? snapshot?.weekly_search_volume;
+        if (searchVolume != null) sub(aba,"周搜索量 " + number.format(searchVolume));
+        if (row.aba_rank == null && snapshot?.aba_rank != null) sub(aba,"过期快照");
+        const lookup = document.createElement("button");
+        lookup.className = "v5-button term-individual";
+        lookup.type = "button";
+        lookup.dataset.pilotRoleMin = "operator";
+        lookup.setAttribute("aria-label","查词 " + row.keyword);
+        lookup.textContent = "查词";
+        lookup.onclick = () => work(() => enrichRows([row]));
+        aba.appendChild(lookup);
+        const ranking = cell(tr,row.target_asin && current.store_id !== "DEMO" ? "" : "—","term-xiyou");
+        if (row.target_asin && current.store_id !== "DEMO") {
+          const link = document.createElement("a");
+          link.href = "/asin-matrix?" + new URLSearchParams({detail:row.target_asin,store_id:current.store_id,date_preset:"published"});
+          link.textContent = "查看单品排名";
+          ranking.appendChild(link);
+        }
         const rule = cell(tr,"","left"), tag = document.createElement("span");
         tag.className = "tag " + row.rule_category; tag.textContent = labels[row.rule_category]; rule.appendChild(tag);
         if (row.aba_review_pending) sub(rule,"ABA 待核实");
@@ -191,7 +256,7 @@
           row.ops_status === "TO_NEGATE" && !row.negative_export_ready ? "暂缓导出" : "");
       }
       if (!rows.length) {
-        const td = cell($("rows").insertRow(),"当前条件下没有搜索词","left"); td.colSpan = 12;
+        const td = cell($("rows").insertRow(),"当前条件下没有搜索词","left"); td.colSpan = 11;
       }
       $("pages").textContent = page + " / " + pages + " 页 · " + total + " 条";
       buttons();
@@ -232,7 +297,8 @@
       try { await action(); } catch (error) { notify(error.message, true); }
       finally {
         busy = false; buttons();
-        if (refreshPending) { refreshPending = false; refreshScope(); }
+        if (refreshPending) { refreshPending = filtersPending = false; refreshScope(); }
+        else if (filtersPending) { filtersPending = false; queryTerms(); }
       }
     }
     function negativeParams() {
@@ -299,10 +365,21 @@
       await load(params,1,"已导入 " + result.rows + " 条搜索词日明细。");
     }
     function json(body) { return {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}; }
-    $("filters").onsubmit = e => { e.preventDefault(); work(() => load(filters())); };
+    function queryTerms() {
+      clearTimeout(searchTimer);
+      if (busy) { filtersPending = true; return; }
+      work(() => load(filters()));
+    }
+    $("filters").onsubmit = e => { e.preventDefault(); queryTerms(); };
+    $("search").oninput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(queryTerms,250);
+    };
+    $("match").onchange = $("pending").onchange = queryTerms;
+    for (const button of ruleButtons) button.onclick = () => {setRule(button.value);queryTerms();};
     $("sample").onclick = () => work(async () => {
       sampleMode = true;
-      $("search").value = ""; for (const id of ["match","rule"]) $(id).value = "ALL";
+      $("search").value = ""; $("match").value = "ALL"; setRule("ALL");
       $("pending").checked = false;
       await upload(await (await request("/sample-search-terms.csv")).blob(),"sample");
     });
@@ -318,8 +395,8 @@
       for (const box of $("rows").querySelectorAll('input[type="checkbox"]')) box.checked = selected.size > 0;
       buttons();
     };
-    $("enrich").onclick = () => work(async () => {
-      const items = rows.filter(r => selected.has(r.term_id)).map(({term_id,keyword,target_asin}) => ({term_id,keyword,target_asin}));
+    async function enrichRows(chosen) {
+      const items = chosen.map(({term_id,keyword,target_asin}) => ({term_id,keyword,target_asin}));
       notify("正在查词…");
       const data = await (await request(endpoint + "/enrich-xiyou",json({...current,items}))).json();
       const exceeded = data.items.some(row => row.xiyou_status === "QUOTA_EXCEEDED");
@@ -328,12 +405,15 @@
       await load(current,page,exceeded ? "当日西柚额度已达阈值。可继续复核搜索词。" :
         pending ? "部分西柚情报暂不可用。可继续复核搜索词。" :
         "查词完成 · 直查 " + data.live_calls + " 次 · 缓存命中 " + data.cache_hits + " 项 · 核心词保护 " + data.protected_count + " 项",cached);
-    });
-    $("apply").onclick = () => work(async () => {
+    }
+    $("enrich").onclick = () => work(() => enrichRows(rows.filter(row => selected.has(row.term_id))));
+    function markSelected(status) { return work(async () => {
       const result = await (await request(endpoint + "/mark-status",json({store_id:current.store_id,
-        term_ids:[...selected],ops_status:$("mark").value}))).json();
+        term_ids:[...selected],ops_status:status}))).json();
       await load(current,page,"已更新 " + result.updated + " 条复核标记。");
-    });
+    }); }
+    $("apply").onclick = () => markSelected($("mark").value);
+    for (const button of markButtons) button.onclick = () => markSelected(button.dataset.batchMark);
     $("prev").onclick = () => work(() => load(current,page-1));
     $("next").onclick = () => work(() => load(current,page+1));
     $("export").onclick = e => { if (!current || busy) e.preventDefault(); };

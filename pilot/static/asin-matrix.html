@@ -16,9 +16,8 @@
     nav a{color:#e0eee8;text-underline-offset:4px}
     h1{margin:22px 0 0;font-size:clamp(31px,4.7vw,43px);line-height:1.2}
     main{padding-block:22px 40px}
-    .panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:clamp(15px,3vw,22px)}
-    form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
-    form div{flex:1;min-width:140px}
+    .profile-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+    .profile-form div{flex:1;min-width:140px}
     label{display:block;font-weight:650;margin:0 0 5px;font-size:13px}
     input,select,textarea,button{min-height:40px;border:1px solid #a9bab5;border-radius:6px;padding:6px 11px;font:inherit}
     input,select,textarea{width:100%;min-width:0;background:white;color:inherit}
@@ -27,7 +26,28 @@
     :focus-visible{outline:3px solid #cf8d24;outline-offset:3px}
     .meta{margin:12px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
     .status{margin:14px 0 0;padding:11px 14px;border-radius:6px;background:var(--wash);color:#264c41}
-    .families{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:16px}
+    .matrix-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px}
+    .matrix-controls input[type="search"]{width:min(230px,100%);min-height:30px}
+    .matrix-controls select{width:auto}
+    .matrix-sort{display:flex;align-items:center;gap:6px;margin:0}
+    .matrix-alerts{display:flex;flex-wrap:wrap;gap:5px}
+    .v5-workspace .matrix-alerts .v5-button{border-radius:20px}
+    .v5-workspace .matrix-alerts button[aria-pressed="true"]{background:#1e293b;color:#fff;border-color:#1e293b}
+    .families{max-width:100%;overflow:auto;border-radius:0 0 12px 12px}
+    .families table{font-size:12px}
+    .matrix-parent{cursor:pointer}
+    .matrix-parent:hover>*{background:#f8fafc}
+    .matrix-child{background:#f8fafc}
+    .matrix-child:hover{background:#eff6ff}
+    .matrix-child th:first-child{padding-left:32px;background:#f8fafc}
+    .matrix-parent th:first-child{background:#fff}
+    .matrix-id{display:flex;align-items:center;gap:7px;text-align:left;white-space:nowrap}
+    .v5-workspace .matrix-toggle{min-height:23px;min-width:23px;padding:2px 5px}
+    .matrix-child th a,.matrix-parent th small{color:#64748b}
+    .matrix-parent th small,.matrix-child th small{display:block;font-weight:400}
+    .matrix-action{text-align:center}
+    .matrix-action a{text-decoration:none}
+    .matrix-status{margin:10px 15px}
     details{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:9px}
     summary{cursor:pointer;padding:14px 16px;overflow-wrap:anywhere}
     summary::marker{color:#135653}
@@ -45,16 +65,17 @@
     .families td:first-child{background:var(--paper)}
     td small{display:block;white-space:normal;text-align:left;min-width:130px;color:var(--muted)}
     .asin-link{background:transparent;color:#135653;border:0;padding-inline:0;text-decoration:underline;text-underline-offset:4px}
-    #column-settings{margin-top:12px}
-    #column-settings summary{padding:8px 12px;font-weight:650}
-    #column-options{border:0;margin:0;padding:0 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:3px 10px}
+    #column-settings{position:relative;margin:0}
+    #column-settings summary{padding:5px 8px;font-size:12px;font-weight:650}
+    .column-popover{position:absolute;right:0;z-index:30;width:min(260px,calc(100vw - 36px));padding:9px 0;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 20px #0f172a25}
+    #column-options{border:0;margin:0;padding:0 12px;display:grid;max-height:240px;overflow:auto;gap:3px}
     #column-options label{display:flex;align-items:center;gap:6px;margin:0;font-size:13px}
     #column-options input{width:auto;min-height:0;accent-color:#135653}
     .column-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 12px 9px}
     .column-actions button{min-height:30px;padding:3px 9px;font-size:13px}
     .column-actions p{margin:0;color:var(--muted);font-size:13px}
-    dialog{width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);border:1px solid var(--line);
-      border-radius:12px;color:var(--ink);padding:clamp(14px,3vw,22px);overflow:auto}
+    dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(740px,100%);max-width:100%;height:100%;max-height:100%;
+      border:0;border-left:1px solid var(--line);color:var(--ink);padding:clamp(14px,3vw,22px);overflow:auto}
     dialog::backdrop{background:#102c31a8}
     .detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
     .detail-head h2{margin:0;overflow-wrap:anywhere}
@@ -93,29 +114,52 @@
   </div></header>
   <main class="wrap">
     <div data-pilot-scope data-scope-note="父子体核验使用已发布的领星区间"></div>
-    <section class="panel" aria-label="筛选父子体">
-      <form id="filters">
-        <div><label for="search">父体或子体 ASIN</label><input id="search" maxlength="80" placeholder="输入 ASIN" autocomplete="off"></div>
-        <div><label for="sort">排序</label><select id="sort"><option value="dos_asc">可售天数从少到多</option><option value="profit_desc" hidden>结算毛利润从高到低</option><option value="spend_desc">广告花费从高到低</option><option value="acos_desc">统筹 ACOS 从高到低</option></select></div>
-        <div><label for="stage">生命周期</label><select id="stage"><option value="ALL">全部</option><option value="NEW">新品</option><option value="GROWTH">成长期</option><option value="MATURE">成熟期</option><option value="CLEARANCE">清仓期</option></select></div>
-        <div><label for="alert">预警</label><select id="alert"><option value="ALL">全部</option><option value="LOW_STOCK">库存不足</option><option value="OVER_ACOS">超过目标 ACOS</option><option value="LOW_MARGIN" hidden>低于毛利底线</option></select></div>
-        <button id="run" type="submit">查询</button>
-      </form>
-      <details id="column-settings" hidden>
-        <summary>自定义列</summary>
-        <fieldset id="column-options" aria-label="可见数据列" disabled></fieldset>
-        <div class="column-actions">
-          <button id="columns-defaults" type="button" disabled>恢复默认列</button>
-          <button id="columns-retry" type="button" hidden>重新保存</button>
-          <p id="columns-note" role="status" aria-live="polite"></p>
+    <section class="v5-ads-panel" aria-labelledby="matrix-title">
+      <div class="v5-ads-head">
+        <div class="v5-ads-row">
+          <div><h2 id="matrix-title">卫浴父子体广告归因与库存矩阵</h2><p>展开父体查看变体的直接 ACOS、广告归因和 FBA 库存。</p></div>
+          <div class="v5-ads-tools">
+            <details id="column-settings" hidden>
+              <summary>自定义列</summary>
+              <div class="column-popover">
+                <fieldset id="column-options" aria-label="可见数据列" disabled></fieldset>
+                <div class="column-actions">
+                  <button id="columns-defaults" class="v5-button" type="button" disabled>恢复默认列</button>
+                  <button id="columns-all" class="v5-button" type="button" disabled>全选</button>
+                  <button id="columns-retry" class="v5-button" type="button" hidden>重新保存</button>
+                  <p id="columns-note" role="status" aria-live="polite"></p>
+                </div>
+              </div>
+            </details>
+            <button id="matrix-export" class="v5-button" type="button" disabled>导出 CSV</button>
+          </div>
         </div>
-      </details>
-      <p id="scope" class="meta" hidden></p>
-      <p id="settlement" class="meta" hidden></p>
-      <p id="advertising" class="meta" hidden></p>
+        <form id="filters" class="matrix-controls" aria-label="筛选父子体">
+          <div class="v5-ads-tools">
+            <label class="v5-sr-only" for="search">父体或子体 ASIN</label>
+            <input id="search" type="search" maxlength="80" placeholder="搜索父 / 子 ASIN" autocomplete="off">
+            <label class="v5-sr-only" for="stage">生命周期</label>
+            <select id="stage"><option value="ALL">生命周期 · 全部</option><option value="NEW">新品</option><option value="GROWTH">成长期</option><option value="MATURE">成熟期</option><option value="CLEARANCE">清仓期</option></select>
+            <div id="alert" class="matrix-alerts" role="group" aria-label="预警">
+              <button class="v5-button" type="button" value="ALL" aria-pressed="true">全部父体</button>
+              <button class="v5-button" type="button" value="LOW_STOCK" aria-pressed="false">低库存预警</button>
+              <button class="v5-button" type="button" value="OVER_ACOS" aria-pressed="false">超目标 ACOS</button>
+              <button class="v5-button" type="button" value="LOW_MARGIN" aria-pressed="false" hidden>低于毛利底线</button>
+            </div>
+          </div>
+          <div class="v5-ads-tools">
+            <label class="matrix-sort" for="sort">排序</label>
+            <select id="sort"><option value="spend_desc">广告花费从高到低</option><option value="acos_desc">统筹 ACOS 从高到低</option><option value="dos_asc">可售天数从少到多</option><option value="profit_desc" hidden>结算毛利润从高到低</option></select>
+            <button id="run" class="v5-button" type="submit">查询</button>
+          </div>
+        </form>
+        <p id="scope" class="meta" hidden></p>
+        <p id="settlement" class="meta" hidden></p>
+        <p id="advertising" class="meta" hidden></p>
+      </div>
+      <p id="status" class="status matrix-status" role="status">读取中</p>
+      <div id="families" class="families" role="region" aria-label="父子体广告与 FBA 库存" tabindex="0" hidden></div>
     </section>
-    <p id="status" class="status" role="status">读取中</p>
-    <section id="families" class="families" aria-label="父子体广告与 FBA 库存" hidden></section>
   </main>
   <dialog id="detail" aria-labelledby="detail-title">
     <div class="detail-head"><h2 id="detail-title"></h2><button id="detail-close" type="button" autofocus>关闭</button></div>
@@ -133,6 +177,18 @@
     if (!/^[A-Z0-9]{10}$/.test(linkedChild || "")) linkedChild = null;
     $("search").value = linked.get("search")?.slice(0,80) || linkedChild || "";
     let matrixRequest;
+    let searchTimer;
+    const expandedParents = new Set();
+    const alertButtons = [...$("alert").querySelectorAll("button")];
+    let selectedAlert = alertButtons.find(button => button.value === linked.get("alert_filter"))?.value || "ALL";
+    function paintAlerts() {
+      for (const button of alertButtons) button.setAttribute("aria-pressed",String(button.value === selectedAlert));
+    }
+    paintAlerts();
+    for (const [id,field] of [["sort","sort_by"],["stage","stage"]]) {
+      const select = $(id);
+      if ([...select.options].some(option => option.value === linked.get(field))) select.value = linked.get(field);
+    }
     const number = new Intl.NumberFormat("zh-CN");
     const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
     const amountKeys = ["fba","inbound","dos","profit"];
@@ -194,106 +250,160 @@
         ads.ad_clicks === null ? "待核验" : number.format(ads.ad_clicks), ads.cpc === null ? "—" : `USD ${ads.cpc}`,percent(ads.cvr_pct)];
     }
 
-    function renderFamily(parent, scope) {
-      const node = add($("families"), "details");
-      const summary = add(node, "summary");
-      add(summary, "strong", parent.parent_asin);
-      add(summary, "span", ` · ${parent.category ? parent.category + " · " : ""}${parent.children.length} 个子体`, "muted");
-      if (parent.children.some(child => [child.inventory_detail?.available_blocker, child.inventory_detail?.inbound_blocker]
-        .includes("unresolved_shared_inventory"))) add(summary, "small", "含待核共享仓", "muted");
-      const familyAlerts = add(summary, "span", undefined, "alerts");
-      const values = add(summary, "span", undefined, "parent-metrics");
-      const cells = [...displayed(parent)];
-      const labels = [...amounts];
-      const columnKeys = [...amountKeys];
+    function renderMatrix(parents, scope) {
       const units = scope.mode === "units";
-      const adKeys = ["spend","sales",...(units ? ["volumeAlt","vol"] : ["vol","volumeAlt"]),
-        "parentAcos","directAcos","tacos","orderValue","clicks","cpc","cvr"];
-      const countIndexes = units ? [3,2] : [2,3];
-      const ordered = [0,1,...countIndexes,4,5,6,7,8,9,10];
-      if (parent.advertising) {
-        const indexes = [0,1,...countIndexes,4,6,8,9,10];
-        const display = displayedAds(parent.advertising);
-        for (const idx of indexes) {
-          labels.push(idx === 4 ? "统筹 ACOS" : adFields[idx]);
-          cells.push(display[idx]);
-          columnKeys.push(adKeys[idx]);
-        }
+      const adColumns = [
+        ["spend",0,"spend"],["sales",1,"ad_sales"],["clicks",8,"ad_clicks"],["cpc",9,"cpc"],
+        ["vol",units ? 3 : 2,units ? "ad_units" : "ad_orders"],
+        ["volumeAlt",units ? 2 : 3,units ? "ad_orders" : "ad_units"],
+        ["cvr",10,"cvr_pct"],["directAcos",5,"direct_acos_pct"],["parentAcos",4,"acos_pct"],
+        ["tacos",6,"tacos_pct"],["orderValue",7,"ad_order_value"],
+      ];
+      const stockFields = ["fba_available","fba_inbound","dos_days","settlement_gross_profit"];
+      const table = add($("families"),"table");
+      table.setAttribute("aria-label","卫浴父子体广告归因与 FBA 库存");
+      const head = add(add(table,"thead"),"tr");
+      add(head,"th","父 / 子 ASIN").scope = "col";
+      add(head,"th","阶段 / 角色").scope = "col";
+      function heading(key,label) {
+        const cell = add(head,"th",label);
+        cell.scope = "col";
+        cell.dataset.column = key;
       }
-      cells.forEach((value, idx) => {
-        const stat = add(values, "span");
-        stat.dataset.column = columnKeys[idx];
-        add(stat, "span", labels[idx], "metric-label");
-        add(stat, "span", value, value === "待核验" ? "metric-value pending" : "metric-value");
-      });
-      const reserveStat = add(values, "span");
-      reserveStat.dataset.column = "reserve";
-      add(reserveStat, "span", "预计退货预提", "metric-label");
-      const reserveValue = add(reserveStat, "span", undefined, "metric-value");
-      const updateFamilyReserve = result => {
-        reserveValue.textContent = result.return_reserve_amount === null
-          ? `${result.missing_child_reserve} 个子体待核验` : usd(result.return_reserve_amount);
-        familyAlerts.textContent = alertsFor(result).join(" · ");
-        familyAlerts.hidden = !familyAlerts.textContent;
-      };
-      updateFamilyReserve(parent);
-      const table = add(add(node, "div", undefined, "table-wrap"), "table");
-      const head = add(add(table, "thead"), "tr");
-      add(head,"th","子 ASIN").scope = "col";
-      const headings = [...amounts,...(parent.advertising ? ordered.map(index => adFields[index]) : [])];
-      const tableKeys = [...amountKeys,...(parent.advertising ? ordered.map(index => adKeys[index]) : [])];
-      headings.forEach((label,index) => {
-        const column = add(head,"th",label);
-        column.scope = "col";
-        column.dataset.column = tableKeys[index];
-      });
-      const reserveHeading = add(head,"th","预计退货预提");
-      reserveHeading.scope = "col";
-      reserveHeading.dataset.column = "reserve";
-      const body = add(table, "tbody");
-      for (const child of parent.children) {
-        const row = add(body, "tr");
-        const asinCell = add(row, "td");
-        const button = add(asinCell, "button", child.child_asin, "asin-link");
-        button.dataset.asin = child.child_asin;
-        button.type = "button";
-        button.setAttribute("aria-label", `查看 ${child.child_asin} 明细`);
-        const note = add(asinCell, "small");
-        describeProfile(note, child);
-        if (child.inventory_detail?.listing_active === false) {
-          add(asinCell, "small", child.fba_available > 0 ? "停售余仓" : "停售");
+      for (const [key,index] of adColumns) heading(key,key === "parentAcos" ? "归因 / 统筹 ACOS" : adFields[index]);
+      for (const [index,key] of amountKeys.entries()) heading(key,amounts[index]);
+      heading("reserve","预计退货预提");
+      add(head,"th","操作").scope = "col";
+
+      function metric(row,key,text,raw = null) {
+        const cell = add(row,"td",text,text === "待核验" ? "pending" : undefined);
+        cell.dataset.column = key;
+        cell.dataset.value = raw ?? "";
+        return cell;
+      }
+
+      function renderMetrics(row, model, isParent) {
+        const ads = model.advertising;
+        const display = ads ? displayedAds(ads) : [];
+        for (const [key,index,field] of adColumns) {
+          if (isParent && key === "directAcos") metric(row,key,"展开看变体");
+          else metric(row,key,ads?.[field] == null ? "待核验" : display[index],ads?.[field]);
         }
-        let reserveCell;
-        button.addEventListener("click", () => openDetail(child.child_asin, scope, result => {
-          describeProfile(note, result.profile);
-          reserveCell.textContent = usd(result.profile.return_reserve_amount);
-          updateFamilyReserve(result.parent);
-        }));
-        const cells = displayed(child).map((value,index) => {
-          const cell = add(row,"td",value,value === "待核验" ? "pending" : undefined);
-          cell.dataset.column = amountKeys[index];
-          return cell;
-        });
-        const stock = child.inventory_detail;
-        if (stock?.available_blocker === "unresolved_shared_inventory") add(cells[0], "small", "共享库存待核");
-        if (stock?.inbound_blocker === "unresolved_shared_inventory") add(cells[1], "small", "共享库存待核");
+        const inventory = displayed(model);
+        const stock = model.inventory_detail;
+        const cells = amountKeys.map((key,index) => metric(row,key,inventory[index],
+          key === "profit" && !model.profit_ready ? null : model[stockFields[index]]));
+        if (stock?.available_blocker === "unresolved_shared_inventory") add(cells[0],"small","共享库存待核");
+        if (stock?.inbound_blocker === "unresolved_shared_inventory") add(cells[1],"small","共享库存待核");
         if (stock?.missing_sales_dates.length) {
           const dates = stock.missing_sales_dates;
-          const note = add(cells[2], "small", "缺 " + dates.length + " 日");
-          note.title = dates.join("、");
+          add(cells[2],"small","缺 " + dates.length + " 日").title = dates.join("、");
         }
-        if (!child.profit_ready) add(cells[3], "small", [...new Set(child.profit_blockers.map(code => blockers[code] || "结算明细待核验"))].join("、"));
-        if (parent.advertising) {
-          const values = child.advertising ? displayedAds(child.advertising) : adFields.map(() => "待核验");
-          for (const index of ordered) {
-            const value = values[index];
-            add(row, "td", value, value === "待核验" ? "pending" : undefined).dataset.column = adKeys[index];
-          }
+        if (!isParent && !model.profit_ready) {
+          const notes = model.profit_blockers.map(code => blockers[code] || "结算明细待核验");
+          add(cells[3],"small",[...new Set(notes)].join("、"));
         }
-        reserveCell = add(row,"td",usd(child.return_reserve_amount));
-        reserveCell.dataset.column = "reserve";
+        return metric(row,"reserve",usd(model.return_reserve_amount),model.return_reserve_amount);
+      }
+
+      for (const parent of parents) {
+        const asin = parent.parent_asin;
+        const row = add(add(table,"tbody"),"tr",undefined,"matrix-parent");
+        row.dataset.parent = asin;
+        const heading = add(row,"th");
+        heading.scope = "row";
+        const identity = add(heading,"span",undefined,"matrix-id");
+        const toggle = add(identity,"button",undefined,"v5-button matrix-toggle");
+        toggle.type = "button";
+        add(identity,"strong",asin);
+        const category = {shower:"淋浴花洒",faucet:"厨房水龙头",tub:"浴缸龙头"}[parent.category] || parent.category;
+        add(heading,"small",[category,parent.children.length + " 个子体"].filter(Boolean).join(" · "));
+        if (parent.children.some(child => [child.inventory_detail?.available_blocker,child.inventory_detail?.inbound_blocker]
+          .includes("unresolved_shared_inventory"))) add(heading,"small","含待核共享仓");
+        const familyAlerts = add(heading,"small",undefined,"alerts");
+        const stages = [...new Set(parent.children.map(child => stageNames[child.lifecycle_stage]).filter(Boolean))];
+        const phase = stages.length > 1 ? "多个阶段" : stages[0] || "阶段待设置";
+        add(row,"td",phase);
+        row.dataset.phase = phase;
+        const familyReserve = renderMetrics(row,parent,true);
+        const updateFamily = result => {
+          familyReserve.textContent = result.return_reserve_amount === null
+            ? `${result.missing_child_reserve} 个子体待核验` : usd(result.return_reserve_amount);
+          familyReserve.dataset.value = result.return_reserve_amount ?? "";
+          familyAlerts.textContent = alertsFor(result).join(" · ");
+          familyAlerts.hidden = !familyAlerts.textContent;
+        };
+        updateFamily(parent);
+        const ask = add(add(row,"td",undefined,"matrix-action"),"a","✦ 诊断","v5-button");
+        ask.href = "/ask?" + new URLSearchParams({intent:"get_parent_attribution",parent_asin:asin,
+          date_start:scope.start,date_end:scope.end});
+
+        const children = add(table,"tbody");
+        children.id = "matrix-children-" + asin;
+        toggle.setAttribute("aria-controls",children.id);
+        function setExpanded(open) {
+          if (open) expandedParents.add(asin);
+          else expandedParents.delete(asin);
+          children.hidden = !open;
+          toggle.textContent = open ? "−" : "+";
+          toggle.setAttribute("aria-expanded",String(open));
+          toggle.setAttribute("aria-label",(open ? "收起 " : "展开 ") + asin);
+        }
+        setExpanded(expandedParents.has(asin));
+        toggle.addEventListener("click",() => setExpanded(children.hidden));
+        row.addEventListener("click",event => {
+          if (!event.target.closest("a,button")) setExpanded(children.hidden);
+        });
+        for (const child of parent.children) {
+          const childRow = add(children,"tr",undefined,"matrix-child");
+          childRow.dataset.parent = asin;
+          childRow.dataset.child = child.child_asin;
+          const listed = child.inventory_detail?.listing_active;
+          childRow.dataset.listing = listed === true ? "在售" : listed === false ? "停售" : "待核验";
+          const childName = add(childRow,"th",child.child_asin);
+          childName.scope = "row";
+          const listingLabel = listed === false && child.fba_available > 0 ? "停售余仓" : childRow.dataset.listing;
+          add(childName,"small",listingLabel);
+          const role = add(childRow,"td");
+          add(role,"span",stageNames[child.lifecycle_stage]);
+          const note = add(role,"small");
+          const setRole = profile => {
+            childRow.dataset.phase = [stageNames[child.lifecycle_stage],roleNames[profile.variant_role]].filter(Boolean).join(" · ");
+            describeProfile(note,profile);
+          };
+          setRole(child);
+          const reserve = renderMetrics(childRow,child,false);
+          const button = add(add(childRow,"td",undefined,"matrix-action"),"button","查看库存与排名","v5-button");
+          button.type = "button";
+          button.dataset.asin = child.child_asin;
+          button.setAttribute("aria-label",`查看 ${child.child_asin} 明细`);
+          button.addEventListener("click",() => openDetail(child.child_asin,scope,result => {
+            setRole(result.profile);
+            reserve.textContent = usd(result.profile.return_reserve_amount);
+            reserve.dataset.value = result.profile.return_reserve_amount ?? "";
+            updateFamily(result.parent);
+          }));
+        }
       }
     }
+
+    function exportMatrix() {
+      const head = [...$("families").querySelectorAll("thead [data-column]:not([hidden])")];
+      const records = [["父 ASIN","子 ASIN","在售状态","阶段 / 角色",...head.map(cell => cell.textContent)]];
+      for (const row of $("families").querySelectorAll("tr[data-parent]")) {
+        const values = Object.fromEntries([...row.querySelectorAll("td[data-column]")].map(cell => [cell.dataset.column,cell.dataset.value]));
+        records.push([row.dataset.parent,row.dataset.child || "",row.dataset.listing || "",row.dataset.phase,...head.map(cell => values[cell.dataset.column])]);
+      }
+      const csv = records.map(row => row.map(value => '"' + String(value ?? "").replaceAll('"','""') + '"').join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob(["\ufeff",csv,"\r\n"],{type:"text/csv;charset=utf-8"}));
+      const link = add(document.body,"a");
+      link.href = url;
+      link.download = "asin-matrix.csv";
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    }
+
 
     function metricSection(target, title, labels, values) {
       const section = add(target, "section");
@@ -675,10 +785,11 @@
     }
 
     async function load() {
+      clearTimeout(searchTimer);
       matrixRequest?.abort();
       matrixRequest = new AbortController();
       const {signal} = matrixRequest;
-      $("run").disabled = true;
+      $("run").disabled = $("matrix-export").disabled = true;
       $("families").replaceChildren();
       for (const id of ["families", "scope", "settlement", "advertising"]) $(id).hidden = true;
       $("status").hidden = false;
@@ -687,7 +798,7 @@
         const global = PilotScope.get();
         const columns = MatrixColumns.useStore(global.store_id);
         const params = new URLSearchParams({...PilotScope.window({closed:true}),search:$("search").value.trim(),sort_by:$("sort").value,
-          alert_filter:$("alert").value,stage:$("stage").value,metric_mode:global.metric_mode});
+          alert_filter:selectedAlert,stage:$("stage").value,metric_mode:global.metric_mode});
         if (global.category !== "ALL") params.set("category",global.category);
         if (global.store_id) params.set("store_id",global.store_id);
         const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store",signal});
@@ -718,14 +829,17 @@
         $("status").hidden = Boolean(data.parents.length);
         $("status").textContent = "未找到符合查询的父子体。";
         const scope = {storeId:data.store_id,start:data.sales_start_date,end:data.sales_end_date,mode:data.metric_mode};
-        data.parents.forEach(parent => renderFamily(parent, scope));
+        renderMatrix(data.parents,scope);
         MatrixColumns.apply();
         $("families").hidden = !data.parents.length;
+        $("matrix-export").disabled = !data.parents.length;
+        PilotScope.writeLocal({search:$("search").value.trim(),sort_by:$("sort").value,stage:$("stage").value,alert_filter:selectedAlert});
         if (linkedChild) {
           const open = $("families").querySelector(`button[data-asin="${linkedChild}"]`);
           linkedChild = null;
           if (open) {
-            open.closest("details").open = true;
+            const children = open.closest("tbody");
+            if (children.hidden) $("families").querySelector(`button[aria-controls="${children.id}"]`).click();
             open.focus();
             open.click();
           }
@@ -738,6 +852,17 @@
     }
 
     $("filters").addEventListener("submit", event => {event.preventDefault(); load();});
+    $("search").addEventListener("input",() => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(load,250);
+    });
+    for (const id of ["sort","stage"]) $(id).addEventListener("change",load);
+    for (const button of alertButtons) button.addEventListener("click",() => {
+      selectedAlert = button.value;
+      paintAlerts();
+      load();
+    });
+    $("matrix-export").addEventListener("click",exportMatrix);
     $("detail-close").addEventListener("click", () => $("detail").close());
     $("detail").addEventListener("close", () => {
       if (!$("detail").open) detailRequest?.abort();

@@ -25,15 +25,21 @@
     :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
     .meta{color:var(--muted);font-size:14px;margin:9px 0 0;overflow-wrap:anywhere}
     .status{padding:10px 12px;border-radius:7px;background:var(--wash);margin:15px 0 10px}
-    .ledger{max-width:100%;overflow:auto;margin-top:13px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
-    table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
+    .ledger{max-width:100%;overflow:auto;background:var(--paper);border-radius:0 0 12px 12px}
+    table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
     th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:top}
     thead th{font-weight:650;background:var(--wash)}
     tr > :first-child{text-align:left;white-space:normal;min-width:145px;max-width:270px;overflow-wrap:anywhere}
     tbody th{font-weight:660}
+    tbody tr:hover{background:#f8fafc}
     tbody tr:last-child > *{border-bottom:0}
     td small,th small{display:block;color:var(--muted);font-weight:400}
-    .pagination{justify-content:end;margin-top:12px}
+    .pagination{justify-content:end;margin:10px 14px 12px}
+    .campaign-status{margin:10px 14px}
+    .campaign-state{padding:2px 8px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:11px;font-weight:650}
+    .campaign-state[data-state="enabled"]{background:#ecfdf5;color:#047857}
+    .campaign-state[data-state="paused"]{background:#fffbeb;color:#92400e}
+    .near-budget{font-weight:700;color:#92400e}
     [hidden]{display:none!important}
     @media(max-width:670px){form{gap:8px 11px}.pagination{justify-content:start}}
   </style>
@@ -45,20 +51,26 @@
   </div></header>
   <main class="wrap">
     <div data-pilot-scope data-scope-source="workbench" data-scope-note="活动按店铺汇总，未分配到品类"></div>
-    <form id="filters" aria-label="广告活动筛选">
-      <div><label for="kind">广告类型</label><select id="kind"><option value="ALL">SP 和 SBV</option><option value="SP">SP</option><option value="SBV">SBV 视频广告</option><option value="SB">品牌广告合计</option></select></div>
-      <div><label for="query">活动名称或 ID</label><input id="query" type="search" maxlength="100"></div>
-      <button id="run" type="submit">查询活动</button>
-    </form>
-    <p id="meta" class="meta" hidden></p>
-    <p id="status" class="status" role="status">读取广告活动</p>
-    <div id="ledger" class="ledger" role="region" aria-label="广告活动列表，可横向滚动" tabindex="0" hidden>
-      <table aria-label="广告活动明细">
-        <thead><tr><th scope="col">活动</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">最近采集日预算</th><th scope="col">昨日预算消耗率</th><th scope="col">区间花费</th><th scope="col">归因销售额</th><th scope="col" id="campaign-volume">广告订单</th><th scope="col">ACOS</th><th scope="col">ROAS</th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
-    </div>
-    <nav id="pagination" class="pagination" aria-label="广告活动分页" hidden><button id="previous" type="button">上一页</button><span id="page"></span><button id="next" type="button">下一页</button></nav>
+    <section class="v5-ads-panel" aria-labelledby="campaign-heading">
+      <div class="v5-ads-head v5-ads-row">
+        <div><h2 id="campaign-heading">广告活动明细</h2><p>按领星采集记录查看区间花费、转化和昨日预算消耗。</p><p id="meta" class="meta" hidden></p></div>
+        <form id="filters" class="v5-ads-tools" aria-label="广告活动筛选">
+          <label class="v5-sr-only" for="kind">广告类型</label>
+          <select id="kind"><option value="ALL">全部活动类型（SP 和 SBV）</option><option value="SP">SP 商品推广</option><option value="SBV">SBV 视频广告</option><option value="SB">品牌广告合计</option></select>
+          <label class="v5-sr-only" for="query">活动名称或 ID</label>
+          <input id="query" type="search" maxlength="100" placeholder="活动名称或 ID">
+          <button id="run" class="v5-button" type="submit">查询活动</button>
+        </form>
+      </div>
+      <p id="status" class="status campaign-status" role="status">读取广告活动</p>
+      <div id="ledger" class="ledger" role="region" aria-label="广告活动列表，可横向滚动" tabindex="0" hidden>
+        <table aria-label="广告活动明细">
+          <thead><tr><th scope="col">广告活动名称</th><th scope="col">类型</th><th scope="col">最近采集日预算</th><th scope="col">昨日预算消耗率</th><th scope="col">区间花费</th><th scope="col">归因销售额</th><th scope="col" id="campaign-volume">广告订单</th><th scope="col">ACOS</th><th scope="col">ROAS</th><th scope="col">状态</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <nav id="pagination" class="pagination" aria-label="广告活动分页" hidden><button id="previous" class="v5-button" type="button">上一页</button><span id="page"></span><button id="next" class="v5-button" type="button">下一页</button></nav>
+    </section>
   </main>
   <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
@@ -107,12 +119,12 @@
         title.scope = "row";
         add(title,"small",`ID ${item.campaign_id}`);
         add(row,"td",item.ad_type === "SB" ? "品牌广告合计" : item.ad_type);
-        const state = setting?.state?.toLowerCase();
-        add(row,"td",Object.hasOwn(statuses,state) ? statuses[state] : setting?.state || "待核验");
         const budget = add(row,"td",usd(setting?.daily_budget ?? null));
         if (setting?.budget_type && setting.budget_type !== "daily") add(budget,"small",`${setting.budget_type} · ${usd(setting.budget)}`);
         if (setting) add(budget,"small",stamp(setting.observed_to));
-        const rate = add(row,"td",item.yesterday_budget_utilization_pct === null ? "—" : `${item.yesterday_budget_utilization_pct}%`);
+        const rate = add(row,"td");
+        const percent = add(rate,"span",item.yesterday_budget_utilization_pct === null ? "—" : `${item.yesterday_budget_utilization_pct}%`);
+        percent.classList.toggle("near-budget",Number(item.yesterday_budget_utilization_pct) >= 95);
         if (item.yesterday_budget === null) add(rate,"small","昨日同日预算待核验");
         else {
           const basis = item.budget_spend_basis === "whole_brand_campaign" ? "品牌活动总花费" : "活动花费";
@@ -126,6 +138,10 @@
         totalCell(row,item,data.metric_mode === "units" ? "ad_units" : "ad_orders",data.days);
         add(row,"td",item.acos_pct === null ? "—" : `${item.acos_pct}%`);
         add(row,"td",item.roas === null ? "—" : `${item.roas} 倍`);
+        const state = setting?.state?.toLowerCase();
+        const code = add(add(row,"td"),"span",Object.hasOwn(statuses,state) ? statuses[state] : setting?.state || "待核验");
+        code.className = "campaign-state";
+        code.dataset.state = state || "";
       }
       const counts = data.source_covered_days;
       const coverage = data.ad_type === "SB"
@@ -186,10 +202,12 @@
         if (!signal.aborted) $("run").disabled = false;
       }
     }
-    $("filters").addEventListener("submit",event => {event.preventDefault();active = readFilters();load(1);});
+    function refresh() {active = readFilters();load(1);}
+    $("filters").addEventListener("submit",event => {event.preventDefault();refresh();});
+    $("kind").addEventListener("change",refresh);
     $("previous").addEventListener("click",() => load(page - 1));
     $("next").addEventListener("click",() => load(page + 1));
-    PilotScope.onChange(() => {active = readFilters();load(1);});
+    PilotScope.onChange(refresh);
   </script>
 </body>
 </html>
