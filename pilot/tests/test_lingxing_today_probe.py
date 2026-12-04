@@ -8,6 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -16,12 +17,14 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import assemble_reconciliation as assembly
+import lingxing_local_sync as local
 import lingxing_openapi_probe as api
 import lingxing_today_cache as cache
 import lingxing_today_probe as today
 from app import app
 from asin_matrix import build
 from operating_report_store import PublishedMatrix
+from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV
 
 CHILD = "B0CHILD001"
 APP = "0123456789abcdef"
@@ -122,11 +125,11 @@ class TodayTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get(cache.REDIS_ENV),"requires isolated Redis")
 class TodayCacheTest(unittest.TestCase):
-    def test_requested_hours_use_the_verified_scope_and_expire_after_five_minutes(self):
-        children = tuple(f"B0CHILD{index:03d}" for index in range(1,7))
+    def test_allowlisted_worker_keeps_hourly_observations_out_of_history(self):
+        children = [f"B0CHILD{index:03d}" for index in range(1,15)]
         spec = {"store_id":"FIXTURE-TODAY","lingxing_sid":42,"end_date":"2026-11-29",
                 "parent_categories":{"B0PARENT01":"花洒"},"parents":{
-            "B0PARENT01":list(children[:2]),"B0PARENT02":list(children[2:4]),"B0PARENT03":list(children[4:]),
+            "B0PARENT01":children[:5],"B0PARENT02":children[5:7],"B0PARENT03":children[7:],
         }}
         matrix = PublishedMatrix.model_validate(build(spec).model_dump())
         matrix._lingxing_sid = 42
@@ -141,6 +144,8 @@ class TodayCacheTest(unittest.TestCase):
         def provider(req):
             route = req.url.path
             calls.append(route)
+            if str(req.url) == local.EGRESS_CHECK:
+                return httpx.Response(200,text="192.0.2.1")
             if route == api.TOKEN_PATH:
                 return httpx.Response(200,json={"code":200,"data":{"access_token":"fixture-secret"}})
             body = json.loads(req.content)
@@ -157,10 +162,43 @@ class TodayCacheTest(unittest.TestCase):
             row = {"hour":2,"campaign_id":11,"profile_id":90,"report_date":str(day),"group_id":12,
                    "ad_id":16,"targeting_id":17,"asin":CHILD,"impressions":30,"clicks":2,
                    "cost":"0.50","sales":"20","orders":None,"units":5}
-            return httpx.Response(200,json={"code":0,"data":[row],"total":1})
+            return httpx.Response(200,json={"code":0,"data":[row,{**row,"ad_id":17,"asin":"B0CHILD099"}],"total":2})
 
-        with cache.redis_client(os.environ) as redis:
-            self.assertEqual(cache.refresh(redis,matrix,(APP,"example",42),listing,[11],clock=lambda:EPOCH),"waiting")
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        scope_path, listing_path = base/"scope.json", base/"listing.json"
+        scope_raw = json.dumps(spec)
+        scope_path.write_text(scope_raw,encoding="utf-8")
+        listing_path.write_text(json.dumps(listing),encoding="utf-8")
+        env = {cache.REDIS_ENV:os.environ[cache.REDIS_ENV],cache.SP_CAMPAIGNS_ENV:"11",SCOPE_ENV:str(scope_path),
+               LISTING_ENV:str(listing_path),DSN_ENV:"fixture"}
+        credentials = dict(zip(api.OPENAPI_ENV_KEYS,(APP,"example","42")))
+        args = SimpleNamespace(restricted=True,egress_ip="192.0.2.1")
+        query = local.encode_bundle({"purpose":local.SCHEDULE_STATUS,"hourly":True})
+        collect_at = EPOCH+timedelta(seconds=1)
+        received_at = EPOCH+timedelta(seconds=2)
+
+        def send_bundle(_connection, raw):
+            payload = assembly.decode_json(raw)
+            if payload["purpose"] == local.SCHEDULE_STATUS:
+                return local.receive(raw,base,env,now=EPOCH)
+            self.assertEqual(local.receive(query,base,env,now=EPOCH)["status"],"idle")
+            self.assertEqual(len(payload["snapshot"]["sources"]["sp"]["records"]),1)
+            for changes, reason in (({"store_id":"OTHER-US"},"范围"),( {"report_date":"2026-11-29"},"日期"),
+                                    ({"collected_from":(EPOCH-timedelta(seconds=1)).isoformat()},"采集时间")):
+                invalid = {**payload,"snapshot":{**payload["snapshot"],**changes}}
+                with self.assertRaisesRegex(assembly.ScopeError,reason):
+                    local.receive(local.encode_bundle(invalid),base,env,now=received_at)
+            result = local.receive(raw,base,env,now=received_at)
+            older = {**payload,"snapshot":{**payload["snapshot"],"collected_to":EPOCH.isoformat(),
+                                           "collected_from":EPOCH.isoformat()}}
+            self.assertEqual(local.receive(local.encode_bundle(older),base,env,now=received_at)["status"],"idle")
+            return result
+
+        with (cache.redis_client(env) as redis,
+              patch.object(cache,"published_matrix",return_value=matrix),
+              patch.object(local,"next_local_job",return_value={"status":"waiting_time"}) as scheduler,
+              patch.object(local,"archive") as archive, patch.object(local,"publish_bundle") as publish):
+            self.assertEqual(local.receive(query,base,env,now=EPOCH)["status"],"idle")
             self.assertFalse(calls)
             with (TestClient(app) as client,
                   patch("overview_today.scoped_matrix",return_value=("ready",matrix)),
@@ -172,22 +210,38 @@ class TodayCacheTest(unittest.TestCase):
                 self.assertEqual(first.headers["cache-control"],"no-store")
                 self.assertEqual(redis.get(cache.PENDING_KEY),key)
                 self.assertEqual(redis.get(key+":requested"),"1")
+                scheduler.return_value = {"status":"job_ready","job":{"id":"daily"}}
+                self.assertEqual(local.receive(query,base,env,now=EPOCH)["status"],"job_ready")
+                self.assertFalse(redis.exists(key+":attempt"))
+                scheduler.return_value = {"status":"waiting_time"}
                 transport = httpx.Client(transport=httpx.MockTransport(provider))
-                with patch.object(cache.httpx,"Client",return_value=transport):
-                    self.assertEqual(cache.refresh(redis,matrix,(APP,"example",42),listing,[11],clock=lambda:EPOCH),"observed")
+                with (patch.object(local.httpx,"Client",return_value=transport),
+                      patch.object(local,"send_bundle",side_effect=send_bundle),
+                      patch.object(local,"remote_config",return_value={"scope":scope_raw,"credentials":credentials}),
+                      patch.object(local,"datetime") as local_time):
+                    local_time.now.return_value = collect_at.astimezone(api.PACIFIC)
+                    self.assertEqual(local.run_local_job(args),{"status":"hourly_published"})
+                archive.assert_not_called()
+                publish.assert_not_called()
+                now.now.return_value = received_at
                 response = client.get("/api/v1/overview/today")
                 report = response.json()
-                self.assertEqual((report["status"],report["provisional"],report["expires_in_seconds"]),("ready",True,300))
-                self.assertEqual(report["sales"],{"total_sales":None,"total_orders":6,"total_units":18})
+                self.assertEqual((report["status"],report["provisional"],report["expires_in_seconds"]),("ready",True,299))
+                self.assertEqual(report["sales"],{"total_sales":None,"total_orders":14,"total_units":42})
+                self.assertEqual((report["ready_children"],report["child_count"]),(14,14))
+                self.assertTrue(report["is_partial_ad_scope"])
+                self.assertTrue(report["sp"]["has_scope_rows"])
+                self.assertEqual(report["sp"]["campaigns"],1)
                 self.assertEqual([row["hour"] for row in report["hours"]],[2])
                 self.assertEqual(report["sp"]["totals"]["spend"],"0.5000")
                 self.assertIsNone(report["sp"]["totals"]["ad_orders"])
                 filtered = client.get("/api/v1/overview/today?category=shower").json()
-                self.assertEqual(filtered["sales"],{"total_sales":"20.0500","total_orders":2,"total_units":6})
-                self.assertEqual(filtered["child_count"],2)
+                self.assertEqual(filtered["sales"],{"total_sales":"50.1250","total_orders":5,"total_units":15})
+                self.assertEqual(filtered["child_count"],5)
                 self.assertNotIn("fixture-secret", response.text)
-                self.assertEqual(calls,[api.TOKEN_PATH,*[api.ASIN_HOUR_PATH]*len(children),api.SP_TARGET_HOUR_PATH])
-                self.assertIn(redis.ttl(key),{299,300})
+                self.assertEqual(calls,["/api/getIp",api.TOKEN_PATH,*[api.ASIN_HOUR_PATH]*len(children),api.SP_TARGET_HOUR_PATH])
+                self.assertFalse(redis.exists(key+":requested"))
+                self.assertIn(redis.ttl(key),{298,299})
                 now.now.return_value += timedelta(seconds=300)
                 self.assertEqual(client.get("/api/v1/overview/today").json()["status"],"refreshing")
                 now.now.return_value += timedelta(hours=5)

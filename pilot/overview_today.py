@@ -54,7 +54,9 @@ def observation_view(snapshot, children, now):
         "sales":day_totals, "ready_children":ready, "child_count":len(children),
         "sp":{"status":"observed" if observed_ads else "unavailable" if sp else "not_configured",
               "campaigns":len(snapshot["campaign_profiles"]),
+              "has_scope_rows":bool(ad_hours),
               "totals":totals([row for hour in ad_hours.values() for row in hour],SP)},
+        "is_partial_ad_scope":True,
         "hours":rows,
     }
 

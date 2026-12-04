@@ -294,7 +294,7 @@
   }
 
   function renderToday(data) {
-    const showAds = data.sp.status === "observed";
+    const showAds = data.sp.has_scope_rows;
     const adFields = showAds ? spHourFields : {};
     const host = $("today-cards");
     host.replaceChildren();
@@ -305,11 +305,13 @@
     }
     $("today-panel").hidden = false;
     const moment = data.collected_at.slice(11,16);
-    $("metrics-context").textContent = `美西 ${data.report_date} · 今日暂定 · ${moment} 采集 · 子体来源 ${data.ready_children}/${data.child_count}`;
+    $("metrics-context").textContent = `美西 ${data.report_date} · 今日暂定数据 · ${moment} 采集 · 子体来源 ${data.ready_children}/${data.child_count}`;
     $("metrics-context").hidden = false;
     const note = $("today-sp-note");
-    note.hidden = !data.sp.campaigns;
-    note.textContent = showAds ? `SP 小时样本来自 ${data.sp.campaigns} 个已核验活动，按能归属的子 ASIN 汇总。` : "SP 小时样本暂不可读。";
+    note.hidden = !data.is_partial_ad_scope;
+    const sample = `广告样本覆盖 ${data.sp.campaigns} 个已核验 SP 活动。SB、SBV、SD 按已结束业务日查看。`;
+    const pending = data.sp.status === "observed" ? "当前品类暂无可归属的 SP 小时明细。" : "SP 小时数据暂未同步。";
+    note.textContent = data.sp.campaigns ? sample + (showAds ? "" : pending) : "今日广告样本待配置。";
     const tableHost = $("today-table");
     tableHost.replaceChildren();
     tableHost.hidden = !data.hours.length;
@@ -346,7 +348,7 @@
         });
       }, Math.max(1000,data.expires_in_seconds*1000+1000));
     } else if (data.status === "refreshing" && attempt < 18) {
-      $("metrics-status").textContent = "等待领星返回今日小时数据。";
+      $("metrics-status").textContent = "等待白名单本机采集今日小时数据。";
       todayRetry = setTimeout(() => loadToday(params,signal,attempt+1).catch(() => {
         if (!signal.aborted) $("metrics-status").textContent = "今日数据暂不可读，可稍后查询。";
       }),7000);

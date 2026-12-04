@@ -1,23 +1,23 @@
-"""Refresh a short-lived, scoped LingXing observation on demand."""
+"""Exchange on-demand hourly observations with the allowlisted collector."""
 from datetime import datetime
 import json
-import os
+from pathlib import Path
+import secrets
 
-import httpx
-
-from assemble_reconciliation import check_listing, read_json, source_scope
-from lingxing_backfill_worker import openapi_settings
-from lingxing_openapi_probe import OpenApi, PACIFIC, ProbeError
+from assemble_reconciliation import read_json, source_scope
+from lingxing_openapi_probe import PACIFIC
 from lingxing_sources_probe import decimal_json
-from lingxing_today_probe import PURPOSE, authorized_campaigns, run
+from lingxing_today_probe import PURPOSE, TZ, authorized_campaigns
 from operating_report_store import published_matrix
-from reconcile_30d import Scope
-from warehouse import WarehouseUnavailable, warehouse_inputs
+from reconcile_30d import ScopeError
+from warehouse import WarehouseUnavailable
 
 REDIS_ENV = "RUIYI_XIYOU_REDIS_URL"
 SP_CAMPAIGNS_ENV = "RUIYI_LINGXING_TODAY_SP_CAMPAIGNS"
+SP_EVIDENCE_ENV = "RUIYI_LINGXING_TODAY_SP_EVIDENCE_FILE"
+LOCAL_HOURLY = "lingxing_local_hourly"
 TTL_SECONDS = 300
-REQUEST_SECONDS = 420
+REQUEST_SECONDS = 180
 COMPLETE = {"observed", "empty_source"}
 PENDING_KEY = "ruiyi:lingxing:today:v1:pending"
 
@@ -69,66 +69,74 @@ def request_scope(matrix):
     return sorted(child.child_asin for parent in matrix.parents for child in parent.children)
 
 
-def refresh(cache, matrix, settings, listing, campaigns, *, clock=None):
-    if clock is None:
-        clock = lambda: datetime.now(PACIFIC)
-    start_day = clock().astimezone(PACIFIC).date()
-    key = observation_key(matrix,start_day)
-    if not cache.exists(key+":requested") or cache.exists(key):
-        return "waiting"
-    if not cache.set(key+":attempt","1",nx=True,ex=TTL_SECONDS):
-        return "waiting_retry"
-    app_id, app_secret, sid = settings
-    if sid != matrix.lingxing_sid:
-        return "invalid_scope"
-    active_sp = authorized_campaigns(source_scope(listing,sid),campaigns)
-    children = request_scope(matrix)
-    with httpx.Client(follow_redirects=False,timeout=20) as transport:
-        snapshot = run(OpenApi(transport,app_id,app_secret),sid,children,active_sp,None,clock)
-    if snapshot["report_date"] != str(start_day) or snapshot["status"] == "day_changed":
-        return "day_changed"
-    sources = snapshot["sources"]
-    if not any(item["status"] in COMPLETE for item in [*sources["sales"].values(),sources["sp"] or {}]
-               if item):
-        return "provider_unavailable"
-    cache.set(key,json.dumps(snapshot,default=decimal_json),ex=TTL_SECONDS)
-    cache.delete(key+":requested")
-    return snapshot["status"]
-
-
-def main():
+def claim_local_observation(env, listing_file, scope_sha, now):
     from redis.exceptions import RedisError
 
-    env = os.environ
-    status, settings = openapi_settings(env)
-    if settings is None or not env.get(REDIS_ENV):
-        return 0 if status != "invalid_configuration" else 2
     try:
         with redis_client(env) as cache:
             key = cache.get(PENDING_KEY)
-            if not key or not cache.exists(key+":requested"):
-                return 0
+            if not key or not cache.exists(key+":requested") or cache.exists(key,key+":attempt"):
+                return None
             matrix = published_matrix(env)
-            inputs = warehouse_inputs(env)
-            if matrix is None or inputs is None or key != observation_key(matrix,datetime.now(PACIFIC).date()):
-                return 0
-            listing = read_json(inputs[1])
-            scope = Scope.from_json(read_json(inputs[0]))
-            check_listing(scope,source_scope(listing,matrix.lingxing_sid))
-            mapping = {child.child_asin:parent.parent_asin for parent in matrix.parents for child in parent.children}
-            if scope.parent_by_child != mapping:
-                return 2
-            campaigns = [int(value) for value in env.get(SP_CAMPAIGNS_ENV,"").split(",") if value.strip()]
-            if len(set(campaigns)) > 50 or any(value < 1 for value in campaigns):
-                return 2
-            result = refresh(cache,matrix,settings,listing,campaigns)
-    except (OSError, ValueError, ProbeError, httpx.HTTPError, WarehouseUnavailable, RedisError):
-        print("LingXing hourly observation could not be refreshed.")
-        return 1
-    if result not in {"waiting","waiting_retry"}:
-        print(json.dumps({"status":result}))
-    return 0
+            if matrix is None or key != observation_key(matrix,now.date()):
+                return None
+            selected = [int(value) for value in env.get(SP_CAMPAIGNS_ENV,"").split(",") if value.strip()]
+            profiles = {}
+            if selected:
+                if len(set(selected)) > 50 or any(value < 1 for value in selected):
+                    raise ScopeError("今日 SP 样本配置无效")
+                evidence = read_json(Path(env.get(SP_EVIDENCE_ENV) or listing_file))
+                profiles = {str(campaign): profile for campaign, profile in
+                            authorized_campaigns(source_scope(evidence,matrix.lingxing_sid),selected).items()}
+            job = {"ticket":secrets.token_hex(16),"issued_at":now.isoformat(),"scope_sha256":scope_sha,
+                   "store_id":matrix.store_id,"sid":matrix.lingxing_sid,"report_date":str(now.date()),
+                   "children":request_scope(matrix),"campaign_profiles":profiles}
+            if cache.set(key+":attempt",json.dumps(job),nx=True,ex=TTL_SECONDS):
+                return {"status":"hourly_ready","job":job}
+    except (RedisError, WarehouseUnavailable) as exc:
+        raise TodayCacheUnavailable("今日小时采集任务暂不可读") from exc
+    return None
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def receive_local_observation(env, bundle, scope_sha, now):
+    from redis.exceptions import RedisError
+
+    matrix = published_matrix(env)
+    if matrix is None or not env.get(REDIS_ENV):
+        raise ScopeError("今日小时采集缺少已发布试点和缓存")
+    key = observation_key(matrix,now.date())
+    try:
+        with redis_client(env) as cache:
+            lease = cache.get(key+":attempt")
+            job = json.loads(lease) if lease else {}
+            if not job or bundle.get("ticket") != job["ticket"] or scope_sha != job["scope_sha256"]:
+                raise ScopeError("今日小时采集任务已过期或试点范围已更新")
+            snapshot = bundle["snapshot"]
+            expected = {field:job[field] for field in ("store_id","sid","report_date","children","campaign_profiles")}
+            expected.update(purpose=PURPOSE,timezone=TZ,currency="USD")
+            if (not isinstance(snapshot,dict) or any(snapshot.get(field) != value for field,value in expected.items())
+                    or snapshot.get("is_realtime") is not True or snapshot.get("history_eligible") is not False
+                    or snapshot.get("status") not in {"observed","partially_observed"}):
+                raise ScopeError("今日小时快照与店铺、日期或试点范围不一致")
+            issued = datetime.fromisoformat(job["issued_at"])
+            started, finished = (datetime.fromisoformat(snapshot[field]) for field in ("collected_from","collected_to"))
+            if (started.utcoffset() is None or finished.utcoffset() is None or not issued <= started <= finished <= now
+                    or finished.astimezone(PACIFIC).date() != now.date()):
+                raise ScopeError("今日小时快照的采集时间不在当前任务内")
+            remaining_ms = int((TTL_SECONDS - (now - finished).total_seconds()) * 1000)
+            if remaining_ms <= 0:
+                raise ScopeError("今日小时快照已过期")
+            sales, sp = (snapshot["sources"][source] for source in ("sales","sp"))
+            profiles = job["campaign_profiles"]
+            if (not isinstance(sales,dict) or sales.keys() != set(job["children"]) or (sp is None) != (not profiles)
+                    or sp and any(row["child_asin"] not in sales or profiles.get(str(row["campaign_id"])) != row["profile_id"]
+                                  for row in sp.get("records",[]))):
+                raise ScopeError("今日小时明细超出已核验子体与 SP 活动")
+            if not any(item["status"] in COMPLETE for item in (*sales.values(),sp) if item):
+                return {"status":"hourly_provider_unavailable"}
+            stored = cache.set(key,json.dumps(snapshot,default=decimal_json),px=remaining_ms,nx=True)
+            if stored:
+                cache.delete(key+":requested")
+            return {"status":"hourly_published" if stored else "idle"}
+    except RedisError as exc:
+        raise TodayCacheUnavailable("今日小时快照暂不可发布") from exc

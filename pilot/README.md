@@ -243,19 +243,17 @@ python verify_lingxing_rolling.py --scope "$PILOT_SCOPE" --listing-capture "$PIL
 
 ### 观察美西今日的小时数据
 
-使用同店铺的 Listing 证据和试点范围。日期由服务器按美西时区计算。可重复追加 `--asin` 从试点子体中缩小取样。要同时观察 SP，追加 `--sp-campaign`，活动和广告账号须包含在同一个证据文件的 SP 活动配置里。
+联调时，在白名单 Windows 本机使用同店铺的 Listing 证据和试点范围。日期按美西时区计算。可追加 `--asin` 从试点子体中缩小取样。要同时观察 SP，追加 `--sp-campaign`，活动和广告账号须包含在同一个证据文件的 SP 活动配置里。
 
 ```bash
-python lingxing_today_probe.py --scope scope.json \
-  --listing-capture /var/lib/ruiyi-pilot/evidence/captures/lingxing-sources-2026-11-29.json \
-  --output /var/lib/ruiyi-pilot/evidence/today-observation-first.json
+python lingxing_today_probe.py --scope scope.json --listing-capture lingxing-sources.json --output today-observation.json
 ```
 
-同一美西日复测时换新文件名，并用 `--previous` 指向上一次同范围的私有快照。程序记录采集起止、请求耗时、最近有指标活动的小时和两次观察之间的变化。小时接口提供时段汇总。要核验上游同步延迟，还需要参考真实业务事件或领星回传的更新时间。 [ASIN360 小时销售](https://apidoc.lingxing.com/new/api-docs/Statistics/performanceTrendByHour/) · [SP 投放小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
+程序记录采集起止、请求耗时和最近有指标的小时。核验上游同步延迟需要真实业务事件或领星回传的更新时间。 [ASIN360 小时销售](https://apidoc.lingxing.com/new/api-docs/Statistics/performanceTrendByHour/) · [SP 投放小时数据](https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/)
 
-运营总览选择「今日」时，`GET /api/v1/overview/today` 按当前已发布店铺、品类和美西今日读取暂定汇总与小时明细。历史指标页在跨日区间中按已结束业务日计算。今日接口先读取 Redis，缺失或超过 5 分钟时提交同店铺、同发布范围的短期取数请求，页面等待结果。独立的 `ruiyi-lingxing-today.timer` 每 20 秒检查是否有请求，仅在试点已发布且 OpenAPI 凭据、Listing 和 Redis 可用时取数。取数成功后以 5 分钟有效期发布到 Redis。不同美西日期使用不同键，跨日结束的采集需要按新日期重取，历史对账和日报只读原有数仓。
+运营总览选择「今日」时，`GET /api/v1/overview/today` 按当前已发布店铺、品类和美西今日读取暂定汇总与小时明细。缓存缺失时页面先显示同步中。白名单 Windows 本机通过现有 `RuiyiPilot-LingxingDaily` 每分钟领取任务，优先处理日报回刷，再通过现有受限 SSH 上传小时快照。测试服核对当前试点范围、美西日期与采集时间，仅在 Redis 发布自采集结束起最多 5 分钟的缓存。日报、库存快照与历史对账使用已结束业务日的数仓记录。
 
-日累计按各子体的领星日汇总求和，小时按同小时逐子体求和。某子体缺少相应数值时，对应汇总留空，明确返回的零值参与计算。可以在服务端配置 `RUIYI_LINGXING_TODAY_SP_CAMPAIGNS` 为逗号分隔、最多 50 个已核验 SP 活动 ID。ID 必须出现在配置的 Listing 证据所附 `sp_campaign_settings` 中。页面展示能归入试点子 ASIN 的 SP 小时样本，并标明活动数。 [小时数据口径](metrics.md#今日暂定小时汇总)
+日累计按各子体的领星日汇总求和，小时按同小时逐子体求和。某子体缺少相应数值时，对应汇总留空，明确返回的零值参与计算。服务端在 `RUIYI_LINGXING_TODAY_SP_CAMPAIGNS` 配置逗号分隔的已核验 SP 活动 ID，并通过 `RUIYI_LINGXING_TODAY_SP_EVIDENCE_FILE` 指向同店已发布取数包，活动需能在 `sp_campaign_settings` 查到广告账号。页面标明活动数，只汇总能归入试点子 ASIN 的 SP 明细。SB、SBV、SD 和 ACOS、TACOS 按已结束业务日查看。 [小时数据口径](metrics.md#今日暂定小时汇总)
 
 ## 对账 3 个父体的 30 天数据
 

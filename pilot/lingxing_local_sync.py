@@ -23,6 +23,9 @@ from lingxing_capture_batch import day_summary, evidence_path, plan, run_batch, 
 from lingxing_local_jobs import next_local_job, receive_job, verify_scheduled_capture
 from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, PRODUCT_PERFORMANCE_PATH, OpenApi, ProbeError
 from lingxing_sources_probe import PRODUCT_PERFORMANCE, SALES_TYPES, SOURCE_NAMES, collect, decimal_json
+from lingxing_today_cache import (LOCAL_HOURLY, REDIS_ENV, TodayCacheUnavailable, claim_local_observation,
+                                  receive_local_observation)
+from lingxing_today_probe import run as observe_today
 from operating_day import publish_operating_days
 from reconcile_30d import Scope, ScopeError, parse_day
 from warehouse import (DSN_ENV, SEARCH_DB_ENV, WarehouseUnavailable, WorkbenchUnavailable, project_search_terms,
@@ -59,7 +62,8 @@ import subprocess
 import sys
 app, pid = sys.argv[1:]
 keys = {"RUIYI_WAREHOUSE_DSN", "RUIYI_WAREHOUSE_SCOPE_FILE", "RUIYI_WAREHOUSE_LISTING_FILE",
-        "RUIYI_WAREHOUSE_ASSIGNMENTS_FILE", "RUIYI_SEARCH_TERM_DB", "RUIYI_LINGXING_BACKFILL_DB"}
+        "RUIYI_WAREHOUSE_ASSIGNMENTS_FILE", "RUIYI_SEARCH_TERM_DB", "RUIYI_LINGXING_BACKFILL_DB",
+        "RUIYI_XIYOU_REDIS_URL", "RUIYI_LINGXING_TODAY_SP_CAMPAIGNS", "RUIYI_LINGXING_TODAY_SP_EVIDENCE_FILE"}
 env = {"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
 for field in Path(f"/proc/{pid}/environ").read_bytes().split(bytes(1)):
     key, separator, value = field.decode(errors="surrogateescape").partition("=")
@@ -80,7 +84,8 @@ def invoke_ssh(args, command, data):
     result = subprocess.run(ssh, input=data, capture_output=True, timeout=180, check=False)
     if command in {REMOTE_RECEIVE, RESTRICTED_RECEIVE} and result.returncode == 1 and result.stdout:
         response = json.loads(result.stdout)
-        if isinstance(response, dict) and response.get("status") in {"evidence_saved", "warehouse_pending"}:
+        if isinstance(response, dict) and response.get("status") in {"evidence_saved", "warehouse_pending",
+                                                                     "hourly_provider_unavailable"}:
             return response
     if result.returncode != 0:
         raise ScopeError("测试服 SSH 处理失败，请核对固定主机指纹、连接和已部署版本")
@@ -105,15 +110,28 @@ def collect_audit_references(api, sid, end):
     return references
 
 
-def build_bundle(args, check_ip, context, *, job=None, workdir=None):
-    scope_bytes = context["scope"].encode()
-    spec = decode_json(scope_bytes)
-    scope = Scope.from_json(spec)
+def local_credentials(spec, context):
     sid = spec.get("lingxing_sid")
     credentials = context["credentials"]
     app_id, app_secret, configured_sid = (credentials.get(key) for key in OPENAPI_ENV_KEYS)
     if not app_id or not app_secret or type(sid) is not int or configured_sid != str(sid):
         raise ScopeError("领星 OpenAPI 配置与测试服试点 SID 不一致")
+    return app_id, app_secret, sid
+
+
+def verify_egress(client, check_ip):
+    probe = client.get(EGRESS_CHECK)
+    probe.raise_for_status()
+    addresses = set(re.findall(r"(?<![0-9])(?:[0-9]{1,3}[.]){3}[0-9]{1,3}(?![0-9])", probe.text))
+    if addresses != {str(check_ip)}:
+        raise ScopeError("领星探针返回的本机公网 IP 与指定白名单地址不一致")
+
+
+def build_bundle(args, check_ip, context, *, job=None, workdir=None):
+    scope_bytes = context["scope"].encode()
+    spec = decode_json(scope_bytes)
+    scope = Scope.from_json(spec)
+    app_id, app_secret, sid = local_credentials(spec, context)
     end = parse_day(args.end_date, "采集期末") if args.end_date else scope.end
     if end >= datetime.now(PACIFIC).date():
         raise ScopeError("采集期末须为已结束的美西业务日")
@@ -127,11 +145,7 @@ def build_bundle(args, check_ip, context, *, job=None, workdir=None):
         schedule[end] = (*schedule[end], "listing")
     metadata = {}
     with httpx.Client(follow_redirects=False, trust_env=False, timeout=httpx.Timeout(22, connect=6)) as client:
-        probe = client.get(EGRESS_CHECK)
-        probe.raise_for_status()
-        addresses = set(re.findall(r"(?<![0-9])(?:[0-9]{1,3}[.]){3}[0-9]{1,3}(?![0-9])", probe.text))
-        if addresses != {str(check_ip)}:
-            raise ScopeError("领星探针返回的本机公网 IP 与指定白名单地址不一致")
+        verify_egress(client, check_ip)
         api = OpenApi(client, app_id, app_secret)
         if args.days == 1 and job is None:
             sources = tuple(source for source in SOURCE_NAMES if source != PRODUCT_PERFORMANCE)
@@ -246,7 +260,12 @@ def receive(raw, inbox, env, *, now=None):
         dispatch = next_local_job(env, now)
         if dispatch["status"] == "job_ready":
             return {**dispatch, "scope_sha256": scope_sha}
+        if bundle.get("hourly") is True and env.get(REDIS_ENV):
+            if hourly := claim_local_observation(env, inputs[1], scope_sha, now):
+                return hourly
         return {"status": "idle", "scheduler": dispatch["status"]}
+    if bundle.get("purpose") == LOCAL_HOURLY:
+        return receive_local_observation(env, bundle, scope_sha, now)
     if not isinstance(bundle.get("reports"), list):
         raise ScopeError("本机采集包缺少报表清单")
     spec = decode_json(scope_file)
@@ -318,8 +337,35 @@ def encode_bundle(bundle):
     return raw
 
 
+def run_local_hourly(args, job):
+    context = remote_config(args)
+    scope_bytes = context["scope"].encode()
+    spec = decode_json(scope_bytes)
+    children = sorted(Scope.from_json(spec).parent_by_child)
+    app_id, app_secret, sid = local_credentials(spec,context)
+    clock = lambda: datetime.now(PACIFIC)
+    if (hashlib.sha256(scope_bytes).hexdigest(),spec["store_id"],sid,children,str(clock().date())) != (
+        job["scope_sha256"],job["store_id"],job["sid"],job["children"],job["report_date"]
+    ):
+        raise ScopeError("今日采集前试点范围或美西业务日已更新")
+    campaigns = {int(campaign): profile for campaign,profile in job["campaign_profiles"].items()}
+    with httpx.Client(follow_redirects=False,trust_env=False,timeout=httpx.Timeout(22,connect=6)) as client:
+        verify_egress(client,args.egress_ip)
+        snapshot = observe_today(OpenApi(client,app_id,app_secret),sid,children,campaigns,None,clock)
+    if snapshot["report_date"] != job["report_date"] or snapshot["status"] == "day_changed":
+        return {"status":"idle"}
+    if sp := snapshot["sources"]["sp"]:
+        if "records" in sp:
+            sp["records"] = [row for row in sp["records"] if row["child_asin"] in children]
+            sp.pop("latest_active_hour",None)
+    snapshot["store_id"] = spec["store_id"]
+    return send_bundle(args,encode_bundle({"purpose":LOCAL_HOURLY,"ticket":job["ticket"],"snapshot":snapshot}))
+
+
 def run_local_job(args):
-    dispatch = send_bundle(args,encode_bundle({"purpose": SCHEDULE_STATUS}))
+    dispatch = send_bundle(args,encode_bundle({"purpose":SCHEDULE_STATUS,"hourly":args.restricted}))
+    if args.restricted and dispatch["status"] == "hourly_ready":
+        return run_local_hourly(args,dispatch["job"])
     if dispatch["status"] != "job_ready":
         return dispatch
     job = dispatch["job"]
@@ -399,14 +445,14 @@ def main(argv=None):
             if args.command == "collect":
                 result["collection"] = bundle["collection"]
                 result["bundle"] = str(args.bundle)
-    except (ProbeError, ScopeError) as error:
+    except (ProbeError, ScopeError, TodayCacheUnavailable, WarehouseUnavailable) as error:
         print(json.dumps({"status": "failed", "reason": str(error)}, ensure_ascii=False), file=sys.stderr)
         return 2
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, httpx.HTTPError, subprocess.SubprocessError):
         print(json.dumps({"status": "failed", "reason": "本机采集包或 SSH 传输失败"}, ensure_ascii=False), file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False))
-    return 0 if result.get("status") in {"published", "idle", "job_ready"} else 1
+    return 0 if result.get("status") in {"published", "idle", "job_ready", "hourly_published"} else 1
 
 
 if __name__ == "__main__":
