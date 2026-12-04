@@ -238,9 +238,9 @@ class DailySnapshotTest(unittest.TestCase):
         self.assertIsNone(current["spend"])
         self.assertEqual([prior[k] for k in ("start_date","end_date","period_to_date","days","observed_days","provisional")],
                          ["2026-11-23","2026-11-29",False,7,7,True])
-        metrics = ("sales","orders","natural_order_share","spend","ad_clicks","cpc","ad_orders","cvr","acos","tacos","settlement_profit")
+        metrics = ("sales","orders","natural_order_share","spend","ad_clicks","cpc","ad_orders","cvr","acos","roas","tacos","settlement_profit")
         self.assertEqual([prior[k] for k in metrics],
-                         ["600.0000",150,"70.00","85.0000",60,"1.42",21,"35.00","40.48","14.17","-14.0000"])
+                         ["600.0000",150,"70.00","85.0000",60,"1.42",21,"35.00","40.48","2.47","14.17","-14.0000"])
         self.assertEqual(set(prior["covered_days"].values()),{7})
         daily = self.client.get(PERIODS,params=self.params).json()
         self.assertEqual((daily["granularity"],len(daily["items"]),daily["items"][1]["ad_clicks"]),("day",14,30))
@@ -261,6 +261,7 @@ class DailySnapshotTest(unittest.TestCase):
         data = self.client.get(PERIODS,params={**self.params,"limit":2}).json()
         row = data["items"][1]
         self.assertEqual((row["ad_clicks"],row["cpc"],row["cvr"],row["acos"],row["settlement_profit"]),(0,None,None,None,None))
+        self.assertIsNone(row["roas"])
         self.assertEqual([row["covered_days"][k] for k in ("cpc","cvr","acos","settlement_profit")],[1,1,0,0])
         self.assertIsNone(data["profit_basis"]["order_status"])
         self.assertEqual(self.client.get(PERIODS,params={**self.params,"category":"faucet"}).json()["status"],"scope_empty")

@@ -80,10 +80,12 @@ def campaign_view(campaign, first, last, yesterday):
         observed[name] = (int(aggregate) if name in ("ad_orders", "ad_units") else format(aggregate, ".4f")) if values else None
         coverage[name] = len(values)
         sums[name] = observed[name] if len(values) == days else None
-    spend, sales = sums["spend"], sums["ad_sales"]
-    acos = ratio(Decimal(spend), Decimal(sales)) if spend is not None and sales is not None else None
+    spend, sales = (Decimal(sums[key]) if sums[key] is not None else None for key in ("spend", "ad_sales"))
+    acos = ratio(spend, sales) if spend is not None else None
+    roas = ratio(sales, spend, percentage=False) if sales is not None else None
     return {"ad_type": campaign.ad_type, "profile_id": str(campaign.profile_id), "campaign_id": str(campaign.campaign_id),
-            **budget_view(campaign, yesterday), **sums, "acos_pct": acos, "observed": observed, "covered_days": coverage,
+            **budget_view(campaign, yesterday), **sums, "acos_pct": acos, "roas": roas, "observed": observed,
+            "covered_days": coverage,
             "provisional": any(yesterday - timedelta(days=2) <= day <= yesterday for day in entries)}
 
 

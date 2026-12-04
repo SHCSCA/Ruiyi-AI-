@@ -23,7 +23,7 @@ METRIC_INPUTS = {
     "natural_order_share": ("natural_orders", "total_orders"), "cpc": ("spend", "ad_clicks"),
     "cvr": ("ad_orders", "ad_clicks"),
     "ad_clicks": ("ad_clicks",), "ad_orders": ("ad_orders",),
-    "acos": ("spend", "ad_sales"), "tacos": ("spend", "total_sales"),
+    "acos": ("spend", "ad_sales"), "roas": ("ad_sales", "spend"), "tacos": ("spend", "total_sales"),
     "settlement_profit": ("gross_profit",),
 }
 SNAPSHOT_METRICS = ("sales", "orders", "spend", "natural_order_share", "cpc", "cvr")

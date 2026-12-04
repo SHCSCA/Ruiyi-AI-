@@ -500,7 +500,7 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 昨日异动 `GET /api/v1/daily/anomalies` 跟随店铺、品类和父体筛选，固定用美西昨日及其前一日。接口返回可判定子体数、实际库存快照日、已触发异动的证据及 `drawer_id`。`ready` 表示所选子体的三个指标均可判定，`partial` 表示有证据的部分已核验，`awaiting_daily_evidence` 表示当前没有可判定数据。每项异动可打开单品详情并复制领星与西柚诊断提问。提问按需人工提交，页面加载读取已发布的证据。 [异动判定公式](metrics.md#昨日重点异动)
 
-经营流水 `GET /api/v1/daily/period-logs` 支持同样的店铺、品类和父体筛选。`granularity=day|week|month` 分别默认 14 天、6 周和 6 个月。`limit` 可分别指定 1–366 天、1–52 周或 1–12 个月。以美西昨日为截止倒序排列，保留无证据的周期和每项指标的 `covered_days`。`period_to_date` 标记进行中的自然周或自然月，`provisional` 标记有近三日广告数据。`profit_basis` 返回领星结算字段、已核验结算区间和交易状态。 [经营流水口径](metrics.md#日周月经营流水)
+经营流水 `GET /api/v1/daily/period-logs` 支持同样的店铺、品类和父体筛选。`granularity=day|week|month` 分别默认 14 天、6 周和 6 个月。`limit` 可分别指定 1–366 天、1–52 周或 1–12 个月。以美西昨日为截止倒序排列，保留无证据的周期和每项指标的 `covered_days`。ROAS 按周期合计归因广告销售额 ÷ 合计广告花费，以倍数显示。`period_to_date` 标记进行中的自然周或自然月，`provisional` 标记有近三日广告数据。`profit_basis` 返回领星结算字段、已核验结算区间和交易状态。 [经营流水口径](metrics.md#日周月经营流水)
 
 `GET /api/v1/daily/morning-brief` 跟随店铺、品类和父体，返回纯文本字段 `brief_text`。按下「复制早会简报」可直接写入剪贴板，也可以展开预览。浏览器未授予复制权限时，会选中文本供手动复制。部分证据可用时生成有缺项说明的简报，没有可用证据时保持待数据。早会读取西柚本地已核验快照。 [早会简报口径](metrics.md#早会简报)
 
@@ -561,7 +561,7 @@ python warehouse.py load --captures /var/lib/ruiyi-pilot/backfill-runs/<任务ID
 
 ### 广告活动明细
 
-在试点导航打开 `/campaigns`。`GET /api/v1/ads/campaigns` 支持 `store_id`、成对的 `start_date` 和 `end_date`、`ad_type=ALL|SP|SB|SBV`、名称或活动 ID `search`、`page` 和 `page_size`。默认查询已发布日期范围。活动使用已确认试点店铺的领星 SID 汇总，活动和广告账号 ID 在接口中用字符串返回。「品牌广告合计」来自领星独立 SB 活动日报，覆盖该品牌活动的全部格式。SBV 视图单独显示已核验的创意覆盖和待分类行。页面显示最近采集到的预算与状态、昨日预算消耗率、区间广告花费、归因销售额、广告订单、ACOS 和覆盖天数。 [活动判定与取数口径](metrics.md#私有试点广告活动明细)
+在试点导航打开 `/campaigns`。`GET /api/v1/ads/campaigns` 支持 `store_id`、成对的 `start_date` 和 `end_date`、`ad_type=ALL|SP|SB|SBV`、名称或活动 ID `search`、`page` 和 `page_size`。默认查询已发布日期范围。活动使用已确认试点店铺的领星 SID 汇总，活动和广告账号 ID 在接口中用字符串返回。「品牌广告合计」来自领星独立 SB 活动日报，覆盖该品牌活动的全部格式。SBV 视图单独显示已核验的创意覆盖和待分类行。页面显示最近采集到的预算与状态、昨日预算消耗率、区间广告花费、归因销售额、广告订单、ACOS、ROAS 和覆盖天数。 [活动判定与取数口径](metrics.md#私有试点广告活动明细)
 
 用同一范围文件和私有日包生成活动摘要。`--settings` 可重复提供同一 SID 的补充配置采集文件。报告业务日来自日包，预算时点来自采集时间。发布时可用 `--group-readable` 生成试点服务组可读的文件，验证后再将其原子发布到 `/var/lib/ruiyi-pilot/campaigns/current.json`，由 `RUIYI_CAMPAIGNS_FILE` 指向。
 

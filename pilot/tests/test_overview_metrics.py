@@ -164,13 +164,15 @@ class OverviewMetricsTest(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"],"no-store")
         data = response.json()
         cards = {item["metric"]:item for item in data["cards"]}
-        self.assertEqual(len(cards),8)
+        self.assertEqual(len(cards),9)
         self.assertEqual((data["start_date"],data["previous_start_date"],data["last_sync_pst"]),
                          ("2026-11-27","2026-11-24","2026-11-30T14:15:00-08:00"))
         self.assertEqual((cards["volume"]["value"], cards["volume"]["covered_days"]), (None,2))
         self.assertEqual((cards["sales"]["value"], cards["sales"]["previous"], cards["sales"]["change_pct"]),
                          ("250.0000","300.0000","-16.67"))
         self.assertEqual((cards["acos"]["value"],cards["acos"]["change_points"],cards["tacos"]["value"]),("41.67","16.67","10.00"))
+        self.assertEqual((cards["roas"]["value"],cards["roas"]["previous"],cards["roas"]["change_pct"],
+                          cards["roas"]["change_points"],cards["roas"]["covered_days"]),("2.40","4.00","-40.00",None,2))
         self.assertEqual((cards["reserve"]["value"],cards["profit"]["value"]),("22.0250","12.0000"))
         units = self.client.get(CARDS,params={**self.params,"metric_mode":"units"}).json()["cards"]
         self.assertEqual(units[0]["value"],18)
@@ -182,6 +184,8 @@ class OverviewMetricsTest(unittest.TestCase):
         data = self.client.get(TREND,params=params).json()
         self.assertEqual(list(data["series"]),["acos"])
         self.assertEqual(data["series"]["acos"],{"current":["30.00","100.00",None],"previous":["25.00"]*3})
+        roas = self.client.get(TREND,params={**params,"metrics":"roas"}).json()
+        self.assertEqual(roas["series"]["roas"],{"current":["3.33","1.00",None],"previous":["4.00"]*3})
         self.assertEqual(data["previous_labels"],["2026-11-24","2026-11-25","2026-11-26"])
         self.assertEqual((data["has_provisional_tail"],data["provisional_start_index"]),(True,1))
         self.assertEqual(self.client.get(TREND,params={**params,"metrics":"invalid"}).status_code,422)

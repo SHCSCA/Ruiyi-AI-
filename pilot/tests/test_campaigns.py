@@ -89,21 +89,21 @@ class CampaignTest(unittest.TestCase):
         data = response.json()
         self.assertEqual(data["source_covered_days"],{"SP":2,"SB":2,"SBV":2})
         sp, video = data["items"]
-        self.assertEqual((sp["spend"],sp["ad_sales"],sp["acos_pct"]),("30.0000","100.0000","30.00"))
+        self.assertEqual((sp["spend"],sp["ad_sales"],sp["acos_pct"],sp["roas"]),("30.0000","100.0000","30.00","3.33"))
         self.assertEqual((sp["ad_orders"],sp["observed"]["ad_orders"],sp["covered_days"]["ad_orders"]),(None,1,1))
         self.assertEqual((sp["settings"]["daily_budget"],sp["yesterday_budget"],sp["yesterday_budget_utilization_pct"]),
                          ("50.0000","25.0000","80.00"))
         self.assertEqual((video["campaign_id"],video["ad_type"],video["settings"]["state"]),(str(VIDEO),"SBV","paused"))
-        self.assertEqual((video["spend"],video["ad_sales"],video["acos_pct"],video["ad_orders"]),
-                         ("10.0000","100.0000","10.00",3))
+        self.assertEqual((video["spend"],video["ad_sales"],video["acos_pct"],video["ad_orders"],video["roas"]),
+                         ("10.0000","100.0000","10.00",3,"10.00"))
         self.assertEqual((video["settings"]["daily_budget"],video["yesterday_spend"],video["yesterday_budget"],
                           video["yesterday_budget_utilization_pct"],video["budget_spend_basis"]),
                          ("80.0000","20.0000","40.0000","50.00","whole_brand_campaign"))
         self.assertTrue(video["provisional"])
         self.assertEqual(self.client.get(API,params={**self.params,"ad_type":"SBV","search":"Video"}).json()["items"],[video])
         whole_brand, = self.client.get(API,params={**self.params,"ad_type":"SB"}).json()["items"]
-        self.assertEqual((whole_brand["ad_type"],whole_brand["spend"],whole_brand["ad_sales"],whole_brand["ad_orders"]),
-                         ("SB","40.0000","240.0000",10))
+        self.assertEqual((whole_brand["ad_type"],whole_brand["spend"],whole_brand["ad_sales"],whole_brand["ad_orders"],
+                          whole_brand["roas"]),("SB","40.0000","240.0000",10,"6.00"))
         self.assertEqual(self.client.get(API,params={**self.params,"page_size":1,"page":2}).json()["items"],[video])
         self.assertEqual(self.client.get(API,params={"store_id":"OTHER"}).json()["status"],"store_unavailable")
         self.assertEqual(self.client.get(API,params={"start_date":str(END)}).status_code,422)
@@ -135,6 +135,7 @@ class CampaignTest(unittest.TestCase):
         self.assertEqual(data["unclassified_creative_rows"],1)
         self.assertEqual((video["spend"],video["observed"]["spend"],video["covered_days"]["spend"],video["acos_pct"]),
                          (None,"3.0000",1,None))
+        self.assertIsNone(video["roas"])
         self.assertEqual((video["settings"]["daily_budget"],video["yesterday_budget"],video["yesterday_spend"],
                           video["yesterday_budget_utilization_pct"]),("80.0000",None,None,None))
 

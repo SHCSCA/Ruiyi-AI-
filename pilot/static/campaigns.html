@@ -53,7 +53,7 @@
     <p id="status" class="status" role="status">读取广告活动</p>
     <div id="ledger" class="ledger" role="region" aria-label="广告活动列表，可横向滚动" tabindex="0" hidden>
       <table aria-label="广告活动明细">
-        <thead><tr><th scope="col">活动</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">最近采集日预算</th><th scope="col">昨日预算消耗率</th><th scope="col">区间花费</th><th scope="col">归因销售额</th><th scope="col" id="campaign-volume">广告订单</th><th scope="col">ACOS</th></tr></thead>
+        <thead><tr><th scope="col">活动</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">最近采集日预算</th><th scope="col">昨日预算消耗率</th><th scope="col">区间花费</th><th scope="col">归因销售额</th><th scope="col" id="campaign-volume">广告订单</th><th scope="col">ACOS</th><th scope="col">ROAS</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
@@ -123,6 +123,7 @@
         if (item.provisional) add(sales,"small","近三日归因待稳定");
         totalCell(row,item,data.metric_mode === "units" ? "ad_units" : "ad_orders",data.days);
         add(row,"td",item.acos_pct === null ? "—" : `${item.acos_pct}%`);
+        add(row,"td",item.roas === null ? "—" : `${item.roas} 倍`);
       }
       const counts = data.source_covered_days;
       const coverage = data.ad_type === "SB"

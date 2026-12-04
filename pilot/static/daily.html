@@ -129,9 +129,10 @@
     const linked = new URLSearchParams(location.search);
     const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
     const labels = {sales:"总销售额",orders:"总订单",units:"总销量件数",spend:"广告花费",natural_order_share:"自然单占比",cpc:"广告 CPC",cvr:"广告 CVR",
-      ad_clicks:"广告点击",ad_orders:"广告订单",acos:"ACOS",tacos:"TACOS",settlement_profit:"领星结算毛利润"};
-    const kinds = {natural_order_share:"percent",cvr:"percent",acos:"percent",tacos:"percent",orders:"count",units:"count",ad_clicks:"count",ad_orders:"count"};
-    const ledgerOrder = ["sales","orders","natural_order_share","spend","ad_clicks","cpc","ad_orders","cvr","acos","tacos","settlement_profit"];
+      ad_clicks:"广告点击",ad_orders:"广告订单",acos:"ACOS",roas:"ROAS",tacos:"TACOS",settlement_profit:"领星结算毛利润"};
+    const kinds = {natural_order_share:"percent",cvr:"percent",acos:"percent",roas:"multiple",tacos:"percent",
+      orders:"count",units:"count",ad_clicks:"count",ad_orders:"count"};
+    const ledgerOrder = ["sales","orders","natural_order_share","spend","ad_clicks","cpc","ad_orders","cvr","acos","roas","tacos","settlement_profit"];
     const settlementLabels = {Disbursed:"已结算",DisbursedAndPreSettled:"含预结算"};
     const anomalyLabels = {LOW_STOCK_CRIT:"库存低于高危线",SPEND_JUMP:"广告花费突增",NATURAL_SHARE_CHANGE:"自然单占比波动"};
     const states = {pending_configuration:"试点配置待接入。",awaiting_data:"等待发布领星试点范围和核验报告。",
@@ -175,6 +176,7 @@
       if (value === null) return "—";
       const kind = kinds[metric];
       if (kind === "percent") return `${value}%`;
+      if (kind === "multiple") return `${value} 倍`;
       return kind === "count" ? number.format(Number(value)) : `${currency} ${number.format(Number(value))}`;
     }
 

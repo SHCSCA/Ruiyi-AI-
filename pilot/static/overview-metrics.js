@@ -1,9 +1,9 @@
 (() => {
   const $ = id => document.getElementById(id);
   const title = {volume:"总订单",sales:"销售额",spend:"广告花费",ad_sales:"归因销售额",
-    acos:"ACOS",reserve:"预计退货预提",profit:"领星结算毛利润",tacos:"TACOS"};
+    acos:"ACOS",roas:"ROAS",reserve:"预计退货预提",profit:"领星结算毛利润",tacos:"TACOS"};
   const percent = new Set(["acos","tacos"]);
-  const attribution = new Set(["spend","ad_sales","acos","tacos"]);
+  const attribution = new Set(["spend","ad_sales","acos","roas","tacos"]);
   const categoryName = {shower:"花洒",faucet:"水龙头",tub:"浴缸龙头"};
   const states = {pending_configuration:"等待配置试点摘要。",awaiting_data:"等待发布试点范围与核验报告。",
     awaiting_evidence:"等待发布总览逐日证据。",evidence_scope_mismatch:"逐日证据与当前试点范围不同。",
@@ -59,6 +59,7 @@
   function measurement(key, value, currency) {
     if (value === null) return "—";
     if (percent.has(key)) return `${value}%`;
+    if (key === "roas") return `${value} 倍`;
     if (key === "volume") return number.format(value);
     return `${currency} ${number.format(Number(value))}`;
   }
@@ -173,7 +174,7 @@
     const values = lines.flatMap(line => line.points).filter(value => value !== null).map(Number);
     if (!values.length) return;
     const min = Math.min(0,...values), max = Math.max(0,...values);
-    const format = value => compact.format(value) + (percent.has(key) ? "%" : "");
+    const format = value => compact.format(value) + (percent.has(key) ? "%" : key === "roas" ? " 倍" : "");
     const left = Math.max(40,context.measureText(format(max)).width + 9,context.measureText(format(min)).width + 9);
     const top = 8, bottom = height - 22, right = width - 9;
     const x = index => labels.length === 1 ? (left + right) / 2 : left + index * (right-left) / (labels.length-1);
@@ -257,7 +258,8 @@
     for (const [key,series] of Object.entries(data.series)) {
       const figure = add(host,"figure",undefined,"metric-plot");
       const label = key === "volume" && data.metric_mode === "units" ? "总销量件数" : title[key];
-      add(figure,"figcaption",label + (percent.has(key) ? "（%）" : key === "volume" ? "" : `（${data.currency}）`));
+      const unit = percent.has(key) ? "%" : key === "roas" ? "倍" : data.currency;
+      add(figure,"figcaption",key === "volume" ? label : `${label}（${unit}）`);
       const lines = [{points:series.current,color:"#16675f",dash:[]}];
       if (data.compare_mode === "time") lines.push({points:series.previous,color:"#a45d30",dash:[5,3]});
       const provisional = attribution.has(key) ? data.provisional_start_index : null;

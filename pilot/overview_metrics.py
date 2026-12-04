@@ -21,7 +21,7 @@ from pilot_scope import DATE_PRESET, MODE, preset_dates
 from reconcile_30d import parse_day
 
 MAX_BYTES = 16 * 1024 * 1024
-METRICS = ("volume", "sales", "spend", "ad_sales", "acos", "reserve", "profit", "tacos")
+METRICS = ("volume", "sales", "spend", "ad_sales", "acos", "roas", "reserve", "profit", "tacos")
 ADDITIVE = ("volume", "sales", "spend", "ad_sales", "reserve", "profit")
 RATIOS = {"acos", "tacos"}
 CATEGORIES = ("shower", "faucet", "tub")
@@ -123,8 +123,10 @@ def metric_set(amounts):
     def weighted(denominator):
         return ratio(amounts["spend"], amounts[denominator]) if amounts["spend"] is not None else None
 
+    ad_sales = amounts["ad_sales"]
+    roas = ratio(ad_sales, amounts["spend"], percentage=False) if ad_sales is not None else None
     return {key: (None if amounts[key] is None else int(amounts[key]) if key == "volume" else format(amounts[key], ".4f"))
-            for key in ADDITIVE} | {"acos": weighted("ad_sales"), "tacos": weighted("sales")}
+            for key in ADDITIVE} | {"acos": weighted("ad_sales"), "roas": roas, "tacos": weighted("sales")}
 
 
 def selected_window(store_id, preset, start, end, category, mode):
