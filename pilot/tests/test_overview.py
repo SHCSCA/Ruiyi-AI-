@@ -23,7 +23,7 @@ class OverviewActionsTest(unittest.TestCase):
         self.terms_db = Path(self.case.env["RUIYI_SEARCH_TERM_DB"])
 
     def test_coverage_and_stock_and_acos_actions_across_published_scope(self):
-        self.assertIn("每日待办", self.client.get("/overview").text)
+        self.assertIn("经营风险与优先待办", self.client.get("/overview").text)
         initial = self.client.get(ACTION)
         self.assertEqual(initial.headers["cache-control"], "no-store")
         self.assertEqual(initial.json()["coverage"]["search_terms"],

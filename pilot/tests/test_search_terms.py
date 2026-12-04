@@ -42,7 +42,7 @@ class SearchTermsTest(unittest.TestCase):
     def test_sample_filters_priorities_marks_and_protected_export(self):
         page = self.client.get("/search-terms")
         self.assertEqual(page.status_code, 200)
-        self.assertIn("西柚查词", page.text)
+        self.assertIn("西柚批量查词", page.text)
         for _ in range(2):
             result = self.ingest(self.sample, "DEMO", "sample")
             self.assertEqual(result.json()["rows"], 7)

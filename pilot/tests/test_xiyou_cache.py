@@ -45,7 +45,7 @@ class KeywordSourceTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), TestClient(app) as client:
             page = client.get("/sync")
             self.assertEqual(page.status_code, 200)
-            self.assertIn("西柚查询与缓存", page.text)
+            self.assertIn("西柚 MCP 情报缓存", page.text)
             result = client.get("/api/v1/sync/status")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.headers["cache-control"], "no-store")
