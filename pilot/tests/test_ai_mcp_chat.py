@@ -58,6 +58,7 @@ class AskTest(unittest.TestCase):
     def dates(self, first=None):
         return {"date_start": str(first or self.day), "date_end": str(self.day)}
 
+    @patch.dict(os.environ, {"RUIYI_ENABLE_SETTLEMENT_PROFIT": "1"})
     def test_scope_capabilities_and_financial_summary_keep_missing_settlement_fields_null(self):
         self.assertEqual(self.client.get("/ask").status_code, 200)
         capabilities = self.client.get(API + "/capabilities").json()["data"]
@@ -77,6 +78,19 @@ class AskTest(unittest.TestCase):
         self.assertEqual(parent["status"], "ready")
         self.assertIn("ACOS 23.33%", parent["answer_markdown"])
         self.assertEqual(self.post("看父体归因", parent_asin=PARENT, **self.dates())["status"], "range_unavailable")
+
+    @patch.dict(os.environ, {"RUIYI_ENABLE_SETTLEMENT_PROFIT": "0"})
+    def test_store_summary_is_ready_without_optional_settlement(self):
+        self.overview.facts[self.day][CHILD] = self.overview.facts[self.day][CHILD].model_copy(
+            update={"gross_profit": None})
+        self.publish_overview()
+        result = self.post("店铺汇总", **self.dates())
+        self.assertEqual(result["status"], "ready")
+        self.assertIn("ACOS 33.33%，TACOS 12.42%", result["answer_markdown"])
+        self.assertNotIn("毛利润", result["answer_markdown"])
+        evidence = result["traces"][0]["evidence"]
+        self.assertNotIn("gross_profit", evidence["covered_child_days"])
+        self.assertNotIn("settlement_status", evidence)
 
     def test_chain_reads_lingxing_then_xiyou_at_explicit_snapshot_dates(self):
         baseline = self.day - timedelta(days=7)

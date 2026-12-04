@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from asin_matrix import ratio
+from asin_matrix import ratio, settlement_display_enabled
 from asin_matrix_routes import cached_aba, require_same_origin, scoped_matrix, selected_family
 from assemble_reconciliation import PACIFIC
 from core import MONEY_SCALE, StorageError
@@ -143,8 +143,10 @@ def store_summary(matrix, window):
     if report is None:
         return status, None, [trace("lingxing", tool, "published_daily_report", status, args)]
     labels = {"total_orders": ("订单数", " 单"), "total_sales": ("销售额", " USD"),
-              "spend": ("广告花费", " USD"), "ad_sales": ("广告归因销售额", " USD"),
-              "gross_profit": ("领星结算毛利润", " USD")}
+              "spend": ("广告花费", " USD"), "ad_sales": ("广告归因销售额", " USD")}
+    include_settlement = settlement_display_enabled()
+    if include_settlement:
+        labels["gross_profit"] = ("领星结算毛利润", " USD")
     children = tuple(report.parent_by_child)
     rows = [report.facts.get(day, {}).get(child) for day in window for child in children]
     fields = {field: coverage(Decimal(value) if (value := getattr(row, field, None)) is not None else None
@@ -160,11 +162,14 @@ def store_summary(matrix, window):
     acos = ratio(spend, values["ad_sales"]) if spend is not None else None
     tacos = ratio(spend, values["total_sales"]) if spend is not None else None
     lines += [f"- ACOS {amount(acos, '%')}，TACOS {amount(tacos, '%')}",
-              "ACOS＝区间广告花费 ÷ 区间广告归因销售额，TACOS＝区间广告花费 ÷ 区间销售额。分母为零或缺数据时留空。毛利润按领星结算日汇总原始 grossProfit。"]
+              "ACOS＝区间广告花费 ÷ 区间广告归因销售额，TACOS＝区间广告花费 ÷ 区间销售额。分母为零或缺数据时留空。"]
+    settlement_evidence = {}
+    if include_settlement:
+        lines.append("毛利润按领星结算日汇总原始 grossProfit。")
+        settlement_evidence["settlement_status"] = report.settlement_status
     item = trace("lingxing", tool, "published_daily_report", status, args, expected_child_days=total,
                  covered_child_days={field: known for field, (_, known) in fields.items()},
-                 settlement_status=report.settlement_status,
-                 last_sync=report.last_sync.isoformat() if report.last_sync else None)
+                 last_sync=report.last_sync.isoformat() if report.last_sync else None, **settlement_evidence)
     return status, "\n".join(lines), [item]
 
 
