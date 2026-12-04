@@ -1,0 +1,873 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 父子体核验</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
+  <style>
+    :root{--ink:#162c30;--muted:#526768;--line:#cddad7;--paper:#fff;--wash:#edf5f1;--bg:#f1f4f0}
+    *{box-sizing:border-box}
+    body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .wrap{max-width:1150px;margin:auto;padding-inline:clamp(16px,4vw,48px)}
+    header{padding:24px 0 29px;background:#173f46;color:#f6faf6}
+    nav{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px}
+    nav a{color:#e0eee8;text-underline-offset:4px}
+    h1{margin:22px 0 0;font-size:clamp(31px,4.7vw,43px);line-height:1.2}
+    main{padding-block:22px 40px}
+    .profile-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+    .profile-form div{flex:1;min-width:140px}
+    label{display:block;font-weight:650;margin:0 0 5px;font-size:13px}
+    input,select,textarea,button{min-height:40px;border:1px solid #a9bab5;border-radius:6px;padding:6px 11px;font:inherit}
+    input,select,textarea{width:100%;min-width:0;background:white;color:inherit}
+    button{background:#135653;color:white;font-weight:650;cursor:pointer}
+    button:disabled{opacity:.6}
+    :focus-visible{outline:3px solid #cf8d24;outline-offset:3px}
+    .meta{margin:12px 0 0;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+    .status{margin:14px 0 0;padding:11px 14px;border-radius:6px;background:var(--wash);color:#264c41}
+    .matrix-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px}
+    .matrix-controls input[type="search"]{width:min(230px,100%);min-height:30px}
+    .matrix-controls select{width:auto}
+    .matrix-sort{display:flex;align-items:center;gap:6px;margin:0}
+    .matrix-alerts{display:flex;flex-wrap:wrap;gap:5px}
+    .v5-workspace .matrix-alerts .v5-button{border-radius:20px}
+    .v5-workspace .matrix-alerts button[aria-pressed="true"]{background:#1e293b;color:#fff;border-color:#1e293b}
+    .families{max-width:100%;overflow:auto;border-radius:0 0 12px 12px}
+    .families table{font-size:12px}
+    .matrix-parent{cursor:pointer}
+    .matrix-parent:hover>*{background:#f8fafc}
+    .matrix-child{background:#f8fafc}
+    .matrix-child:hover{background:#eff6ff}
+    .matrix-child th:first-child{padding-left:32px;background:#f8fafc}
+    .matrix-parent th:first-child{background:#fff}
+    .matrix-id{display:flex;align-items:center;gap:7px;text-align:left;white-space:nowrap}
+    .v5-workspace .matrix-toggle{min-height:23px;min-width:23px;padding:2px 5px}
+    .matrix-child th a,.matrix-parent th small{color:#64748b}
+    .matrix-parent th small,.matrix-child th small{display:block;font-weight:400}
+    .matrix-action{text-align:center}
+    .matrix-action a{text-decoration:none}
+    .matrix-status{margin:10px 15px}
+    details{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:9px}
+    summary{cursor:pointer;padding:14px 16px;overflow-wrap:anywhere}
+    summary::marker{color:#135653}
+    .parent-metrics{margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px 14px}
+    .metric-label,.muted{color:var(--muted);font-size:13px}
+    .metric-label,.metric-value{display:block}
+    .metric-value{font-weight:650;font-variant-numeric:tabular-nums}
+    .pending{color:var(--muted);font-weight:500}
+    .table-wrap{max-width:100%;overflow:auto;border-top:1px solid var(--line)}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th,td{padding:9px 12px;text-align:right;vertical-align:top;border-bottom:1px solid #e7eeeb;white-space:nowrap;font-variant-numeric:tabular-nums}
+    th{background:var(--wash)}
+    th:first-child,td:first-child{text-align:left}
+    .families th:first-child,.families td:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 var(--line)}
+    .families td:first-child{background:var(--paper)}
+    td small{display:block;white-space:normal;text-align:left;min-width:130px;color:var(--muted)}
+    .asin-link{background:transparent;color:#135653;border:0;padding-inline:0;text-decoration:underline;text-underline-offset:4px}
+    #column-settings{position:relative;margin:0}
+    #column-settings summary{padding:5px 8px;font-size:12px;font-weight:650}
+    .column-popover{position:absolute;right:0;z-index:30;width:min(260px,calc(100vw - 36px));padding:9px 0;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 20px #0f172a25}
+    #column-options{border:0;margin:0;padding:0 12px;display:grid;max-height:240px;overflow:auto;gap:3px}
+    #column-options label{display:flex;align-items:center;gap:6px;margin:0;font-size:13px}
+    #column-options input{width:auto;min-height:0;accent-color:#135653}
+    .column-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 12px 9px}
+    .column-actions button{min-height:30px;padding:3px 9px;font-size:13px}
+    .column-actions p{margin:0;color:var(--muted);font-size:13px}
+    dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(740px,100%);max-width:100%;height:100%;max-height:100%;
+      border:0;border-left:1px solid var(--line);color:var(--ink);padding:clamp(14px,3vw,22px);overflow:auto}
+    dialog::backdrop{background:#102c31a8}
+    .detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .detail-head h2{margin:0;overflow-wrap:anywhere}
+    #detail-content section{border-top:1px solid var(--line);margin-top:16px}
+    #detail-content h3{font-size:16px;margin:12px 0 5px}
+    #detail-content .table-wrap{margin-top:9px}
+    #detail-content td:first-child{white-space:normal;min-width:130px}
+    .waterfall{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+    .waterfall li{display:grid;grid-template-columns:minmax(104px,1fr) minmax(52px,2fr) minmax(88px,auto);
+      align-items:center;gap:8px;font-size:14px}
+    .waterfall .value{text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .waterfall-track{position:relative;min-width:0;height:13px;border-radius:3px;background:#f0f3f1}
+    .waterfall-track::before{content:"";position:absolute;inset-block:0;left:var(--zero);width:1px;background:#748a85}
+    .waterfall-bar{position:absolute;inset-block:2px;left:var(--left);width:var(--width);
+      border-radius:2px;background:#23756a}
+    .waterfall-bar.decrease{background:#ac6047}
+    .waterfall-bar.total{background:#214f63}
+    .profile-form{margin-top:8px}
+    .profile-form button{align-self:end}
+    .profile-words{grid-column:1/-1}
+    .profile-words textarea{resize:vertical}
+    .over-target{color:#934a32}
+    .alerts{display:block;margin-top:4px;font-size:13px;font-weight:650;color:#934a32}
+    .rank-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+    .keyword-candidates{margin:6px 0 0;padding-left:20px}
+    .keyword-candidates li{margin:6px 0}
+    .keyword-candidates small{display:block}
+    .keyword-candidates button[aria-pressed="true"]{color:white;background:#135653}
+    [hidden]{display:none!important}
+  </style>
+</head>
+<body data-pilot-view="matrix">
+  <header><div class="wrap">
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/campaigns">广告活动明细</a><a href="/search-terms">搜索词清洗</a><a href="/sync">同步监控</a><a href="/rules">规则设置</a></nav>
+    <h1>父子体核验</h1>
+  </div></header>
+  <main class="wrap">
+    <div data-pilot-scope data-scope-note="父子体核验使用已发布的领星区间"></div>
+    <section class="v5-ads-panel" aria-labelledby="matrix-title">
+      <div class="v5-ads-head">
+        <div class="v5-ads-row">
+          <div><h2 id="matrix-title">卫浴父子体广告归因与库存矩阵</h2><p>展开父体查看变体的直接 ACOS、广告归因和 FBA 库存。</p></div>
+          <div class="v5-ads-tools">
+            <details id="column-settings" hidden>
+              <summary>自定义列</summary>
+              <div class="column-popover">
+                <fieldset id="column-options" aria-label="可见数据列" disabled></fieldset>
+                <div class="column-actions">
+                  <button id="columns-defaults" class="v5-button" type="button" disabled>恢复默认列</button>
+                  <button id="columns-all" class="v5-button" type="button" disabled>全选</button>
+                  <button id="columns-retry" class="v5-button" type="button" hidden>重新保存</button>
+                  <p id="columns-note" role="status" aria-live="polite"></p>
+                </div>
+              </div>
+            </details>
+            <button id="matrix-export" class="v5-button" type="button" disabled>导出 CSV</button>
+          </div>
+        </div>
+        <form id="filters" class="matrix-controls" aria-label="筛选父子体">
+          <div class="v5-ads-tools">
+            <label class="v5-sr-only" for="search">父体或子体 ASIN</label>
+            <input id="search" type="search" maxlength="80" placeholder="搜索父 / 子 ASIN" autocomplete="off">
+            <label class="v5-sr-only" for="stage">生命周期</label>
+            <select id="stage"><option value="ALL">生命周期 · 全部</option><option value="NEW">新品</option><option value="GROWTH">成长期</option><option value="MATURE">成熟期</option><option value="CLEARANCE">清仓期</option></select>
+            <div id="alert" class="matrix-alerts" role="group" aria-label="预警">
+              <button class="v5-button" type="button" value="ALL" aria-pressed="true">全部父体</button>
+              <button class="v5-button" type="button" value="LOW_STOCK" aria-pressed="false">低库存预警</button>
+              <button class="v5-button" type="button" value="OVER_ACOS" aria-pressed="false">超目标 ACOS</button>
+              <button class="v5-button" type="button" value="LOW_MARGIN" aria-pressed="false" hidden>低于毛利底线</button>
+            </div>
+          </div>
+          <div class="v5-ads-tools">
+            <label class="matrix-sort" for="sort">排序</label>
+            <select id="sort"><option value="spend_desc">广告花费从高到低</option><option value="acos_desc">统筹 ACOS 从高到低</option><option value="dos_asc">可售天数从少到多</option><option value="profit_desc" hidden>结算毛利润从高到低</option></select>
+            <button id="run" class="v5-button" type="submit">查询</button>
+          </div>
+        </form>
+        <p id="scope" class="meta" hidden></p>
+        <p id="settlement" class="meta" hidden></p>
+        <p id="advertising" class="meta" hidden></p>
+      </div>
+      <p id="status" class="status matrix-status" role="status">读取中</p>
+      <div id="families" class="families" role="region" aria-label="父子体广告与 FBA 库存" tabindex="0" hidden></div>
+    </section>
+  </main>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="detail-head"><h2 id="detail-title"></h2><button id="detail-close" type="button" autofocus>关闭</button></div>
+    <p id="detail-status" class="status" role="status"></p>
+    <div id="detail-content"></div>
+  </dialog>
+  <script src="/pilot-workspace.js"></script>
+  <script src="/pilot-session.js"></script>
+  <script src="/pilot-scope.js"></script>
+  <script src="/matrix-columns.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    const linked = new URLSearchParams(location.search);
+    let linkedChild = linked.get("detail")?.toUpperCase();
+    if (!/^[A-Z0-9]{10}$/.test(linkedChild || "")) linkedChild = null;
+    $("search").value = linked.get("search")?.slice(0,80) || linkedChild || "";
+    let matrixRequest;
+    let searchTimer;
+    const expandedParents = new Set();
+    const alertButtons = [...$("alert").querySelectorAll("button")];
+    let selectedAlert = alertButtons.find(button => button.value === linked.get("alert_filter"))?.value || "ALL";
+    function paintAlerts() {
+      for (const button of alertButtons) button.setAttribute("aria-pressed",String(button.value === selectedAlert));
+    }
+    paintAlerts();
+    for (const [id,field] of [["sort","sort_by"],["stage","stage"]]) {
+      const select = $(id);
+      if ([...select.options].some(option => option.value === linked.get(field))) select.value = linked.get(field);
+    }
+    const number = new Intl.NumberFormat("zh-CN");
+    const amounts = ["FBA 可售", "FBA 在途", "可售天数", "结算毛利润"];
+    const amountKeys = ["fba","inbound","dos","profit"];
+    const adFields = ["广告花费", "归因销售额", "广告订单数", "广告售出件数", "归因 ACOS", "直接 ACOS", "TACOS", "广告客单价",
+      "广告点击","CPC","广告 CVR"];
+    const roleNames = {DRIVER:"引流",HARVESTER:"收割",NEW_TEST:"新品测试",NORMAL:"常规"};
+    const stageNames = {NEW:"新品",GROWTH:"成长期",MATURE:"成熟期",CLEARANCE:"清仓期"};
+    const settlementStages = [["platform_income","平台收入"],["platform_expense","平台支出"],["total_cost","商品成本"],
+      ["tax","合计税费"],["unclassified_adjustment","口径差额"]];
+    const settlementDetails = [["sales","结算销售额"],["purchase_cost","采购成本"],["first_mile_cost","头程成本"],
+      ["other_cost","其他成本"],["platform_fee","平台费"],["fba_delivery_fee","FBA 发货费"],
+      ["multichannel_delivery_fee","多渠道履约费"],["settlement_ads_cost","结算广告费"],
+      ["sales_refunds","销售收入退款"],["fee_refunds","费用退款"],["gross_profit_income","毛利率分母"]];
+    const states = {pending_configuration:"父子体摘要路径待配置。",awaiting_data:"等待试点范围与领星核验报告。",
+      data_unavailable:"当前摘要无法读取。",store_unavailable:"没有该店铺的核验摘要。",range_unavailable:"没有该日期范围的核验摘要。",
+      asin_unavailable:"该子 ASIN 已不在当前核验摘要内。",profile_storage_pending:"单品档案存储待配置。"};
+    const rankStates = {keywords_pending:"该子 ASIN 的核心词待确认。",awaiting_snapshots:"比较日期的西柚排名快照待采集。",
+      history_unavailable:"西柚排名快照暂时无法读取。"};
+    const refreshStates = {
+      NO_DATA:"西柚本次没有返回这些核心词的有效排名。下方保留已有快照。",
+      QUOTA_EXCEEDED:"已达到西柚日配额阈值，下方显示已有快照。",
+      PENDING_CONFIGURATION:"西柚服务端配置待就绪，下方保留已有快照。",
+      UPSTREAM_UNAVAILABLE:"西柚本次查询失败，下方保留已有快照。",
+      CACHE_BACKEND_UNAVAILABLE:"西柚缓存暂不可用，下方保留已有快照。",
+      HISTORY_UNAVAILABLE:"西柚排名快照暂时无法保存，下方保留已有快照。"
+    };
+    let detailRequest;
+    const blockers = {profit_evidence_unavailable:"结算报告待接入",unverified_fba_inventory:"可售库存待核实",
+      inventory_snapshot_mismatch:"库存快照待对齐",missing_settlement_rows:"结算记录待补",
+      no_verified_sold_units:"售出件数待核实",missing_sold_units:"售出件数待补",
+      missing_cgUnitPrice:"采购成本待补",nonpositive_cgUnitPrice:"采购成本待核对",
+      missing_cgTransportUnitCosts:"头程成本待补",nonpositive_cgTransportUnitCosts:"头程成本待核对",
+      missing_fba_delivery_fee:"FBA 履约费待补",missing_multichannel_delivery_fee:"多渠道履约费待补",
+      missing_platform_fee:"平台费用待补",missing_gross_profit:"领星毛利润待补",settlement_not_ready:"结算证据待核验"};
+
+    function add(parent, tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function displayed(row) {
+      const noSales = row.dos_state === "no_sales" ||
+        row.children?.some(item => item.dos_days === row.dos_days && item.dos_state === "no_sales");
+      const detail = row.inventory_detail;
+      const supply = row.dos_days === null ? (detail?.missing_sales_dates.length ? "销量待补" : "待核验") :
+        noSales ? "近 30 日无动销" : `${number.format(row.dos_days)} 天`;
+      return [row.fba_available, row.fba_inbound].map(value => value === null ? "待核验" : number.format(value))
+        .concat(supply, row.profit_ready ? `USD ${row.settlement_gross_profit}` : "待核验");
+    }
+
+    function displayedAds(ads) {
+      const percent = value => value === null ? "—" : `${value}%`;
+      return [`USD ${ads.spend}`, `USD ${ads.ad_sales}`, number.format(ads.ad_orders), number.format(ads.ad_units),
+        percent(ads.acos_pct), ads.direct_ad_sales === null ? "待核验" : percent(ads.direct_acos_pct),
+        percent(ads.tacos_pct), ads.ad_order_value === null ? "—" : `USD ${ads.ad_order_value}`,
+        ads.ad_clicks === null ? "待核验" : number.format(ads.ad_clicks), ads.cpc === null ? "—" : `USD ${ads.cpc}`,percent(ads.cvr_pct)];
+    }
+
+    function renderMatrix(parents, scope) {
+      const units = scope.mode === "units";
+      const adColumns = [
+        ["spend",0,"spend"],["sales",1,"ad_sales"],["clicks",8,"ad_clicks"],["cpc",9,"cpc"],
+        ["vol",units ? 3 : 2,units ? "ad_units" : "ad_orders"],
+        ["volumeAlt",units ? 2 : 3,units ? "ad_orders" : "ad_units"],
+        ["cvr",10,"cvr_pct"],["directAcos",5,"direct_acos_pct"],["parentAcos",4,"acos_pct"],
+        ["tacos",6,"tacos_pct"],["orderValue",7,"ad_order_value"],
+      ];
+      const stockFields = ["fba_available","fba_inbound","dos_days","settlement_gross_profit"];
+      const table = add($("families"),"table");
+      table.setAttribute("aria-label","卫浴父子体广告归因与 FBA 库存");
+      const head = add(add(table,"thead"),"tr");
+      add(head,"th","父 / 子 ASIN").scope = "col";
+      add(head,"th","阶段 / 角色").scope = "col";
+      function heading(key,label) {
+        const cell = add(head,"th",label);
+        cell.scope = "col";
+        cell.dataset.column = key;
+      }
+      for (const [key,index] of adColumns) heading(key,key === "parentAcos" ? "归因 / 统筹 ACOS" : adFields[index]);
+      for (const [index,key] of amountKeys.entries()) heading(key,amounts[index]);
+      heading("reserve","预计退货预提");
+      add(head,"th","操作").scope = "col";
+
+      function metric(row,key,text,raw = null) {
+        const cell = add(row,"td",text,text === "待核验" ? "pending" : undefined);
+        cell.dataset.column = key;
+        cell.dataset.value = raw ?? "";
+        return cell;
+      }
+
+      function renderMetrics(row, model, isParent) {
+        const ads = model.advertising;
+        const display = ads ? displayedAds(ads) : [];
+        for (const [key,index,field] of adColumns) {
+          if (isParent && key === "directAcos") metric(row,key,"展开看变体");
+          else metric(row,key,ads?.[field] == null ? "待核验" : display[index],ads?.[field]);
+        }
+        const inventory = displayed(model);
+        const stock = model.inventory_detail;
+        const cells = amountKeys.map((key,index) => metric(row,key,inventory[index],
+          key === "profit" && !model.profit_ready ? null : model[stockFields[index]]));
+        if (stock?.available_blocker === "unresolved_shared_inventory") add(cells[0],"small","共享库存待核");
+        if (stock?.inbound_blocker === "unresolved_shared_inventory") add(cells[1],"small","共享库存待核");
+        if (stock?.missing_sales_dates.length) {
+          const dates = stock.missing_sales_dates;
+          add(cells[2],"small","缺 " + dates.length + " 日").title = dates.join("、");
+        }
+        if (!isParent && !model.profit_ready) {
+          const notes = model.profit_blockers.map(code => blockers[code] || "结算明细待核验");
+          add(cells[3],"small",[...new Set(notes)].join("、"));
+        }
+        return metric(row,"reserve",usd(model.return_reserve_amount),model.return_reserve_amount);
+      }
+
+      for (const parent of parents) {
+        const asin = parent.parent_asin;
+        const row = add(add(table,"tbody"),"tr",undefined,"matrix-parent");
+        row.dataset.parent = asin;
+        const heading = add(row,"th");
+        heading.scope = "row";
+        const identity = add(heading,"span",undefined,"matrix-id");
+        const toggle = add(identity,"button",undefined,"v5-button matrix-toggle");
+        toggle.type = "button";
+        add(identity,"strong",asin);
+        const category = {shower:"淋浴花洒",faucet:"厨房水龙头",tub:"浴缸龙头"}[parent.category] || parent.category;
+        add(heading,"small",[category,parent.children.length + " 个子体"].filter(Boolean).join(" · "));
+        if (parent.children.some(child => [child.inventory_detail?.available_blocker,child.inventory_detail?.inbound_blocker]
+          .includes("unresolved_shared_inventory"))) add(heading,"small","含待核共享仓");
+        const familyAlerts = add(heading,"small",undefined,"alerts");
+        const stages = [...new Set(parent.children.map(child => stageNames[child.lifecycle_stage]).filter(Boolean))];
+        const phase = stages.length > 1 ? "多个阶段" : stages[0] || "阶段待设置";
+        add(row,"td",phase);
+        row.dataset.phase = phase;
+        const familyReserve = renderMetrics(row,parent,true);
+        const updateFamily = result => {
+          familyReserve.textContent = result.return_reserve_amount === null
+            ? `${result.missing_child_reserve} 个子体待核验` : usd(result.return_reserve_amount);
+          familyReserve.dataset.value = result.return_reserve_amount ?? "";
+          familyAlerts.textContent = alertsFor(result).join(" · ");
+          familyAlerts.hidden = !familyAlerts.textContent;
+        };
+        updateFamily(parent);
+        const ask = add(add(row,"td",undefined,"matrix-action"),"a","✦ 诊断","v5-button");
+        ask.href = "/ask?" + new URLSearchParams({intent:"get_parent_attribution",parent_asin:asin,
+          date_start:scope.start,date_end:scope.end});
+
+        const children = add(table,"tbody");
+        children.id = "matrix-children-" + asin;
+        toggle.setAttribute("aria-controls",children.id);
+        function setExpanded(open) {
+          if (open) expandedParents.add(asin);
+          else expandedParents.delete(asin);
+          children.hidden = !open;
+          toggle.textContent = open ? "−" : "+";
+          toggle.setAttribute("aria-expanded",String(open));
+          toggle.setAttribute("aria-label",(open ? "收起 " : "展开 ") + asin);
+        }
+        setExpanded(expandedParents.has(asin));
+        toggle.addEventListener("click",() => setExpanded(children.hidden));
+        row.addEventListener("click",event => {
+          if (!event.target.closest("a,button")) setExpanded(children.hidden);
+        });
+        for (const child of parent.children) {
+          const childRow = add(children,"tr",undefined,"matrix-child");
+          childRow.dataset.parent = asin;
+          childRow.dataset.child = child.child_asin;
+          const listed = child.inventory_detail?.listing_active;
+          childRow.dataset.listing = listed === true ? "在售" : listed === false ? "停售" : "待核验";
+          const childName = add(childRow,"th",child.child_asin);
+          childName.scope = "row";
+          const listingLabel = listed === false && child.fba_available > 0 ? "停售余仓" : childRow.dataset.listing;
+          add(childName,"small",listingLabel);
+          const role = add(childRow,"td");
+          add(role,"span",stageNames[child.lifecycle_stage]);
+          const note = add(role,"small");
+          const setRole = profile => {
+            childRow.dataset.phase = [stageNames[child.lifecycle_stage],roleNames[profile.variant_role]].filter(Boolean).join(" · ");
+            describeProfile(note,profile);
+          };
+          setRole(child);
+          const reserve = renderMetrics(childRow,child,false);
+          const button = add(add(childRow,"td",undefined,"matrix-action"),"button","查看库存与排名","v5-button");
+          button.type = "button";
+          button.dataset.asin = child.child_asin;
+          button.setAttribute("aria-label",`查看 ${child.child_asin} 明细`);
+          button.addEventListener("click",() => openDetail(child.child_asin,scope,result => {
+            setRole(result.profile);
+            reserve.textContent = usd(result.profile.return_reserve_amount);
+            reserve.dataset.value = result.profile.return_reserve_amount ?? "";
+            updateFamily(result.parent);
+          }));
+        }
+      }
+    }
+
+    function exportMatrix() {
+      const head = [...$("families").querySelectorAll("thead [data-column]:not([hidden])")];
+      const records = [["父 ASIN","子 ASIN","在售状态","阶段 / 角色",...head.map(cell => cell.textContent)]];
+      for (const row of $("families").querySelectorAll("tr[data-parent]")) {
+        const values = Object.fromEntries([...row.querySelectorAll("td[data-column]")].map(cell => [cell.dataset.column,cell.dataset.value]));
+        records.push([row.dataset.parent,row.dataset.child || "",row.dataset.listing || "",row.dataset.phase,...head.map(cell => values[cell.dataset.column])]);
+      }
+      const csv = records.map(row => row.map(value => '"' + String(value ?? "").replaceAll('"','""') + '"').join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob(["\ufeff",csv,"\r\n"],{type:"text/csv;charset=utf-8"}));
+      const link = add(document.body,"a");
+      link.href = url;
+      link.download = "asin-matrix.csv";
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    }
+
+
+    function metricSection(target, title, labels, values) {
+      const section = add(target, "section");
+      add(section, "h3", title);
+      const grid = add(section, "div", undefined, "parent-metrics");
+      values.forEach((value, index) => {
+        const cell = add(grid, "div");
+        add(cell, "span", labels[index], "metric-label");
+        add(cell, "strong", value, "metric-value");
+      });
+      return section;
+    }
+
+    const usd = value => value === null ? "待核验" : `USD ${value}`;
+
+    function alertsFor(row) {
+      const inventory = {critical:"库存高危",warning:"库存预警"}[row.dos_alert];
+      return [inventory, row.over_target_acos && "已超目标", row.below_profit_floor && "低于毛利底线"].filter(Boolean);
+    }
+
+    function describeProfile(note, profile) {
+      const parts = [roleNames[profile.variant_role]];
+      if (profile.effective_target_acos !== null) {
+        const prefix = profile.target_acos_source === "mature" ? "成熟期目标" : "目标";
+        parts.push(`${prefix} ACOS ${profile.effective_target_acos}%`);
+      }
+      const alerts = alertsFor(profile);
+      note.textContent = [...parts, ...alerts].join(" · ");
+      note.classList.toggle("over-target", Boolean(alerts.length));
+    }
+
+    function renderProfile(target, data, base, params, onSaved) {
+      const section = add(target, "section");
+      add(section, "h3", "单品档案");
+      const form = add(section, "form", undefined, "profile-form");
+      const roleField = add(form, "div");
+      add(roleField, "label", "变体角色").htmlFor = "profile-role";
+      const role = add(roleField, "select");
+      role.id = "profile-role";
+      for (const [code, label] of Object.entries(roleNames)) add(role, "option", label).value = code;
+      const inputs = {variant_role:role};
+      for (const [key, label, max] of [["target_acos","目标 ACOS（%）",9999.99],
+        ["return_reserve_rate","退货预提率覆盖（%）",100]]) {
+        if (key === "return_reserve_rate" && !data.settlement_available) continue;
+        const slot = add(form, "div");
+        const id = `profile-${key}`;
+        add(slot, "label", label).htmlFor = id;
+        const input = add(slot, "input");
+        input.id = id;
+        input.type = "number";
+        input.min = "0";
+        input.max = max;
+        input.step = "0.01";
+        input.placeholder = key === "target_acos" ? "未设置" : "沿用品类默认";
+        inputs[key] = input;
+      }
+      const wordField = add(form, "div", undefined, "profile-words");
+      add(wordField, "label", "西柚核心词").htmlFor = "profile-rank-words";
+      const rankWords = add(wordField, "textarea");
+      rankWords.id = "profile-rank-words";
+      rankWords.rows = 3;
+      rankWords.maxLength = 804;
+      rankWords.placeholder = "每行一词，最多 5 个";
+      inputs.rank_keywords = rankWords;
+      const choices = [];
+      const readKeywords = () => rankWords.value.split(/\r?\n/).map(word => word.trim().toLowerCase()).filter(Boolean);
+      function showChoices() {
+        const words = readKeywords();
+        for (const [keyword, button] of choices) {
+          button.setAttribute("aria-pressed", String(words.includes(keyword)));
+        }
+      }
+      if (data.keyword_candidates?.items.length) {
+        const candidates = add(wordField, "details");
+        candidates.dataset.pilotRoleMin = "operator";
+        add(candidates, "summary", "选取领星搜索词候选");
+        const {first_date, last_date, items} = data.keyword_candidates;
+        add(candidates, "p", "美西 " + first_date + " 至 " + last_date + " · 选取后保存档案", "meta");
+        const list = add(candidates, "ul", undefined, "keyword-candidates");
+        for (const item of items) {
+          const row = add(list, "li");
+          const button = add(row, "button", item.keyword);
+          button.type = "button";
+          choices.push([item.keyword, button]);
+          const orders = item.ad_orders === null ? "待核" : number.format(item.ad_orders);
+          add(row, "small", "广告订单 " + orders + " · 点击 " + number.format(item.clicks) +
+              " · " + item.observed_days + " 个业务日", "meta");
+          button.addEventListener("click", () => {
+            let words = readKeywords();
+            if (words.includes(item.keyword)) {
+              words = words.filter(word => word !== item.keyword);
+            } else if (words.length < 5) {
+              words.push(item.keyword);
+            } else {
+              feedback.hidden = false;
+              feedback.textContent = "每个子体最多保存 5 个核心词。";
+              return;
+            }
+            rankWords.value = words.join("\n");
+            showChoices();
+            feedback.hidden = true;
+          });
+        }
+        rankWords.addEventListener("input", showChoices);
+      }
+      const editControls = [...Object.values(inputs), ...choices.map(([, button]) => button)];
+      const save = add(form, "button", "保存档案");
+      save.dataset.pilotRoleMin = "operator";
+      save.type = "submit";
+      const effective = add(section, "p", undefined, "meta");
+      const feedback = add(section, "p", undefined, "status");
+      feedback.setAttribute("role", "status");
+      feedback.hidden = data.profile_editable;
+      if (!data.profile_editable) feedback.textContent = states.profile_storage_pending;
+      let original;
+      function display(profile) {
+        const source = {override:"单品覆盖",category:"品类默认"}[profile.return_reserve_source];
+        const rate = source ? `${profile.effective_return_rate}%（${source}）` : "待配置";
+        const acos = profile.effective_target_acos === null ? "待配置" : `${profile.effective_target_acos}%`;
+        effective.textContent = "生效目标 ACOS " + acos + (data.settlement_available ?
+          " · 生效退货预提率 " + rate + " · 预计预提 " + usd(profile.return_reserve_amount) : "");
+        for (const [key, input] of Object.entries(inputs)) {
+          input.value = key === "rank_keywords" ? (profile[key] ?? []).join("\n") : profile[key] ?? "";
+        }
+        showChoices();
+        original = Object.fromEntries(Object.entries(inputs).map(([key,input]) => [key,input.value]));
+      }
+      for (const input of editControls) input.disabled = !data.profile_editable;
+      save.disabled = !data.profile_editable;
+      display(data.profile);
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        feedback.hidden = false;
+        const patch = {};
+        for (const [key,input] of Object.entries(inputs)) {
+          if (input.value === original[key]) continue;
+          if (key === "rank_keywords") {
+            const words = readKeywords();
+            if (words.length > 5 || words.some(word => word.length > 160) || new Set(words).size !== words.length) {
+              feedback.textContent = "核心词最多 5 个，每个不超过 160 字符，且不可重复。";
+              return;
+            }
+            patch[key] = words;
+          } else {
+            patch[key] = input.value || null;
+          }
+        }
+        if (!Object.keys(patch).length) {
+          feedback.textContent = "档案没有改动。";
+          return;
+        }
+        for (const input of editControls) input.disabled = true;
+        save.disabled = true;
+        feedback.textContent = "正在保存档案";
+        try {
+          const response = await fetch(`${base}/profile?${params}`, {
+            method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(patch),cache:"no-store"
+          });
+          const result = await response.json();
+          if (!response.ok || result.status !== "saved") {
+            feedback.textContent = states[result.status] || "档案未能保存，请检查后重试。";
+            return;
+          }
+          display(result.profile);
+          onSaved(result);
+          feedback.textContent = "档案已保存。";
+        } catch {
+          feedback.textContent = "档案保存结果暂未确认，请重新打开单品明细核对。";
+        } finally {
+          for (const input of editControls) input.disabled = false;
+          save.disabled = false;
+        }
+      });
+    }
+
+    function renderWaterfall(target, settlement, amounts, profile) {
+      const section = add(target, "section");
+      add(section, "h3", "领星结算利润");
+      if (settlement) {
+        add(section, "p", `按结算日 ${settlement.start_date} 至 ${settlement.end_date} · ${settlement.order_status === "Disbursed" ? "已发放" : "含预结算"}`, "meta");
+      }
+      if (!profile.profit_ready) {
+        const reasons = [...new Set(profile.profit_blockers.map(code => blockers[code] || "结算明细待核验"))];
+        add(section, "p", reasons.join("、"), "meta");
+      }
+      const rows = settlementStages.map(([field,label]) => ({label,value:amounts?.[field] ?? null}));
+      rows.push({label:"结算毛利润",value:profile.settlement_gross_profit});
+      const canPlot = rows.every(row => row.value !== null && Number.isFinite(Number(row.value)));
+      let level = 0;
+      const stages = rows.map((row,index) => {
+        const total = index === rows.length - 1;
+        const start = total ? 0 : level;
+        level = start + Number(row.value);
+        return {...row,start,end:level,total};
+      });
+      const low = Math.min(0,...stages.map(row => row.end));
+      const high = Math.max(0,...stages.map(row => row.end));
+      const scale = value => (value - low) / (high - low || 1) * 100;
+      const list = add(section, "ul", undefined, "waterfall");
+      for (const row of stages) {
+        const li = add(list, "li");
+        add(li, row.total ? "strong" : "span", row.label);
+        const track = add(li, "span", undefined, canPlot ? "waterfall-track" : undefined);
+        track.setAttribute("aria-hidden", "true");
+        if (canPlot) {
+          track.style.setProperty("--zero", `${scale(0)}%`);
+          const kind = row.total ? " total" : row.end < row.start ? " decrease" : "";
+          const bar = add(track, "span", undefined, `waterfall-bar${kind}`);
+          bar.style.setProperty("--left", `${scale(Math.min(row.start,row.end))}%`);
+          bar.style.setProperty("--width", `${Math.abs(scale(row.end) - scale(row.start))}%`);
+        }
+        add(li, row.total ? "strong" : "span", usd(row.value), "value");
+      }
+      if (!amounts) {
+        add(section, "p", "等待含费用分项的领星结算核验报告。", "meta");
+        return;
+      }
+      add(section, "p", "口径差额为领星毛利润与上列已知分组之差。", "meta");
+      const detail = add(section, "details");
+      add(detail, "summary", "费用分项和毛利率");
+      const table = add(add(detail, "div", undefined, "table-wrap"), "table");
+      const head = add(add(table, "thead"), "tr");
+      ["结算指标","金额或比例"].forEach(label => {add(head, "th", label).scope = "col";});
+      const body = add(table, "tbody");
+      const margin = amounts.gross_margin_pct;
+      const fields = settlementDetails.map(([key, label]) => [label, usd(amounts[key])]);
+      fields.push(["结算毛利率", margin === null ? "待核验" : `${margin}%`]);
+      for (const [label,value] of fields) {
+        const row = add(body, "tr");
+        add(row, "td", label);
+        add(row, "td", value);
+      }
+    }
+
+    function appendRank(row, series) {
+      const rank = add(row, "td", series.rank === null ? "待快照" : number.format(series.rank));
+      if (series.observed_at) rank.title = `采集时间 ${series.observed_at}`;
+      if (series.page_rank !== null) add(rank, "small", `页内第 ${series.page_rank} 位`);
+      const change = series.rank_delta_7d;
+      const delta = add(row, "td", change === null ? "—" : `${change > 0 ? "+" : ""}${number.format(change)}`);
+      if (series.missing_dates.length) delta.title = `缺少 ${series.missing_dates.join("、")} 的有效排名`;
+    }
+
+    function renderRanks(target, ranks, base, params) {
+      const section = add(target, "section");
+      const heading = add(section, "div", undefined, "rank-heading");
+      add(heading, "h3", "西柚核心词排名");
+      const feedback = add(section, "p", undefined, "status");
+      feedback.setAttribute("role", "status");
+      feedback.hidden = true;
+      const results = add(section, "div");
+      renderRankTable(results, ranks);
+      if (ranks.listing_inactive) {
+        add(section, "p", "停售子体保留已取得的排名记录。", "meta");
+        return;
+      }
+      if (!ranks.items.length) return;
+      const refresh = add(heading, "button", "刷新排名");
+      refresh.dataset.pilotRoleMin = "operator";
+      refresh.type = "button";
+      refresh.disabled = !ranks.refresh_available;
+      const hint = add(section, "p", ranks.refresh_available ? "查询最近已发布美西业务日的核心词，24 小时内可复用已有结果。" :
+        "主动刷新待西柚服务配置就绪。", "meta");
+      section.insertBefore(hint, feedback);
+      refresh.addEventListener("click", async () => {
+        refresh.disabled = true;
+        refresh.textContent = "刷新中";
+        feedback.hidden = false;
+        feedback.textContent = "正在读取西柚排名";
+        try {
+          const response = await fetch(`${base}/refresh-ranks?${params}`, {method:"POST",cache:"no-store"});
+          const result = await response.json();
+          if (!response.ok || !result.xiyou_top5_ranks) {
+            feedback.textContent = states[result.status] || "西柚排名暂时无法刷新。";
+            return;
+          }
+          ranks = result.xiyou_top5_ranks;
+          renderRankTable(results, ranks);
+          const count = `${result.refreshed_keywords}/${result.requested_keywords} 个核心词`;
+          if (result.status === "OK") {
+            feedback.textContent = result.live_calls ? `已刷新 ${count}。` : `已读取刚完成的刷新结果，共 ${count}。`;
+          } else if (result.status === "PARTIAL") {
+            feedback.textContent = `已刷新 ${count}。其余核心词继续显示已保存的快照。`;
+          } else {
+            feedback.textContent = refreshStates[result.status] || "西柚排名暂时无法刷新。";
+          }
+        } catch {
+          feedback.textContent = "刷新结果暂未确认，可重新打开明细查看已保存快照。";
+        } finally {
+          refresh.textContent = "刷新排名";
+          refresh.disabled = !ranks.refresh_available;
+          if (refresh.disabled) hint.textContent = "主动刷新待西柚服务配置就绪。";
+        }
+      });
+    }
+
+    function renderRankTable(target, ranks) {
+      target.replaceChildren();
+      if (rankStates[ranks.status]) add(target, "p", rankStates[ranks.status], "meta");
+      if (!ranks.items.length) return;
+      const dates = ranks.items[0].organic;
+      add(target, "p", `绝对排名 ${dates.rank_date} · 对比 ${dates.baseline_date}（美西） · 正值表示排名上升`, "meta");
+      const table = add(add(target, "div", undefined, "table-wrap"), "table");
+      const head = add(add(table, "thead"), "tr");
+      ["核心词", "自然位", "7 天变化", "广告位", "7 天变化", "ABA 排名", "周搜索量"].forEach(label => {
+        add(head, "th", label).scope = "col";
+      });
+      const body = add(table, "tbody");
+      for (const item of ranks.items) {
+        const row = add(body, "tr");
+        add(row, "td", item.keyword);
+        appendRank(row, item.organic);
+        appendRank(row, item.advertising);
+        add(row, "td", item.aba?.aba_rank == null ? "—" : number.format(item.aba.aba_rank));
+        const volume = add(row, "td", item.aba?.weekly_search_volume == null ? "—" : number.format(item.aba.weekly_search_volume));
+        if (item.aba) add(volume, "small", `${item.aba.aba_week_start} 至 ${item.aba.aba_week_end}`);
+      }
+    }
+
+    async function openDetail(asin, scope, onSaved) {
+      detailRequest?.abort();
+      detailRequest = new AbortController();
+      const signal = detailRequest.signal;
+      $("detail-title").textContent = asin;
+      $("detail-status").hidden = false;
+      $("detail-status").textContent = "读取单品明细";
+      const target = $("detail-content");
+      target.replaceChildren();
+      $("detail").showModal();
+      try {
+        const params = new URLSearchParams({store_id:scope.storeId,start_date:scope.start,end_date:scope.end});
+        const base = `/api/v1/asins/${encodeURIComponent(asin)}`;
+        const response = await fetch(`${base}/detail?${params}`, {cache:"no-store",signal});
+        if (!response.ok) throw new Error("read failed");
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (data.status !== "ready") {
+          $("detail-status").textContent = states[data.status] || "单品明细暂不可读。";
+          return;
+        }
+        const profile = data.profile;
+        add(target, "p", `父 ASIN ${profile.parent_asin}${profile.category ? " · " + profile.category : ""} · ${stageNames[profile.lifecycle_stage]} · 库存快照 ${data.inventory_date}（美西）`, "meta");
+        let rankTarget;
+        renderProfile(target, data, base, params, result => {
+          onSaved(result);
+          if (result.xiyou_top5_ranks) {
+            rankTarget.replaceChildren();
+            renderRanks(rankTarget, result.xiyou_top5_ranks, base, params);
+          }
+        });
+        metricSection(target, "FBA 库存", amounts.slice(0, 3), displayed(profile).slice(0, 3));
+        if (data.inventory_captured_to) {
+          add(target, "p", "库存采集 " + data.inventory_captured_to.slice(0,19).replace("T"," ") + "（美西）", "meta");
+        }
+        if (profile.inventory_detail) {
+          const stock = profile.inventory_detail;
+          const average = stock.avg_daily_units_30d;
+          add(target, "p", "快照日前 30 日平均销量 " + (average === null ? "待补" : number.format(Number(average)) + " 件"), "meta");
+          if (stock.available_blocker === "unresolved_shared_inventory" || stock.inbound_blocker === "unresolved_shared_inventory") {
+            add(target, "p", "部分共享库存归属待核。", "meta");
+          }
+          if (stock.missing_sales_dates.length) {
+            add(target, "p", "DOS 销量缺日 " + stock.missing_sales_dates.join("、"), "meta");
+          }
+        }
+        if (data.settlement_available) renderWaterfall(target, data.settlement, data.profit_waterfall, profile);
+        if (data.advertising) {
+          const ads = metricSection(target, "领星广告归因", adFields, displayedAds(data.advertising));
+          add(ads, "p", `${data.sales_start_date} 至 ${data.sales_end_date}（美西业务日）`, "meta");
+        } else {
+          add(target, "p", "领星广告取数凭据待接入。", "meta");
+        }
+        rankTarget = add(target, "div");
+        renderRanks(rankTarget, data.xiyou_top5_ranks, base, params);
+        $("detail-status").hidden = true;
+      } catch {
+        if (!signal.aborted) $("detail-status").textContent = "单品明细读取失败，请重试。";
+      }
+    }
+
+    async function load() {
+      clearTimeout(searchTimer);
+      matrixRequest?.abort();
+      matrixRequest = new AbortController();
+      const {signal} = matrixRequest;
+      $("run").disabled = $("matrix-export").disabled = true;
+      $("families").replaceChildren();
+      for (const id of ["families", "scope", "settlement", "advertising"]) $(id).hidden = true;
+      $("status").hidden = false;
+      $("status").textContent = "读取中";
+      try {
+        const global = PilotScope.get();
+        const columns = MatrixColumns.useStore(global.store_id);
+        const params = new URLSearchParams({...PilotScope.window({closed:true}),search:$("search").value.trim(),sort_by:$("sort").value,
+          alert_filter:selectedAlert,stage:$("stage").value,metric_mode:global.metric_mode});
+        if (global.category !== "ALL") params.set("category",global.category);
+        if (global.store_id) params.set("store_id",global.store_id);
+        const response = await fetch(`/api/v1/ads/parent-matrix?${params}`, {cache:"no-store",signal});
+        if (!response.ok) throw new Error("read failed");
+        const data = await response.json();
+        await columns;
+        if (signal.aborted) return;
+        if (data.status !== "ready") {
+          $("status").textContent = states[data.status] || "父子体摘要暂不可读。";
+          if (data.status === "range_unavailable") $("status").textContent += ` 已发布区间为 ${data.sales_start_date} 至 ${data.sales_end_date}。`;
+          return;
+        }
+        $("scope").textContent = `${data.store_id} · 销量窗口 ${data.sales_start_date} 至 ${data.sales_end_date} · 库存快照 ${data.inventory_date}（美西）`;
+        if (data.inventory_captured_to) {
+          $("scope").textContent += " · 采集 " + data.inventory_captured_to.slice(11,19);
+        }
+        $("scope").hidden = false;
+        const profit = data.settlement_available ? data.settlement : null;
+        $("settlement").textContent = profit ? `领星结算 ${profit.start_date} 至 ${profit.end_date} · ${profit.order_status === "Disbursed" ? "已发放" : "含预结算"}` : "等待领星结算报告。";
+        $("settlement").hidden = !profit;
+        $("sort").querySelector('[value="profit_desc"]').hidden = !profit;
+        $("alert").querySelector('[value="LOW_MARGIN"]').hidden = !profit;
+        MatrixColumns.setProfitAvailable(Boolean(profit));
+        const provisional = data.advertising_provisional_dates || [];
+        $("advertising").textContent = !data.advertising_basis ? "等待领星广告取数凭据。" :
+          "广告口径为领星按美西业务日归因" + (provisional.length ? ` · 归因待稳定 ${provisional.join("、")}` : "");
+        $("advertising").hidden = false;
+        $("status").hidden = Boolean(data.parents.length);
+        $("status").textContent = "未找到符合查询的父子体。";
+        const scope = {storeId:data.store_id,start:data.sales_start_date,end:data.sales_end_date,mode:data.metric_mode};
+        renderMatrix(data.parents,scope);
+        MatrixColumns.apply();
+        $("families").hidden = !data.parents.length;
+        $("matrix-export").disabled = !data.parents.length;
+        PilotScope.writeLocal({search:$("search").value.trim(),sort_by:$("sort").value,stage:$("stage").value,alert_filter:selectedAlert});
+        if (linkedChild) {
+          const open = $("families").querySelector(`button[data-asin="${linkedChild}"]`);
+          linkedChild = null;
+          if (open) {
+            const children = open.closest("tbody");
+            if (children.hidden) $("families").querySelector(`button[aria-controls="${children.id}"]`).click();
+            open.focus();
+            open.click();
+          }
+        }
+      } catch {
+        if (!signal.aborted) $("status").textContent = "父子体摘要读取失败，请重试。";
+      } finally {
+        if (!signal.aborted) $("run").disabled = false;
+      }
+    }
+
+    $("filters").addEventListener("submit", event => {event.preventDefault(); load();});
+    $("search").addEventListener("input",() => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(load,250);
+    });
+    for (const id of ["sort","stage"]) $(id).addEventListener("change",load);
+    for (const button of alertButtons) button.addEventListener("click",() => {
+      selectedAlert = button.value;
+      paintAlerts();
+      load();
+    });
+    $("matrix-export").addEventListener("click",exportMatrix);
+    $("detail-close").addEventListener("click", () => $("detail").close());
+    $("detail").addEventListener("close", () => {
+      if (!$("detail").open) detailRequest?.abort();
+    });
+    PilotScope.onChange(load);
+  </script>
+</body>
+</html>

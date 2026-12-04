@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173f46">
+  <title>锐一控股 · 运营日报</title>
+  <link rel="stylesheet" href="/pilot-workspace.css">
+  <style>
+    :root{color-scheme:light;--ink:#182e32;--muted:#536968;--line:#cbdad6;--paper:#fff;--wash:#e7f1ec;--bg:#f1f4f0;--teal:#135653}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .wrap{max-width:1080px;margin:auto;padding-inline:clamp(15px,4vw,44px)}
+    header{padding:23px 0 26px;background:#173f46;color:#f6faf6}
+    nav,form{display:flex;align-items:center;flex-wrap:wrap;gap:10px 17px}
+    nav a{color:#e0eee8;text-underline-offset:4px}
+    h1{margin:21px 0 0;font-size:clamp(30px,4.4vw,43px);line-height:1.2}
+    main{padding-block:20px 40px}
+    form{align-items:end}
+    label{display:block;font-weight:650;margin-bottom:3px;font-size:13px}
+    select,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
+    button{cursor:pointer;color:white;background:var(--teal);border-color:var(--teal);font-weight:650}
+    button:disabled{opacity:.6;cursor:default}
+    :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
+    .daily-layout{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:20px}
+    .daily-panel,.stat{min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 1px 2px #0f172a0a}
+    .daily-toolbar{padding:14px 16px}
+    .daily-toolbar form,.daily-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+    .daily-tools select{min-height:30px;padding:3px 8px;border-color:#cbd5e1;font-size:12px}
+    .daily-date{border-radius:7px;background:#0f172a;color:#fff;padding:5px 8px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+    .v5-workspace .daily-primary{background:#0d9488;color:#fff;border-color:#0d9488}
+    .v5-workspace .daily-primary:hover{background:#0f766e;color:#fff}
+    .meta{color:var(--muted);font-size:12px;margin:7px 0 0;overflow-wrap:anywhere}
+    .status{padding:8px 11px;border-radius:7px;background:var(--wash);margin:8px 0 0}
+    .cards{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+    .stat{padding:13px 14px}
+    .stat-title{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:4px}
+    .stat h2{margin:0;color:#475569;font-size:12px}
+    .value{display:block;margin-top:4px;font-size:clamp(17px,2vw,22px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .stat p{margin:4px 0 0}
+    .delta,.anomaly-kind{padding:1px 5px;border-radius:4px;background:#f1f5f9;color:#475569;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}
+    .delta[data-change="up"]{background:#ecfdf5;color:#047857}
+    .delta[data-change="down"],.anomaly[data-type="LOW_STOCK_CRIT"] .anomaly-kind{background:#fff1f2;color:#be123c}
+    .anomaly[data-type="SPEND_JUMP"] .anomaly-kind{background:#fffbeb;color:#92400e}
+    .daily-panel-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:13px 18px;border-bottom:1px solid #f1f5f9}
+    .daily-panel-head h2{margin:0;font-size:14px}
+    .daily-panel-body{padding:12px 18px}
+    .daily-handoff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+    .daily-handoff a{color:#0f766e;text-underline-offset:3px}
+    #brief-preview{margin-top:8px}
+    #brief-preview textarea{min-height:185px}
+    #brief-preview summary{color:var(--teal);cursor:pointer}
+    #inspection-days{padding:0;margin:8px 0;list-style:none}
+    #inspection-negatives{color:var(--teal);text-underline-offset:3px}
+    .anomalies{padding:0;margin:0;list-style:none}
+    .anomaly{min-width:0;padding:12px 18px;border-bottom:1px solid #f1f5f9}
+    .anomaly:last-child{border:0}
+    .anomaly:hover{background:#f8fafc}
+    .anomaly h3{margin:0;font-size:13px}
+    .anomaly p{margin-top:4px}
+    .anomaly-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 14px}
+    .anomaly summary{color:var(--teal);text-underline-offset:3px}
+    .anomaly a.v5-button{text-decoration:none;font-size:12px}
+    .v5-workspace .anomaly a.daily-diagnose{background:#0f172a;color:white;border-color:#0f172a}
+    .anomaly details{margin-top:8px}
+    .anomaly summary{cursor:pointer}
+    .anomaly textarea,#brief-preview textarea{display:block;width:100%;margin:7px 0;padding:8px;border:1px solid var(--line);border-radius:6px;color:inherit;font:inherit;resize:vertical}
+    .anomaly textarea{min-height:92px}
+    .daily-context{padding:4px 18px 9px}
+    .ledger{max-width:100%;overflow:auto;background:var(--paper);border-radius:0 0 12px 12px}
+    .ledger table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
+    .ledger th,.ledger td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+    .ledger thead th{font-weight:650;background:var(--wash)}
+    .ledger tr:last-child td,.ledger tbody tr:last-child th{border-bottom:0}
+    .ledger tr > :first-child{position:sticky;left:0;text-align:left;border-right:1px solid var(--line)}
+    .ledger tbody th{background:var(--paper);font-weight:650}
+    .ledger tbody small{display:block;color:var(--muted);font-weight:400}
+    .ledger tbody tr:first-child>*{background:#eff6ff}
+    [hidden]{display:none!important}
+    @media(min-width:1280px){.cards{grid-template-columns:repeat(6,minmax(0,1fr))}}
+    @media(max-width:700px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.daily-handoff{grid-template-columns:minmax(0,1fr)}}
+  </style>
+</head>
+<body data-pilot-view="daily">
+  <header><div class="wrap">
+    <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/asin-matrix">父子体核验</a><a href="/campaigns">广告活动</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/sync">同步监控</a></nav>
+    <h1>运营日报</h1>
+  </div></header>
+  <main class="wrap daily-layout">
+    <div data-pilot-scope data-scope-note="日报和经营流水以最新已结束的美西业务日为基准"></div>
+    <section class="daily-toolbar daily-panel" aria-label="日报范围">
+      <form id="filters" aria-label="日报筛选">
+        <div class="daily-tools">
+          <span id="report-day" class="daily-date">读取最近业务日</span>
+          <div id="granularity" class="v5-segments" role="group" aria-label="统计周期">
+            <button type="button" data-value="day" aria-pressed="true">按日汇总</button>
+            <button type="button" data-value="week" aria-pressed="false">按周汇总</button>
+            <button type="button" data-value="month" aria-pressed="false">按月汇总</button>
+          </div>
+          <label class="v5-sr-only" for="parent">父 ASIN</label>
+          <select id="parent"><option value="ALL">全部父体</option></select>
+        </div>
+        <div class="daily-tools">
+          <div id="comparison" class="v5-segments" role="group" aria-label="对比基准">
+            <button type="button" data-value="t2" aria-pressed="true">对比前日</button>
+            <button type="button" data-value="avg7" aria-pressed="false">对比近 7 日均值</button>
+          </div>
+          <button id="query" class="v5-button" type="submit">刷新日报</button>
+          <button id="brief-copy" class="v5-button daily-primary" type="button" disabled>一键复制早会简报</button>
+        </div>
+      </form>
+      <p id="scope" class="meta" hidden></p>
+      <p id="status" class="status" role="status">读取日报</p>
+      <p id="brief-copied" class="meta" aria-live="polite" hidden></p>
+    </section>
+    <section id="cards" class="cards" aria-label="六项核心指标" hidden></section>
+    <section id="anomalies" class="daily-panel" aria-labelledby="anomaly-heading">
+      <div class="daily-panel-head">
+        <div><h2 id="anomaly-heading">昨日重点异动巡检</h2><p id="anomaly-coverage" class="meta" hidden></p></div>
+        <span id="anomaly-count" class="meta" hidden></span>
+      </div>
+      <p id="anomaly-status" class="meta daily-context" role="status">读取异动</p>
+      <ul id="anomaly-rows" class="anomalies" hidden></ul>
+    </section>
+    <section id="periods" class="daily-panel" aria-labelledby="period-heading">
+      <div class="daily-panel-head">
+        <div><h2 id="period-heading">按日经营明细流水</h2><p id="period-meta" class="meta" hidden></p></div>
+        <div class="daily-tools">
+          <button id="download-report" class="v5-button" type="button" disabled>下载子体日报 CSV</button>
+          <button id="download-periods" class="v5-button" type="button" disabled>导出当前汇总 CSV</button>
+        </div>
+      </div>
+      <p id="period-status" class="meta daily-context" role="status">读取经营流水</p>
+      <p id="download-feedback" class="meta daily-context" role="status" hidden></p>
+      <div id="ledger" class="ledger" role="region" aria-label="经营流水表格，可横向滚动" tabindex="0" hidden>
+        <table aria-labelledby="period-heading"><thead><tr id="period-columns"></tr></thead><tbody id="period-rows"></tbody></table>
+      </div>
+    </section>
+    <div class="daily-handoff">
+      <section id="brief" class="daily-panel" aria-labelledby="brief-heading">
+        <div class="daily-panel-head"><h2 id="brief-heading">早会简报</h2><a id="brief-negatives" href="/search-terms" hidden>复核当日品类否定词</a></div>
+        <div class="daily-panel-body">
+          <p id="brief-status" class="meta" role="status">整理早会简报</p>
+          <details id="brief-preview" hidden>
+            <summary>查看简报</summary>
+            <textarea id="brief-text" aria-label="早会简报文本" readonly></textarea>
+          </details>
+        </div>
+      </section>
+      <section id="inspection" class="daily-panel" aria-labelledby="inspection-heading">
+        <div class="daily-panel-head">
+          <h2 id="inspection-heading">运营巡检</h2>
+          <button id="inspection-save" class="v5-button" type="button" disabled>记录已完成巡检</button>
+        </div>
+        <div class="daily-panel-body">
+          <p id="inspection-status" class="meta" role="status">读取巡检记录</p>
+          <a id="inspection-negatives" href="/search-terms" hidden>查看当日全店否词交接</a>
+          <p id="inspection-result" class="meta" hidden></p>
+          <ul id="inspection-days" aria-label="最近三个工作日巡检记录" hidden></ul>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="/pilot-workspace.js"></script>
+  <script src="/pilot-session.js"></script>
+  <script src="/pilot-scope.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    const linked = new URLSearchParams(location.search);
+    const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
+    const weekday = new Intl.DateTimeFormat("zh-CN",{weekday:"short",timeZone:"UTC"});
+    const labels = {sales:"总销售额",orders:"总订单",units:"总销量件数",spend:"广告花费",natural_order_share:"自然单占比",cpc:"广告 CPC",cvr:"广告 CVR",
+      ad_clicks:"广告点击",ad_orders:"广告订单",acos:"ACOS",roas:"ROAS",tacos:"TACOS",settlement_profit:"领星结算毛利润"};
+    const kinds = {natural_order_share:"percent",cvr:"percent",acos:"percent",roas:"multiple",tacos:"percent",
+      orders:"count",units:"count",ad_clicks:"count",ad_orders:"count"};
+    const ledgerOrder = ["sales","orders","natural_order_share","spend","ad_clicks","cpc","ad_orders","cvr","acos","roas","tacos","settlement_profit"];
+    const periodTitles = {day:"按日经营明细流水",week:"按周经营汇总",month:"按月经营汇总"};
+    const lowerCost = new Set(["spend","cpc"]);
+    const settlementLabels = {Disbursed:"已结算",DisbursedAndPreSettled:"含预结算"};
+    const anomalyLabels = {LOW_STOCK_CRIT:"库存低于高危线",SPEND_JUMP:"广告花费突增",NATURAL_SHARE_CHANGE:"自然单占比波动"};
+    const states = {pending_configuration:"试点配置待接入。",awaiting_data:"等待发布领星试点范围和核验报告。",
+      awaiting_evidence:"等待发布领星逐日证据。",awaiting_daily_evidence:"当前尚无可用的已结束业务日报。",
+      evidence_scope_mismatch:"逐日证据与当前试点范围不一致。",data_unavailable:"当前日报证据暂不可读。",
+      store_unavailable:"该店铺暂无已发布范围。",scope_empty:"所选品类和父体范围内暂无试点子体。"};
+    let parents = [];
+    let selected = (linked.get("parent_asin") || "ALL").toUpperCase();
+    let request;
+    let periodRequest;
+    let appliedScope;
+    let appliedCategory;
+    let appliedStore;
+    let exportScope;
+    let periodExport;
+    let inspection;
+
+    function add(host, tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      host.appendChild(node);
+      return node;
+    }
+
+    function segment(id, parameter, update) {
+      const buttons = [...$(id).querySelectorAll("button")];
+      const requested = linked.get(parameter);
+      let value = buttons.find(button => button.dataset.value === requested)?.dataset.value || buttons[0].dataset.value;
+      function paint() {
+        for (const button of buttons) button.setAttribute("aria-pressed",String(button.dataset.value === value));
+      }
+      for (const button of buttons) button.addEventListener("click",() => {
+        if (button.dataset.value === value) return;
+        value = button.dataset.value;
+        paint();
+        PilotScope.writeLocal({[parameter]:value});
+        update();
+      });
+      paint();
+      return () => value;
+    }
+    const comparison = segment("comparison","compare_base",load);
+    const granularity = segment("granularity","granularity",loadPeriods);
+    function syncParents() {
+      const input = $("parent");
+      input.replaceChildren();
+      add(input,"option","全部父体汇总").value = "ALL";
+      for (const row of parents) {
+        if (appliedCategory === "ALL" || appliedCategory === row.category) {
+          add(input,"option",row.parent_asin).value = row.parent_asin;
+        }
+      }
+      input.value = [...input.options].some(option => option.value === selected) ? selected : "ALL";
+    }
+
+    function value(metric, value, currency) {
+      if (value === null) return "—";
+      const kind = kinds[metric];
+      if (kind === "percent") return `${value}%`;
+      if (kind === "multiple") return `${value} 倍`;
+      if (kind === "count") return number.format(Number(value));
+      if (currency === "USD") return `${Number(value) < 0 ? "-$" : "$"}${number.format(Math.abs(Number(value)))}`;
+      return `${currency} ${number.format(Number(value))}`;
+    }
+
+    function render(data) {
+      const scope = $("scope");
+      const label = data.compare_base === "avg7" ? "前 7 日" : "前一日";
+      const lag = data.lag_days > 0 ? ` · 美西昨日 ${data.expected_date} 待更新` : "";
+      const provisional = data.provisional ? " · 广告归因待稳定" : "";
+      const allocation = data.brand_allocation_pending ? " · SB/SBV 广告订单、件数和点击待核验" : "";
+      const dateLabel = data.lag_days > 0 ? "最新可用业务日" : "美西昨日 T-1";
+      $("report-day").textContent = `${dateLabel} · ${data.report_date} ${weekday.format(new Date(data.report_date + "T00:00:00Z"))}`;
+      scope.textContent = `${data.store_id}${lag}${provisional}${allocation} · 对比 ${data.baseline_start_date}${data.baseline_end_date === data.baseline_start_date ? "" : " 至 " + data.baseline_end_date}`;
+      scope.hidden = false;
+      if (data.export_revision) exportScope = {store_id:data.store_id, report_date:data.report_date,
+        category:data.category, parent_asin:data.parent_asin, revision:data.export_revision};
+      $("download-report").disabled = !exportScope;
+      const negatives = $("brief-negatives");
+      negatives.href = "/search-terms?" + new URLSearchParams({store_id:data.store_id,
+        start_date:data.report_date,end_date:data.report_date,category:data.category,review:"negatives"});
+      negatives.hidden = false;
+      const cards = $("cards");
+      cards.replaceChildren();
+      for (const item of data.metrics) {
+        const stat = add(cards,"article",undefined,"stat");
+        const title = add(stat,"div",undefined,"stat-title");
+        add(title,"h2",labels[item.metric]);
+        const isPercent = kinds[item.metric] === "percent";
+        const delta = isPercent ? item.change_points : item.change_pct;
+        if (delta !== null) {
+          const signed = Number(delta);
+          const badge = add(title,"span",`${signed > 0 ? "+" : ""}${delta}${isPercent ? " 个百分点" : "%"}`,"delta");
+          if (signed !== 0) badge.dataset.change = signed * (lowerCost.has(item.metric) ? -1 : 1) > 0 ? "up" : "down";
+        }
+        add(stat,"strong",value(item.metric,item.value,data.currency),"value");
+        add(stat,"p",`较${label} ${value(item.metric,item.baseline,data.currency)}`,"meta");
+        if (!item.input_covered) add(stat,"p","当日数据覆盖不足","meta");
+        else if (item.value === null) add(stat,"p","当日分母为零","meta");
+        if (item.baseline_covered_days < data.baseline_days) {
+          add(stat,"p",`基准数据覆盖 ${item.baseline_covered_days}/${data.baseline_days} 天`,"meta");
+        } else if (item.baseline === null) add(stat,"p","基准分母为零","meta");
+      }
+      cards.hidden = false;
+    }
+
+    function saveFile(blob, filename) {
+      const file = URL.createObjectURL(blob);
+      const link = add(document.body,"a");
+      link.href = file;
+      link.download = filename;
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(file),1000);
+    }
+
+    async function downloadReport() {
+      if (!exportScope) return;
+      const button = $("download-report"), feedback = $("download-feedback");
+      const {signal} = request;
+      button.disabled = true;
+      feedback.hidden = false;
+      feedback.textContent = "正在准备日报 CSV";
+      try {
+        const response = await fetch("/api/v1/daily/export?" + new URLSearchParams(exportScope), {cache:"no-store",signal});
+        if (signal.aborted) return;
+        if (response.status === 409) {
+          exportScope = null;
+          feedback.textContent = "日报明细已更新，请点击「刷新日报」后再下载。";
+          return;
+        }
+        if (!response.ok) {
+          feedback.textContent = response.status === 404 ? "所选范围暂无可下载的当日报表。" : "日报下载失败，请稍后重试。";
+          return;
+        }
+        const blob = await response.blob();
+        if (signal.aborted) return;
+        const filename = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") || "")?.[1] || "operations.csv";
+        saveFile(blob,filename);
+        feedback.textContent = "已生成日报 CSV。";
+      } catch {
+        if (!signal.aborted) feedback.textContent = "日报下载失败，请稍后重试。";
+      } finally {
+        if (!signal.aborted) button.disabled = !exportScope;
+      }
+    }
+
+    function anomalyDetail(item, currency) {
+      const e = item.evidence;
+      if (item.type === "LOW_STOCK_CRIT") return `FBA 可售 ${e.dos_days} 天 · 高危线 ${e.threshold_days} 天`;
+      if (item.type === "SPEND_JUMP") {
+        const baseline = value("spend",e.baseline_spend,currency);
+        const spend = value("spend",e.spend,currency);
+        return `${baseline} → ${spend} · 环比 +${e.change_pct}% · 广告归因待稳定`;
+      }
+      const delta = Number(e.change_points) > 0 ? `+${e.change_points}` : e.change_points;
+      return `${e.baseline_natural_order_share_pct}% → ${e.natural_order_share_pct}% · ${delta} 个百分点`;
+    }
+
+    async function copyText(input, feedback, disclosure) {
+      const text = input.value;
+      try {
+        await navigator.clipboard.writeText(text);
+        if (input.value === text) feedback.textContent = "已复制";
+      } catch {
+        if (input.value !== text) return;
+        disclosure.open = true;
+        input.focus();
+        input.select();
+        feedback.textContent = "文本已选中，可手动复制";
+      }
+      if (input.value === text) feedback.hidden = false;
+    }
+
+    function renderAnomaly(item, currency, reportDate) {
+      const row = add($("anomaly-rows"),"li",undefined,"anomaly");
+      row.dataset.type = item.type;
+      const title = add(row,"div",undefined,"anomaly-head");
+      const subject = add(title,"div",undefined,"daily-tools");
+      add(subject,"span",anomalyLabels[item.type],"anomaly-kind");
+      add(subject,"h3",item.child_asin);
+      const actions = add(title,"div",undefined,"daily-tools");
+      const askParams = new URLSearchParams({intent:"check_fba_dos_and_organic",child_asin:item.child_asin,
+        date_start:reportDate,date_end:reportDate});
+      add(actions,"a","✦ 双核诊断","v5-button daily-diagnose").href = "/ask?" + askParams;
+      add(actions,"a","查看单品","v5-button").href = item.target_url;
+      add(row,"p",anomalyDetail(item,currency),"meta");
+      const detail = add(row,"details");
+      add(detail,"summary","领星与西柚诊断提问");
+      const prompt = add(detail,"textarea");
+      prompt.value = item.diagnosis_prompt;
+      prompt.readOnly = true;
+      prompt.setAttribute("aria-label","诊断提问");
+      const copy = add(detail,"button","复制提问");
+      copy.type = "button";
+      const feedback = add(detail,"span","","meta");
+      feedback.setAttribute("aria-live","polite");
+      copy.addEventListener("click",() => copyText(prompt,feedback,detail));
+    }
+
+    async function dailyData(endpoint, params, signal) {
+      const response = await fetch(`/api/v1/daily/${endpoint}?${params}`,{cache:"no-store",signal});
+      if (!response.ok) throw Error();
+      return response.json();
+    }
+
+    function renderInspection(data, params) {
+      const state = $("inspection-status"), link = $("inspection-negatives"), list = $("inspection-days");
+      const eligible = params.get("parent_asin") === "ALL" && params.get("category") === "ALL";
+      const statuses = {recorded:"今日巡检已记录。",
+        awaiting_publication:"等待通过对账的运营报表发布。",
+        awaiting_daily_evidence:"等待美西昨日的日报和早会简报。",
+        awaiting_search_terms:"等待美西昨日的领星搜索词日包。"};
+      const ready = data.status === "ready";
+      const evidence = data.evidence || data.record;
+      inspection = ready && eligible && data.can_record ? {store_id:data.store_id,revision:data.revision} : null;
+      $("inspection-save").disabled = !inspection;
+      state.textContent = ready ? !eligible ? "选择全部品类和父体后复核全店日报及简报。" :
+        !data.can_record ? "运营或管理员可记录本日巡检。" : "复核日报、早会简报和当日否词交接后记录巡检。" :
+        statuses[data.status] || states[data.status] || "巡检记录暂不可读。";
+      link.hidden = !ready;
+      if (ready) {
+        link.href = "/search-terms?" + new URLSearchParams({store_id:data.store_id,category:"ALL",
+          start_date:data.report_date,end_date:data.report_date,review:"negatives"});
+        const count = evidence.negative_ready ? `可交接 ${evidence.negative_ready} 条` : "无可交接否词";
+        link.textContent = `查看当日全店否词交接 · ${count} · 暂缓 ${evidence.negative_withheld} 条`;
+      }
+      list.replaceChildren();
+      list.hidden = !data.recent?.length || !data.store_id;
+      for (const item of data.recent || []) add(list,"li",item.operator_id ?
+        `${item.inspection_date} · ${item.operator_id} 已复核 ${item.report_date}` :
+        `${item.inspection_date} · 待记录`);
+      const result = $("inspection-result");
+      result.hidden = !data.qualified_dates;
+      if (data.qualified_dates) result.textContent = `已完成连续 ${data.qualified_dates.length} 个美西工作日巡检 · ${data.qualified_dates.join("、")}`;
+    }
+
+    async function loadInspection(scope, signal) {
+      const params = new URLSearchParams();
+      if (scope.has("store_id")) params.set("store_id",scope.get("store_id"));
+      inspection = null;
+      $("inspection-save").disabled = $("inspection-negatives").hidden = $("inspection-result").hidden = $("inspection-days").hidden = true;
+      $("inspection-status").textContent = "读取巡检记录";
+      try {
+        const data = await dailyData("inspection",params,signal);
+        if (!signal.aborted) renderInspection(data,scope);
+      } catch {
+        if (!signal.aborted) $("inspection-status").textContent = "巡检记录读取失败，请重新查询。";
+      }
+    }
+
+    async function recordInspection() {
+      if (!inspection) return;
+      const {signal} = request;
+      const button = $("inspection-save"), status = $("inspection-status");
+      button.disabled = true;
+      try {
+        const response = await fetch("/api/v1/daily/inspection",{method:"POST",cache:"no-store",signal,
+          headers:{"Content-Type":"application/json"},body:JSON.stringify(inspection)});
+        if (signal.aborted) return;
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (response.status === 409) {
+          inspection = null;
+          status.textContent = "巡检凭据已变化，请重新查询并复核。";
+        } else if (!response.ok) {
+          status.textContent = "巡检记录未保存，请重试。";
+        } else {
+          renderInspection(data,appliedScope);
+        }
+      } catch {
+        if (!signal.aborted) status.textContent = "巡检记录未确认，可重试。";
+      } finally {
+        if (!signal.aborted) button.disabled = !inspection;
+      }
+    }
+
+    async function loadBrief(params, signal) {
+      const status = $("brief-status"), button = $("brief-copy"), preview = $("brief-preview"), text = $("brief-text");
+      preview.hidden = $("brief-copied").hidden = button.disabled = true;
+      preview.open = false;
+      text.value = $("brief-copied").textContent = "";
+      status.textContent = "整理早会简报";
+      try {
+        const data = await dailyData("morning-brief",params,signal);
+        if (signal.aborted) return;
+        if (!data.brief_text) {
+          status.textContent = data.status === "awaiting_daily_evidence" ? "美西昨日的经营与排名证据待补。" :
+            states[data.status] || "昨日简报暂不可读。";
+          return;
+        }
+        text.value = data.brief_text;
+        preview.hidden = button.disabled = false;
+        status.textContent = data.status === "partial" ? `美西 ${data.report_date} · 简报中已标明待补数据` : `美西 ${data.report_date}`;
+      } catch {
+        if (!signal.aborted) status.textContent = "早会简报读取失败，请重试。";
+      }
+    }
+
+    async function loadAnomalies(params, signal) {
+      const status = $("anomaly-status"), list = $("anomaly-rows"), coverage = $("anomaly-coverage");
+      const count = $("anomaly-count");
+      list.hidden = coverage.hidden = count.hidden = true;
+      list.replaceChildren();
+      status.hidden = false;
+      status.textContent = "读取异动";
+      try {
+        const data = await dailyData("anomalies",params,signal);
+        if (signal.aborted) return;
+        if (!data.coverage) {
+          status.textContent = states[data.status] || "昨日异动暂不可读。";
+          return;
+        }
+        const c = data.coverage, total = data.child_count;
+        const stock = data.inventory_date === data.report_date ? "" : ` · 库存快照 ${data.inventory_date}`;
+        coverage.textContent = `美西 ${data.report_date} 对比 ${data.baseline_date} · 可判定子体 · 库存 ${c.inventory}/${total}、花费 ${c.spend}/${total}、自然单占比 ${c.natural_order_share}/${total}${stock}`;
+        coverage.hidden = false;
+        if (data.status === "ready") {
+          status.hidden = data.items.length > 0;
+          status.textContent = "昨天未达到异动阈值。";
+        } else if (data.status === "partial") {
+          status.textContent = data.items.length > 0 ? "部分子体或指标的证据不足。" : "已覆盖范围内未达到异动阈值，其余待核验。";
+        } else {
+          status.textContent = states[data.daily_evidence_status] || "昨日和前一日的数据暂无法比较。";
+        }
+        for (const item of data.items) renderAnomaly(item,data.currency,data.report_date);
+        count.textContent = `已检出 ${data.items.length} 条异动`;
+        count.hidden = false;
+        list.hidden = data.items.length === 0;
+      } catch {
+        if (!signal.aborted) status.textContent = "异动读取失败，请重试。";
+      }
+    }
+
+    function renderPeriods(data) {
+      const settlement = data.profit_basis.display_enabled ? settlementLabels[data.profit_basis.order_status] : null;
+      const fields = ledgerOrder.filter(metric => settlement || metric !== "settlement_profit")
+        .map(metric => metric === "orders" ? data.metric_mode || "orders" : metric);
+      const columns = $("period-columns");
+      columns.replaceChildren();
+      const periodColumn = {day:"美西日期",week:"美西周区间",month:"美西月区间"}[data.granularity];
+      for (const title of [periodColumn,"有证据的业务日",...fields.map(metric => labels[metric])]) add(columns,"th",title).scope = "col";
+      const profit = settlement ? " · 毛利润按领星结算日汇总（" + settlement + "）" : "";
+      const meta = $("period-meta");
+      meta.textContent = `截至美西 ${data.cutoff_date}${profit} · — 表示字段未覆盖或分母为零`;
+      meta.hidden = false;
+      const rows = $("period-rows");
+      rows.replaceChildren();
+      for (const record of data.items) {
+        const row = add(rows,"tr");
+        const dates = record.start_date === record.end_date ? record.start_date : `${record.start_date} 至 ${record.end_date}`;
+        const heading = add(row,"th",dates);
+        heading.scope = "row";
+        if (record.period_to_date) add(heading,"small","本期截至昨日");
+        if (record.provisional) add(heading,"small","广告归因待稳定");
+        add(row,"td",`${record.observed_days}/${record.days}`);
+        for (const metric of fields) {
+          const cell = add(row,"td",value(metric,record[metric],data.currency));
+          if (record[metric] === null) {
+            const coverage = record.covered_days[metric];
+            const reason = coverage === record.days ? "分母为零或为负数" : `证据覆盖 ${coverage}/${record.days} 天`;
+            cell.title = reason;
+            cell.setAttribute("aria-label",reason);
+          }
+        }
+      }
+      $("ledger").hidden = false;
+      if (data.status === "ready") {
+        periodExport = {data,fields};
+        $("download-periods").disabled = false;
+      }
+    }
+
+    function downloadPeriods() {
+      if (!periodExport) return;
+      const {data,fields} = periodExport;
+      const headings = ["美西开始日","美西结束日","有证据的业务日","应覆盖业务日","广告归因暂定","币种",...fields.map(metric => labels[metric])];
+      const records = data.items.map(item => [item.start_date,item.end_date,item.observed_days,item.days,
+        item.provisional ? "是" : "否",data.currency,...fields.map(metric => item[metric])]);
+      const csv = [headings,...records].map(row => row.map(cell => '"' + String(cell ?? "").replaceAll('"','""') + '"').join(",")).join("\r\n");
+      saveFile(new Blob(["\ufeff",csv,"\r\n"],{type:"text/csv;charset=utf-8"}),`ledger-${data.granularity}-${data.cutoff_date}.csv`);
+      const feedback = $("download-feedback");
+      feedback.textContent = "已生成当前汇总 CSV。";
+      feedback.hidden = false;
+    }
+
+    async function loadPeriods() {
+      periodRequest?.abort();
+      periodRequest = new AbortController();
+      const {signal} = periodRequest;
+      const status = $("period-status");
+      $("ledger").hidden = $("period-meta").hidden = true;
+      periodExport = null;
+      $("download-periods").disabled = true;
+      $("period-heading").textContent = periodTitles[granularity()];
+      status.hidden = false;
+      status.textContent = "读取经营流水";
+      const params = new URLSearchParams(appliedScope);
+      params.set("granularity",granularity());
+      try {
+        const data = await dailyData("period-logs",params,signal);
+        if (signal.aborted) return;
+        if (data.items.length) renderPeriods(data);
+        if (data.status === "ready") status.hidden = true;
+        else status.textContent = states[data.status] || "经营流水暂不可读。";
+      } catch {
+        if (!signal.aborted) status.textContent = "经营流水读取失败，请重试。";
+      }
+    }
+
+    async function load() {
+      request?.abort();
+      request = new AbortController();
+      const {signal} = request;
+      const status = $("status");
+      status.hidden = false;
+      status.textContent = "读取日报";
+      $("report-day").textContent = "读取最近业务日";
+      $("query").disabled = true;
+      exportScope = null;
+      $("download-report").disabled = $("download-feedback").hidden = true;
+      $("brief-negatives").hidden = true;
+      const global = PilotScope.get();
+      if (appliedCategory && (appliedCategory !== global.category || appliedStore !== global.store_id)) selected = "ALL";
+      if (appliedStore !== global.store_id) parents = [];
+      appliedCategory = global.category;
+      appliedStore = global.store_id;
+      syncParents();
+      const scope = new URLSearchParams({category:global.category,parent_asin:selected,metric_mode:global.metric_mode});
+      if (global.store_id) scope.set("store_id",global.store_id);
+      appliedScope = scope;
+      loadBrief(scope,signal);
+      loadInspection(scope,signal);
+      loadAnomalies(scope,signal);
+      loadPeriods();
+      try {
+        const params = new URLSearchParams(scope);
+        params.set("compare_base",comparison());
+        const data = await dailyData("snapshot",params,signal);
+        if (signal.aborted) return;
+        if (data.parents) {
+          parents = data.parents;
+          syncParents();
+        }
+        if (data.status !== "ready") {
+          $("scope").hidden = $("cards").hidden = true;
+          $("report-day").textContent = "业务日待更新";
+          status.textContent = states[data.status] || "日报暂不可读。";
+          return;
+        }
+        render(data);
+        status.hidden = true;
+        PilotScope.writeLocal({parent_asin:selected,compare_base:comparison(),granularity:granularity()});
+      } catch {
+        if (!signal.aborted) status.textContent = $("cards").hidden ?
+          "日报读取失败，请重试。" : "刷新失败，保留上次读取的结果。";
+        if (!signal.aborted) $("report-day").textContent = "业务日暂不可读";
+      } finally {
+        if (!signal.aborted) $("query").disabled = false;
+      }
+    }
+    $("filters").addEventListener("submit",event => {event.preventDefault(); selected = $("parent").value; load();});
+    $("parent").addEventListener("change",() => {selected = $("parent").value; load();});
+    $("download-report").addEventListener("click",downloadReport);
+    $("download-periods").addEventListener("click",downloadPeriods);
+    $("inspection-save").addEventListener("click",recordInspection);
+    $("brief-copy").addEventListener("click",() => copyText($("brief-text"),$("brief-copied"),$("brief-preview")));
+    PilotScope.onChange(load);
+  </script>
+</body>
+</html>

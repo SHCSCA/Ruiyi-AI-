@@ -1,0 +1,236 @@
+"""Private FastAPI entry points for search-term review and enrichment."""
+import os
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+import search_terms as terms
+from business_rules import current_rules
+from negative_handoff import prepare
+
+ROOT = Path(__file__).resolve().parent
+SAMPLE = ROOT / "sample-search-terms.csv"
+MAX_BYTES = 5 * 1024 * 1024
+API = "/api/v1/ads/search-terms"
+router = APIRouter()
+DEMO_EVIDENCE = {"shower head": {"aba_rank": 24800, "weekly_search_volume": 11200},
+                 "bathroom filler extension": {"aba_rank": 88000, "weekly_search_volume": 70}}
+
+
+class TermItem(BaseModel):
+    term_id: str
+    keyword: str
+    target_asin: str | None = None
+
+
+class Enrichment(BaseModel):
+    store_id: str
+    start_date: str | None = None
+    end_date: str | None = None
+    items: list[TermItem] = Field(min_length=1, max_length=20)
+
+
+class MarkRequest(BaseModel):
+    store_id: str
+    term_ids: list[str] = Field(min_length=1)
+    ops_status: Literal["TO_NEGATE", "TO_SCALE", "REVIEWED", "UNMARKED"]
+
+
+def db_path():
+    return Path(os.environ.get("RUIYI_SEARCH_TERM_DB", ROOT / "data" / "search-terms.sqlite3"))
+
+
+def closed_period(start, end):
+    if start is None and end is None:
+        today = datetime.now(terms.PACIFIC).date()
+        return ((today - timedelta(days=30)).isoformat(), (today - timedelta(days=1)).isoformat())
+    if start is None or end is None:
+        raise ValueError("查询时请同时填写开始和结束日期")
+    start, end = terms.period(start, end)
+    if end >= datetime.now(terms.PACIFIC).date().isoformat():
+        raise ValueError("搜索词只查询已结束的美西业务日")
+    return start, end
+
+
+def fresh_evidence(store_id, rows):
+    if store_id == "DEMO":
+        return DEMO_EVIDENCE
+    if not rows or not os.environ.get("RUIYI_XIYOU_CACHE_DSN"):
+        return {}
+    import psycopg
+    from mcp_check import CheckError
+    from xiyou_cache import cache_from_env, key_for
+    from xiyou_keyword import KeywordEvidence
+
+    keys = {key_for("", row["keyword"]): row["keyword"] for row in rows}
+    try:
+        found = cache_from_env().fresh_many(keys, KeywordEvidence)
+    except (CheckError, psycopg.Error):
+        return {}
+    return {keys[key]: data for key, data in found.items()}
+
+
+def enrich_words(store_id, keywords):
+    unique = list(dict.fromkeys(keywords))
+    if store_id == "DEMO":
+        return {word: {"status": "OK", "source": "demo", "cache_hit": False, "data": DEMO_EVIDENCE.get(word)}
+                for word in unique}, 0
+    if not os.environ.get("RUIYI_XIYOU_CACHE_DSN"):
+        return {word: {"status": "PENDING_CONFIGURATION", "source": "none", "cache_hit": False, "data": None}
+                for word in unique}, 0
+    from mcp_check import CheckError
+    from xiyou_cache import cache_from_env, key_for
+    from xiyou_keyword import KeywordEvidence, live_keywords
+
+    try:
+        cache = cache_from_env()
+    except CheckError:
+        return {word: {"status": "PENDING_CONFIGURATION", "source": "none", "cache_hit": False, "data": None}
+                for word in unique}, 0
+    token = os.environ.get("XYDC_MCP_TOKEN")
+    results, live_calls = {}, 0
+    for start in range(0, len(unique), 10):
+        keys = {key_for("", word): word for word in unique[start:start + 10]}
+
+        def fetch(missing):
+            queried = live_keywords(token, [keys[key] for key in missing])
+            return {key: queried[keys[key]] for key in missing}
+
+        values, calls = cache.lookup_many(keys, KeywordEvidence, fetch if token else None)
+        live_calls += calls
+        results.update({keys[key]: value for key, value in values.items()})
+    return results, live_calls
+
+
+def classified(store_id, start, end, category, match_type, search, rule_cat, *, pending_only=False):
+    store_id = terms.store(store_id)
+    if rule_cat not in ("ALL", *terms.RULES):
+        raise ValueError("规则筛选无效")
+    start, end = closed_period(start, end)
+    rows = terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
+    result = classify_rows(store_id, rows)
+    return [row for row in result if (rule_cat == "ALL" or row["rule_category"] == rule_cat)
+            and (not pending_only or terms.pending_review(row))]
+
+
+def classify_rows(store_id, rows):
+    data = fresh_evidence(store_id, rows)
+    rules = current_rules(store_id).values.search_term_rules.classifier()
+    return [terms.classify(row, data.get(row["keyword"]), rules) for row in rows]
+
+
+def reject_cross_site(request):
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "请在试点页面执行此操作")
+
+
+@router.get("/search-terms")
+def page():
+    return FileResponse(ROOT / "static" / "search-terms.html")
+
+
+@router.get("/sample-search-terms.csv")
+def sample():
+    return FileResponse(SAMPLE, media_type="text/csv", filename=SAMPLE.name)
+
+
+@router.post(API + "/import")
+async def upload(request: Request, store_id: str, source: Literal["sample", "upload"] = "upload"):
+    reject_cross_site(request)
+    if request.headers.get("content-type", "").split(";")[0] not in ("text/csv", "application/octet-stream"):
+        raise HTTPException(415, "请提交 UTF-8 CSV 文件")
+    store_id = terms.store(store_id)
+    if (source == "sample") != (store_id == "DEMO"):
+        raise HTTPException(422, "DEMO 店铺仅用于内置样例")
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, "每份搜索词 CSV 须小于 5 MiB")
+        content.extend(chunk)
+    if source == "sample" and content != SAMPLE.read_bytes():
+        raise HTTPException(422, "示例内容与内置 CSV 不匹配")
+    return await run_in_threadpool(terms.import_terms, db_path(), bytes(content), store_id)
+
+
+@router.get(API)
+def listing(store_id: str, start_date: str | None = None, end_date: str | None = None,
+            category: str = "ALL", match_type: str = "ALL", rule_cat: str = "ALL", search: str = "",
+            page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100), pending_only: bool = False):
+    items = classified(store_id, start_date, end_date, category, match_type, search, rule_cat, pending_only=pending_only)
+    offset = (page - 1) * page_size
+    return {"items": items[offset:offset + page_size], "total": len(items), "page": page, "page_size": page_size}
+
+
+@router.post(API + "/enrich-xiyou")
+def enrich(body: Enrichment, request: Request):
+    reject_cross_site(request)
+    store_id = terms.store(body.store_id)
+    start, end = closed_period(body.start_date, body.end_date)
+    available = {row["term_id"]: row for row in terms.aggregate(db_path(), store_id, start, end)}
+    wanted = {}
+    for item in body.items:
+        row = available.get(item.term_id)
+        if row is None or item.keyword != row["keyword"] or (item.target_asin or "") != row["target_asin"]:
+            raise HTTPException(422, "部分搜索词与店铺、日期或子体范围不一致")
+        wanted[item.term_id] = row
+    rules = current_rules(store_id).values.search_term_rules.classifier()
+    evidence, live_calls = enrich_words(store_id, [row["keyword"] for row in wanted.values()])
+    items = []
+    for row in wanted.values():
+        result = evidence[row["keyword"]]
+        reviewed = terms.classify(row, result["data"] if result["status"] == "OK" else None, rules)
+        items.append({**reviewed, "xiyou_status": result["status"], "xiyou_source": result["source"],
+                      "xiyou_cached_snapshot": result["data"] if result["source"] == "stale" else None})
+    return {"items": items, "live_calls": live_calls, "cache_hits": sum(r["cache_hit"] for r in evidence.values()),
+            "protected_count": sum(row["rule_category"] == "PROTECTED" for row in items)}
+
+
+@router.post(API + "/mark-status")
+def mark(body: MarkRequest, request: Request):
+    reject_cross_site(request)
+    return {"updated": terms.change_marks(db_path(), body.store_id, body.term_ids, body.ops_status)}
+
+
+def negative_handoff(store_id, start, end, category, match_type, rule_cat, search):
+    if category not in ("ALL", *terms.CATEGORIES) or match_type not in ("ALL", *terms.MATCH_TYPES) or (
+            rule_cat not in ("ALL", *terms.RULES)):
+        raise ValueError("搜索词筛选无效")
+    store_id = terms.store(store_id)
+    start, end = closed_period(start, end)
+    # A negative applies to the ad group even when the screen shows one source match type or child.
+    rows = classify_rows(store_id, terms.aggregate(db_path(), store_id, start, end))
+    return prepare(rows, store_id=store_id, start=start, end=end, category=category,
+                   match_type=match_type, rule_cat=rule_cat, search=search.strip())
+
+
+@router.get(API + "/negative-preview")
+def negative_preview(store_id: str, start_date: str | None = None, end_date: str | None = None,
+                     category: str = "ALL", match_type: str = "ALL", rule_cat: str = "ALL", search: str = ""):
+    result = negative_handoff(store_id, start_date, end_date, category, match_type, rule_cat, search)
+    return JSONResponse(result.preview(), headers={"Cache-Control": "no-store"})
+
+
+@router.get(API + "/export")
+def export(store_id: str, start_date: str | None = None, end_date: str | None = None, category: str = "ALL",
+           match_type: str = "ALL", rule_cat: str = "ALL", search: str = "",
+           view: Literal["marked", "negative", "negative-handoff"] = "marked",
+           revision: str | None = Query(None, pattern=r"^[0-9a-f]{64}$")):
+    if view == "negative-handoff":
+        result = negative_handoff(store_id, start_date, end_date, category, match_type, rule_cat, search)
+        if revision != result.revision:
+            raise HTTPException(409, "否词证据或标记已变化，请刷新预览。")
+        if not result.items:
+            raise HTTPException(409, "当前范围没有可导出的否定词。")
+        demo = "-demo" if result.scope["demo"] else ""
+        filename = f'negative-keywords{demo}-{result.scope["start_date"]}-{result.scope["end_date"]}.csv'
+        return StreamingResponse(result.csv(), media_type="text/csv",
+                                 headers={"Cache-Control": "no-store",
+                                          "Content-Disposition": f'attachment; filename="{filename}"'})
+    items = classified(store_id, start_date, end_date, category, match_type, search, rule_cat)
+    return Response(terms.export_terms(items, view == "negative"), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="search-term-review.csv"'})

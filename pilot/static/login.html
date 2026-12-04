@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>登录锐一运营试点</title>
+  <style>
+    :root{color-scheme:light;background:#edf4ef;color:#203932;font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+    *{box-sizing:border-box}
+    body{margin:0}
+    header{background:#173f46;color:#f6faf6;padding:18px clamp(20px,5vw,62px);font-weight:650}
+    main{width:min(460px,calc(100% - 34px));margin:clamp(34px,9vh,100px) auto;padding:clamp(21px,5vw,34px);
+      border:1px solid #cfdfd5;border-radius:12px;background:#fff}
+    h1{margin:0 0 19px;font-size:clamp(25px,6vw,31px)}
+    label{display:block;margin:13px 0;font-size:.91rem;font-weight:650}
+    input,button{font:inherit}
+    input{display:block;width:100%;min-height:42px;padding:7px 10px;margin-top:4px;border:1px solid #a9c1b3;
+      border-radius:6px;color:inherit;background:#fff}
+    button{padding:9px 20px;margin-top:5px;background:#135653;color:white;font-weight:650;border:0;border-radius:6px;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}
+    :focus-visible{outline:3px solid #a76525;outline-offset:2px}
+    #status{margin:12px 0 0;color:#84442d;overflow-wrap:anywhere}
+    #status:empty{display:none}
+  </style>
+</head>
+<body>
+  <header>锐一控股</header>
+  <main>
+    <h1>登录运营试点</h1>
+    <form id="login" method="post" action="/api/v1/auth/session">
+      <label>用户名<input name="username" autocomplete="username" required minlength="3" maxlength="64"></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+      <button type="submit">登录</button>
+      <p id="status" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("login");
+    const notice = document.getElementById("status");
+    const submit = form.querySelector("button");
+    function destination() {
+      const raw = new URLSearchParams(location.search).get("next") || "/overview";
+      try {
+        const target = new URL(raw,location.origin);
+        if (target.origin === location.origin && !target.pathname.startsWith("/api/") && target.pathname !== "/login") {
+          return target.pathname + target.search;
+        }
+      } catch {}
+      return "/overview";
+    }
+    form.addEventListener("submit",async event => {
+      event.preventDefault();
+      submit.disabled = true;
+      notice.textContent = "正在登录…";
+      try {
+        const values = new FormData(form);
+        const response = await fetch("/api/v1/auth/session",{method:"POST",cache:"no-store",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({username:String(values.get("username")).trim(),password:values.get("password")})});
+        const body = await response.json();
+        if (!response.ok) throw Error(body.message || "登录暂时失败，请重试。");
+        form.reset();
+        location.replace(destination());
+      } catch (error) {
+        notice.textContent = error.message || "登录暂时失败，请重试。";
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
