@@ -21,48 +21,64 @@
     select,button{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
     button{cursor:pointer;color:white;background:var(--teal);border-color:var(--teal);font-weight:650}
     button:disabled{opacity:.6;cursor:default}
-    #download-report{color:var(--teal);background:var(--paper)}
     :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
-    .meta{color:var(--muted);font-size:14px;margin:10px 0 0;overflow-wrap:anywhere}
-    .status{padding:10px 12px;border-radius:7px;background:var(--wash);margin:13px 0 9px}
-    .cards{display:grid;gap:9px;margin-top:13px;grid-template-columns:repeat(3,minmax(0,1fr))}
-    .stat{margin:0;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:12px 14px}
-    .stat h2{font-size:15px;margin:0}
-    .value{display:block;font-size:clamp(20px,3.3vw,29px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-    .stat p{margin:6px 0 0}
-    #brief,#inspection{margin-top:24px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
-    .brief-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
-    .brief-head h2{margin:0;font-size:21px}
+    .daily-layout{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:20px}
+    .daily-panel,.stat{min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 1px 2px #0f172a0a}
+    .daily-toolbar{padding:14px 16px}
+    .daily-toolbar form,.daily-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+    .daily-tools select{min-height:30px;padding:3px 8px;border-color:#cbd5e1;font-size:12px}
+    .daily-date{border-radius:7px;background:#0f172a;color:#fff;padding:5px 8px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+    .v5-workspace .daily-primary{background:#0d9488;color:#fff;border-color:#0d9488}
+    .v5-workspace .daily-primary:hover{background:#0f766e;color:#fff}
+    .meta{color:var(--muted);font-size:12px;margin:7px 0 0;overflow-wrap:anywhere}
+    .status{padding:8px 11px;border-radius:7px;background:var(--wash);margin:8px 0 0}
+    .cards{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+    .stat{padding:13px 14px}
+    .stat-title{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:4px}
+    .stat h2{margin:0;color:#475569;font-size:12px}
+    .value{display:block;margin-top:4px;font-size:clamp(17px,2vw,22px);line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .stat p{margin:4px 0 0}
+    .delta,.anomaly-kind{padding:1px 5px;border-radius:4px;background:#f1f5f9;color:#475569;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}
+    .delta[data-change="up"]{background:#ecfdf5;color:#047857}
+    .delta[data-change="down"],.anomaly[data-type="LOW_STOCK_CRIT"] .anomaly-kind{background:#fff1f2;color:#be123c}
+    .anomaly[data-type="SPEND_JUMP"] .anomaly-kind{background:#fffbeb;color:#92400e}
+    .daily-panel-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:13px 18px;border-bottom:1px solid #f1f5f9}
+    .daily-panel-head h2{margin:0;font-size:14px}
+    .daily-panel-body{padding:12px 18px}
+    .daily-handoff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+    .daily-handoff a{color:#0f766e;text-underline-offset:3px}
     #brief-preview{margin-top:8px}
     #brief-preview textarea{min-height:185px}
     #brief-preview summary{color:var(--teal);cursor:pointer}
     #inspection-days{padding:0;margin:8px 0;list-style:none}
     #inspection-negatives{color:var(--teal);text-underline-offset:3px}
-    #anomalies{margin-top:24px}
-    #anomalies h2{margin:0;font-size:21px}
-    .anomalies{display:grid;gap:8px;padding:0;margin:10px 0 0;list-style:none}
-    .anomaly{min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
-    .anomaly h3{margin:0;font-size:15px}
+    .anomalies{padding:0;margin:0;list-style:none}
+    .anomaly{min-width:0;padding:12px 18px;border-bottom:1px solid #f1f5f9}
+    .anomaly:last-child{border:0}
+    .anomaly:hover{background:#f8fafc}
+    .anomaly h3{margin:0;font-size:13px}
     .anomaly p{margin-top:4px}
     .anomaly-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 14px}
-    .anomaly a,.anomaly summary{color:var(--teal);text-underline-offset:3px}
+    .anomaly summary{color:var(--teal);text-underline-offset:3px}
+    .anomaly a.v5-button{text-decoration:none;font-size:12px}
+    .v5-workspace .anomaly a.daily-diagnose{background:#0f172a;color:white;border-color:#0f172a}
     .anomaly details{margin-top:8px}
     .anomaly summary{cursor:pointer}
     .anomaly textarea,#brief-preview textarea{display:block;width:100%;margin:7px 0;padding:8px;border:1px solid var(--line);border-radius:6px;color:inherit;font:inherit;resize:vertical}
     .anomaly textarea{min-height:92px}
-    #periods{margin-top:24px}
-    .period-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 16px}
-    .period-head h2{margin:0;font-size:21px}
-    .ledger{max-width:100%;overflow:auto;margin-top:10px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
-    .ledger table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
+    .daily-context{padding:4px 18px 9px}
+    .ledger{max-width:100%;overflow:auto;background:var(--paper);border-radius:0 0 12px 12px}
+    .ledger table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
     .ledger th,.ledger td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
     .ledger thead th{font-weight:650;background:var(--wash)}
     .ledger tr:last-child td,.ledger tbody tr:last-child th{border-bottom:0}
     .ledger tr > :first-child{position:sticky;left:0;text-align:left;border-right:1px solid var(--line)}
     .ledger tbody th{background:var(--paper);font-weight:650}
     .ledger tbody small{display:block;color:var(--muted);font-weight:400}
+    .ledger tbody tr:first-child>*{background:#eff6ff}
     [hidden]{display:none!important}
-    @media(max-width:700px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}form{gap:9px}}
+    @media(min-width:1280px){.cards{grid-template-columns:repeat(6,minmax(0,1fr))}}
+    @media(max-width:700px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.daily-handoff{grid-template-columns:minmax(0,1fr)}}
   </style>
 </head>
 <body data-pilot-view="daily">
@@ -70,58 +86,80 @@
     <nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/asin-matrix">父子体核验</a><a href="/campaigns">广告活动</a><a href="/search-terms">搜索词清洗</a><a href="/ask">双核问数</a><a href="/sync">同步监控</a></nav>
     <h1>运营日报</h1>
   </div></header>
-  <main class="wrap">
+  <main class="wrap daily-layout">
     <div data-pilot-scope data-scope-note="日报和经营流水以最新已结束的美西业务日为基准"></div>
-    <form id="filters" aria-label="日报筛选">
-      <div><label for="parent">父 ASIN</label><select id="parent"><option value="ALL">全部父体</option></select></div>
-      <div><label for="comparison">对比基准</label><select id="comparison"><option value="t2">前一日</option><option value="avg7">此前 7 日均值</option></select></div>
-      <button id="query" type="submit">查询日报</button>
-      <button id="download-report" type="button" disabled>下载日报 CSV</button>
-    </form>
-    <p id="scope" class="meta" hidden></p>
-    <p id="download-feedback" class="meta" role="status" hidden></p>
-    <p id="status" class="status" role="status">读取日报</p>
-    <section id="cards" class="cards" aria-label="六项核心指标" hidden></section>
-    <section id="brief" aria-labelledby="brief-heading">
-      <div class="brief-head">
-        <h2 id="brief-heading">早会简报</h2>
-        <button id="brief-copy" type="button" disabled>复制早会简报</button>
-        <a id="brief-negatives" href="/search-terms" hidden>复核当日品类否定词</a>
-      </div>
-      <p id="brief-status" class="meta" role="status">整理早会简报</p>
-      <details id="brief-preview" hidden>
-        <summary>查看简报</summary>
-        <textarea id="brief-text" aria-label="早会简报文本" readonly></textarea>
-      </details>
+    <section class="daily-toolbar daily-panel" aria-label="日报范围">
+      <form id="filters" aria-label="日报筛选">
+        <div class="daily-tools">
+          <span id="report-day" class="daily-date">读取最近业务日</span>
+          <div id="granularity" class="v5-segments" role="group" aria-label="统计周期">
+            <button type="button" data-value="day" aria-pressed="true">按日汇总</button>
+            <button type="button" data-value="week" aria-pressed="false">按周汇总</button>
+            <button type="button" data-value="month" aria-pressed="false">按月汇总</button>
+          </div>
+          <label class="v5-sr-only" for="parent">父 ASIN</label>
+          <select id="parent"><option value="ALL">全部父体</option></select>
+        </div>
+        <div class="daily-tools">
+          <div id="comparison" class="v5-segments" role="group" aria-label="对比基准">
+            <button type="button" data-value="t2" aria-pressed="true">对比前日</button>
+            <button type="button" data-value="avg7" aria-pressed="false">对比近 7 日均值</button>
+          </div>
+          <button id="query" class="v5-button" type="submit">刷新日报</button>
+          <button id="brief-copy" class="v5-button daily-primary" type="button" disabled>一键复制早会简报</button>
+        </div>
+      </form>
+      <p id="scope" class="meta" hidden></p>
+      <p id="status" class="status" role="status">读取日报</p>
       <p id="brief-copied" class="meta" aria-live="polite" hidden></p>
     </section>
-    <section id="inspection" aria-labelledby="inspection-heading">
-      <div class="brief-head">
-        <h2 id="inspection-heading">运营巡检</h2>
-        <button id="inspection-save" type="button" disabled>记录已完成巡检</button>
+    <section id="cards" class="cards" aria-label="六项核心指标" hidden></section>
+    <section id="anomalies" class="daily-panel" aria-labelledby="anomaly-heading">
+      <div class="daily-panel-head">
+        <div><h2 id="anomaly-heading">昨日重点异动巡检</h2><p id="anomaly-coverage" class="meta" hidden></p></div>
+        <span id="anomaly-count" class="meta" hidden></span>
       </div>
-      <p id="inspection-status" class="meta" role="status">读取巡检记录</p>
-      <a id="inspection-negatives" href="/search-terms" hidden>查看当日全店否词交接</a>
-      <p id="inspection-result" class="meta" hidden></p>
-      <ul id="inspection-days" aria-label="最近三个工作日巡检记录" hidden></ul>
-    </section>
-    <section id="anomalies" aria-labelledby="anomaly-heading">
-      <h2 id="anomaly-heading">昨日重点异动</h2>
-      <p id="anomaly-coverage" class="meta" hidden></p>
-      <p id="anomaly-status" class="status" role="status">读取异动</p>
+      <p id="anomaly-status" class="meta daily-context" role="status">读取异动</p>
       <ul id="anomaly-rows" class="anomalies" hidden></ul>
     </section>
-    <section id="periods" aria-labelledby="period-heading">
-      <div class="period-head">
-        <h2 id="period-heading">经营流水</h2>
-        <div><label for="granularity">统计周期</label><select id="granularity"><option value="day">按日</option><option value="week">按周</option><option value="month">按月</option></select></div>
+    <section id="periods" class="daily-panel" aria-labelledby="period-heading">
+      <div class="daily-panel-head">
+        <div><h2 id="period-heading">按日经营明细流水</h2><p id="period-meta" class="meta" hidden></p></div>
+        <div class="daily-tools">
+          <button id="download-report" class="v5-button" type="button" disabled>下载子体日报 CSV</button>
+          <button id="download-periods" class="v5-button" type="button" disabled>导出当前汇总 CSV</button>
+        </div>
       </div>
-      <p id="period-meta" class="meta" hidden></p>
-      <p id="period-status" class="status" role="status">读取经营流水</p>
+      <p id="period-status" class="meta daily-context" role="status">读取经营流水</p>
+      <p id="download-feedback" class="meta daily-context" role="status" hidden></p>
       <div id="ledger" class="ledger" role="region" aria-label="经营流水表格，可横向滚动" tabindex="0" hidden>
         <table aria-labelledby="period-heading"><thead><tr id="period-columns"></tr></thead><tbody id="period-rows"></tbody></table>
       </div>
     </section>
+    <div class="daily-handoff">
+      <section id="brief" class="daily-panel" aria-labelledby="brief-heading">
+        <div class="daily-panel-head"><h2 id="brief-heading">早会简报</h2><a id="brief-negatives" href="/search-terms" hidden>复核当日品类否定词</a></div>
+        <div class="daily-panel-body">
+          <p id="brief-status" class="meta" role="status">整理早会简报</p>
+          <details id="brief-preview" hidden>
+            <summary>查看简报</summary>
+            <textarea id="brief-text" aria-label="早会简报文本" readonly></textarea>
+          </details>
+        </div>
+      </section>
+      <section id="inspection" class="daily-panel" aria-labelledby="inspection-heading">
+        <div class="daily-panel-head">
+          <h2 id="inspection-heading">运营巡检</h2>
+          <button id="inspection-save" class="v5-button" type="button" disabled>记录已完成巡检</button>
+        </div>
+        <div class="daily-panel-body">
+          <p id="inspection-status" class="meta" role="status">读取巡检记录</p>
+          <a id="inspection-negatives" href="/search-terms" hidden>查看当日全店否词交接</a>
+          <p id="inspection-result" class="meta" hidden></p>
+          <ul id="inspection-days" aria-label="最近三个工作日巡检记录" hidden></ul>
+        </div>
+      </section>
+    </div>
   </main>
   <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
@@ -130,11 +168,14 @@
     const $ = id => document.getElementById(id);
     const linked = new URLSearchParams(location.search);
     const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
+    const weekday = new Intl.DateTimeFormat("zh-CN",{weekday:"short",timeZone:"UTC"});
     const labels = {sales:"总销售额",orders:"总订单",units:"总销量件数",spend:"广告花费",natural_order_share:"自然单占比",cpc:"广告 CPC",cvr:"广告 CVR",
       ad_clicks:"广告点击",ad_orders:"广告订单",acos:"ACOS",roas:"ROAS",tacos:"TACOS",settlement_profit:"领星结算毛利润"};
     const kinds = {natural_order_share:"percent",cvr:"percent",acos:"percent",roas:"multiple",tacos:"percent",
       orders:"count",units:"count",ad_clicks:"count",ad_orders:"count"};
     const ledgerOrder = ["sales","orders","natural_order_share","spend","ad_clicks","cpc","ad_orders","cvr","acos","roas","tacos","settlement_profit"];
+    const periodTitles = {day:"按日经营明细流水",week:"按周经营汇总",month:"按月经营汇总"};
+    const lowerCost = new Set(["spend","cpc"]);
     const settlementLabels = {Disbursed:"已结算",DisbursedAndPreSettled:"含预结算"};
     const anomalyLabels = {LOW_STOCK_CRIT:"库存低于高危线",SPEND_JUMP:"广告花费突增",NATURAL_SHARE_CHANGE:"自然单占比波动"};
     const states = {pending_configuration:"试点配置待接入。",awaiting_data:"等待发布领星试点范围和核验报告。",
@@ -149,6 +190,7 @@
     let appliedCategory;
     let appliedStore;
     let exportScope;
+    let periodExport;
     let inspection;
 
     function add(host, tag, text, className) {
@@ -159,13 +201,29 @@
       return node;
     }
 
-    for (const [id,key] of [["comparison","compare_base"],["granularity","granularity"]]) {
-      if ([...$(id).options].some(option => option.value === linked.get(key))) $(id).value = linked.get(key);
+    function segment(id, parameter, update) {
+      const buttons = [...$(id).querySelectorAll("button")];
+      const requested = linked.get(parameter);
+      let value = buttons.find(button => button.dataset.value === requested)?.dataset.value || buttons[0].dataset.value;
+      function paint() {
+        for (const button of buttons) button.setAttribute("aria-pressed",String(button.dataset.value === value));
+      }
+      for (const button of buttons) button.addEventListener("click",() => {
+        if (button.dataset.value === value) return;
+        value = button.dataset.value;
+        paint();
+        PilotScope.writeLocal({[parameter]:value});
+        update();
+      });
+      paint();
+      return () => value;
     }
+    const comparison = segment("comparison","compare_base",load);
+    const granularity = segment("granularity","granularity",loadPeriods);
     function syncParents() {
       const input = $("parent");
       input.replaceChildren();
-      add(input,"option","全部父体").value = "ALL";
+      add(input,"option","全部父体汇总").value = "ALL";
       for (const row of parents) {
         if (appliedCategory === "ALL" || appliedCategory === row.category) {
           add(input,"option",row.parent_asin).value = row.parent_asin;
@@ -179,7 +237,9 @@
       const kind = kinds[metric];
       if (kind === "percent") return `${value}%`;
       if (kind === "multiple") return `${value} 倍`;
-      return kind === "count" ? number.format(Number(value)) : `${currency} ${number.format(Number(value))}`;
+      if (kind === "count") return number.format(Number(value));
+      if (currency === "USD") return `${Number(value) < 0 ? "-$" : "$"}${number.format(Math.abs(Number(value)))}`;
+      return `${currency} ${number.format(Number(value))}`;
     }
 
     function render(data) {
@@ -188,7 +248,9 @@
       const lag = data.lag_days > 0 ? ` · 美西昨日 ${data.expected_date} 待更新` : "";
       const provisional = data.provisional ? " · 广告归因待稳定" : "";
       const allocation = data.brand_allocation_pending ? " · SB/SBV 广告订单、件数和点击待核验" : "";
-      scope.textContent = `${data.store_id} · 最新可用业务日 ${data.report_date}（美西）${lag}${provisional}${allocation} · 对比 ${data.baseline_start_date}${data.baseline_end_date === data.baseline_start_date ? "" : " 至 " + data.baseline_end_date}`;
+      const dateLabel = data.lag_days > 0 ? "最新可用业务日" : "美西昨日 T-1";
+      $("report-day").textContent = `${dateLabel} · ${data.report_date} ${weekday.format(new Date(data.report_date + "T00:00:00Z"))}`;
+      scope.textContent = `${data.store_id}${lag}${provisional}${allocation} · 对比 ${data.baseline_start_date}${data.baseline_end_date === data.baseline_start_date ? "" : " 至 " + data.baseline_end_date}`;
       scope.hidden = false;
       if (data.export_revision) exportScope = {store_id:data.store_id, report_date:data.report_date,
         category:data.category, parent_asin:data.parent_asin, revision:data.export_revision};
@@ -201,12 +263,17 @@
       cards.replaceChildren();
       for (const item of data.metrics) {
         const stat = add(cards,"article",undefined,"stat");
-        add(stat,"h2",labels[item.metric]);
+        const title = add(stat,"div",undefined,"stat-title");
+        add(title,"h2",labels[item.metric]);
+        const isPercent = kinds[item.metric] === "percent";
+        const delta = isPercent ? item.change_points : item.change_pct;
+        if (delta !== null) {
+          const signed = Number(delta);
+          const badge = add(title,"span",`${signed > 0 ? "+" : ""}${delta}${isPercent ? " 个百分点" : "%"}`,"delta");
+          if (signed !== 0) badge.dataset.change = signed * (lowerCost.has(item.metric) ? -1 : 1) > 0 ? "up" : "down";
+        }
         add(stat,"strong",value(item.metric,item.value,data.currency),"value");
-        const delta = kinds[item.metric] === "percent" ? item.change_points : item.change_pct;
-        let basis = `${label} ${value(item.metric,item.baseline,data.currency)}`;
-        if (delta !== null) basis += ` · ${Number(delta) > 0 ? "+" : ""}${delta}${kinds[item.metric] === "percent" ? " 个百分点" : "%"}`;
-        add(stat,"p",basis,"meta");
+        add(stat,"p",`较${label} ${value(item.metric,item.baseline,data.currency)}`,"meta");
         if (!item.input_covered) add(stat,"p","当日数据覆盖不足","meta");
         else if (item.value === null) add(stat,"p","当日分母为零","meta");
         if (item.baseline_covered_days < data.baseline_days) {
@@ -214,6 +281,16 @@
         } else if (item.baseline === null) add(stat,"p","基准分母为零","meta");
       }
       cards.hidden = false;
+    }
+
+    function saveFile(blob, filename) {
+      const file = URL.createObjectURL(blob);
+      const link = add(document.body,"a");
+      link.href = file;
+      link.download = filename;
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(file),1000);
     }
 
     async function downloadReport() {
@@ -228,7 +305,7 @@
         if (signal.aborted) return;
         if (response.status === 409) {
           exportScope = null;
-          feedback.textContent = "日报明细已更新，请点击「查询日报」刷新后再下载。";
+          feedback.textContent = "日报明细已更新，请点击「刷新日报」后再下载。";
           return;
         }
         if (!response.ok) {
@@ -237,13 +314,8 @@
         }
         const blob = await response.blob();
         if (signal.aborted) return;
-        const file = URL.createObjectURL(blob);
-        const link = add(document.body,"a");
-        link.href = file;
-        link.download = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") || "")?.[1] || "operations.csv";
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(file),1000);
+        const filename = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") || "")?.[1] || "operations.csv";
+        saveFile(blob,filename);
         feedback.textContent = "已生成日报 CSV。";
       } catch {
         if (!signal.aborted) feedback.textContent = "日报下载失败，请稍后重试。";
@@ -281,12 +353,16 @@
 
     function renderAnomaly(item, currency, reportDate) {
       const row = add($("anomaly-rows"),"li",undefined,"anomaly");
+      row.dataset.type = item.type;
       const title = add(row,"div",undefined,"anomaly-head");
-      add(title,"h3",`${anomalyLabels[item.type]} · ${item.child_asin}`);
-      add(title,"a","查看单品").href = item.target_url;
+      const subject = add(title,"div",undefined,"daily-tools");
+      add(subject,"span",anomalyLabels[item.type],"anomaly-kind");
+      add(subject,"h3",item.child_asin);
+      const actions = add(title,"div",undefined,"daily-tools");
       const askParams = new URLSearchParams({intent:"check_fba_dos_and_organic",child_asin:item.child_asin,
         date_start:reportDate,date_end:reportDate});
-      add(title,"a","核对库存、自然单与排名").href = "/ask?" + askParams;
+      add(actions,"a","✦ 双核诊断","v5-button daily-diagnose").href = "/ask?" + askParams;
+      add(actions,"a","查看单品","v5-button").href = item.target_url;
       add(row,"p",anomalyDetail(item,currency),"meta");
       const detail = add(row,"details");
       add(detail,"summary","领星与西柚诊断提问");
@@ -402,7 +478,8 @@
 
     async function loadAnomalies(params, signal) {
       const status = $("anomaly-status"), list = $("anomaly-rows"), coverage = $("anomaly-coverage");
-      list.hidden = coverage.hidden = true;
+      const count = $("anomaly-count");
+      list.hidden = coverage.hidden = count.hidden = true;
       list.replaceChildren();
       status.hidden = false;
       status.textContent = "读取异动";
@@ -426,6 +503,8 @@
           status.textContent = states[data.daily_evidence_status] || "昨日和前一日的数据暂无法比较。";
         }
         for (const item of data.items) renderAnomaly(item,data.currency,data.report_date);
+        count.textContent = `已检出 ${data.items.length} 条异动`;
+        count.hidden = false;
         list.hidden = data.items.length === 0;
       } catch {
         if (!signal.aborted) status.textContent = "异动读取失败，请重试。";
@@ -438,7 +517,8 @@
         .map(metric => metric === "orders" ? data.metric_mode || "orders" : metric);
       const columns = $("period-columns");
       columns.replaceChildren();
-      for (const title of ["美西日期","有证据的业务日",...fields.map(metric => labels[metric])]) add(columns,"th",title).scope = "col";
+      const periodColumn = {day:"美西日期",week:"美西周区间",month:"美西月区间"}[data.granularity];
+      for (const title of [periodColumn,"有证据的业务日",...fields.map(metric => labels[metric])]) add(columns,"th",title).scope = "col";
       const profit = settlement ? " · 毛利润按领星结算日汇总（" + settlement + "）" : "";
       const meta = $("period-meta");
       meta.textContent = `截至美西 ${data.cutoff_date}${profit} · — 表示字段未覆盖或分母为零`;
@@ -464,6 +544,23 @@
         }
       }
       $("ledger").hidden = false;
+      if (data.status === "ready") {
+        periodExport = {data,fields};
+        $("download-periods").disabled = false;
+      }
+    }
+
+    function downloadPeriods() {
+      if (!periodExport) return;
+      const {data,fields} = periodExport;
+      const headings = ["美西开始日","美西结束日","有证据的业务日","应覆盖业务日","广告归因暂定","币种",...fields.map(metric => labels[metric])];
+      const records = data.items.map(item => [item.start_date,item.end_date,item.observed_days,item.days,
+        item.provisional ? "是" : "否",data.currency,...fields.map(metric => item[metric])]);
+      const csv = [headings,...records].map(row => row.map(cell => '"' + String(cell ?? "").replaceAll('"','""') + '"').join(",")).join("\r\n");
+      saveFile(new Blob(["\ufeff",csv,"\r\n"],{type:"text/csv;charset=utf-8"}),`ledger-${data.granularity}-${data.cutoff_date}.csv`);
+      const feedback = $("download-feedback");
+      feedback.textContent = "已生成当前汇总 CSV。";
+      feedback.hidden = false;
     }
 
     async function loadPeriods() {
@@ -472,10 +569,13 @@
       const {signal} = periodRequest;
       const status = $("period-status");
       $("ledger").hidden = $("period-meta").hidden = true;
+      periodExport = null;
+      $("download-periods").disabled = true;
+      $("period-heading").textContent = periodTitles[granularity()];
       status.hidden = false;
       status.textContent = "读取经营流水";
       const params = new URLSearchParams(appliedScope);
-      params.set("granularity",$("granularity").value);
+      params.set("granularity",granularity());
       try {
         const data = await dailyData("period-logs",params,signal);
         if (signal.aborted) return;
@@ -494,6 +594,7 @@
       const status = $("status");
       status.hidden = false;
       status.textContent = "读取日报";
+      $("report-day").textContent = "读取最近业务日";
       $("query").disabled = true;
       exportScope = null;
       $("download-report").disabled = $("download-feedback").hidden = true;
@@ -513,7 +614,7 @@
       loadPeriods();
       try {
         const params = new URLSearchParams(scope);
-        params.set("compare_base",$("comparison").value);
+        params.set("compare_base",comparison());
         const data = await dailyData("snapshot",params,signal);
         if (signal.aborted) return;
         if (data.parents) {
@@ -522,27 +623,27 @@
         }
         if (data.status !== "ready") {
           $("scope").hidden = $("cards").hidden = true;
+          $("report-day").textContent = "业务日待更新";
           status.textContent = states[data.status] || "日报暂不可读。";
           return;
         }
         render(data);
         status.hidden = true;
-        PilotScope.writeLocal({parent_asin:selected,compare_base:$("comparison").value,granularity:$("granularity").value});
+        PilotScope.writeLocal({parent_asin:selected,compare_base:comparison(),granularity:granularity()});
       } catch {
         if (!signal.aborted) status.textContent = $("cards").hidden ?
           "日报读取失败，请重试。" : "刷新失败，保留上次读取的结果。";
+        if (!signal.aborted) $("report-day").textContent = "业务日暂不可读";
       } finally {
         if (!signal.aborted) $("query").disabled = false;
       }
     }
     $("filters").addEventListener("submit",event => {event.preventDefault(); selected = $("parent").value; load();});
+    $("parent").addEventListener("change",() => {selected = $("parent").value; load();});
     $("download-report").addEventListener("click",downloadReport);
+    $("download-periods").addEventListener("click",downloadPeriods);
     $("inspection-save").addEventListener("click",recordInspection);
     $("brief-copy").addEventListener("click",() => copyText($("brief-text"),$("brief-copied"),$("brief-preview")));
-    $("granularity").addEventListener("change",() => {
-      PilotScope.writeLocal({granularity:$("granularity").value});
-      loadPeriods();
-    });
     PilotScope.onChange(load);
   </script>
 </body>

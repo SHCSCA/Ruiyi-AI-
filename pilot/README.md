@@ -503,9 +503,11 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 从总览或广告明细进入 `/daily`，按品类和父体查看总销售额、总订单、广告花费、自然单占比、广告 CPC 和广告 CVR。`GET /api/v1/daily/snapshot` 支持 `store_id`、`parent_asin=ALL|具体父体`、`category` 和 `compare_base=t2|avg7`。采用店铺最新可用的已结束美西业务日。数据落后于昨日时，页面同时标出昨日待更新和实际日报日期。
 
+页面按 V5 原型在顶部切换日、周、月汇总、父体和两种对比基准，可直接复制早会简报。经营流水的「导出当前汇总 CSV」使用页面已加载的同口径记录，文件保留美元币种、业务日覆盖、广告归因暂定状态和原始数值。缺项留空，零值保留。
+
 用新版 `assemble_reconciliation.py` 重新生成广告 CSV 和取数凭据，再用 `overview_evidence.py` 生成逐日证据。`ad_clicks` 是可选的子体广告点击字段。领星 SB/SBV 有点击时，在已核验的分摊 CSV 逐子体保留 `ad_clicks`，已确认零点击显式填 0。旧 CSV 和证据文件可继续读取，缺的点击或自然单字段显示待取证。 [运营日报口径](metrics.md#运营日报快照)
 
-在日报选择「下载日报 CSV」，按屏幕上的店铺、品类、父 ASIN 和美西业务日导出逐子体明细。文件使用带 BOM 的 UTF-8，金额是美元并保留四位小数。总订单、总件数、广告订单和广告件数分列。缺少证据的字段留空，并列在 `missing_fields`。已确认的零值保留。旧报表证据缺广告件数时，重新生成逐日证据后即可显示该列。
+在日报选择「下载子体日报 CSV」，按屏幕上的店铺、品类、父 ASIN 和美西业务日导出逐子体明细。文件使用带 BOM 的 UTF-8，金额是美元并保留四位小数。总订单、总件数、广告订单和广告件数分列。缺少证据的字段留空，并列在 `missing_fields`。已确认的零值保留。旧报表证据缺广告件数时，重新生成逐日证据后即可显示该列。
 
 `GET /api/v1/daily/export` 接受 `store_id`、`category`、`parent_asin` 和 `report_date`。省略日期时跟随日报最近可用的已结束业务日。页面下载时携带快照返回的 `export_revision` 作为 `revision`，若同日同范围的 CSV 内容已变，返回 HTTP 409，刷新日报后可下载。所选日期和范围没有可用明细时返回 HTTP 404。
 
@@ -513,7 +515,7 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 经营流水 `GET /api/v1/daily/period-logs` 支持同样的店铺、品类和父体筛选。`granularity=day|week|month` 分别默认 14 天、6 周和 6 个月。`limit` 可分别指定 1–366 天、1–52 周或 1–12 个月。以美西昨日为截止倒序排列，保留无证据的周期和每项指标的 `covered_days`。ROAS 按周期合计归因广告销售额 ÷ 合计广告花费，以倍数显示。`period_to_date` 标记进行中的自然周或自然月，`provisional` 标记有近三日广告数据。`profit_basis` 返回领星结算字段、已核验结算区间和交易状态。 [经营流水口径](metrics.md#日周月经营流水)
 
-`GET /api/v1/daily/morning-brief` 跟随店铺、品类和父体，返回纯文本字段 `brief_text`。按下「复制早会简报」可直接写入剪贴板，也可以展开预览。浏览器未授予复制权限时，会选中文本供手动复制。部分证据可用时生成有缺项说明的简报，没有可用证据时保持待数据。早会读取西柚本地已核验快照。 [早会简报口径](metrics.md#早会简报)
+`GET /api/v1/daily/morning-brief` 跟随店铺、品类和父体，返回纯文本字段 `brief_text`。按下「一键复制早会简报」可直接写入剪贴板，也可以展开预览。浏览器未授予复制权限时，会选中文本供手动复制。部分证据可用时生成有缺项说明的简报，没有可用证据时保持待数据。早会读取西柚本地已核验快照。 [早会简报口径](metrics.md#早会简报)
 
 ### 连续三个工作日运营巡检
 
