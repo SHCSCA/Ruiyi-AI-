@@ -254,6 +254,8 @@ SP 样本按已核验活动与广告账号取小时记录，只汇总能匹配�
 
 领星产品表现的期间基准依次取 `amount`、`spend`、`ad_sales_amount`、`ad_order_quantity` 和 `ads_sales_volume_quantity`。试点广告数值按日与子 ASIN 汇总 SP、SD 商品明细，再加领星产品表现给出的 SB 和 SBV 子体分摊。FBA 使用同一采集区间的 Listing `afn_fulfillable_quantity` 作为基准，在同店按子 ASIN 和卖家 SKU 去重后汇总，并与库存明细的仓库 SKU 合计核对。
 
+整店 7 天与 30 天抽审保留领星原始报表。领星以 `-` 表示未归属 ASIN 时，仅在同店、美元且销售额、订单、件数和广告分项均明确为零时从汇总排除该行。其他无有效 ASIN 的行保留待核，区间基准显示来源待核验。
+
 | 对账输入 | OpenAPI 取数口径 |
 | --- | --- |
 | 父体与子体 | Listing 的 `asin` 与 `parent_asin`，保留卖家 SKU。同一子 ASIN 可有多个 SKU，父体归属须一致。 |

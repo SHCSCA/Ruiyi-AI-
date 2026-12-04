@@ -138,6 +138,14 @@ def scheduled_jobs(path, first, last):
             WHERE s.business_date BETWEEN ? AND ? ORDER BY s.business_date""", (str(first),str(last)))}
 
 
+def lookup_job(path, job_id):
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        db.row_factory = sqlite3.Row
+        row = db.execute("""SELECT j.*,s.business_date AS scheduled_for FROM jobs j
+                            LEFT JOIN scheduled_day s ON s.job_id=j.id WHERE j.id=?""", (job_id,)).fetchone()
+    return visible(row) if row is not None else None
+
+
 def submit(path, first, last, request_id, retry_job_id, *, as_of=None):
     start, end = str(first), str(last)
     with write_db(path) as db:
@@ -185,11 +193,11 @@ def heartbeat(path, service_status):
                    (service_status, stamp()))
 
 
-def claim(path, *, schedule_day=None, scheduled_allowed=True):
+def claim(path, *, schedule_day=None, scheduled_allowed=True, expected_job_id=None):
     with write_db(path) as db:
         row = db.execute(f"""SELECT j.id,s.business_date AS scheduled_for FROM jobs j
                              LEFT JOIN scheduled_day s ON s.job_id=j.id WHERE {ACTIVE}""").fetchone()
-        if row is None:
+        if row is None or (expected_job_id is not None and row["id"] != expected_job_id):
             return None
         if row["scheduled_for"] is not None:
             if schedule_day is not None and row["scheduled_for"] < str(schedule_day):

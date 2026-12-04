@@ -6,11 +6,11 @@ import json
 
 import httpx
 
-from lingxing_openapi_probe import PRODUCT_PERFORMANCE_PATH, ProbeError
+from lingxing_openapi_probe import PRODUCT_PERFORMANCE_PATH, ProbeError, integer, money
 from lingxing_sources_probe import PERFORMANCE_AD_AMOUNTS, decimal_json, product_performance_rows
 from core import total_if_complete
 from reconcile_30d import DAYS
-from warehouse import DSN_ENV, WarehouseUnavailable, configured_store, connect, warehouse_inputs
+from warehouse import DSN_ENV, WarehouseUnavailable, configured_store, connect, link_scheduled_snapshot, warehouse_inputs
 
 FIELDS = ("spend", "ad_sales", "total_sales", "total_orders")
 THRESHOLD = Decimal(1)
@@ -22,6 +22,9 @@ PROVIDER_FIELDS = {
     **PERFORMANCE_AD_AMOUNTS,
     "total_sales": ("total_sales",), "total_orders": ("total_orders",),
 }
+UNASSIGNED_ZERO_FIELDS = ("amount", "order_items", "volume", "spend", "ad_sales_amount",
+                          "ad_order_quantity", "ads_sales_volume_quantity",
+                          *(field for fields in PERFORMANCE_AD_AMOUNTS.values() for field in fields))
 
 
 def load_local_days(db, sid, end):
@@ -55,16 +58,40 @@ def local_period(by_date, end, window):
     return first,coverage,totals
 
 
-def lingxing_period(api, sid, first, end, *, token=None):
-    params = {"sid": str(sid), "start_date": str(first), "end_date": str(end), "summary_field": "asin",
-              "sort_field": "volume", "sort_type": "desc", "currency_code": "USD", "is_recently_enum": False}
-    raw = api.offset_rows(token if token is not None else api.authenticate(), PRODUCT_PERFORMANCE_PATH, params)
-    rows, _ = product_performance_rows(raw, sid)
+def period_query(sid, first, end):
+    return {"sid": str(sid), "start_date": str(first), "end_date": str(end), "summary_field": "asin",
+            "sort_field": "volume", "sort_type": "desc", "currency_code": "USD", "is_recently_enum": False}
+
+
+def period_totals(raw, sid):
+    if any(not isinstance(row, dict) for row in raw):
+        raise ProbeError("领星产品表现包含无效报表行")
+    rows, _ = product_performance_rows([row for row in raw if not zero_unassigned_row(row,sid)], sid)
     encoded = json.dumps(rows, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=decimal_json)
     digest = hashlib.sha256(encoded.encode()).hexdigest()
     totals = {name: total_if_complete(row[field] for row in rows for field in fields)
               for name,fields in PROVIDER_FIELDS.items()}
     return totals,digest
+
+
+def zero_unassigned_row(row, sid):
+    aliases, sellers = row.get("asins"), row.get("sids")
+    if (row.get("currency_code") != "USD" or not isinstance(aliases, list) or len(aliases) != 1
+            or not isinstance(aliases[0], dict) or aliases[0].get("asin") != "-"
+            or not isinstance(sellers, list) or not sellers):
+        return False
+    try:
+        return (integer(aliases[0].get("sid"),"sid",minimum=1) == sid
+                and all(integer(item,"sid",minimum=1) == sid for item in sellers)
+                and all(money(row.get(field),field,nonnegative=False) == 0 for field in UNASSIGNED_ZERO_FIELDS))
+    except ProbeError:
+        return False
+
+
+def lingxing_period(api, sid, first, end, *, token=None):
+    raw = api.offset_rows(token if token is not None else api.authenticate(), PRODUCT_PERFORMANCE_PATH,
+                          period_query(sid, first, end))
+    return period_totals(raw, sid)
 
 
 def number(value):
@@ -88,28 +115,26 @@ def comparison(field, observed, baseline, coverage):
             "reason":"above_threshold" if error>THRESHOLD else "within_threshold"}
 
 
-def audit_job(dsn, sid, end, api, *, scheduled_job_id=None):
+def audit_job(dsn, sid, end, api=None, *, scheduled_job_id=None, references=None, day_sources=None):
     try:
         import psycopg
     except ImportError as exc:
         raise WarehouseUnavailable("PostgreSQL 对账驱动未就绪") from exc
     try:
-        return record_audit(dsn,sid,end,api,scheduled_job_id=scheduled_job_id)
+        return record_audit(dsn,sid,end,api,scheduled_job_id=scheduled_job_id,
+                            references=references,day_sources=day_sources)
     except psycopg.Error as exc:
         raise WarehouseUnavailable("抽样对账记录暂不可写") from exc
 
 
-def compare_window(store_id, sid, end, window, local, api, token):
+def compare_window(store_id, end, window, local, reference_for):
     first, coverage, observed = local
     reference, digest, provider_failed = {}, None, False
     if any(value is not None for value in observed.values()):
-        if token is None:
+        try:
+            reference, digest = reference_for(first, window)
+        except (ProbeError, httpx.HTTPError):
             provider_failed = True
-        else:
-            try:
-                reference, digest = lingxing_period(api,sid,first,end,token=token)
-            except (ProbeError, httpx.HTTPError):
-                provider_failed = True
     checks = [comparison(field,observed[field],reference.get(field),coverage[field]) for field in FIELDS]
     warnings = [row for row in checks if row["status"] == "difference"]
     if provider_failed:
@@ -124,7 +149,7 @@ def compare_window(store_id, sid, end, window, local, api, token):
             "threshold_pct":"1.00","source":f"lingxing_product_performance_{window}d","reference_sha256":digest,"checks":checks}
 
 
-def record_audit(dsn, sid, end, api, *, scheduled_job_id=None):
+def record_audit(dsn, sid, end, api, *, scheduled_job_id=None, references=None, day_sources=None):
     with connect(dsn) as db:
         local = load_local_days(db,sid,end)
     if local is None:
@@ -135,10 +160,21 @@ def record_audit(dsn, sid, end, api, *, scheduled_job_id=None):
     windows = {window:local_period(by_date,end,window) for window in AUDIT_TABLES}
     has_coverage = any(value is not None for _,_,totals in windows.values() for value in totals.values())
     try:
-        token = api.authenticate() if has_coverage else None
+        token = api.authenticate() if api is not None and has_coverage else None
     except (ProbeError, httpx.HTTPError):
         token = None
-    reports = {window:compare_window(store_id,sid,end,window,period,api,token) for window,period in windows.items()}
+    def reference_for(first, window):
+        if references is not None:
+            packet = references.get(str(window))
+            if (not isinstance(packet, dict) or packet.get("query") != period_query(sid,first,end)
+                    or not isinstance(packet.get("rows"), list) or not packet["rows"]):
+                raise ProbeError("缺少同店同日期的本机领星基准")
+            return period_totals(packet["rows"], sid)
+        if token is None:
+            raise ProbeError("缺少领星基准授权")
+        return lingxing_period(api,sid,first,end,token=token)
+
+    reports = {window:compare_window(store_id,end,window,period,reference_for) for window,period in windows.items()}
     with connect(dsn) as db, db.transaction():
         for window, result in reports.items():
             log, alerts = AUDIT_TABLES[window]
@@ -150,11 +186,8 @@ def record_audit(dsn, sid, end, api, *, scheduled_job_id=None):
                                        VALUES (%s,%s,%s,%s::jsonb) ON CONFLICT DO NOTHING""",
                                    [(store_id,end,row["metric"],json.dumps(row))
                                     for row in result["checks"] if row["status"] == "difference"])
-        if scheduled_job_id is not None and db.execute("""UPDATE public.dwd_ads_snapshot_manifest
-                            SET scheduled_job_id=%s WHERE store_id=%s AND snapshot_date=%s
-                            AND (scheduled_job_id IS NULL OR scheduled_job_id=%s) RETURNING snapshot_date""",
-                          (scheduled_job_id,store_id,end+timedelta(days=1),scheduled_job_id)).fetchone() is None:
-            raise WarehouseUnavailable("定时回刷与快照的关联无法确认")
+        if scheduled_job_id is not None:
+            link_scheduled_snapshot(db,store_id,end+timedelta(days=1),scheduled_job_id,day_sources=day_sources)
     return {"status":"recorded","windows":reports}
 
 

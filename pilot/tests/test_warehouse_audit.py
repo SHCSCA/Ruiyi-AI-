@@ -9,10 +9,10 @@ import unittest
 
 from test_assemble_reconciliation import CHILD, SPEC, source
 from assemble_reconciliation import PACIFIC
-from lingxing_openapi_probe import PRODUCT_PERFORMANCE_PATH
+from lingxing_openapi_probe import PRODUCT_PERFORMANCE_PATH, ProbeError
 from reconcile_30d import ScopeError
 from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV, WarehouseUnavailable, configured_store, connect, initialize
-from warehouse_audit import audit_job, audit_status, comparison, lingxing_period
+from warehouse_audit import UNASSIGNED_ZERO_FIELDS, audit_job, audit_status, comparison, lingxing_period, period_totals
 from warehouse_capture import store_sales_fact
 
 SID = 2346
@@ -72,6 +72,16 @@ class AuditTest(unittest.TestCase):
         self.assertIsNone(store_sales_fact({"sales_amount":sales},"FIXTURE-US",END,now))
         with self.assertRaisesRegex(ScopeError,"币种"):
             store_sales_fact({**values,"sales_orders":{**orders,"currency":"CAD"}},"FIXTURE-US",END,now)
+
+    def test_store_report_accepts_only_the_explicit_zero_unassigned_row(self):
+        rows = Provider().offset_rows("fixture-token",PRODUCT_PERFORMANCE_PATH,{"start_date":str(FIRST)})
+        placeholder = {"sids":[SID],"asins":[{"sid":SID,"asin":"-"}],"currency_code":"USD",
+                       **dict.fromkeys(UNASSIGNED_ZERO_FIELDS,"0.00")}
+        self.assertEqual(period_totals([placeholder,*rows],SID), period_totals(rows,SID))
+        for changed in ({"ads_sp_cost":"0.01"}, {"order_items":None}, {"currency_code":"CAD"},
+                        {"asins":[{"sid":SID,"asin":""}]}):
+            with self.subTest(changed=changed), self.assertRaises(ProbeError):
+                period_totals([{**placeholder,**changed},*rows],SID)
 
 
 @unittest.skipUnless(DSN,"requires isolated PostgreSQL audit database")

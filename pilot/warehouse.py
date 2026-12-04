@@ -137,6 +137,16 @@ def make_snapshot(db, batch):
     return {"status": "saved", "snapshot_date": str(batch.as_of), "rows": cursor.rowcount}
 
 
+def link_scheduled_snapshot(db, store_id, snapshot_date, job_id, *, day_sources=None):
+    source_json = json.dumps(day_sources) if day_sources is not None else None
+    if db.execute("""UPDATE public.dwd_ads_snapshot_manifest
+                      SET scheduled_job_id=%s WHERE store_id=%s AND snapshot_date=%s
+                      AND (scheduled_job_id IS NULL OR scheduled_job_id=%s)
+                      AND (%s::jsonb IS NULL OR day_sources=%s::jsonb) RETURNING snapshot_date""",
+                  (job_id,store_id,snapshot_date,job_id,source_json,source_json)).fetchone() is None:
+        raise WarehouseUnavailable("定时回刷与快照的关联无法确认")
+
+
 def publish(db, batch):
     dates = list(batch.days)
     with db.transaction():
