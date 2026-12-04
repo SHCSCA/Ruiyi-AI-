@@ -1,8 +1,25 @@
 # 单店广告日报开发版
 
-该目录用于第一周核验。可以导入标准化广告 CSV、按美西业务日复核数字、导出明细，同时可单独检查领星和西柚 MCP 的授权工具。日报数据来自本次导入。内置样例单独使用 DEMO 店铺。
+该目录提供美国站单店试点的运营总览、日报、FBA 库存、广告活动和关键词工作台。私有试点使用已发布的真实领星日包和西柚关键词证据。标准化 CSV 导入和内置 DEMO 店铺用于独立联调。
 
 [指标与算法](metrics.md)记录领星字段映射、聚合方式、缺失值处理及利润报表口径。
+
+## 一期数据接口清单
+
+领星 OpenAPI 由已加入白名单的 Windows 本机发起。测试服通过受限 SSH 接收采集包，校验店铺、父子体、业务日期与来源后再入仓。已结束业务日按美西时间统计，金额使用美元。FBA 库存和预算配置保留各自的实际采集时间。西柚 MCP 查询走测试服的私有缓存和配额校验。
+
+| 数据 | 领星接口或西柚工具 | 更新方式 | 页面及主要字段 |
+| --- | --- | --- | --- |
+| 店铺和父子体 | `/erp/sc/data/seller/lists`、`/erp/sc/data/mws/listing` | 首次确认授权店铺，日回刷末日采集 Listing 校验范围 | 父子体核验。店铺 SID、父子 ASIN、卖家 SKU 和在售状态，纳入已确认的停售子体。 |
+| FBA 库存 | `/basicOpen/openapi/storage/fbaWarehouseDetail` | 每日采集当时库存并保留原始采集时间 | 父子体核验。可售、预留和各阶段在途。可售库存结合销量计算可售天数。 |
+| 经营日指标 | `/erp/sc/data/sales_report/asinDailyLists`、`/bd/productPerformance/openApi/asinList` | 每日回刷最近 14 个已结束的美西业务日，另取 7 天和 30 天抽审基准 | 运营总览与日报。销售额、订单量、销量与经核对的广告汇总字段。 |
+| 广告明细 | `spProductAdReports`、`sdProductAdReports`、`spCampaignReports`、`sdCampaignReports`、`hsaCampaignReports`、`hsaPurchasedAsinReports`、`listHsaProductAdReport` | 商品、活动与创意日报随 14 天窗口回刷 | 日报与父子体核验。花费、归因销售额、广告订单和售出件数。活动页可查看 SP、品牌广告合计和已核验 SBV。 |
+| 广告预算和创意类型 | `spCampaigns`、`sdCampaigns`、`hsaCampaigns`、`hsaProductAds` | 取回刷当次配置快照 | 广告活动。按实际采集时间保存预算，按广告账号、活动、广告组和创意 ID 核对 SBV 分类。 |
+| SP 搜索词 | `/pb/openapi/newad/queryWordReports`，分别取 `keyword` 与 `target` | 随 14 天窗口回刷并保留人工复核标记 | 搜索词清洗与否定词交接。点击、花费、归因数据、匹配方式和经核验的子体归属。 |
+| ABA 和核心词排名 | `get_keyword_info`、`get_asin_keywords_daily`、`get_asin_keyword_rank_trends` | 按需从缓存或西柚取数，排名按已绑定的子体和核心词保存快照 | 搜索词清洗、单品档案和早会简报。关键词 ABA、自然位和广告位。 |
+| 今日小时数据 | `performanceTrendByHour`、`spTargetHourData` | 运营总览请求后由本机领取，结果在 Redis 缓存最多 5 分钟 | 运营总览「今日」。试点子体 ASIN360 暂定销售和已核验 SP 活动的小时样本。 |
+
+日回刷、失败重试与快照关联以[美西每日自动回刷](#美西每日自动回刷)为准。领星结算利润留作[后续扩展](#结算利润成本和退货率扩展)。
 
 ## 本机或测试机启动
 
@@ -105,7 +122,7 @@ python xiyou_keyword.py lookup --keyword 'shower head' --clicks 30 --ad-orders 0
 
 日配额默认 1,000 次，可用 `RUIYI_XIYOU_DAILY_QUOTA` 设置。以美西日为单位，达到 80% 输出预警状态，达到 95% 后的新查询仅使用缓存。Redis 保留当日计数供观测，PostgreSQL 原子预留调用次数并记录审计，避免重启或并发使配额被重复使用。需要直查而额度已达阈值时，返回 `QUOTA_EXCEEDED` 并提供最近一份过期快照（如有）。直查失败也记录当次尝试。项目次数和西柚按工具返回的 Credits 分别核对。 [西柚 MCP 计费说明](https://platform.xydc.com/docs/billing)
 
-从试点日报进入 `/sync` 可查看当日西柚请求、缓存、直连和最后成功刷新时间。`GET /api/v1/sync/status` 只读试点 PostgreSQL 的审计记录。查询条目按实际处理的关键词或日期计数，批量查词的一次上游尝试计一次直连。有审计记录的有效 Redis 和 PostgreSQL 命中进入命中率分子，过期快照与配额拦截分别计数。没有查询时命中率留空。项目日配额和达到熔断前的剩余直连次数分别展示，页内刷新不会调用西柚。领星定时任务、日志和快照由后续正式同步接入。
+从试点日报进入 `/sync` 可查看当日西柚请求、缓存、直连和最后成功刷新时间，以及领星回刷、快照与抽审记录。查询条目按实际处理的关键词或日期计数，批量查词的一次上游尝试计一次直连。有审计记录的有效 Redis 和 PostgreSQL 命中进入命中率分子，过期快照与配额拦截分别计数。没有查询时命中率留空。项目日配额和达到熔断前的剩余直连次数分别展示，页内刷新读取现有记录。
 
 #### 测试服务器常驻缓存
 
@@ -144,53 +161,45 @@ python import_lingxing_search_terms.py --scope "$PILOT_SCOPE" --captures "$PILOT
 
 ## 领星 OpenAPI 单日探针
 
-服务端注入 `LINGXING_OPENAPI_APP_ID`、`LINGXING_OPENAPI_APP_SECRET` 和 `LINGXING_OPENAPI_SID`，并确认服务器出口 IP 已进入领星白名单。指定一个已结束的美西业务日，探针只读取该店的 SP 推广商品报表。
+真实采集和网络探针均在白名单 Windows 本机执行。正式回刷使用[本机采集入口](#通过白名单本机采集并更新测试服)，应用凭据保存在测试服私有配置中，由受限 SSH 临时读入本机采集进程。以下单日探针用于已有授权配置的本机联调环境，指定一个已结束的美西业务日后读取该店的 SP 推广商品报表。
 
-首次联调可在回刷服务所在的服务器查验公网出口和连接。领星白名单填写服务实际对外使用的公网 IPv4。若第二条命令超时且没有 HTTP 状态，先排查服务器到 OpenAPI 域名的 443 路径。普通 HTTP 错误回应可用于确认 HTTPS 已连通，应用授权由后续取令牌请求核验。 [领星 API 信息查询与白名单配置](https://apidoc.lingxing.com/new/guides/app-id/)
+链路排查在 Windows 本机查看实际公网出口和 HTTPS 响应。领星白名单填写本机实际使用的公网 IPv4。若未收到 HTTP 状态，再排查本机到 OpenAPI 域名的 443 路径。应用授权以取令牌结果为准。 [领星 API 信息查询与白名单配置](https://apidoc.lingxing.com/new/guides/app-id/)
 
-```bash
-curl -4fsS --max-time 12 https://toolbox.lingxing.com/api/getIp
-curl -4sSI --connect-timeout 10 --max-time 15 https://openapi.lingxing.com/
-```
-
-要把 HTTPS 检查结果写入同步监控，在服务器当前已部署版本的 `pilot` 目录中执行以下命令。检查使用试点服务账号与 Python 环境，发送一次无凭据的 HTTPS HEAD 请求。页面显示最近一次检查时间和 HTTP 状态或网络失败原因。访问同步页面只读已存结果。
-
-```bash
-sudo -u ruiyi-pilot /opt/ruiyi-pilot/.venv/bin/python lingxing_openapi_probe.py \
-  --check-connection --status-dir /var/lib/ruiyi-pilot/lingxing-status
+```powershell
+curl.exe -4fsS --max-time 12 https://toolbox.lingxing.com/api/getIp
+python .\lingxing_openapi_probe.py --check-connection
 ```
 
 退出码 0 表示已收到 HTTPS 响应，1 表示连接超时或网络请求失败，2 表示状态记录写入失败。收到 HTTP 4xx 或 5xx 仍证明 HTTPS 已连通，应用权限以实际获取令牌结果为准。
 
 应用凭据和白名单就绪后，可先核对 OpenAPI 授权的美国站店铺。此步仅需 `LINGXING_OPENAPI_APP_ID` 和 `LINGXING_OPENAPI_APP_SECRET`。摘要显示美国站店铺数和其中可用的广告店铺数。提供 `--output` 后，SID、名称及授权状态写入私有 JSON。再用运营确认的店铺设置单日探针中的 `LINGXING_OPENAPI_SID`。 [领星 OpenAPI 店铺列表及 SID](https://apidoc.lingxing.com/new/api-docs/BasicData/SellerLists/)
 
-```bash
-python lingxing_openapi_probe.py --list-us-stores --output "$PILOT_PRIVATE_STORE_LIST"
+```powershell
+$ruiyiEvidence = Join-Path $env:LOCALAPPDATA 'RuiyiPilot\reports'
+New-Item -ItemType Directory -Path $ruiyiEvidence -Force | Out-Null
+python .\lingxing_openapi_probe.py --list-us-stores --output (Join-Path $ruiyiEvidence 'openapi-us-stores.json')
 ```
 
-```bash
-python -m pip install -r requirements-openapi.txt
-python lingxing_openapi_probe.py --date 2026-11-29
+```powershell
+python .\lingxing_openapi_probe.py --date 2026-11-29
 ```
 
 探针用游标获取完整报表，核对返回行数、业务日期和广告 ID。它分别执行订单数与销量件数映射，汇总到活动、广告组和推广子 ASIN。终端只输出状态、源行数、汇总行数、缺订单数的分组数及 7 天归因字段覆盖。缺配置时输出 `pending_configuration`，不发网络请求。
 
 如需导入测试日报做逐字段对账，可在已有的私有目录写入标准化 CSV。文件名已占用时选择新文件名。
 
-```bash
-python lingxing_openapi_probe.py --date 2026-11-29 --store OPENAPI-CHECK \
-  --output /var/lib/ruiyi-pilot/evidence/openapi-sp-2026-11-29.csv
+```powershell
+python .\lingxing_openapi_probe.py --date 2026-11-29 --store OPENAPI-CHECK --output (Join-Path $ruiyiEvidence 'openapi-sp-2026-11-29.csv')
 ```
 
 鉴权、签名、分页及 CSV 回读已用模拟响应覆盖。真实店铺授权后，按相同日期和 SP 报表口径核对领星返回基础字段以及 7 天归因字段，再扩到其他广告类型和 14 天正式回刷。[领星接入指南](https://apidoc.lingxing.com/new/guides/new-instructions/) · [领星 SP 广告商品报表](https://apidoc.lingxing.com/new/api-docs/newAd/report/spProductAdReports/)
 
 ### 查验多路原始报表
 
-使用与 SP 探针相同的服务端配置。下列命令采集同一店铺的 Listing 父子体、ASIN 日销售额、销量和订单量、FBA 可售库存、SP 与 SD 商品及活动报表、SB 活动与购买归因、SB 创意统计与分类证据、三类活动预算快照，以及 SP 关键词和商品投放的搜索词报表。可重复追加 `--source` 只验证指定来源。
+沿用白名单 Windows 本机的探针配置。下列命令采集同一店铺的 Listing 父子体、ASIN 日销售额、销量和订单量、FBA 可售库存、SP 与 SD 商品及活动报表、SB 活动与购买归因、SB 创意统计与分类证据、三类活动预算快照，以及 SP 关键词和商品投放的搜索词报表。可追加 `--source` 选取指定来源。
 
-```bash
-python lingxing_sources_probe.py --date 2026-11-29 \
-  --output /var/lib/ruiyi-pilot/evidence/lingxing-sources-2026-11-29.json
+```powershell
+python .\lingxing_sources_probe.py --date 2026-11-29 --output (Join-Path $ruiyiEvidence 'lingxing-sources-2026-11-29.json')
 ```
 
 单次取令牌供各来源复用。活动日表、商品日表和广告配置使用游标分页。SB 创意日表、Listing、销量统计和 FBA 使用偏移量分页。终端输出各来源状态、行数和字段覆盖，证据 JSON 保存用于对账的必要明细。某个来源被拒绝或返回异常时，报告保留其他已成功来源及失败原因。授权成功且返回空表时显示 `empty_source`。
@@ -205,27 +214,25 @@ Listing、FBA、活动预算和创意配置均带实际采集时间。FBA 使用
 
 ### 批量采集 14 天与 30 天验收证据
 
-以下命令从期末向前取连续的已结束美西业务日，使用与单日探针相同的服务端配置。每日滚动窗口的期末取美西昨天，窗口覆盖昨天及之前 13 天。14 天模式采集 SP、SD、SB 报表、SB 创意日报和两类 SP 搜索词。两种模式都在最后一个日包附当前活动与创意配置。30 天模式还采集销售额、订单数、销量与产品表现流量字段，并在最后一个日包附 Listing 和当时的 FBA 库存快照。
+日常取数使用[白名单本机自动回刷](#美西每日自动回刷)。需要独立取证时，在白名单本机从期末向前取连续的已结束美西业务日。14 天模式采集 SP、SD、SB 报表、SB 创意日报和两类 SP 搜索词。两种模式都在最后一个日包附当前活动与创意配置。30 天模式还采集销售额、订单数、销量与产品表现流量字段，并在最后一个日包附 Listing 和当时的 FBA 库存快照。
 
-```bash
-install -d -m 0700 /var/lib/ruiyi-pilot/evidence/rolling-first \
-  /var/lib/ruiyi-pilot/evidence/rolling-second /var/lib/ruiyi-pilot/evidence/captures
-python lingxing_capture_batch.py --days 14 --end-date 2026-11-29 \
-  --output-dir /var/lib/ruiyi-pilot/evidence/rolling-first
-python lingxing_capture_batch.py --days 14 --end-date 2026-11-29 \
-  --output-dir /var/lib/ruiyi-pilot/evidence/rolling-second \
-  --compare-dir /var/lib/ruiyi-pilot/evidence/rolling-first
-python lingxing_capture_batch.py --days 30 --end-date 2026-11-29 \
-  --output-dir /var/lib/ruiyi-pilot/evidence/captures
+```powershell
+$ruiyiFirst = Join-Path $ruiyiEvidence 'rolling-first'
+$ruiyiSecond = Join-Path $ruiyiEvidence 'rolling-second'
+$ruiyiCaptures = Join-Path $ruiyiEvidence 'captures'
+New-Item -ItemType Directory -Path $ruiyiFirst, $ruiyiSecond, $ruiyiCaptures -Force | Out-Null
+python .\lingxing_capture_batch.py --days 14 --end-date 2026-11-29 --output-dir $ruiyiFirst
+python .\lingxing_capture_batch.py --days 14 --end-date 2026-11-29 --output-dir $ruiyiSecond --compare-dir $ruiyiFirst
+python .\lingxing_capture_batch.py --days 30 --end-date 2026-11-29 --output-dir $ruiyiCaptures
 ```
 
 一个日包的全部必需来源采集成功后，才写入 `lingxing-sources-YYYY-MM-DD.json`。遇到失败日期时结束本轮，已完成的日包保留。用原目录续跑会校验其店铺、日期和必需来源，跳过已有的完整日包。独立回刷使用新目录，可与上轮同窗口比较各日证据行数和指纹。有新增必需来源的版本使用新目录重新采集。指纹根据日表行数与字段计算，忽略采集时间、行顺序及当前配置和库存快照。
 
-批次按顺序请求，同一轮复用令牌。获取令牌或读取库存、广告等数据时，遇到连接失败、请求超时、连接中断或 HTTP 502、503、504，分别在 1 秒和 3 秒后重试。HTTP 429 或领星限流码沿用 5、15、45 秒退避。证书校验、鉴权、权限和白名单错误直接报告。当前来源的重试用完后结束本轮，保留已完成日包，待取日期下次继续。每轮的私有清单记录耗时、请求次数、短暂故障次数、限流次数、退避时长、每日报表行数及失败来源。30 天日包可以直接交给下面的对账整理程序。正式定时调度、Redis 锁和数仓幂等更新按 V5 的数仓阶段实施。
+批次按顺序请求，同一轮复用令牌。获取令牌或读取库存、广告等数据时，遇到连接失败、请求超时、连接中断或 HTTP 502、503、504，分别在 1 秒和 3 秒后重试。HTTP 429 或领星限流码沿用 5、15、45 秒退避。证书校验、鉴权、权限和白名单错误直接报告。当前来源的重试用完后结束本轮，保留已完成日包，待取日期下次继续。每轮的私有清单记录耗时、请求次数、短暂故障次数、限流次数、退避时长、每日报表行数及失败来源。30 天日包可以直接交给下面的对账整理程序。
 
 #### 在同步监控查看最近采集
 
-`lingxing_sources_probe.py` 和 `lingxing_capture_batch.py` 都可通过 `--status-dir` 或 `RUIYI_LINGXING_STATUS_DIR` 记录任务结果。设置与 `/sync` 相同的私有目录，页面就会显示单日来源核验、14 天滚动采集和 30 天对账取证各自最近一次尝试。记录包括美西业务区间、结束时间、已完成与复用天数、失败日期及待补日期。单日探针同时显示本次所选来源的覆盖情况。缺少 OpenAPI 授权配置时，监控显示等待配置。
+`/sync` 读取测试服保存的定时回刷、每日快照和对账记录。独立执行 `lingxing_sources_probe.py` 或 `lingxing_capture_batch.py` 时，可用 `--status-dir` 让本机保留任务结果，便于排查实际来源覆盖、失败日期和待补日期。
 
 测试机使用 `/var/lib/ruiyi-pilot/lingxing-status`，目录归 `root:ruiyi-pilot` 并使用 `2770` 权限，供试点账号写入和读取。创建目录后，将 `deploy/ruiyi-pilot-lingxing-status.conf` 安装进试点服务的 systemd 配置目录。状态日志保留各次运行的简要结果，报表明细、店铺编号和上游错误正文继续独立存放于私有取证目录。同步监控的数仓快照天数由正式快照流程提供。
 
@@ -333,7 +340,7 @@ python reconcile_30d.py --scope "$PILOT_SCOPE" --baseline "$PILOT_BASELINE_CSV" 
 $login = 'C:\path\to\ssh-identity'
 $known = 'C:\path\to\known_hosts'
 $bundle = Join-Path $env:LOCALAPPDATA 'ruiyi-lingxing-first-day.json.gz'
-python pilot/lingxing_local_sync.py collect --target 'root@TEST_HOST' --port 28 --identity-file $login --known-hosts $known --egress-ip 'ALLOWLISTED_IP' --bundle $bundle
+python pilot/lingxing_local_sync.py collect --restricted --target 'root@TEST_HOST' --port 28 --identity-file $login --known-hosts $known --egress-ip 'ALLOWLISTED_IP' --bundle $bundle
 ```
 
 将目标主机、出口 IP 和 SSH 文件路径替换为实际配置。默认按测试服已确认的期末业务日采集一天。两个独立的 14 天回刷和 30 天取证分别使用 `--days 14` 和 `--days 30`，每轮使用独立采集包。SSH 传输失败后可沿用同一包，将命令的 `collect` 换成 `send` 并去掉采集参数。测试服将采集包保存在 `/var/lib/ruiyi-pilot/local-intake/` 下，按现有的范围、Listing 和日包校验规则入仓。部分采集保留凭据和待补来源。FBA 库存沿用查询实际时间，首周验收同时核对独立的领星基准原件。
