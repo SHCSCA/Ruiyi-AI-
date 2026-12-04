@@ -1,6 +1,9 @@
 """Coverage for scope-bound, idempotent local intake."""
+from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta
+import gzip
 import hashlib
+import io
 import json
 import os
 from subprocess import CompletedProcess
@@ -13,7 +16,7 @@ from unittest.mock import patch
 from assemble_reconciliation import PACIFIC
 from lingxing_backfill_queue import DB_ENV, scheduled_jobs
 from lingxing_capture_batch import plan
-from lingxing_local_sync import REMOTE_RECEIVE, SCHEDULE_STATUS, invoke_ssh, receive
+from lingxing_local_sync import REMOTE_RECEIVE, SCHEDULE_STATUS, invoke_ssh, main, receive
 from lingxing_sources_probe import PRODUCT_PERFORMANCE, SALES_TYPES
 from reconcile_30d import ScopeError
 from test_assemble_reconciliation import SID, SPEC, source
@@ -68,6 +71,14 @@ class LocalIntakeTest(unittest.TestCase):
         result = CompletedProcess([], 1, stdout=json.dumps(receipt).encode(), stderr=b"")
         with patch("lingxing_local_sync.subprocess.run", return_value=result):
             self.assertEqual(invoke_ssh(args, REMOTE_RECEIVE, b"bundle"), receipt)
+
+    def test_hourly_dispatch_returns_a_successful_ssh_exit_code(self):
+        request = gzip.compress(json.dumps({"purpose":SCHEDULE_STATUS,"hourly":True}).encode())
+        dispatch = {"status":"hourly_ready","job":{"ticket":"fixture"}}
+        with (patch("lingxing_local_sync.sys.stdin",SimpleNamespace(buffer=io.BytesIO(request))),
+              patch("lingxing_local_sync.receive",return_value=dispatch), redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(main(["receive"]),0)
+            self.assertEqual(json.loads(output.getvalue()),dispatch)
 
     @unittest.skipUnless(os.name == "posix", "scheduled intake is received by the Linux test host")
     def test_scheduled_local_receipt_completes_once_and_links_the_exact_window(self):

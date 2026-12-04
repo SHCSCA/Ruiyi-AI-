@@ -452,7 +452,7 @@ def main(argv=None):
         print(json.dumps({"status": "failed", "reason": "本机采集包或 SSH 传输失败"}, ensure_ascii=False), file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False))
-    return 0 if result.get("status") in {"published", "idle", "job_ready", "hourly_published"} else 1
+    return 0 if result.get("status") in {"published", "idle", "job_ready", "hourly_ready", "hourly_published"} else 1
 
 
 if __name__ == "__main__":
