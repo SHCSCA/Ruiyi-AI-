@@ -3,6 +3,10 @@
   const originalHeader = document.querySelector("body > header");
   const main = document.querySelector("body > main");
   if (!view || !originalHeader || !main) return;
+  if (view === "ask" && new URLSearchParams(location.search).get("panel") === "1") {
+    document.body.classList.add("v5-ask-embed");
+    return;
+  }
 
   const links = {
     overview: ["/overview", "运营总览", "M3 5h7v7H3zm11 0h7v7h-7zM3 15h7v6H3zm11 0h7v6h-7z"],
@@ -89,5 +93,45 @@
   scrim.addEventListener("click",() => toggle(false));
   document.addEventListener("keydown",event => {
     if (event.key === "Escape" && sidebar.classList.contains("is-open")) toggle(false);
+  });
+
+  if (view === "ask") return;
+  let drawer, askFrame;
+  document.addEventListener("click",event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const link = event.target.closest('a[href="/ask"],a[href^="/ask?"]');
+    if (!link) return;
+    event.preventDefault();
+    const url = new URL(link.href);
+    if (!url.searchParams.has("date_start") && link.classList.contains("v5-ask")) {
+      const scope = window.PilotScope;
+      const interval = scope?.window({closed:true});
+      if (interval && scope.isClosed(interval.end_date)) {
+        url.searchParams.set("date_start",interval.start_date);
+        url.searchParams.set("date_end",interval.end_date);
+      }
+    }
+    url.searchParams.set("panel","1");
+    if (!drawer) {
+      drawer = document.createElement("dialog");
+      drawer.className = "v5-ask-drawer";
+      drawer.setAttribute("aria-labelledby","v5-ask-title");
+      drawer.innerHTML = `<div class="v5-ask-drawer-head">
+        <div><strong id="v5-ask-title">✦ AI 双核问数</strong><small>领星 + 西柚</small></div>
+        <button class="v5-button" type="button" autofocus aria-label="关闭双核问数">×</button>
+        </div><iframe title="领星与西柚问数"></iframe>`;
+      askFrame = drawer.querySelector("iframe");
+      drawer.querySelector("button").addEventListener("click",() => drawer.close());
+      drawer.addEventListener("click",event => {
+        if (event.target === drawer && event.clientX < drawer.getBoundingClientRect().left) drawer.close();
+      });
+      document.body.append(drawer);
+    }
+    if (askFrame.src !== url.href) askFrame.src = url.href;
+    if (!drawer.open) drawer.showModal();
+  });
+  window.addEventListener("message",event => {
+    if (drawer?.open && event.origin === location.origin && event.source === askFrame.contentWindow &&
+      event.data === "ruiyi-ask-close") drawer.close();
   });
 })();

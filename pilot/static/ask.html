@@ -38,9 +38,25 @@
     #traces{padding-left:1.4em;margin:9px 0 0}
     #traces li{margin:0 0 10px;overflow-wrap:anywhere}
     details{border-top:1px solid #d5e2d9;margin-top:19px;padding-top:11px}
+    .ask-context{margin-top:7px;padding-top:8px}
+    .ask-context label:first-child{margin-top:7px}
     summary{font-weight:650;cursor:pointer}
     small{color:#536860}
     [hidden]{display:none!important}
+    .v5-ask-embed{margin:0;background:#f8fafc;color:#0f172a;font:13px/1.5 "Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+    .v5-ask-embed>header,.v5-ask-embed main>h1{display:none}
+    .v5-ask-embed main{height:100dvh;display:flex;flex-direction:column;padding:0}
+    .v5-ask-embed .scope{margin:0;padding:10px 13px;background:#fff;border-bottom:1px solid #e2e8f0;color:#475569}
+    .v5-ask-embed .grid{display:flex;flex-direction:column-reverse;justify-content:flex-start;align-items:stretch;flex:1;min-height:0;gap:0}
+    .v5-ask-embed .panel{padding:12px 13px;border:0;border-radius:0;background:#fff}
+    .v5-ask-embed .reply-panel{flex:1;min-height:90px;overflow:auto;background:#f8fafc}
+    .v5-ask-embed .question-panel{max-height:66%;overflow:auto;border-top:1px solid #e2e8f0}
+    .v5-ask-embed .panel h2{margin:0 0 7px;font-size:13px}
+    .v5-ask-embed .reply-panel #answer{min-height:0}
+    .v5-ask-embed .samples{margin:0 0 8px}
+    .v5-ask-embed .samples button{background:#f8fafc;border-color:#e2e8f0;font-size:12px}
+    .v5-ask-embed #query{min-height:65px}
+    .v5-ask-embed #submit{margin-top:8px;padding:6px 12px}
     @media(max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}}
   </style>
 </head>
@@ -50,7 +66,7 @@
     <h1>双核问数</h1>
     <p class="scope" id="scope" role="status">正在读取试点范围…</p>
     <div class="grid">
-      <section class="panel" aria-labelledby="question-heading">
+      <section class="panel question-panel" aria-labelledby="question-heading">
         <h2 id="question-heading">提问</h2>
         <div class="samples" aria-label="示例问题">
           <button type="button" data-intent="query_store_summary">店铺汇总</button>
@@ -59,27 +75,30 @@
         </div>
         <form id="question-form">
           <label>问题<textarea id="query" required maxlength="600" placeholder="例如：该子体的自然单、库存和关键词排名有何变化？"></textarea></label>
-          <label>查询类型<select id="intent">
-            <option value="">根据问题识别</option>
-            <option value="query_store_summary">店铺汇总</option>
-            <option value="get_parent_attribution">父体广告归因</option>
-            <option value="check_fba_dos_and_organic">自然单、库存与核心词排名</option>
-            <option value="get_search_term_metrics">搜索词表现</option>
-            <option value="review_search_term">搜索词表现与西柚 ABA</option>
-            <option value="query_keyword_aba_rank">关键词 ABA 排名</option>
-            <option value="get_asin_keyword_ranks">子体关键词排名</option>
-          </select></label>
-          <div class="fields">
-            <label>美西开始日<input id="start" type="date"></label>
-            <label>美西结束日<input id="end" type="date"></label>
-            <label id="parent-field">父体<select id="parent"><option value="">选择父体</option></select></label>
-            <label id="child-field">子体<select id="child"><option value="">选择子体</option></select></label>
-            <label id="keyword-field">关键词<input id="keyword" maxlength="160" list="bound-keywords" placeholder="输入报表中的完整关键词"><datalist id="bound-keywords"></datalist></label>
-          </div>
+          <details id="ask-context" class="ask-context" open>
+            <summary>查询范围</summary>
+            <label>查询类型<select id="intent">
+              <option value="">根据问题识别</option>
+              <option value="query_store_summary">店铺汇总</option>
+              <option value="get_parent_attribution">父体广告归因</option>
+              <option value="check_fba_dos_and_organic">自然单、库存与核心词排名</option>
+              <option value="get_search_term_metrics">搜索词表现</option>
+              <option value="review_search_term">搜索词表现与西柚 ABA</option>
+              <option value="query_keyword_aba_rank">关键词 ABA 排名</option>
+              <option value="get_asin_keyword_ranks">子体关键词排名</option>
+            </select></label>
+            <div class="fields">
+              <label>美西开始日<input id="start" type="date"></label>
+              <label>美西结束日<input id="end" type="date"></label>
+              <label id="parent-field">父体<select id="parent"><option value="">选择父体</option></select></label>
+              <label id="child-field">子体<select id="child"><option value="">选择子体</option></select></label>
+              <label id="keyword-field">关键词<input id="keyword" maxlength="160" list="bound-keywords" placeholder="输入报表中的完整关键词"><datalist id="bound-keywords"></datalist></label>
+            </div>
+          </details>
           <button id="submit" type="submit">查询</button>
         </form>
       </section>
-      <section class="panel" aria-labelledby="answer-heading">
+      <section class="panel reply-panel" aria-labelledby="answer-heading">
         <h2 id="answer-heading">查询结果</h2>
         <div id="result" role="status" aria-live="polite">
           <span id="result-status"></span>
@@ -123,6 +142,12 @@
     };
     const params = new URLSearchParams(location.search);
     const requested = params.get("intent");
+    if (document.body.classList.contains("v5-ask-embed")) {
+      byId("ask-context").open = Boolean(requested);
+      document.addEventListener("keydown",event => {
+        if (event.key === "Escape") window.parent.postMessage("ruiyi-ask-close",location.origin);
+      });
+    }
     let scope = null;
     const selectedChild = () => scope?.families.flatMap(family => family.children)
       .find(child => child.child_asin === byId("child").value);
@@ -165,6 +190,7 @@
     function setExample(intent) {
       byId("intent").value = intent;
       byId("query").value = sampleQueries[intent];
+      if (needs[intent]?.length) byId("ask-context").open = true;
       syncFields();
     }
 
@@ -185,6 +211,7 @@
         }
       }
       if (required_fields?.length) {
+        byId("ask-context").open = true;
         const labels = {parent_asin:"父体",child_asin:"子体",keyword:"关键词"};
         add(answer,"p","请补充 " + required_fields.map(field => labels[field]).join("、") + " 后再查询。");
       }

@@ -15,18 +15,29 @@
     nav{display:flex;gap:12px 18px;flex-wrap:wrap;align-items:center}
     nav a{color:#dcebe5;text-underline-offset:4px}
     h1{margin:22px 0 0;font-size:clamp(30px,5vw,43px);line-height:1.2}
-    h2{font-size:19px;margin:0}
+    h2{font-size:14px;margin:0}
     main{padding-block:22px 40px}
     .toolbar,.section-head{display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap}
-    .toolbar{margin-bottom:16px}
-    .panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:clamp(16px,3vw,24px);margin-bottom:14px}
+    .toolbar{margin-bottom:12px}
+    .panel,.sync-card{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px #0f172a0a}
+    .panel{padding:16px 18px;margin-bottom:16px}
+    .sync-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;gap:15px;margin-bottom:18px}
+    .sync-card{padding:13px 14px}
+    .sync-card .section-head{gap:4px 8px}
+    .sync-card .status-line{margin-top:7px;font-size:12px}
+    .sync-card h2{font-size:12px}
+    .sync-card.xiyou{border-color:#fed7aa;background:#fff7ed;color:#7c2d12}
+    .sync-card summary{margin-top:8px;font-size:12px;cursor:pointer}
+    .sync-value{margin:7px 0 0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .sync-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+    .v5-workspace #manual-jump{background:#0f172a;color:#fff;border-color:#0f172a;text-decoration:none}
     .muted{color:var(--muted);margin:0}
-    .badge{border-radius:4px;padding:3px 8px;background:#eef1ed;color:#3c514c;font-size:13px}
+    .badge{border-radius:999px;padding:2px 7px;background:#f1f5f9;color:#475569;font-size:11px;white-space:nowrap}
     .badge[data-state="ready"]{background:#e2f1e8;color:#23543e}
     .badge[data-state="warning"],.badge[data-state="circuit_open"]{background:#fbecdb;color:#755019}
-    .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(153px,1fr));gap:10px;margin:17px 0 12px}
-    .stats div{background:var(--wash);border-radius:7px;padding:10px 12px}
-    dt{color:var(--muted);font-size:13px}
+    .stats{display:grid;gap:6px;margin:7px 0}
+    .stats div{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+    dt{color:var(--muted);font-size:11px}
     dd{margin:4px 0 0;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
     .status-line{margin:12px 0 0;color:var(--muted)}
     .tasks{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
@@ -42,18 +53,23 @@
     .scheduled{margin:14px 0;padding:10px 12px;background:var(--wash);border-radius:7px}
     .scheduled h3{font-size:16px;margin:0}
     .audit-table{max-width:100%;overflow:auto;margin-top:12px;border:1px solid var(--line);border-radius:7px}
-    .audit-table table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+    .audit-table table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
     .audit-table th,.audit-table td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+    .audit-table thead th{background:#f8fafc;color:#475569}
     .audit-table th:first-child{text-align:left}
     .audit-table tbody tr:last-child > *{border-bottom:0}
-    .audit-periods{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-    .audit-periods button{background:var(--paper);color:var(--accent)}
-    .audit-periods button[aria-pressed="true"]{background:var(--accent);color:#fff}
+    .sync-task-table tr>*:nth-child(2),.sync-task-table tr>*:nth-child(3){text-align:left}
+    .sync-task-table td{vertical-align:top}
+    .sync-task-table small{display:block;color:#64748b;font-size:11px}
+    .sync-task-table details{margin-top:3px;max-width:270px;white-space:normal;font-size:11px}
+    .sync-task-table summary{cursor:pointer}
     .error{color:#862b1f}
     button{min-height:40px;padding:7px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--accent);color:white;font:inherit;font-weight:650;cursor:pointer}
     button:disabled{opacity:.6;cursor:wait}
     :focus-visible{outline:3px solid #cf8d24;outline-offset:3px}
     [hidden]{display:none!important}
+    @media(max-width:1210px){.sync-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:560px){.sync-cards{grid-template-columns:minmax(0,1fr)}}
   </style>
 </head>
 <body data-pilot-view="sync">
@@ -62,45 +78,69 @@
     <h1>同步监控</h1>
   </div></header>
   <main class="wrap">
-    <div class="toolbar"><p class="muted" id="business-date">美西业务日</p><button id="refresh" type="button">刷新状态</button></div>
-    <p id="error" class="error" role="status" hidden></p>
-    <section class="panel" aria-labelledby="xiyou-title">
-      <div class="section-head"><h2 id="xiyou-title">西柚查询与缓存</h2><span class="badge" id="xiyou-state" role="status">读取中</span></div>
-      <p id="xiyou-message" class="status-line" hidden></p>
-      <div id="xiyou-metrics" hidden>
-        <dl class="stats">
-          <div><dt>今日查询条目</dt><dd id="total_queries"></dd></div>
-          <div><dt>直连尝试</dt><dd id="live_calls"></dd></div>
-          <div><dt>有效缓存命中</dt><dd id="cache_hits"></dd></div>
-          <div><dt>缓存命中率</dt><dd id="cache_hit_rate_percent"></dd></div>
-          <div><dt>项目剩余日配额</dt><dd id="remaining_daily_quota"></dd></div>
-          <div><dt>距缓存模式的剩余直连次数</dt><dd id="remaining_before_circuit"></dd></div>
-          <div><dt>配额拦截条目</dt><dd id="quota_blocked"></dd></div>
-          <div><dt>返回过期快照</dt><dd id="stale_served"></dd></div>
-        </dl>
-        <p class="status-line">最后成功刷新（美西） <time id="last_refresh"></time></p>
-        <p class="status-line" id="quota-note"></p>
+    <div class="sync-cards">
+      <section class="sync-card" aria-labelledby="lingxing-title">
+        <div class="section-head"><h2 id="lingxing-title">领星 OpenAPI 滚动回刷</h2><span class="badge" id="lingxing-state" role="status">读取中</span></div>
+        <p class="status-line" id="sync-next">美西 02:30 · 回刷最近 14 个已结束业务日</p>
+        <p class="status-line" id="lingxing-connection"></p>
+      </section>
+      <section class="sync-card" aria-labelledby="snapshots-title">
+        <div class="section-head"><h2 id="snapshots-title">每日快照</h2><span class="badge" id="continuity-state" role="status">读取中</span></div>
+        <p id="sync-snapshots" class="sync-value">读取快照</p>
+        <p id="continuity-window" class="status-line"></p>
+      </section>
+      <section class="sync-card" aria-labelledby="store-title">
+        <h2 id="store-title">试点店铺</h2>
+        <p id="sync-store" class="sync-value">读取店铺</p>
+        <p class="status-line" id="business-date">美西业务日</p>
+      </section>
+      <section class="sync-card xiyou" aria-labelledby="xiyou-title">
+        <div class="section-head"><h2 id="xiyou-title">西柚 MCP 情报缓存</h2><span class="badge" id="xiyou-state" role="status">读取中</span></div>
+        <p id="xiyou-message" class="status-line" hidden></p>
+        <div id="xiyou-metrics" hidden>
+          <p class="status-line">今日查询 <strong id="total_queries"></strong> 条 · 直连 <strong id="live_calls"></strong> 次 · 缓存命中 <strong id="cache_hits"></strong> 条</p>
+          <p class="status-line">命中率 <strong id="cache_hit_rate_percent"></strong> · 剩余日配额 <strong id="remaining_daily_quota"></strong></p>
+          <details>
+            <summary>查看配额详情</summary>
+            <dl class="stats">
+              <div><dt>剩余直连次数</dt><dd id="remaining_before_circuit"></dd></div>
+              <div><dt>配额拦截</dt><dd id="quota_blocked"></dd></div>
+              <div><dt>返回过期快照</dt><dd id="stale_served"></dd></div>
+            </dl>
+            <p class="status-line">最后成功刷新（美西） <time id="last_refresh"></time></p>
+            <p class="status-line" id="quota-note"></p>
+          </details>
+        </div>
+      </section>
+    </div>
+    <section class="panel" aria-labelledby="sync-tasks-title">
+      <div class="toolbar">
+        <div><h2 id="sync-tasks-title">数仓同步任务与双源对账监控</h2><p class="status-line" id="lingxing-message"></p></div>
+        <div class="sync-actions">
+          <button id="refresh" class="v5-button" type="button">刷新状态</button>
+          <a id="manual-jump" class="v5-button" href="#backfill-title" hidden>手动回刷</a>
+        </div>
+      </div>
+      <p id="error" class="error" role="status" hidden></p>
+      <div id="lingxing-tasks" class="audit-table sync-task-table" role="region" aria-label="最近一次采集结果" tabindex="0" hidden>
+        <table><thead><tr><th scope="col">同步任务</th><th scope="col">美西业务日</th><th scope="col">取数覆盖</th><th scope="col">结束时间（美西）</th><th scope="col">状态</th></tr></thead>
+          <tbody id="lingxing-task-rows"></tbody></table>
       </div>
     </section>
-    <section class="panel" aria-labelledby="lingxing-title">
-      <div class="section-head"><h2 id="lingxing-title">领星 OpenAPI 同步</h2><span class="badge" id="lingxing-state" role="status">读取中</span></div>
-      <p class="status-line" id="lingxing-connection"></p>
-      <ul class="tasks" id="lingxing-tasks" aria-label="最近一次采集结果" hidden></ul>
-      <p class="status-line" id="lingxing-message"></p>
-    </section>
     <section class="panel" aria-labelledby="continuity-title">
-      <div class="section-head"><h2 id="continuity-title">回刷与快照连续性</h2><span class="badge" id="continuity-state" role="status">读取中</span></div>
-      <p id="continuity-window" class="status-line"></p>
+      <div class="section-head"><h2 id="continuity-title">回刷与快照连续性</h2></div>
       <div id="continuity-table" class="audit-table" role="region" aria-label="最近七次计划回刷" tabindex="0" hidden>
         <table><thead><tr><th scope="col">调度日（美西）</th><th scope="col">14 天回刷</th><th scope="col">每日快照</th></tr></thead>
           <tbody id="continuity-rows"></tbody></table>
       </div>
     </section>
     <section class="panel" aria-labelledby="audit-title">
-      <h2 id="audit-title">7 天与 30 天抽样对账</h2>
-      <div class="audit-periods" role="group" aria-label="对账区间">
-        <button type="button" id="audit-7" aria-pressed="false" aria-controls="audit-window audit-table">7 天</button>
-        <button type="button" id="audit-30" aria-pressed="true" aria-controls="audit-window audit-table">30 天</button>
+      <div class="section-head">
+        <h2 id="audit-title">7 天与 30 天抽样对账</h2>
+        <div class="v5-segments" role="group" aria-label="对账区间">
+          <button type="button" id="audit-7" aria-pressed="false" aria-controls="audit-window audit-table">7 天</button>
+          <button type="button" id="audit-30" aria-pressed="true" aria-controls="audit-window audit-table">30 天</button>
+        </div>
       </div>
       <p id="audit-window" class="status-line" role="status"></p>
       <div id="audit-table" class="audit-table" role="region" aria-label="抽样对账指标，可横向滚动" tabindex="0" hidden>
@@ -122,8 +162,8 @@
         <div><label for="backfill-start">开始日期（美西）</label><input id="backfill-start" type="date" required></div>
         <div><label for="backfill-end">结束日期（美西）</label><input id="backfill-end" type="date" required></div>
         <div id="backfill-key-field"><label for="backfill-key">管理员密钥</label><input id="backfill-key" type="password" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off" required></div>
-        <button id="backfill-submit" type="submit" disabled>提交回刷</button>
-        <button id="backfill-retry" type="submit" disabled hidden>继续未完成任务</button>
+        <button id="backfill-submit" class="v5-button" type="submit" disabled>提交回刷</button>
+        <button id="backfill-retry" class="v5-button" type="submit" disabled hidden>继续未完成任务</button>
       </form>
       <p id="backfill-feedback" class="status-line" role="status" hidden></p>
       <ul id="backfill-jobs" class="tasks" aria-label="手动回刷任务" hidden></ul>
@@ -185,11 +225,13 @@
     function showLingxing(value, warehouse) {
       $("lingxing-state").textContent = ({not_scheduled:"采集日志待接入",awaiting_capture:"等待首次采集",
         capture_history:"最近采集结果",journal_unavailable:"采集日志暂不可读"})[value.status] || "读取失败";
+      $("lingxing-state").dataset.state = value.status === "capture_history" ? "ready" : "warning";
       const connection = value.connection;
       const connectionLabel = {reachable:`已收到 HTTP ${connection?.http_status}`,connect_timeout:"连接超时",
         network_error:"网络请求失败",not_checked:"尚未检查",record_unavailable:"记录暂不可读"};
       const checked = connection?.checked_at ? ` · ${time.format(new Date(connection.checked_at))}（美西）` : "";
       $("lingxing-connection").textContent = `最近 HTTPS 检查 · ${connectionLabel[connection?.status] || "状态待更新"}${checked}`;
+      $("sync-snapshots").textContent = value.snapshot_days === null ? "快照待核验" : `${number.format(value.snapshot_days)} 天`;
       if (warehouse?.status === "awaiting_scope") $("lingxing-message").textContent = "试点数仓已连接，等待已核验的店铺范围和 Listing 证据。";
       else if (warehouse?.status === "warehouse_unavailable") $("lingxing-message").textContent = "暂时无法读取数仓状态。";
       else if (value.snapshot_days === null) $("lingxing-message").textContent = "暂无数仓每日快照记录。";
@@ -197,36 +239,35 @@
         const gaps = warehouse.partial_campaign_days ? `，其中 ${warehouse.partial_campaign_days} 天品牌活动分类待补` : "";
         $("lingxing-message").textContent = `数仓已导入 ${number.format(warehouse.loaded_days)} 个业务日${gaps}。已保存 ${number.format(value.snapshot_days)} 天的快照。`;
       }
-      const list = $("lingxing-tasks");
-      list.replaceChildren();
-      list.hidden = !value.tasks.length;
+      const rows = $("lingxing-task-rows");
+      rows.replaceChildren();
+      $("lingxing-tasks").hidden = !value.tasks.length;
       for (const task of value.tasks) {
-        const row = document.createElement("li");
-        list.appendChild(row);
-        const head = document.createElement("div");
-        head.className = "section-head";
-        row.appendChild(head);
-        addText(head, "strong", jobNames[task.kind]);
-        const badge = addText(head, "span", jobStates[task.status], "badge");
+        const row = addText(rows,"tr","");
+        addText(row,"th",jobNames[task.kind]).scope = "row";
+        const interval = !task.start_date || !task.end_date ? "—" : task.start_date === task.end_date ?
+          task.start_date : `${task.start_date} 至 ${task.end_date}`;
+        addText(row,"td",interval);
+        const facts = addText(row,"td","");
+        const finished = task.finished_at ? time.format(new Date(task.finished_at)) : "—";
+        addText(row,"td",finished);
+        const badge = addText(addText(row,"td",""),"span",jobStates[task.status],"badge");
         badge.dataset.state = task.status === "complete" ? "ready" : "warning";
-        if (!task.finished_at) continue;
-        addText(row, "p", task.start_date === task.end_date ? task.start_date : `${task.start_date} 至 ${task.end_date}`);
-        addText(row, "p", `结束于 ${time.format(new Date(task.finished_at))}（美西）`);
-        if (task.completed_days !== null && task.kind !== "closed_day_probe") {
-          addText(row, "p", `完成 ${task.completed_days} / ${task.planned_days} 天，复用 ${task.reused_days ?? 0} 天`);
+        if (task.completed_days != null && task.kind !== "closed_day_probe") {
+          addText(facts,"div",`完成 ${task.completed_days} / ${task.planned_days} 天 · 复用 ${task.reused_days ?? 0} 天`);
         }
-        if (task.sources_requested !== null && task.sources_completed !== null) {
-          addText(row, "p", `成功核验 ${task.sources_completed} / ${task.sources_requested} 个来源`);
+        if (task.sources_requested != null && task.sources_completed != null) {
+          addText(facts,"small",`成功核验 ${task.sources_completed} / ${task.sources_requested} 个来源`);
         }
         if (task.failure_stage && task.status !== "pending_configuration") {
-          addText(row, "p", [task.failure_date, `${failureStages[task.failure_stage]}失败`].filter(Boolean).join(" · "));
+          addText(facts,"small",[task.failure_date, `${failureStages[task.failure_stage]}失败`].filter(Boolean).join(" · "),"error");
         }
-        if (task.pending_dates.length) {
-          const details = document.createElement("details");
-          row.appendChild(details);
+        if (task.pending_dates?.length) {
+          const details = addText(facts,"details","");
           addText(details, "summary", `查看 ${task.pending_dates.length} 个待补日期`);
           addText(details, "p", task.pending_dates.join("、"), "pending-dates");
         }
+        if (!facts.textContent) facts.textContent = "—";
       }
     }
 
@@ -326,8 +367,12 @@
       const state = $("scheduled-state");
       state.textContent = scheduledStates[scheduled.status] || workerStates[scheduled.status] || backfillStates[scheduled.status] || "状态待更新";
       state.dataset.state = scheduled.status === "complete" || scheduled.status === "waiting_time" ? "ready" : "warning";
-      $("scheduled-next").hidden = scheduled.status === "disabled";
-      $("scheduled-next").textContent = `下次计划 ${time.format(new Date(scheduled.next_at))}（美西） · 回刷此前 14 个已结束业务日`;
+      const next = scheduled.status !== "disabled" && scheduled.next_at ?
+        `下次计划 ${time.format(new Date(scheduled.next_at))}（美西）` : "";
+      $("scheduled-next").hidden = !next;
+      $("scheduled-next").textContent = next ? next + " · 回刷此前 14 个已结束业务日" : "";
+      $("sync-next").textContent = scheduled.status === "disabled" ? "自动回刷未启用" :
+        next || "美西 02:30 · 回刷最近 14 个已结束业务日";
       const previous = scheduled.last_job;
       const detail = $("scheduled-last");
       detail.hidden = !previous;
@@ -356,6 +401,7 @@
       worker.textContent = workerStates[data.worker.status] || "暂不可用";
       worker.dataset.state = data.worker.status === "ready" ? "ready" : "warning";
       $("backfill-form").hidden = !canEnqueue;
+      $("manual-jump").hidden = !canEnqueue;
       $("backfill-key-field").hidden = backfillSession;
       $("backfill-key").required = !backfillSession;
       $("backfill-hint").textContent = canEnqueue ?
@@ -465,6 +511,7 @@
         if (!response.ok) throw new Error("请求未完成");
         const data = await response.json();
         $("business-date").textContent = `美西业务日 ${data.business_date}`;
+        $("sync-store").textContent = data.continuity?.store_id || data.audit?.latest?.store_id || "待发布";
         showXiyou(data.xiyou);
         showLingxing(data.lingxing,data.warehouse);
         showAudit(data.audit);
@@ -478,6 +525,8 @@
         $("lingxing-connection").textContent = "";
         $("lingxing-message").textContent = "";
         $("lingxing-tasks").hidden = true;
+        $("sync-store").textContent = "读取失败";
+        $("sync-snapshots").textContent = "读取失败";
         $("error").textContent = "同步状态读取失败，可点击刷新重试。";
         $("error").hidden = false;
       } finally {

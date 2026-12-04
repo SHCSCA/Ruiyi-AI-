@@ -29,6 +29,14 @@ body.v5-workspace {
 .v5-ask{display:inline-flex;align-items:center;gap:5px;min-height:31px;padding:4px 12px;border-radius:8px;background:#0f172a;color:#fff;text-decoration:none;font-size:12px;font-weight:650;white-space:nowrap}
 .v5-ask span{color:#2dd4bf}
 .v5-ask:hover{background:#1e293b}
+.v5-workspace .v5-ask-drawer{position:fixed;inset:0 0 0 auto;width:min(450px,100%);max-width:100%;height:100%;max-height:100%;margin:0;padding:0;border:0;border-left:1px solid #e2e8f0;border-radius:0;background:#fff;color:#0f172a;overflow:hidden}
+.v5-ask-drawer[open]{display:flex;flex-direction:column}
+.v5-ask-drawer::backdrop{background:#0f172a66}
+.v5-ask-drawer-head{display:flex;align-items:center;justify-content:space-between;flex:none;gap:8px;padding:12px 16px;background:#0f172a;color:#fff}
+.v5-ask-drawer-head strong,.v5-ask-drawer-head small{display:block}
+.v5-ask-drawer-head small{color:#cbd5e1;font-size:11px}
+.v5-workspace .v5-ask-drawer-head button{background:#1e293b;color:#fff;border-color:#475569;font-size:16px}
+.v5-ask-drawer iframe{width:100%;min-height:0;flex:1;border:0}
 .v5-tools [data-pilot-volume]:empty,.v5-tools [data-pilot-session]:empty{display:none}
 .v5-tools .pilot-session,.v5-tools .pilot-session button{color:#334155}
 .v5-tools .pilot-session button{border-color:#cbd5e1}

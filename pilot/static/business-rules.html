@@ -16,27 +16,32 @@
     nav a{color:#e0eee8;text-underline-offset:4px}
     h1{margin:21px 0 0;font-size:clamp(29px,4.4vw,43px);line-height:1.2}
     main{padding-block:19px 40px}
-    .toolbar{justify-content:space-between;margin-bottom:10px}
+    .rules-panel{max-width:896px;padding:20px 24px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 1px 2px #0f172a0a}
+    .toolbar{justify-content:space-between;padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid #e2e8f0}
+    .toolbar h2{margin:0;font-size:15px}
+    .rule-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
     #scope{margin:0;overflow-wrap:anywhere}
-    .meta{color:var(--muted);font-size:14px;margin:4px 0 10px}
+    .meta{color:var(--muted);font-size:12px;margin:4px 0 10px}
     #feedback{padding:10px 12px;border-radius:7px;background:var(--wash);margin:0 0 13px}
     #feedback.error{background:#faeee8;color:#792f21}
-    .rules-grid{min-width:0;border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-    section{min-width:0;border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:clamp(13px,3vw,20px)}
-    h2{font-size:18px;margin:0 0 6px}
-    .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:11px}
-    .wide{grid-column:1/-1}
-    label{display:block;margin-bottom:4px;font-weight:650;font-size:14px}
-    input,textarea,button{font:inherit;min-height:40px;padding:7px 10px;border:1px solid #a8bdb5;border-radius:6px;color:inherit;background:white}
+    .rules-grid{min-width:0;border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
+    .rule-group{min-width:0;border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:14px 16px}
+    .rule-group h3{font-size:13px;margin:0 0 5px}
+    .fields{display:grid;gap:8px;margin-top:11px}
+    .fields>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(62px,96px);align-items:center;gap:6px 9px}
+    .fields .wide{grid-template-columns:minmax(0,1fr)}
+    label{display:block;font-weight:650;font-size:12px}
+    input,textarea,button{font:inherit;min-height:30px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;color:inherit;background:white}
     input,textarea{width:100%;min-width:0}
+    input[type="number"]{text-align:right;font-variant-numeric:tabular-nums}
+    #aba_protect{border-color:#fdba74}
     textarea{resize:vertical}
     button{cursor:pointer;color:var(--teal);font-weight:650}
-    button.primary{background:var(--teal);color:white;border-color:var(--teal)}
+    .v5-workspace button.primary{background:#0d9488;color:white;border-color:#0d9488}
     button:disabled{opacity:.6;cursor:default}
-    .actions{margin-top:13px;display:flex;justify-content:flex-end}
     :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
     [hidden]{display:none!important}
-    @media(max-width:700px){.rules-grid{grid-template-columns:minmax(0,1fr)}}
+    @media(max-width:700px){.rules-grid{grid-template-columns:minmax(0,1fr)}.rules-panel{padding:14px}}
   </style>
 </head>
 <body data-pilot-view="rules">
@@ -45,12 +50,19 @@
     <h1>规则设置</h1>
   </div></header>
   <main class="wrap">
-    <div class="toolbar"><p id="scope" class="meta"></p><button id="reload" type="button">重新读取</button></div>
-    <p id="feedback" role="status">读取店铺规则</p>
-    <form id="rules" hidden>
-      <fieldset id="fields" class="rules-grid" aria-label="店铺规则"></fieldset>
-      <div class="actions"><button id="save" class="primary" type="submit" data-pilot-role-min="admin">保存规则</button></div>
-    </form>
+    <section class="rules-panel" aria-labelledby="rules-heading">
+      <div class="toolbar">
+        <div><h2 id="rules-heading">卫浴业务口径与双源预警规则</h2><p id="scope" class="meta"></p></div>
+        <div class="rule-actions">
+          <button id="reload" class="v5-button" type="button">重新读取</button>
+          <button id="save" class="v5-button primary" type="submit" form="rules" data-pilot-role-min="admin" disabled>保存规则</button>
+        </div>
+      </div>
+      <p id="feedback" role="status">读取店铺规则</p>
+      <form id="rules" hidden>
+        <fieldset id="fields" class="rules-grid" aria-label="店铺规则"></fieldset>
+      </form>
+    </section>
   </main>
   <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
@@ -60,20 +72,20 @@
     const groups = [
       {key:"category_return_rates",title:"品类退货预提率",note:"按百分数填写。留空表示该品类默认值待配置。",
         fields:[["shower","花洒（%）","optional",0,100],["faucet","水龙头（%）","optional",0,100],["tub","浴缸龙头（%）","optional",0,100]]},
-      {key:"inventory_dos_alerts",title:"库存预警",note:"可售天数低于相应阈值时触发，高危阈值须低于预警阈值。",
-        fields:[["warn_days","预警天数","count",1],["crit_days","高危天数","count",1]]},
-      {key:"search_term_rules",title:"搜索词清洗",note:"负面词根按完整词匹配。其余搜索词按点击、ABA 排名、订单和 ACOS 复核。",
-        fields:[["click_waste","高点击无单阈值","count",1],["aba_protect","ABA 排名保护线","count",1],
+      {key:"search_term_rules",title:"搜索词清洗与西柚大词保护",note:"负面词根按完整词匹配。高点击无单的词用西柚 ABA 排名校验。",
+        fields:[["click_waste","高点击无单（点击 ≥）","count",1],["aba_protect","ABA 排名保护线（≤）","count",1],
           ["accidental_orders_lt","偶然出单上限（低于）","count",1],["scale_acos_max","扩词 ACOS 上限（%）","percent",0,9999.99],
           ["negative_roots","负面词根","roots"]]},
-      {key:"profit_targets",title:"经营目标",note:"成熟期 ACOS 目标可被单品设置覆盖。",
+      {key:"inventory_dos_alerts",title:"FBA 可售天数预警",note:"可售天数低于相应阈值时触发，高危阈值须低于预警阈值。",
+        fields:[["warn_days","低库存预警（天）","count",1],["crit_days","断货高危（天）","count",1]]},
+      {key:"profit_targets",title:"广告目标 ACOS",note:"成熟期 ACOS 目标可由单品档案覆盖。",
         fields:[["min_margin","最低结算毛利率（%）","percent",-9999.99,9999.99],
           ["mature_target_acos","成熟期目标 ACOS（%）","percent",0,9999.99]]}
     ];
     const states = {pending_configuration:"父子体摘要路径待配置。",awaiting_data:"等待发布试点店铺范围。",
       data_unavailable:"当前试点范围无法读取。",store_unavailable:"试点店铺范围已更新，请重新读取。",
       rules_storage_pending:"运营规则的私有存储待配置。",version_conflict:"规则有新版本，请重新读取后再编辑。"};
-    let active;
+    let active, canEdit = true;
     const inputs = {};
 
     function add(parent, tag, text, className) {
@@ -85,9 +97,9 @@
     }
 
     for (const group of groups) {
-      const section = add($("fields"), "section");
+      const section = add($("fields"), "section", undefined, "rule-group");
       section.dataset.ruleGroup = group.key;
-      add(section, "h2", group.title);
+      add(section, "h3", group.title);
       add(section, "p", group.note, "meta");
       const slots = add(section, "div", undefined, "fields");
       inputs[group.key] = {};
@@ -120,7 +132,7 @@
 
     function busy(waiting) {
       $("reload").disabled = waiting;
-      $("fields").disabled = waiting || !active?.editable;
+      $("fields").disabled = waiting || !active?.editable || !canEdit;
       $("save").disabled = $("fields").disabled;
     }
 
@@ -129,6 +141,7 @@
       const profitAvailable = data.settlement_available === true;
       document.querySelector('[data-rule-group="category_return_rates"]').hidden = !profitAvailable;
       $("min_margin").parentElement.hidden = !profitAvailable;
+      $("min_margin").disabled = !profitAvailable;
       const updated = data.updated_at
         ? new Date(data.updated_at).toLocaleString("zh-CN", {hour12:false, timeZone:"America/Los_Angeles"}) : "";
       $("scope").textContent = `${data.store_id} · 美国站${updated ? " · 更新时间 " + updated + "（美西）" : " · 默认规则"}`;
@@ -165,7 +178,7 @@
 
     $("rules").addEventListener("submit", async event => {
       event.preventDefault();
-      if (!active?.editable) return;
+      if (!active?.editable || !canEdit) return;
       if (Number($("crit_days").value) >= Number($("warn_days").value)) {
         feedback("高危天数必须小于预警天数。", true);
         $("crit_days").focus();
@@ -200,7 +213,10 @@
       }
     });
     $("reload").addEventListener("click", load);
-    load();
+    PilotSession.ready.then(user => {
+      canEdit = !user || user.role === "admin";
+      load();
+    });
   </script>
 </body>
 </html>

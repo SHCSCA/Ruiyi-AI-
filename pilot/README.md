@@ -467,6 +467,8 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 在私有试点的 `/rules` 维护三类卫浴预提率、搜索词规则、库存预警线、结算毛利率底线和成熟期目标 ACOS。规则需对应已发布的美国站试点店铺，同单品档案保存在私有 SQLite 库。首次保存前，从摘要中的 `category_return_rates` 读取可用初始值，其他阈值沿用 V5 示例。首次保存后以店铺持久化规则为准，发布新报表时继续沿用。品类预提率可留空，使用已确认的值配置。
 
+当前试点页面按搜索词与西柚大词保护、FBA 可售天数预警和成熟期目标 ACOS 分组。管理员在页首保存，读取广告、库存和关键词结果时会应用已保存的版本。启用结算证据后可在同一规则页维护预提率和结算毛利率底线。
+
 `GET /api/v1/rules` 读取当前店铺规则，返回完整 `rules` 和版本 `revision`。`PUT /api/v1/rules?store_id=...` 提交该完整对象。页面保存时附带 `If-Match` 版本，例如 `"0"`。版本已被其他窗口修改时返回 HTTP 412，重新读取后可核对并提交。规则应用于父子体的预警、搜索词列表、补充 ABA 后的分类及当前否词 CSV。 [运营规则口径](metrics.md#运营阈值与预警)
 
 ### 跨页筛选
@@ -562,6 +564,8 @@ python warehouse.py load --captures /var/lib/ruiyi-pilot/backfill-runs/<任务ID
 
 ### 7 天与 30 天抽样对账及告警记录
 
+同步中心的状态卡展示领星计划时间、实际快照数、店铺及西柚查询配额。任务表列出近期采集时点、实际覆盖和状态。
+
 定时回刷同时留存店铺 ASIN 日销售额与商品订单数，入库后分别核对截至同一美西业务日的最近 7 天和 30 天。本机将独立请求的区间基准与日包一起提交。区间内至少一项数仓指标覆盖全部日期后，才使用同区间基准生成对账。可以先用 `lingxing_capture_batch.py --days 30` 取得完整历史日包，再通过 `warehouse.py load` 导入整个 30 天窗口。同步监控逐项显示本地覆盖天数、领星值、差额、误差率和准确率。
 
 两个区间分别向领星请求同 SID、美国站美元、全部 ASIN 的产品表现。活动端按 SP、SD 和含 SBV 的 SB 活动合计，基准端汇总对应的 SP、SD、SB、SBV 字段。销售额和商品订单数按 ASIN 汇总。商品订单数由各 ASIN 的订单量相加。两端须使用同一业务日期及归因范围。字段缺失、相应日期未齐或基准不可读时保留待补或失败状态。 [领星销量统计](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinDailyLists/) · [领星产品表现](https://apidoc.lingxing.com/new/api-docs/Statistics/AsinListNew/)
@@ -588,7 +592,7 @@ python campaign_evidence.py --scope /var/lib/ruiyi-pilot/evidence/pilot-scope.js
 
 ### 双核问数
 
-从运营总览或日报进入 `/ask`。试点支持店铺汇总、父体广告归因、自然单与库存排查、搜索词表现、搜索词与 ABA 联合核对、关键词 ABA 和绑定子体核心词排名。日报异动可带入对应子体和业务日。证据使用美西已结束业务日，日期留空时查询当前已发布范围。
+点页首「AI 双核问数」打开右侧面板，或直接访问 `/ask`。日报异动可带入对应子体和业务日，父体矩阵的「诊断」可带入父 ASIN 与已发布区间。试点支持店铺汇总、父体广告归因、自然单与库存排查、搜索词表现、搜索词与 ABA 联合核对、关键词 ABA 和绑定子体核心词排名。证据使用美西已结束业务日，日期留空时查询当前已发布范围。
 
 `POST /api/v1/ai/mcp-chat` 接收 `query`、可选 `store_id`、可选 `session_id` 和 `context`。后者支持成对的 `date_start`、`date_end` 及 `intent`、`parent_asin`、`child_asin`、`keyword`。自然语言通过固定规则识别，结构化条件由页面填写。服务使用同源私有入口。问答无历史记录，每次返回 `request_id`、`status`、`answer_markdown` 和 `traces`。调用轨迹列出来源、逻辑工具名、实际证据类型、范围、覆盖状态和缓存命中。查询范围可通过 `GET /api/v1/ai/mcp-chat/capabilities` 读取。
 
