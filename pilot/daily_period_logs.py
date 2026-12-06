@@ -12,6 +12,7 @@ from daily_snapshot import (FIELDS, METRIC_INPUTS, daily_scope, human_value, pre
 from overview_metrics import load_evidence, total_if_complete
 from overview_routes import SearchCategory
 from pilot_scope import MODE
+from reconcile_30d import parse_day
 
 Granularity = Literal["day", "week", "month"]
 DEFAULT_LIMITS = {"day": 14, "week": 6, "month": 6}
@@ -52,7 +53,7 @@ def period_record(report, children, start, end, cutoff, settlement, mode):
 @router.get("/api/v1/daily/period-logs")
 def period_logs(store_id: str | None = None, granularity: Granularity = "day", parent_asin: str = "ALL",
                 category: SearchCategory = "ALL", limit: Annotated[int | None, Query(ge=1, le=366)] = None,
-                metric_mode: MODE = "orders"):
+                metric_mode: MODE = "orders", start_date: str | None = None, end_date: str | None = None):
     count = DEFAULT_LIMITS[granularity] if limit is None else limit
     if count > MAX_LIMITS[granularity]:
         raise ValueError(f"该时间粒度最多可查询 {MAX_LIMITS[granularity]} 期")
@@ -65,6 +66,15 @@ def period_logs(store_id: str | None = None, granularity: Granularity = "day", p
         return matrix_response(status, items=[], **context)
 
     cutoff = previous_business_day()
+    if (start_date is None) != (end_date is None):
+        raise ValueError("经营流水须同时选择开始和结束日期")
+    lower_bound = None
+    if start_date is not None:
+        lower_bound = parse_day(start_date, "经营流水开始日期")
+        upper_bound = parse_day(end_date, "经营流水结束日期")
+        if lower_bound > upper_bound:
+            raise ValueError("经营流水开始日期须早于或等于结束日期")
+        cutoff = min(cutoff, upper_bound)
     anchor = cutoff
     children = [child.child_asin for _, child in scoped]
     settlement = matrix.settlement
@@ -77,8 +87,11 @@ def period_logs(store_id: str | None = None, granularity: Granularity = "day", p
                     "window_end_date": str(settlement.end_date) if settlement else None}
     items = []
     for _ in range(count):
+        if lower_bound is not None and anchor < lower_bound:
+            break
         first, last = period_bounds(anchor, granularity)
-        items.append(period_record(report, children, first, last, cutoff, settlement, metric_mode))
+        selected_first = first if lower_bound is None else max(first, lower_bound)
+        items.append(period_record(report, children, selected_first, last, cutoff, settlement, metric_mode))
         anchor = first - timedelta(days=1)
     status = "ready" if any(row["observed_days"] for row in items) else "awaiting_daily_evidence"
     return matrix_response(status, **context, cutoff_date=str(cutoff), profit_basis=profit_basis,

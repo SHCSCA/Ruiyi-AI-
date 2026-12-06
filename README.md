@@ -106,5 +106,6 @@ python scripts/check_prototype.py prototype/index.html
 
 - 页面入口为 [`prototype/index.html`](prototype/index.html)，检查流程见 [GitHub Actions 配置](.github/workflows/validate-prototype.yml)，服务器发布脚本和定时服务配置在 [`deploy/`](deploy/)。
 - 推送到 `main` 或创建指向 `main` 的拉取请求会触发检查。服务器每分钟检查一次 `main`，只发布对应推送检查已成功的提交。站点根目录为 `/www/wwwroot/ruiyi.shcai.top`。
-- 测试域名的首页进入需要登录的运营总览，页面和业务接口通过同一域名访问。`/prototype/` 读取自动发布的 V5 演示文件。 [Nginx 配置](deploy/ruiyi-pilot-nginx.conf)
+- 测试域名登录后进入 `/workbench`，页面直接使用 `prototype/index.html` 的 V5 布局、组件和交互，数据由同域名的试点接口提供。`/prototype/` 读取自动发布的 V5 演示文件。 [Nginx 配置](deploy/ruiyi-pilot-nginx.conf)
+- 试点应用源码按提交版本部署在 `/www/wwwroot/ruiyi.shcai.top/app/releases/<提交号>`。服务从该版本的 `pilot` 子目录启动，账户配置和业务数据由独立的服务目录管理。
 - 在服务器上用 `journalctl -u ruiyi-prototype.service` 查看发布日志。`/var/lib/ruiyi-prototype/deployment.json` 记录当前发布的提交、检查运行编号和文件摘要。

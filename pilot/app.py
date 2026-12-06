@@ -28,6 +28,7 @@ from pilot_auth import LOGIN, TOKEN, authentication, results as auth_response, r
 from pilot_scope import router as pilot_scope_router
 from search_terms_routes import router as search_terms_router
 from sync_status import router as sync_status_router
+from v5_workspace import router as v5_workspace_router
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "sample.csv"
@@ -52,6 +53,7 @@ app.include_router(ai_mcp_router)
 app.include_router(pilot_scope_router)
 app.include_router(pilot_auth_router)
 app.include_router(matrix_preferences_router)
+app.include_router(v5_workspace_router)
 
 
 def database():

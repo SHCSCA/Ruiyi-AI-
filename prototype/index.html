@@ -155,17 +155,17 @@
     <div class="p-4 border-t border-slate-800 bg-slate-950/40 text-[11px] space-y-1.5">
       <div class="flex items-center justify-between">
         <span class="flex items-center gap-1.5 text-emerald-400 font-medium">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>领星 OpenAPI 在线
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span id="sidebarLingxingStatus">领星 OpenAPI 在线</span>
         </span>
         <span class="text-slate-500">PST 时区</span>
       </div>
       <div class="flex items-center justify-between">
         <span class="flex items-center gap-1.5 text-orange-300 font-medium">
-          <span class="w-2 h-2 rounded-full bg-orange-400"></span>西柚 MCP 已挂载
+          <span class="w-2 h-2 rounded-full bg-orange-400"></span><span id="sidebarXiyouStatus">西柚 MCP 已挂载</span>
         </span>
         <span class="text-slate-500">24h 缓存</span>
       </div>
-      <div class="text-slate-400 pt-0.5">每日自动校准：今日 02:51</div>
+      <div id="sidebarLastSync" class="text-slate-400 pt-0.5">每日自动校准：今日 02:51</div>
     </div>
   </aside>
 
@@ -202,7 +202,7 @@
           <!-- Lingxing + Xiyou Caliber Info Tooltip -->
           <div class="relative group flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-help">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            <span>同步：02:51 PST</span>
+            <span id="headerLastSync">同步：02:51 PST</span>
             <span class="w-4 h-4 rounded-full bg-slate-200 text-slate-600 inline-flex items-center justify-center font-bold text-[10px]">i</span>
             <div class="absolute left-0 top-full mt-2 w-80 p-3 rounded-xl bg-slate-900 text-slate-100 text-[11.5px] leading-relaxed shadow-xl opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50">
               <div class="font-semibold text-teal-300 mb-1">双源融合口径说明</div>
@@ -359,7 +359,7 @@
       <section id="tab-daily" class="tab-panel hidden space-y-5">
         <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-center justify-between flex-wrap gap-3">
           <div class="flex items-center gap-3 flex-wrap">
-            <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold tabular-nums">最新结算日 T-1：2026-11-29 (周日)</span>
+            <span id="dailyDateBadge" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold tabular-nums">最新结算日 T-1：2026-11-29 (周日)</span>
             <div class="lx-seg-group" id="dailyGranularitySwitch">
               <button data-gran="day" class="lx-seg-btn active">按日汇总</button>
               <button data-gran="week" class="lx-seg-btn">按周汇总</button>
@@ -393,9 +393,9 @@
               <h2 class="text-sm font-bold text-slate-900">昨日重点异动巡检（早会优先关注）</h2>
               <p class="text-xs text-slate-500 mt-0.5">支持一键调起领星 + 西柚双 MCP 联合排查自然坑位与库存关联原因</p>
             </div>
-            <span class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full font-medium">检测到 3 条异动</span>
+            <span id="dailyAnomalyCount" class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full font-medium">检测到 3 条异动</span>
           </div>
-          <div class="divide-y divide-slate-100">
+          <div id="dailyAnomaliesList" class="divide-y divide-slate-100">
             <div class="p-4 flex items-center justify-between flex-wrap gap-3 hover:bg-slate-50 transition">
               <div class="flex items-start gap-3">
                 <span class="mt-0.5 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold shrink-0">库存红线</span>
@@ -785,15 +785,15 @@
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div class="text-xs font-bold text-slate-800 mb-1">1. 领星 OpenAPI 14天滚动校准</div>
-            <p class="text-xs text-slate-600 leading-relaxed">每日 02:30 (PST) 自动执行 T-1 增量 + <strong>近 14 天归因校准</strong>，保障财务与广告数字 100% 同步。</p>
+            <p id="syncScheduleText" class="text-xs text-slate-600 leading-relaxed">每日 02:30 (PST) 自动执行 T-1 增量 + <strong>近 14 天归因校准</strong>，保障财务与广告数字 100% 同步。</p>
           </div>
           <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div class="text-xs font-bold text-slate-800 mb-1">2. 每日快照留痕 (dwd_ads_snapshot)</div>
-            <p class="text-xs text-slate-600 leading-relaxed">已沉淀 <strong>30 天</strong> 不可篡改状态切片，完整保留每日真实业务状态，为阶段三回测提供零偏差基准。</p>
+            <p id="syncSnapshotText" class="text-xs text-slate-600 leading-relaxed">已沉淀 <strong>30 天</strong> 不可篡改状态切片，完整保留每日真实业务状态，为阶段三回测提供零偏差基准。</p>
           </div>
           <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div class="text-xs font-bold text-slate-800 mb-1">3. 多店铺预留状态 (store_id)</div>
-            <p class="text-xs text-slate-600 leading-relaxed">当前激活：<code>US_BATH_01</code>。全库表已建立联合分区键，新增店铺仅需在 <code>dim_store</code> 配置授权。</p>
+            <p id="syncStoreText" class="text-xs text-slate-600 leading-relaxed">当前激活：<code>US_BATH_01</code>。全库表已建立联合分区键，新增店铺仅需在 <code>dim_store</code> 配置授权。</p>
           </div>
           <!-- Fusion Point 4: Xiyou 24h Cache Monitor Card -->
           <div class="bg-orange-50/40 rounded-xl border border-orange-200 p-4 shadow-sm tabular-nums">
@@ -831,7 +831,7 @@
                   <th class="py-2.5 px-3 text-center">状态</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-100 tabular-nums text-xs">
+              <tbody id="syncLogBody" class="divide-y divide-slate-100 tabular-nums text-xs">
                 <tr>
                   <td class="py-3 px-4 font-semibold text-slate-800">SP/SB 广告活动与推广商品报表</td>
                   <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dwd_ads_daily</code></td>
@@ -1006,6 +1006,7 @@
 
   <script>
     // ================= LINGXING DATE PRESET ENGINE =================
+    const pilotMode = document.documentElement.hasAttribute('data-pilot-live');
     const DATE_PRESETS = {
       today:      { label: '今日',   start: '2026-11-30', end: '2026-11-30', days: 1,   scale: 0.024, realtime: true,  points: 12 },
       yesterday:  { label: '昨日',   start: '2026-11-29', end: '2026-11-29', days: 1,   scale: 0.036, realtime: false, points: 24 },
@@ -1056,6 +1057,7 @@
     }
 
     function persistCols(setObj) {
+      if (pilotMode) return PilotV5.saveColumns(setObj);
       try {
         localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(Array.from(setObj)));
       } catch (e) {}
@@ -1364,6 +1366,7 @@
     }
 
     function computeParents(ignoreGlobalCat = false) {
+      if (pilotMode) return PilotV5.parents(ignoreGlobalCat);
       const scale = state.scale;
       return parentsData
         .filter(p => ignoreGlobalCat || state.globalCategory === 'ALL' || p.category === state.globalCategory)
@@ -1407,6 +1410,7 @@
     }
 
     function fmtMoney(v) {
+      if (v == null) return '—';
       const sign = v < 0 ? '-' : '';
       return sign + '$' + Math.abs(Math.round(v)).toLocaleString('en-US');
     }
@@ -1416,12 +1420,21 @@
     }
 
     function fmtMetricVal(metricKey, val) {
+      if (val == null) return '—';
       const m = LX_METRICS.find(x => x.key === metricKey);
       if (!m) return val;
       if (m.unit === 'money') return fmtMoney(val);
       if (m.unit === 'pct') return val.toFixed(1) + '%';
       if (m.unit === 'ratio') return val === null ? '—' : `${val.toFixed(2)} 倍`;
       return Math.round(val).toLocaleString('en-US');
+    }
+
+    function fmtFixed(value, digits, suffix = '', prefix = '') {
+      return value == null ? '—' : prefix + Number(value).toFixed(digits) + suffix;
+    }
+
+    function fmtQuantity(value) {
+      return value == null ? '—' : Number(value).toLocaleString('en-US');
     }
 
     // ================= TAB 1: LINGXING CARDS + CHART (WITH PROVISIONAL DASHED LINE) =================
@@ -1441,9 +1454,9 @@
       return { volume, sales, spend, adSales, acos, roas: roasValue(adSales, spend), reserve, profit, tacos };
     }
 
-    function renderLxMetricCards(summary) {
+    function renderLxMetricCards(summary, comparison) {
       const grid = document.getElementById('lxMetricCardsGrid');
-      const deltas = {
+      const deltas = comparison ?? {
         volume: '+6.2%', sales: '+8.4%', spend: '+4.1%', adSales: '+9.2%',
         acos: '-1.6%', reserve: '+2.3%', profit: '+11.5%', tacos: '-0.6%'
       };
@@ -1557,17 +1570,17 @@
       return { labels, currentSeries, prevSeries, hasProvisionalTail };
     }
 
-    function renderTrendChart(summary) {
+    function renderTrendChart(summary, observedSeries) {
       const canvas = document.getElementById('trendChart');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
-      const { labels, currentSeries, prevSeries, hasProvisionalTail } = generateSeriesData(summary);
+      const { labels, currentSeries, prevSeries, hasProvisionalTail, provisionalStartIndex } = observedSeries ?? generateSeriesData(summary);
 
       const provPill = document.getElementById('provisionalLegendPill');
       if (provPill) provPill.classList.toggle('hidden', !hasProvisionalTail);
 
       // Fix 1: Dashed line segment + subtle background shade for last 3 days (T-3 ~ T-1)
-      const provStartIndex = hasProvisionalTail ? labels.length - 3 : 9999;
+      const provStartIndex = hasProvisionalTail ? provisionalStartIndex ?? labels.length - 3 : 9999;
 
       const provisionalZonePlugin = {
         id: 'provisionalZone',
@@ -1711,6 +1724,7 @@
     }
 
     function renderOverview() {
+      if (pilotMode) return PilotV5.loadOverview();
       const computed = computeParents();
       const summary = getOverviewSummary(computed);
       renderLxMetricCards(summary);
@@ -1833,6 +1847,7 @@
     }
 
     function renderDailyReport() {
+      if (pilotMode) return PilotV5.loadDaily();
       const factor = getDailyParentFactor();
       const scaledDays = baseDailyLogs.map((d, idx) => enrichLogRow(
         d.dateStr, d.weekday,
@@ -1874,16 +1889,7 @@
         { title: '广告转化率 (CVR)', val: yest.cvr.toFixed(1) + '%', sub: `${baseLabel} ${base.cvr.toFixed(1)}%`, badge: deltaBadge(yest.cvr, base.cvr) }
       ];
 
-      document.getElementById('dailyKpiGrid').innerHTML = cards.map(c => `
-        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
-          <div class="flex items-center justify-between text-[11.5px] text-slate-500">
-            <span>${c.title}</span>
-            ${c.badge}
-          </div>
-          <div class="text-xl font-bold text-slate-900 mt-1.5 tabular-nums">${c.val}</div>
-          <div class="text-[11px] text-slate-400 mt-1.5 tabular-nums">${c.sub}</div>
-        </div>
-      `).join('');
+      renderDailyCards(cards);
 
       let rows = [];
       const titleEl = document.getElementById('dailyTableTitle');
@@ -1935,6 +1941,23 @@
         ));
       }
 
+      renderDailyRows(rows);
+    }
+
+    function renderDailyCards(cards) {
+      document.getElementById('dailyKpiGrid').innerHTML = cards.map(c => `
+        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+          <div class="flex items-center justify-between text-[11.5px] text-slate-500">
+            <span>${c.title}</span>
+            ${c.badge}
+          </div>
+          <div class="text-xl font-bold text-slate-900 mt-1.5 tabular-nums">${c.val}</div>
+          <div class="text-[11px] text-slate-400 mt-1.5 tabular-nums">${c.sub}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderDailyRows(rows) {
       document.getElementById('dailyLogBody').innerHTML = rows.map(d => `
         <tr class="${d.isLatest ? 'bg-blue-50/40 font-medium' : 'bg-white'} hover:bg-slate-50 transition">
           <td class="py-2.5 px-4 whitespace-nowrap text-slate-800">
@@ -1943,22 +1966,23 @@
             ${d.isLatest ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px] font-bold">最新</span>' : ''}
           </td>
           <td class="py-2.5 px-3 text-right font-semibold text-slate-900">${fmtMoney(d.sales)}</td>
-          <td class="py-2.5 px-3 text-right text-slate-700">${d.totalOrders.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right text-slate-600">${d.orgShare.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(d.totalOrders)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(d.orgShare, 1, '%')}</td>
           <td class="py-2.5 px-3 text-right font-medium text-slate-800">${fmtMoney(d.spend)}</td>
-          <td class="py-2.5 px-3 text-right text-slate-600">${d.clicks.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right text-slate-600">$${d.cpc.toFixed(2)}</td>
-          <td class="py-2.5 px-3 text-right text-slate-700">${d.adOrders.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right text-slate-700">${d.cvr.toFixed(1)}%</td>
-          <td class="py-2.5 px-3 text-right font-medium ${d.acos > rules.targetAcosMature ? 'text-amber-600' : 'text-slate-800'}">${d.acos.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${fmtQuantity(d.clicks)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(d.cpc, 2, '', '$')}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(d.adOrders)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${fmtFixed(d.cvr, 1, '%')}</td>
+          <td class="py-2.5 px-3 text-right font-medium ${d.acos > rules.targetAcosMature ? 'text-amber-600' : 'text-slate-800'}">${fmtFixed(d.acos, 1, '%')}</td>
           <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${fmtMetricVal('roas', d.roas)}</td>
-          <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${d.tacos.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${fmtFixed(d.tacos, 1, '%')}</td>
           <td class="py-2.5 px-4 text-right font-semibold text-emerald-600">${fmtMoney(d.profit)}</td>
         </tr>
       `).join('');
     }
 
     function copyMorningBrief() {
+      if (pilotMode) return PilotV5.copyBrief();
       const factor = getDailyParentFactor();
       const d = baseDailyLogs[0];
       const sales = Math.round(d.sales * factor);
@@ -2033,7 +2057,7 @@
 
     function renderParentMatrix() {
       const computed = computeParents();
-      document.getElementById('adsWindowBadge').textContent = `${state.dateStart} - ${state.dateEnd}`;
+      document.getElementById('adsWindowBadge').textContent = pilotMode ? PilotV5.matrixPeriod() : `${state.dateStart} - ${state.dateEnd}`;
       document.getElementById('thVolCol').textContent = state.metricMode === 'orders' ? '广告 Orders' : '广告 Units';
 
       let filtered = computed.filter(p => {
@@ -2068,9 +2092,9 @@
       filtered.forEach(p => {
         const isOpen = state.expanded.has(p.id);
         const vol = state.metricMode === 'orders' ? p.orders : p.units;
-        const acosOver = p.parentAcos > p.targetAcos;
-        const marginLow = p.postAdMargin < rules.minMargin;
-        const dosColor = p.minDos < rules.dosCrit ? 'bg-rose-100 text-rose-700' : (p.minDos < rules.dosWarn ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700');
+        const acosOver = p.parentAcos != null && p.targetAcos != null && p.parentAcos > p.targetAcos;
+        const marginLow = p.postAdMargin != null && p.postAdMargin < rules.minMargin;
+        const dosColor = p.minDos == null ? 'bg-slate-100 text-slate-600' : (p.minDos < rules.dosCrit ? 'bg-rose-100 text-rose-700' : (p.minDos < rules.dosWarn ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'));
 
         const tr = document.createElement('tr');
         tr.className = 'bg-white hover:bg-slate-50/90 transition cursor-pointer';
@@ -2086,29 +2110,29 @@
           </td>
           <td class="py-3 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium text-[11px]">${p.stageLabel}</span></td>
           <td class="py-3 px-3 text-right font-semibold text-slate-900">${fmtMoney(p.spend)}</td>
-          <td data-col="clicks" class="py-3 px-3 text-right text-slate-600">${p.clicks.toLocaleString()} / ${p.ctr.toFixed(1)}%</td>
-          <td data-col="cpc" class="py-3 px-3 text-right text-slate-600">$${p.cpc.toFixed(2)}</td>
-          <td data-col="vol" class="py-3 px-3 text-right font-semibold text-slate-900">${vol.toLocaleString()}</td>
-          <td data-col="cvr" class="py-3 px-3 text-right text-slate-700">${p.cvr.toFixed(1)}%</td>
+          <td data-col="clicks" class="py-3 px-3 text-right text-slate-600">${fmtQuantity(p.clicks)} / ${fmtFixed(p.ctr, 1, '%')}</td>
+          <td data-col="cpc" class="py-3 px-3 text-right text-slate-600">${fmtFixed(p.cpc, 2, '', '$')}</td>
+          <td data-col="vol" class="py-3 px-3 text-right font-semibold text-slate-900">${fmtQuantity(vol)}</td>
+          <td data-col="cvr" class="py-3 px-3 text-right text-slate-700">${fmtFixed(p.cvr, 1, '%')}</td>
           <td data-col="directAcos" class="py-3 px-3 text-right text-slate-400 text-xs">展开看变体</td>
           <td data-col="parentAcos" class="py-3 px-3 text-right">
-            <div class="font-bold ${acosOver ? 'text-amber-600' : 'text-slate-900'}">${p.parentAcos.toFixed(1)}%</div>
-            <div class="text-[10px] text-slate-400">目标 ≤${p.targetAcos}%</div>
+            <div class="font-bold ${acosOver ? 'text-amber-600' : 'text-slate-900'}">${fmtFixed(p.parentAcos, 1, '%')}</div>
+            <div class="text-[10px] text-slate-400">目标 ${p.targetAcos == null ? '—' : `≤${p.targetAcos}%`}</div>
           </td>
-          <td data-col="beAcos" class="py-3 px-3 text-right text-slate-600">${p.breakEvenAcos.toFixed(1)}%</td>
-          <td data-col="tacos" class="py-3 px-3 text-right font-semibold text-teal-700">${p.tacos.toFixed(1)}%</td>
-          <td data-col="reserve" class="py-3 px-3 text-right text-slate-500">-${fmtMoney(p.retReserve)}</td>
+          <td data-col="beAcos" class="py-3 px-3 text-right text-slate-600">${fmtFixed(p.breakEvenAcos, 1, '%')}</td>
+          <td data-col="tacos" class="py-3 px-3 text-right font-semibold text-teal-700">${fmtFixed(p.tacos, 1, '%')}</td>
+          <td data-col="reserve" class="py-3 px-3 text-right text-slate-500">${p.retReserve == null ? '—' : '-' + fmtMoney(p.retReserve)}</td>
           <td data-col="profit" class="py-3 px-3 text-right">
             <div class="font-bold ${marginLow ? 'text-rose-600' : 'text-emerald-600'}">${fmtMoney(p.postAdProfit)}</div>
-            <div class="text-[10px] ${marginLow ? 'text-rose-500' : 'text-slate-400'}">净率 ${p.postAdMargin.toFixed(1)}%</div>
+            <div class="text-[10px] ${marginLow ? 'text-rose-500' : 'text-slate-400'}">净率 ${fmtFixed(p.postAdMargin, 1, '%')}</div>
           </td>
           <td data-col="dos" class="py-3 px-3 text-right whitespace-nowrap">
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${dosColor}">最低 ${p.minDos} 天</span>
-            <div class="text-[10px] text-slate-400 mt-0.5">可售 ${p.fbaAvail} / 在途 ${p.fbaInbound}</div>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${dosColor}">${p.minDos == null ? '待覆盖' : `最低 ${p.minDos} 天`}</span>
+            <div class="text-[10px] text-slate-400 mt-0.5">可售 ${fmtQuantity(p.fbaAvail)} / 在途 ${fmtQuantity(p.fbaInbound)}</div>
           </td>
           <td class="py-3 px-3 text-center whitespace-nowrap">
             <div class="inline-flex items-center gap-1.5">
-              <button onclick="event.stopPropagation(); askMcpDirect('分析父体 ${p.name} (${p.parentAsin}) 在 ${state.dateStart}~${state.dateEnd} 的广告与利润表现')" class="px-2 py-1 rounded bg-slate-900 text-white hover:bg-slate-800 text-[10.5px] font-medium">✦ 诊断</button>
+              <button onclick="event.stopPropagation(); askMcpDirect('分析父体 ${p.parentAsin} 的广告归因', '${p.parentAsin}')" class="px-2 py-1 rounded bg-slate-900 text-white hover:bg-slate-800 text-[10.5px] font-medium">✦ 诊断</button>
               <span class="text-[11px] text-blue-600 font-semibold">${isOpen ? '收起' : '展开'}</span>
             </div>
           </td>
@@ -2126,7 +2150,7 @@
             const roleBadge = c.role === '引流变体'
               ? 'bg-sky-50 text-sky-700 border border-sky-200'
               : (c.role === '收割变体' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600');
-            const cDosClass = c.dos < rules.dosCrit ? 'text-rose-600 font-bold' : (c.dos < rules.dosWarn ? 'text-amber-600 font-bold' : 'text-slate-700');
+            const cDosClass = c.dos != null && c.dos < rules.dosCrit ? 'text-rose-600 font-bold' : (c.dos != null && c.dos < rules.dosWarn ? 'text-amber-600 font-bold' : 'text-slate-700');
 
             const cTr = document.createElement('tr');
             cTr.className = 'bg-slate-50/80 hover:bg-blue-50/40 transition';
@@ -2142,19 +2166,19 @@
               </td>
               <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] font-medium ${roleBadge}">${c.role}</span></td>
               <td class="py-2.5 px-3 text-right text-slate-700">${fmtMoney(c.spend)}</td>
-              <td data-col="clicks" class="py-2.5 px-3 text-right text-slate-500">${c.clicks.toLocaleString()} / ${c.ctr.toFixed(1)}%</td>
-              <td data-col="cpc" class="py-2.5 px-3 text-right text-slate-500">$${c.cpc.toFixed(2)}</td>
-              <td data-col="vol" class="py-2.5 px-3 text-right text-slate-700">${cVol.toLocaleString()}</td>
-              <td data-col="cvr" class="py-2.5 px-3 text-right text-slate-600">${c.cvr.toFixed(1)}%</td>
-              <td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold ${c.directAcos > 45 ? 'text-amber-600' : 'text-emerald-600'}">${c.directAcos.toFixed(1)}%</td>
-              <td data-col="parentAcos" class="py-2.5 px-3 text-right text-slate-400 text-[11px]">归入父体 (${p.parentAcos.toFixed(1)}%)</td>
-              <td data-col="beAcos" class="py-2.5 px-3 text-right text-slate-500">${c.breakEvenAcos.toFixed(1)}%</td>
+              <td data-col="clicks" class="py-2.5 px-3 text-right text-slate-500">${fmtQuantity(c.clicks)} / ${fmtFixed(c.ctr, 1, '%')}</td>
+              <td data-col="cpc" class="py-2.5 px-3 text-right text-slate-500">${fmtFixed(c.cpc, 2, '', '$')}</td>
+              <td data-col="vol" class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(cVol)}</td>
+              <td data-col="cvr" class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(c.cvr, 1, '%')}</td>
+              <td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold ${c.directAcos > 45 ? 'text-amber-600' : 'text-emerald-600'}">${fmtFixed(c.directAcos, 1, '%')}</td>
+              <td data-col="parentAcos" class="py-2.5 px-3 text-right text-slate-400 text-[11px]">归入父体 (${fmtFixed(p.parentAcos, 1, '%')})</td>
+              <td data-col="beAcos" class="py-2.5 px-3 text-right text-slate-500">${fmtFixed(c.breakEvenAcos, 1, '%')}</td>
               <td data-col="tacos" class="py-2.5 px-3 text-right text-slate-400">-</td>
-              <td data-col="reserve" class="py-2.5 px-3 text-right text-slate-500">-${fmtMoney(c.retReserve)} (${c.retRate}%)</td>
+              <td data-col="reserve" class="py-2.5 px-3 text-right text-slate-500">${c.retReserve == null ? '—' : '-' + fmtMoney(c.retReserve) + ` (${c.retRate}%)`}</td>
               <td data-col="profit" class="py-2.5 px-3 text-right font-medium text-slate-800">${fmtMoney(c.postAdProfit)}</td>
               <td data-col="dos" class="py-2.5 px-3 text-right">
-                <span class="${cDosClass}">${c.dos} 天</span>
-                <div class="text-[10px] text-slate-400">${c.fbaAvail} / +${c.fbaInbound}</div>
+                <span class="${cDosClass}">${c.dos == null ? c.dosLabel ?? '待覆盖' : `${c.dos} 天`}</span>
+                <div class="text-[10px] text-slate-400">${fmtQuantity(c.fbaAvail)} / ${c.fbaInbound == null ? '—' : '+' + fmtQuantity(c.fbaInbound)}</div>
               </td>
               <td class="py-2.5 px-3 text-center">
                 <button onclick="openAsinDrawer('${p.id}', '${c.asin}')" class="px-2.5 py-1 rounded bg-white border border-slate-300 hover:border-orange-400 hover:text-orange-700 text-[11px] font-semibold text-slate-700 shadow-sm">
@@ -2201,7 +2225,8 @@
       return { cat: 'NORMAL', label: '正常观察中', cls: 'bg-slate-100 text-slate-600' };
     }
 
-    function renderSearchTerms() {
+    function renderSearchTerms(observedRows) {
+      if (pilotMode && !observedRows) return PilotV5.loadTerms();
       const scale = Math.max(0.15, state.scale);
       document.getElementById('stRuleSummary').textContent =
         `当前规则（${state.dateStart} ~ ${state.dateEnd}）：高点击无单 ≥ ${rules.clickWaste} 次 ｜ 西柚核心大词保护 ABA ≤ ${rules.abaProtect.toLocaleString()} ｜ 偶然出单 Orders < ${rules.accidentalOrdersLt}`;
@@ -2213,7 +2238,7 @@
         REVIEWED: { text: '已复核保留', cls: 'bg-blue-50 text-blue-700' }
       };
 
-      const scaledRows = searchTerms
+      const scaledRows = observedRows ?? searchTerms
         .filter(st => state.globalCategory === 'ALL' || st.category === state.globalCategory)
         .map(st => {
           const clicks = Math.max(1, Math.round(st.clicks * scale));
@@ -2229,7 +2254,7 @@
       document.getElementById('navBadgeAds').textContent = pendingCount;
       document.getElementById('subTabStBadge').textContent = pendingCount;
 
-      const filtered = scaledRows.filter(st => {
+      const filtered = observedRows ?? scaledRows.filter(st => {
         if (state.stCat !== 'ALL' && st.meta.cat !== state.stCat) return false;
         if (state.stMatch !== 'ALL' && st.match !== state.stMatch) return false;
         if (state.stSearch.trim() && !st.term.toLowerCase().includes(state.stSearch.toLowerCase())) return false;
@@ -2237,8 +2262,8 @@
       });
 
       document.getElementById('stTableBody').innerHTML = filtered.map(st => {
-        const cvr = st.clicks > 0 ? (st.orders / st.clicks * 100).toFixed(1) + '%' : '0.0%';
-        const acos = st.adSales > 0 ? (st.spend / st.adSales * 100).toFixed(1) + '%' : '∞';
+        const cvr = observedRows ? fmtFixed(st.cvr, 1, '%') : (st.clicks > 0 ? (st.orders / st.clicks * 100).toFixed(1) + '%' : '0.0%');
+        const acos = observedRows ? fmtFixed(st.acos, 1, '%') : (st.adSales > 0 ? (st.spend / st.adSales * 100).toFixed(1) + '%' : '∞');
         const stBadge = statusMap[st.status];
 
         // Xiyou enriched cells
@@ -2247,8 +2272,8 @@
         if (st.xiyouEnriched) {
           const isTopAba = st.abaRank <= rules.abaProtect;
           abaCellHtml = `
-            <div class="font-semibold ${isTopAba ? 'text-indigo-700' : 'text-slate-800'}">#${st.abaRank.toLocaleString()}</div>
-            <div class="text-[10.5px] text-slate-400">月搜 ${st.searchVol.toLocaleString()}</div>
+            <div class="font-semibold ${isTopAba ? 'text-indigo-700' : 'text-slate-800'}">${st.abaRank == null ? '—' : '#' + fmtQuantity(st.abaRank)}</div>
+            <div class="text-[10.5px] text-slate-400">${observedRows ? '周搜' : '月搜'} ${fmtQuantity(st.searchVol)}</div>
           `;
           rankCellHtml = `
             <div class="font-medium text-slate-800">自然 ${st.orgRank}</div>
@@ -2268,9 +2293,9 @@
             <td class="py-2.5 px-3 text-center"><input type="checkbox" class="st-chk" value="${st.id}" /></td>
             <td class="py-2.5 px-3 font-semibold text-slate-900">${st.term}</td>
             <td class="py-2.5 px-3 text-xs text-slate-600">${st.parent} <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono">${st.match}</span></td>
-            <td class="py-2.5 px-3 text-right">${st.clicks.toLocaleString()}</td>
-            <td class="py-2.5 px-3 text-right">$${st.spend.toFixed(1)}</td>
-            <td class="py-2.5 px-3 text-right"><strong class="text-slate-900">${st.orders}</strong> / <span class="text-slate-500">${st.units}</span></td>
+            <td class="py-2.5 px-3 text-right">${fmtQuantity(st.clicks)}</td>
+            <td class="py-2.5 px-3 text-right">${fmtFixed(st.spend, 1, '', '$')}</td>
+            <td class="py-2.5 px-3 text-right"><strong class="text-slate-900">${fmtQuantity(st.orders)}</strong> / <span class="text-slate-500">${fmtQuantity(st.units)}</span></td>
             <td class="py-2.5 px-3 text-right">
               <div>${cvr}</div>
               <div class="text-[10.5px] text-slate-400">ACOS ${acos}</div>
@@ -2285,6 +2310,7 @@
     }
 
     function enrichSingleSearchTerm(stId) {
+      if (pilotMode) return PilotV5.enrichTerms([stId]);
       const st = searchTerms.find(x => x.id === stId);
       if (!st) return;
       st.xiyouEnriched = true;
@@ -2299,6 +2325,7 @@
     }
 
     function batchEnrichXiyouTerms() {
+      if (pilotMode) return PilotV5.enrichTerms();
       const checked = Array.from(document.querySelectorAll('.st-chk:checked')).map(el => el.value);
       const targets = checked.length > 0
         ? searchTerms.filter(st => checked.includes(st.id) && !st.xiyouEnriched)
@@ -2333,18 +2360,19 @@
       }, 450);
     }
 
-    function renderCampaigns() {
-      const scale = state.scale;
-      const filtered = campaignsData.filter(c => {
+    function renderCampaigns(observedRows) {
+      if (pilotMode && !observedRows) return PilotV5.loadCampaigns();
+      const scale = observedRows ? 1 : state.scale;
+      const filtered = observedRows ?? campaignsData.filter(c => {
         if (state.globalCategory !== 'ALL' && c.category !== state.globalCategory) return false;
         if (state.campType !== 'ALL' && c.typeCode !== state.campType) return false;
         return true;
       });
       document.getElementById('campaignTableBody').innerHTML = filtered.map(c => {
-        const sp = c.spend30 * scale;
-        const sa = c.sales30 * scale;
-        const acos = sa > 0 ? (sp / sa * 100) : 0;
-        const util = Math.min(100, Math.round(c.spendYesterday / c.budget * 100));
+        const sp = observedRows ? c.spend30 : c.spend30 * scale;
+        const sa = observedRows ? c.sales30 : c.sales30 * scale;
+        const acos = observedRows ? c.acos : (sa > 0 ? (sp / sa * 100) : 0);
+        const util = observedRows ? c.utilization : Math.min(100, Math.round(c.spendYesterday / c.budget * 100));
         const statusCls = c.status === '投放中'
           ? 'bg-emerald-50 text-emerald-700'
           : (c.status === '低库存关注' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800');
@@ -2352,15 +2380,15 @@
           <tr class="hover:bg-slate-50">
             <td class="py-3 px-4 font-semibold text-slate-900 font-mono text-[12px]">${c.name}</td>
             <td class="py-3 px-3 text-slate-600">${c.type}</td>
-            <td class="py-3 px-3 text-right">$${c.budget}</td>
+            <td class="py-3 px-3 text-right">${c.budget == null ? '—' : '$' + c.budget}</td>
             <td class="py-3 px-3 text-right">
-              <span class="font-semibold ${util >= 95 ? 'text-amber-600' : 'text-slate-700'}">${util}%</span>
-              <span class="text-[10.5px] text-slate-400 ml-1">($${c.spendYesterday})</span>
+              <span class="font-semibold ${util >= 95 ? 'text-amber-600' : 'text-slate-700'}">${fmtFixed(util, observedRows ? 1 : 0, '%')}</span>
+              <span class="text-[10.5px] text-slate-400 ml-1">${c.spendYesterday == null ? '' : '($' + c.spendYesterday + ')'}</span>
             </td>
             <td class="py-3 px-3 text-right font-semibold text-slate-900">${fmtMoney(sp)}</td>
             <td class="py-3 px-3 text-right text-slate-700">${fmtMoney(sa)}</td>
-            <td class="py-3 px-3 text-right font-semibold ${acos > rules.targetAcosMature ? 'text-amber-600' : 'text-emerald-600'}">${acos.toFixed(1)}%</td>
-            <td class="py-3 px-3 text-right font-semibold text-teal-700">${fmtMetricVal('roas', roasValue(sa, sp))}</td>
+            <td class="py-3 px-3 text-right font-semibold ${acos > rules.targetAcosMature ? 'text-amber-600' : 'text-emerald-600'}">${fmtFixed(acos, 1, '%')}</td>
+            <td class="py-3 px-3 text-right font-semibold text-teal-700">${fmtMetricVal('roas', observedRows ? c.roas : roasValue(sa, sp))}</td>
             <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusCls}">${c.status}</span></td>
           </tr>
         `;
@@ -2368,6 +2396,7 @@
     }
 
     function batchMarkStatus(newStatus) {
+      if (pilotMode) return PilotV5.markTerms(newStatus);
       const checked = Array.from(document.querySelectorAll('.st-chk:checked')).map(el => el.value);
       if (checked.length === 0) return showToast('请先勾选至少一条搜索词');
       searchTerms.forEach(st => { if (checked.includes(st.id)) st.status = newStatus; });
@@ -2382,7 +2411,7 @@
       const tbody = document.getElementById('drawerKeywordRankBody');
       const kws = child.topKeywords || [];
       tbody.innerHTML = kws.map(item => {
-        let deltaHtml = `<span class="text-slate-400 ml-1">0</span>`;
+        let deltaHtml = `<span class="text-slate-400 ml-1">${item.delta == null ? '' : '0'}</span>`;
         if (item.delta > 0) deltaHtml = `<span class="text-emerald-600 font-bold ml-1">+${item.delta}↑</span>`;
         else if (item.delta < 0) deltaHtml = `<span class="text-rose-600 font-bold ml-1">${item.delta}↓</span>`;
 
@@ -2390,8 +2419,8 @@
           <tr class="hover:bg-orange-50/30">
             <td class="py-2 px-2.5 font-medium text-slate-800">${item.kw}</td>
             <td class="py-2 px-2 text-right">
-              <div class="font-semibold text-slate-800">#${item.aba.toLocaleString()}</div>
-              <div class="text-[10px] text-slate-400">${item.searchVol.toLocaleString()}/月</div>
+              <div class="font-semibold text-slate-800">${item.aba == null ? '—' : '#' + fmtQuantity(item.aba)}</div>
+              <div class="text-[10px] text-slate-400">${item.searchVol == null ? '' : fmtQuantity(item.searchVol) + '/月'}</div>
             </td>
             <td class="py-2 px-2 text-right font-semibold text-slate-900">${item.orgRank}${deltaHtml}</td>
             <td class="py-2 px-2.5 text-right text-slate-600 font-medium">${item.spRank}</td>
@@ -2401,6 +2430,7 @@
     }
 
     function openAsinDrawer(parentId, childAsin) {
+      if (pilotMode) return PilotV5.openDetail(parentId, childAsin);
       const computed = computeParents(true);
       const parent = computed.find(p => p.id === parentId);
       const child = parent.children.find(c => c.asin === childAsin);
@@ -2437,6 +2467,7 @@
     }
 
     function refreshDrawerRanks() {
+      if (pilotMode) return PilotV5.refreshRanks();
       if (!state.editingTarget) return;
       const btn = document.getElementById('btnRefreshRank');
       btn.disabled = true;
@@ -2463,6 +2494,7 @@
     document.getElementById('asinDrawerOverlay').addEventListener('click', closeAsinDrawer);
 
     function saveAsinOverride() {
+      if (pilotMode) return PilotV5.saveProfile();
       if (!state.editingTarget) return;
       const p = parentsData.find(x => x.id === state.editingTarget.parentId);
       const c = p.children.find(x => x.asin === state.editingTarget.childAsin);
@@ -2476,6 +2508,7 @@
 
     // ================= RULES & SYNC =================
     function saveRules() {
+      if (pilotMode) return PilotV5.saveRules();
       rules.retShower = parseFloat(document.getElementById('ruleRetShower').value) || 6.5;
       rules.retFaucet = parseFloat(document.getElementById('ruleRetFaucet').value) || 5.8;
       rules.retTub = parseFloat(document.getElementById('ruleRetTub').value) || 7.2;
@@ -2493,6 +2526,7 @@
     }
 
     function triggerManualBackfill() {
+      if (pilotMode) return PilotV5.backfill();
       const btn = document.getElementById('btnManualSync');
       btn.disabled = true;
       btn.textContent = '正在执行近 14 天校准...';
@@ -2503,9 +2537,9 @@
       }, 900);
     }
 
-    function exportParentCsv() { showToast('已生成《卫浴父子体利润库存报表.csv》（模拟导出）'); }
-    function exportSearchTermsCsv() { showToast('已导出含 ABA 排名的已标记搜索词 CSV（模拟导出）'); }
-    function exportDailyCsv() { showToast('已导出当前粒度运营汇总报表 CSV（模拟导出）'); }
+    function exportParentCsv() { return pilotMode ? PilotV5.exportMatrix() : showToast('已生成《卫浴父子体利润库存报表.csv》（模拟导出）'); }
+    function exportSearchTermsCsv() { return pilotMode ? PilotV5.exportTerms() : showToast('已导出含 ABA 排名的已标记搜索词 CSV（模拟导出）'); }
+    function exportDailyCsv() { return pilotMode ? PilotV5.exportDaily() : showToast('已导出当前粒度运营汇总报表 CSV（模拟导出）'); }
 
     // ================= FUSION POINT 3: DUAL MCP ASSISTANT =================
     function toggleMcp(open) {
@@ -2515,12 +2549,13 @@
     document.getElementById('openMcpBtn').addEventListener('click', () => toggleMcp(true));
     document.getElementById('mcpOverlay').addEventListener('click', () => toggleMcp(false));
 
-    function askMcpDirect(question) {
+    function askMcpDirect(question, parentAsin) {
       toggleMcp(true);
-      sendMcpQuery(question);
+      sendMcpQuery(question, parentAsin ? { parent_asin: parentAsin, intent: 'get_parent_attribution' } : {});
     }
 
-    function sendMcpQuery(q) {
+    function sendMcpQuery(q, context) {
+      if (pilotMode) return PilotV5.ask(q, context);
       if (!q.trim()) return;
       const body = document.getElementById('mcpChatBody');
       body.innerHTML += `<div class="bg-slate-800 text-white rounded-xl p-3 ml-8">${q}</div>`;
@@ -2588,7 +2623,7 @@
     });
 
     // ================= DATE FILTER HANDLERS =================
-    function applyDatePreset(presetKey) {
+    function applyDatePreset(presetKey, update = true) {
       if (presetKey === 'custom') {
         toggleCustomDatePopover(true);
         return;
@@ -2604,7 +2639,7 @@
 
       document.querySelectorAll('#lxDatePresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === presetKey));
       updateDateDisplayUI();
-      renderAll();
+      if (update) renderAll();
     }
 
     function toggleCustomDatePopover(force) {
@@ -2625,8 +2660,8 @@
       state.dateStart = s;
       state.dateEnd = e;
       state.days = diffDays;
-      state.scale = Number((diffDays / 30).toFixed(3));
-      state.realtime = (e === '2026-11-30');
+      state.scale = pilotMode ? 1 : Number((diffDays / 30).toFixed(3));
+      state.realtime = e === DATE_PRESETS.today.end;
 
       document.querySelectorAll('#lxDatePresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === 'custom'));
       toggleCustomDatePopover(false);
@@ -2683,7 +2718,8 @@
       });
 
       if (tabId === 'adsdata' && subTabId) switchAdsSubTab(subTabId);
-      if (tabId === 'overview') setTimeout(() => renderOverview(), 50);
+      else if (pilotMode) PilotV5.loadActive();
+      else if (tabId === 'overview') setTimeout(() => renderOverview(), 50);
       toggleMobileSidebar(false);
     }
 
@@ -2702,6 +2738,7 @@
         b.classList.toggle('text-slate-600', !active);
         b.classList.toggle('font-medium', !active);
       });
+      if (pilotMode && state.activeTab === 'adsdata') PilotV5.loadActive();
     }
 
     function jumpToAdsWithFilter(alertKey) {
@@ -2743,6 +2780,7 @@
         document.querySelectorAll('#metricSwitch button').forEach(b => b.className = 'px-2.5 py-1 text-xs rounded-md text-slate-600 font-medium hover:text-slate-900');
         btn.className = 'px-2.5 py-1 text-xs rounded-md bg-white text-blue-600 font-semibold shadow-sm';
         state.metricMode = btn.dataset.mode;
+        if (pilotMode) return PilotV5.loadActive();
         renderOverview();
         renderParentMatrix();
       });
@@ -2809,6 +2847,7 @@
     }
 
     function renderAll() {
+      if (pilotMode) return PilotV5.loadActive();
       renderOverview();
       renderDailyReport();
       renderParentMatrix();
@@ -2817,10 +2856,10 @@
       renderSyncStats();
     }
 
-    // Initial Boot
+    // The authenticated workspace binds the same controls before its first paint.
     renderCustomColChecklist();
     updateDateDisplayUI();
-    renderAll();
+    if (!pilotMode) renderAll();
   </script>
 </body>
 </html>

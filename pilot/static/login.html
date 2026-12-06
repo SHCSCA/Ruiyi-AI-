@@ -5,27 +5,32 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>登录锐一运营试点</title>
   <style>
-    :root{color-scheme:light;background:#edf4ef;color:#203932;font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+    :root{color-scheme:light;background:#f1f5f9;color:#0f172a;font:14px/1.55 Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
     *{box-sizing:border-box}
-    body{margin:0}
-    header{background:#173f46;color:#f6faf6;padding:18px clamp(20px,5vw,62px);font-weight:650}
-    main{width:min(460px,calc(100% - 34px));margin:clamp(34px,9vh,100px) auto;padding:clamp(21px,5vw,34px);
-      border:1px solid #cfdfd5;border-radius:12px;background:#fff}
-    h1{margin:0 0 19px;font-size:clamp(25px,6vw,31px)}
-    label{display:block;margin:13px 0;font-size:.91rem;font-weight:650}
+    body{margin:0;min-height:100vh;display:grid;grid-template-columns:240px minmax(0,1fr)}
+    header{display:flex;align-items:flex-start;gap:12px;background:#0f172a;color:#fff;padding:16px 20px;font-weight:700}
+    header b{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:#0d9488}
+    header small{display:block;color:#94a3b8;font-size:11px;font-weight:400}
+    .workspace{display:grid;place-items:center;padding:24px}
+    main{width:min(100%,420px);padding:30px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;
+      box-shadow:0 1px 3px rgb(15 23 42 / 8%)}
+    h1{margin:0 0 18px;font-size:24px;line-height:1.25}
+    label{display:block;margin:13px 0;font-size:12px;font-weight:650;color:#475569}
     input,button{font:inherit}
     input{display:block;width:100%;min-height:42px;padding:7px 10px;margin-top:4px;border:1px solid #a9c1b3;
-      border-radius:6px;color:inherit;background:#fff}
-    button{padding:9px 20px;margin-top:5px;background:#135653;color:white;font-weight:650;border:0;border-radius:6px;cursor:pointer}
+      border-radius:8px;color:#0f172a;background:#fff;border-color:#cbd5e1}
+    button{width:100%;padding:9px 20px;margin-top:5px;background:#0d9488;color:white;font-weight:650;border:0;border-radius:8px;cursor:pointer}
+    button:hover{background:#0f766e}
     button:disabled{opacity:.6;cursor:wait}
-    :focus-visible{outline:3px solid #a76525;outline-offset:2px}
-    #status{margin:12px 0 0;color:#84442d;overflow-wrap:anywhere}
+    :focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+    #status{margin:12px 0 0;color:#9f1239;overflow-wrap:anywhere}
     #status:empty{display:none}
+    @media(max-width:720px){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}.workspace{place-items:start center;padding-top:48px}}
   </style>
 </head>
 <body>
-  <header>锐一控股</header>
-  <main>
+  <header><b>锐</b><span>锐一 AI 广告工作台<small>Phase 1 · 领星+西柚 V5</small></span></header>
+  <div class="workspace"><main>
     <h1>登录运营试点</h1>
     <form id="login" method="post" action="/api/v1/auth/session">
       <label>用户名<input name="username" autocomplete="username" required minlength="3" maxlength="64"></label>
@@ -33,20 +38,20 @@
       <button type="submit">登录</button>
       <p id="status" role="status" aria-live="polite"></p>
     </form>
-  </main>
+  </main></div>
   <script>
     const form = document.getElementById("login");
     const notice = document.getElementById("status");
     const submit = form.querySelector("button");
     function destination() {
-      const raw = new URLSearchParams(location.search).get("next") || "/overview";
+      const raw = new URLSearchParams(location.search).get("next") || "/workbench";
       try {
         const target = new URL(raw,location.origin);
         if (target.origin === location.origin && !target.pathname.startsWith("/api/") && target.pathname !== "/login") {
           return target.pathname + target.search;
         }
       } catch {}
-      return "/overview";
+      return "/workbench";
     }
     form.addEventListener("submit",async event => {
       event.preventDefault();
