@@ -122,7 +122,8 @@ const PilotV5 = (() => {
     const summary = Object.fromEntries(LX_METRICS.map(({key}) => [key, num(byMetric.get(metricApi(key))?.value)]));
     const deltas = Object.fromEntries(LX_METRICS.map(({key}) => [key, signed(num(byMetric.get(metricApi(key))?.change_pct))]));
     renderLxMetricCards(summary, deltas);
-    const labels = trend.labels ?? [];
+    const labels = (trend.labels ?? []).map(label => /^\d{4}-\d{2}-\d{2}$/.test(label)
+      ? `${Number(label.slice(5, 7))}/${Number(label.slice(8, 10))}` : label);
     const entries = LX_METRICS.map(({key}) => [key, trend.series?.[metricApi(key)] ?? {}]);
     if (typeof Chart === 'function') {
       renderTrendChart(summary, {labels, hasProvisionalTail: Boolean(trend.has_provisional_tail),
@@ -176,19 +177,27 @@ const PilotV5 = (() => {
   }
 
   function renderActions(target, data, daily = false) {
+    if (!daily) {
+      const pending = data.items?.find(item => item.type === 'PENDING_SEARCH_TERMS')?.evidence?.pending_count;
+      const fullCoverage = data.coverage?.search_terms?.status === 'ready';
+      const label = fmtQuantity(pending ?? (fullCoverage ? 0 : null));
+      text('navBadgeAds', label);
+      text('subTabStBadge', label);
+    }
     if (data.items?.length) $(target).replaceChildren(...data.items.map(item => actionCard(item, daily)));
     else notice(target, data.status === 'ready' ? '当前已核验范围暂无待处理事项' : '等待领星数据覆盖');
   }
 
   function renderCategory(data) {
-    const items = (data.categories ?? []).filter(item => item.child_count && (state.globalCategory === 'ALL' || item.category === state.globalCategory));
+    const groups = [...(data.categories ?? []), ...(data.unclassified ? [data.unclassified] : [])];
+    const items = groups.filter(item => item.child_count && (state.globalCategory === 'ALL' || item.category === state.globalCategory));
     const total = items.reduce((sum, item) => sum + (num(item.sales) ?? 0), 0);
     const colors = {shower: 'bg-teal-600', faucet: 'bg-blue-600', tub: 'bg-indigo-500'};
     $('categoryContributionBody').innerHTML = items.map(item => {
       const share = quotient(num(item.sales), total);
       const width = Math.max(0, Math.min(100, (share ?? 0) * 100));
       return `<div class="space-y-1.5 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
-        <div class="flex items-center justify-between text-xs"><span class="font-bold text-slate-800">${esc(categoryNames[item.category] ?? item.category)}</span>
+        <div class="flex items-center justify-between text-xs"><span class="font-bold text-slate-800">${esc(categoryNames[item.category] ?? '未分类子体')}</span>
         <span class="tabular-nums font-bold text-emerald-600">贡献利润 ${fmtMoney(data.settlement_available ? num(item.settlement_gross_profit) : null)}</span></div>
         <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full ${colors[item.category] ?? 'bg-teal-500'}" style="width:${width}%"></div></div>
         <div class="flex items-center justify-between text-[11px] text-slate-500 tabular-nums"><span>销售额 ${fmtMoney(num(item.sales))}${share == null ? '' : ` (占 ${percent(width)})`}</span>
@@ -735,6 +744,11 @@ const PilotV5 = (() => {
     text('syncXyCache', fmtQuantity(xiyou.cache_hits));
     text('syncXyHitRate', percent(num(xiyou.cache_hit_rate_percent)));
     text('syncXyQuota', `${fmtQuantity(xiyou.remaining_daily_quota)} / ${fmtQuantity(xiyou.daily_quota)}`);
+    const audit = data.audit?.latest;
+    const accuracies = (audit?.checks ?? []).map(check => num(check.accuracy_pct));
+    const complete = accuracies.length && accuracies.every(value => value != null);
+    text('navAuditBadge', complete ? percent(Math.min(...accuracies)) : '—');
+    if (complete) $('navAuditBadge').title = `30 天对账最低准确率 · ${audit.end_date} 美西`;
     const tasks = data.lingxing?.tasks ?? [];
     const kindNames = {daily_backfill: '领星每日回刷', closed_day_probe: '已结束业务日采集', first_week: '首周真实报表核验'};
     const labels = {complete: '成功', partial: '部分完成', failed: '失败', running: '执行中', pending_configuration: '待配置'};
@@ -822,7 +836,8 @@ const PilotV5 = (() => {
       $(id).replaceChildren();
     }
     for (const id of ['sidebarLingxingStatus', 'sidebarXiyouStatus', 'sidebarLastSync', 'headerLastSync', 'dailyDateBadge',
-      'dailyAnomalyCount', 'syncXyTotal', 'syncXyLive', 'syncXyCache', 'syncXyHitRate', 'syncXyQuota']) text(id, '—');
+      'dailyAnomalyCount', 'syncXyTotal', 'syncXyLive', 'syncXyCache', 'syncXyHitRate', 'syncXyQuota', 'navAuditBadge',
+      'navBadgeAds', 'subTabStBadge']) text(id, '—');
     text('syncScheduleText', '等待同步状态');
     text('syncSnapshotText', '等待库存快照状态');
     text('syncStoreText', '等待读取试点店铺');
