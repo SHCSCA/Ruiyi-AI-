@@ -747,7 +747,7 @@ const PilotV5 = (() => {
     const audit = data.audit?.latest;
     const accuracies = (audit?.checks ?? []).map(check => num(check.accuracy_pct));
     const complete = accuracies.length && accuracies.every(value => value != null);
-    text('navAuditBadge', complete ? percent(Math.min(...accuracies)) : '—');
+    text('navAuditBadge', complete ? `${Number(Math.min(...accuracies).toFixed(1))}%` : '—');
     if (complete) $('navAuditBadge').title = `30 天对账最低准确率 · ${audit.end_date} 美西`;
     const tasks = data.lingxing?.tasks ?? [];
     const kindNames = {daily_backfill: '领星每日回刷', closed_day_probe: '已结束业务日采集', first_week: '首周真实报表核验'};
