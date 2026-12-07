@@ -247,10 +247,13 @@ def category_period(window, rates):
     days = {"sales": sum(day["sales"] is not None for day in records),
             "spend": sum(day["spend"] is not None for day in records),
             "profit": sum(day["profit"] is not None for day in records)}
+    observed = {key: observed_metric(records, key) for key in ("sales", "spend", "tacos")}
     income = total_if_complete(day["profit_income"] for day in records) if metrics["profit"] is not None else None
     margin = ratio(Decimal(metrics["profit"]), income, positive_only=False) if income is not None else None
     return {"child_count": len(rates), "sales": metrics["sales"], "spend": metrics["spend"], "tacos": metrics["tacos"],
             "reserve": metrics["reserve"], "settlement_gross_profit": metrics["profit"], "settlement_margin_pct": margin,
+            "observed": {key: value for key, (value, _) in observed.items()},
+            "observed_days": {key: count for key, (_, count) in observed.items()},
             "covered_days": days, "provisional_dates": provisional_days(window.dates, records, window.today)}
 
 

@@ -220,17 +220,25 @@ const PilotV5 = (() => {
   function renderCategory(data) {
     const groups = [...(data.categories ?? []), ...(data.unclassified ? [data.unclassified] : [])];
     const items = groups.filter(item => item.child_count && (state.globalCategory === 'ALL' || item.category === state.globalCategory));
-    const total = items.reduce((sum, item) => sum + (num(item.sales) ?? 0), 0);
+    const allowShare = items.length === 1 || items.every(item => item.sales != null);
+    const total = items.reduce((sum, item) => sum + (num(item.sales ?? item.observed?.sales) ?? 0), 0);
     const colors = {shower: 'bg-teal-600', faucet: 'bg-blue-600', tub: 'bg-indigo-500'};
     $('categoryContributionBody').innerHTML = items.map(item => {
-      const share = quotient(num(item.sales), total);
+      const sales = num(item.sales ?? item.observed?.sales);
+      const spend = num(item.spend ?? item.observed?.spend);
+      const tacos = num(item.tacos ?? item.observed?.tacos);
+      const share = allowShare ? quotient(sales, total) : null;
       const width = Math.max(0, Math.min(100, (share ?? 0) * 100));
+      const periodNote = key => {
+        const days = item.observed_days?.[key];
+        return days != null && days < data.window_days ? ` (${days}/${data.window_days} 天)` : '';
+      };
       return `<div class="space-y-1.5 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
         <div class="flex items-center justify-between text-xs"><span class="font-bold text-slate-800">${esc(categoryNames[item.category] ?? '未分类子体')}</span>
         <span class="tabular-nums font-bold text-emerald-600">贡献利润 ${fmtMoney(data.settlement_available ? num(item.settlement_gross_profit) : null)}</span></div>
         <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full ${colors[item.category] ?? 'bg-teal-500'}" style="width:${width}%"></div></div>
-        <div class="flex items-center justify-between text-[11px] text-slate-500 tabular-nums"><span>销售额 ${fmtMoney(num(item.sales))}${share == null ? '' : ` (占 ${percent(width)})`}</span>
-        <span>花费 ${fmtMoney(num(item.spend))} · TACOS ${percent(num(item.tacos))}</span></div></div>`;
+        <div class="flex items-center justify-between text-[11px] text-slate-500 tabular-nums"><span>销售额 ${fmtMoney(sales)}${periodNote('sales') || (share == null ? '' : ` (占 ${percent(width)})`)}</span>
+        <span>花费 ${fmtMoney(spend)}${periodNote('spend')} · TACOS ${percent(tacos)}${periodNote('tacos')}</span></div></div>`;
     }).join('');
     if (!items.length) notice('categoryContributionBody', '当前日期范围待数据覆盖');
   }
