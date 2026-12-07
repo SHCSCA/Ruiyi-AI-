@@ -6,7 +6,9 @@ from typing import Literal
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, HTMLResponse
 
-from gotonovo_demo import DEMO_START, DEMO_TODAY
+from asin_matrix import category_code
+from asin_profiles import parent_categories, profile_path
+from gotonovo_demo import DEMO_START, DEMO_TODAY, PARENT_CATEGORIES, STORE_ID
 
 
 ROOT = Path(__file__).resolve().parent
@@ -38,11 +40,14 @@ def workbench_script():
     return FileResponse(SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
 
-@router.get("/workbench/review/ads", response_class=HTMLResponse, include_in_schema=False)
-def ads_review():
+def render_ads_review(sample=None, categories=None):
     page = ADS_REVIEW.read_text(encoding="utf-8")
-    if ADS_REVIEW_DATA.is_file():
-        sample = json.loads(ADS_REVIEW_DATA.read_text(encoding="utf-8"))
+    if sample is not None:
+        categories = {**PARENT_CATEGORIES, **(categories or {})}
+        catalog = sample["productCatalog"]
+        families = [{**family, "category": category_code(categories.get(family["id"], family.get("category")))}
+                    for family in catalog["families"]]
+        sample = {**sample, "productCatalog": {**catalog, "families": families}}
         for section in ("productCatalog", "reviewData"):
             marker = f'<script id="{section}" type="application/json">'
             start = page.index(marker) + len(marker)
@@ -50,6 +55,13 @@ def ads_review():
             data = json.dumps(sample[section], ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             data = data.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
             page = page[:start] + data + page[end:]
+    return page
+
+
+@router.get("/workbench/review/ads", response_class=HTMLResponse, include_in_schema=False)
+def ads_review():
+    sample = json.loads(ADS_REVIEW_DATA.read_text(encoding="utf-8")) if ADS_REVIEW_DATA.is_file() else None
+    page = render_ads_review(sample, parent_categories(profile_path(), STORE_ID) if sample else None)
     return HTMLResponse(page, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
