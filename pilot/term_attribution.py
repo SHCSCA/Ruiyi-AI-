@@ -72,7 +72,7 @@ def in_view(row, view, parent, child):
     if parent:
         return row.get("parent_asin") == parent and scope in ("CHILD_EXACT", "PARENT_SHARED")
     if view == "shared":
-        return scope in ("CROSS_PARENT_SHARED", "UNATTRIBUTED")
+        return scope in ("CROSS_PARENT_SHARED", "UNATTRIBUTED") or scope is None and not row.get("target_asin")
     if view == "pilot":
         return bool(row.get("parent_asin"))
     if view == "outside":

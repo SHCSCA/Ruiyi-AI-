@@ -133,6 +133,9 @@ def search_rows(store_id, start, end, category="ALL", match_type="ALL", search="
     if not os.environ.get(DSN_ENV):
         return terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
     status, matrix = load_matrix()
+    if status in ("pending_configuration", "awaiting_data"):
+        # Search-term intake may be published before the first operating matrix.
+        return terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
     if status != "ready":
         raise HTTPException(503, "商品归属数据暂不可用")
     if store_id != matrix.store_id:

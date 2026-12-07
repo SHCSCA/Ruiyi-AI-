@@ -334,4 +334,4 @@ def refresh_child_ranks(child_asin: ChildAsin, request: Request, store_id: str,
     ranks = child_rank_view(matrix, child, child.rank_keywords, end)
     status = result.pop("status")
     return matrix_response(status, **result, closed_day=end.isoformat(),
-                           cache_hit=status == "OK" and result["live_calls"] == 0, xiyou_top5_ranks=ranks)
+                           cache_hit=status == "OK" and result.get("live_calls") == 0, xiyou_top5_ranks=ranks)
