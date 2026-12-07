@@ -264,6 +264,7 @@
             </div>
           </div>
 
+          <div id="pilotDataWindow" class="hidden rounded-md border border-rose-500 px-3 py-1.5 text-xs font-medium text-rose-800 tabular-nums"></div>
           <span id="realtimeBadge" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-medium">
             <span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>领星实时接口 · 未结算数据
           </span>
@@ -279,6 +280,7 @@
 
     <!-- Scrollable Main Area -->
     <main class="flex-1 overflow-y-auto p-4 lg:p-6 space-y-5">
+      <div id="pilotEmptyRange" role="status" class="hidden rounded-xl border border-slate-200 bg-white px-5 py-10 text-center text-sm text-slate-600">所选日期暂无数据</div>
 
       <!-- ===================================================================== -->
       <!-- TAB 1: 运营总览                                                        -->
@@ -333,7 +335,7 @@
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h2 class="text-sm font-bold text-slate-900">经营风险与优先待办 (Action Center)</h2>
-                <p class="text-xs text-slate-500 mt-0.5">结合领星内部利润/库存规则与西柚大词保护阈值自动巡检</p>
+                <p id="actionCenterDescription" class="text-xs text-slate-500 mt-0.5">结合领星内部利润/库存规则与西柚大词保护阈值自动巡检</p>
               </div>
               <button onclick="switchTab('rules')" class="text-xs font-semibold text-blue-600 hover:text-blue-800">调整规则 →</button>
             </div>
@@ -344,7 +346,7 @@
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h2 class="text-sm font-bold text-slate-900">卫浴细分品类经营贡献</h2>
-                <p class="text-xs text-slate-500 mt-0.5">对比各品类销售额、广告占比与预提退货后真实利润</p>
+                <p id="categoryContributionDescription" class="text-xs text-slate-500 mt-0.5">对比各品类销售额、广告占比与预提退货后真实利润</p>
               </div>
               <button onclick="switchTab('adsdata', 'matrix')" class="text-xs font-semibold text-slate-600 hover:text-slate-900">查看父体明细 →</button>
             </div>
@@ -390,7 +392,7 @@
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
             <div>
-              <h2 class="text-sm font-bold text-slate-900">昨日重点异动巡检（早会优先关注）</h2>
+              <h2 id="dailyAnomalyTitle" class="text-sm font-bold text-slate-900">昨日重点异动巡检（早会优先关注）</h2>
               <p class="text-xs text-slate-500 mt-0.5">支持一键调起领星 + 西柚双 MCP 联合排查自然坑位与库存关联原因</p>
             </div>
             <span id="dailyAnomalyCount" class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full font-medium">检测到 3 条异动</span>
@@ -673,7 +675,7 @@
                   <th class="py-2.5 px-4">广告活动名称 (Campaign)</th>
                   <th class="py-2.5 px-3">类型 / 投放</th>
                   <th class="py-2.5 px-3 text-right">日预算</th>
-                  <th class="py-2.5 px-3 text-right">昨日预算消耗</th>
+                  <th id="campaignBudgetHeading" class="py-2.5 px-3 text-right">昨日预算消耗</th>
                   <th class="py-2.5 px-3 text-right">区间花费</th>
                   <th class="py-2.5 px-3 text-right">广告销售额</th>
                   <th class="py-2.5 px-3 text-right">ACOS</th>
@@ -2103,7 +2105,7 @@
           <td class="py-3 px-4 sticky-col bg-white border-r border-slate-100">
             <div class="flex items-start gap-2">
               <span class="mt-0.5 w-5 h-5 rounded border border-slate-300 bg-slate-50 flex items-center justify-center text-slate-600 font-bold shrink-0">${isOpen ? '−' : '+'}</span>
-              <div>
+              <div data-parent-identity>
                 <div class="font-bold text-slate-900 leading-snug">${p.name}</div>
                 <div class="text-[11px] text-slate-400 font-mono mt-0.5">Parent: ${p.parentAsin}</div>
               </div>
@@ -2138,6 +2140,7 @@
             </div>
           </td>
         `;
+        if (pilotMode) PilotV5.addThumbnail(tr.querySelector('[data-parent-identity]'), p.thumbnail, p.parentAsin);
         tr.addEventListener('click', () => {
           if (state.expanded.has(p.id)) state.expanded.delete(p.id);
           else state.expanded.add(p.id);
@@ -2158,8 +2161,8 @@
             cTr.innerHTML = `
               <td class="py-2.5 px-4 pl-10 sticky-col bg-slate-50 border-r border-slate-100">
                 <div class="flex items-center gap-2">
-                  <span class="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0" style="background:${c.color}"></span>
-                  <div>
+                  <span class="${pilotMode ? 'hidden' : 'w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0'}" style="background:${c.color}"></span>
+                  <div data-child-identity>
                     <div class="font-medium text-slate-800">${c.variant}</div>
                     <div class="text-[11px] text-slate-400 font-mono">${c.asin}</div>
                   </div>
@@ -2187,6 +2190,7 @@
                 </button>
               </td>
             `;
+            if (pilotMode) PilotV5.addThumbnail(cTr.querySelector('[data-child-identity]'), c.thumbnail, c.asin);
             tbody.appendChild(cTr);
           });
         }
@@ -2664,13 +2668,13 @@
       state.dateEnd = e;
       state.days = diffDays;
       state.scale = pilotMode ? 1 : Number((diffDays / 30).toFixed(3));
-      state.realtime = e === DATE_PRESETS.today.end;
+      state.realtime = !pilotMode && e === DATE_PRESETS.today.end;
 
       document.querySelectorAll('#lxDatePresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === 'custom'));
       toggleCustomDatePopover(false);
       updateDateDisplayUI();
       renderAll();
-      showToast(`已应用自定义区间：${s} 至 ${e}（共 ${diffDays} 天）`);
+      if (!pilotMode || PilotV5.hasCoverage()) showToast(`已应用自定义区间：${s} 至 ${e}（共 ${diffDays} 天）`);
     }
 
     function updateDateDisplayUI() {

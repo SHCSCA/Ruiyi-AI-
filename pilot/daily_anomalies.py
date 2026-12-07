@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from asin_matrix import ratio
 from asin_matrix_routes import matrix_response
 from business_rules import current_rules, dos_alert
-from daily_snapshot import daily_scope, human_value, previous_business_day
+from daily_snapshot import closed_business_day, daily_scope, human_value, previous_business_day
 from overview_evidence import DailyFact
 from overview_metrics import load_evidence
 from overview_routes import SearchCategory, action
@@ -109,9 +109,11 @@ def anomaly_report(matrix, scoped, day, report, evidence_status):
 
 
 @router.get("/api/v1/daily/anomalies")
-def anomalies(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL"):
+def anomalies(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
+              report_date: str | None = None):
     status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
     if status != "ready":
         return matrix_response(status, items=[], **context)
     evidence_status, report = load_evidence(matrix)
-    return matrix_response(**context, **anomaly_report(matrix, scoped, previous_business_day(), report, evidence_status))
+    day = previous_business_day() if report_date is None else closed_business_day(report_date)
+    return matrix_response(**context, **anomaly_report(matrix, scoped, day, report, evidence_status))

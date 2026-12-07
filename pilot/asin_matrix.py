@@ -31,11 +31,11 @@ Lifecycle = Literal["NEW", "GROWTH", "MATURE", "CLEARANCE"]
 
 
 class Advertising(BaseModel):
-    total_sales: Amount
-    spend: Amount
-    ad_sales: Amount
-    ad_orders: Quantity
-    ad_units: Quantity
+    total_sales: Amount | None
+    spend: Amount | None
+    ad_sales: Amount | None
+    ad_orders: Quantity | None
+    ad_units: Quantity | None
     acos_pct: Amount | None
     tacos_pct: Amount | None
     ad_order_value: Amount | None
@@ -120,7 +120,7 @@ class Matrix(BaseModel):
     inventory_date: date
     inventory_captured_to: AwareDatetime | None = None
     settlement: SettlementWindow | None
-    advertising_basis: Literal["lingxing_30d_observed"] | None = None
+    advertising_basis: Literal["lingxing_30d_observed", "lingxing_published_daily"] | None = None
     category_return_rates: dict[Category, ReturnRate] = Field(default_factory=dict)
     parents: list[Parent]
 
@@ -262,18 +262,19 @@ def read_advertising(evidence, scope, sid):
 
 
 def ratio(numerator, denominator, *, percentage=True, positive_only=True):
-    if not denominator or (positive_only and denominator < 0):
+    if numerator is None or not denominator or (positive_only and denominator < 0):
         return None
     value = numerator * (100 if percentage else 1) / denominator
     return format(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")
 
 
 def advertising_metrics(totals):
+    amounts = {field: format(totals[field], ".4f") if totals[field] is not None else None
+               for field in ("total_sales", "spend", "ad_sales")}
+    quantities = {field: int(totals[field]) if totals[field] is not None else None for field in ("ad_orders", "ad_units")}
     direct = totals.get(DIRECT_AD_SALES)
     clicks = totals.get(AD_CLICKS)
-    return Advertising(total_sales=format(totals["total_sales"], ".4f"), spend=format(totals["spend"], ".4f"),
-                       ad_sales=format(totals["ad_sales"], ".4f"), ad_orders=int(totals["ad_orders"]),
-                       ad_units=int(totals["ad_units"]), acos_pct=ratio(totals["spend"], totals["ad_sales"]),
+    return Advertising(**amounts, **quantities, acos_pct=ratio(totals["spend"], totals["ad_sales"]),
                        tacos_pct=ratio(totals["spend"], totals["total_sales"]),
                        ad_order_value=ratio(totals["ad_sales"], totals["ad_orders"], percentage=False),
                        direct_ad_sales=format(direct, ".4f") if direct is not None else None,

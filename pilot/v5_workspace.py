@@ -5,6 +5,8 @@ from typing import Literal
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, HTMLResponse
 
+from gotonovo_demo import DEMO_START, DEMO_TODAY
+
 
 ROOT = Path(__file__).resolve().parent
 PROTOTYPE = ROOT.parent / "prototype" / "index.html"
@@ -16,8 +18,12 @@ router = APIRouter()
 @router.get("/workbench", response_class=HTMLResponse)
 def workbench():
     page = PROTOTYPE.read_text(encoding="utf-8")
-    page = page.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-pilot-live>', 1)
-    page = page.replace('</head>', '<style>html:not([data-pilot-ready]) body { visibility: hidden; }</style>\n</head>', 1)
+    page = page.replace('<html lang="zh-CN">',
+                        f'<html lang="zh-CN" data-pilot-live data-pilot-start="{DEMO_START}" data-pilot-today="{DEMO_TODAY}">', 1)
+    page = page.replace('</head>', '''<style>
+      html:not([data-pilot-ready]) body { visibility: hidden; }
+      html[data-pilot-empty-range] :is(#tab-overview, #tab-daily, #tab-adsdata) { display: none; }
+    </style>\n</head>''', 1)
     page = page.replace('https://cdn.tailwindcss.com', '/v5-assets/tailwind-3.4.17.js', 1)
     page = page.replace('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js', '/v5-assets/chart-4.4.1.js', 1)
     page = page.replace('</body>', '<script src="/v5-workbench.js"></script>\n</body>', 1)
@@ -26,7 +32,7 @@ def workbench():
 
 @router.get("/v5-workbench.js", include_in_schema=False)
 def workbench_script():
-    return FileResponse(SCRIPT, media_type="text/javascript")
+    return FileResponse(SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/v5-assets/{asset}", include_in_schema=False)

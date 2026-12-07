@@ -15,12 +15,11 @@ const PilotV5 = (() => {
   const variantRoles = {DRIVER: '引流变体', HARVESTER: '收割变体', NEW_TEST: '新品测试', NORMAL: '常规变体'};
   const metricApi = key => key === 'adSales' ? 'ad_sales' : key;
   const ongoing = new Map();
+  const {pilotStart, pilotToday} = document.documentElement.dataset;
   let store;
-  let today;
-  let yesterday;
   let role;
   let matrix;
-  let matrixRequest;
+  let matrixWindow;
   let savedRules;
   let detail;
   let dailyRows = [];
@@ -56,7 +55,7 @@ const PilotV5 = (() => {
   function readView(name, params, fetchView, display, onError) {
     const signature = JSON.stringify(params);
     const active = ongoing.get(name);
-    if (active?.signature === signature) return active.pending;
+    if (active?.signature === signature && !active.controller.signal.aborted) return active.pending;
     active?.controller.abort();
     const controller = new AbortController();
     const attempt = {signature, controller};
@@ -86,8 +85,8 @@ const PilotV5 = (() => {
     return {start_date: state.dateStart, end_date: state.dateEnd};
   }
 
-  function closedDates() {
-    return {start_date: state.dateStart, end_date: state.dateEnd > yesterday ? yesterday : state.dateEnd};
+  function hasCoverage() {
+    return state.dateStart >= pilotStart && state.dateStart <= state.dateEnd && state.dateEnd <= pilotToday;
   }
 
   function text(id, value) {
@@ -111,10 +110,6 @@ const PilotV5 = (() => {
 
   function signed(value) {
     return value == null ? '—' : `${value >= 0 ? '+' : ''}${percent(value)}`;
-  }
-
-  function archivePeriod() {
-    return store.operating_window ?? store;
   }
 
   function drawChart(cards, trend, coverage = {}) {
@@ -151,12 +146,25 @@ const PilotV5 = (() => {
     return notes;
   }
 
+  function addThumbnail(anchor, source, asin) {
+    if (!anchor || !source) return;
+    const image = document.createElement('img');
+    image.className = 'w-9 h-9 shrink-0 rounded border border-slate-200 bg-white object-contain';
+    image.alt = `${asin} 商品首图`;
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.referrerPolicy = 'no-referrer';
+    image.addEventListener('error', () => image.remove(), {once: true});
+    image.src = source;
+    anchor.before(image);
+  }
+
   function actionCard(item, daily = false) {
     const e = item.evidence ?? {};
     const hasAsin = Boolean(item.child_asin);
     const inventory = item.type.startsWith('LOW_STOCK');
     const label = ({LOW_STOCK_CRIT: '断货高危', LOW_STOCK_WARN: '库存预警', OVER_ACOS: 'ACOS 关注',
-      AD_SPEND_SPIKE: '花费异动', NATURAL_SHARE_CHANGE: '自然单异动', PENDING_SEARCH_TERMS: '待查词校验'})[item.type] ?? '库存关注';
+      SPEND_JUMP: '花费异动', NATURAL_SHARE_CHANGE: '自然单异动', PENDING_SEARCH_TERMS: '待查词校验'})[item.type] ?? '库存关注';
     const tone = item.type === 'LOW_STOCK_CRIT' ? 'rose' : inventory ? 'amber' : 'orange';
     const palette = {
       rose: ['bg-rose-50/60 border-rose-200', 'bg-rose-100 text-rose-700'],
@@ -177,17 +185,7 @@ const PilotV5 = (() => {
       <div class="flex items-center gap-2 shrink-0">
       ${hasAsin ? '<button data-diagnose class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800">✦ 双核诊断</button>' : ''}
       <button data-open class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold hover:border-blue-500">${hasAsin ? '去处理 →' : '去查词清洗 →'}</button></div>`;
-    if (hasAsin && item.thumbnail_url) {
-      const image = document.createElement('img');
-      image.className = 'w-9 h-9 shrink-0 rounded border border-slate-200 bg-white object-contain';
-      image.alt = `${item.child_asin} 商品首图`;
-      image.loading = 'lazy';
-      image.decoding = 'async';
-      image.referrerPolicy = 'no-referrer';
-      image.addEventListener('error', () => image.remove(), {once: true});
-      image.src = item.thumbnail_url;
-      row.firstElementChild.firstElementChild.after(image);
-    }
+    if (hasAsin) addThumbnail(row.firstElementChild.lastElementChild, item.thumbnail_url, item.child_asin);
     row.querySelector('[data-diagnose]')?.addEventListener('click', () => {
       toggleMcp(true);
       ask(inventory ? '核对 FBA 可售与自然订单' : '核对父体广告归因', {
@@ -214,63 +212,55 @@ const PilotV5 = (() => {
       text('subTabStBadge', label);
     }
     if (data.items?.length) $(target).replaceChildren(...data.items.map(item => actionCard(item, daily)));
-    else notice(target, data.status === 'ready' ? '当前已核验范围暂无待处理事项' : '等待领星数据覆盖');
+    else notice(target, data.status === 'ready' ? (daily ? '暂无异动' : '暂无待办') : '暂无数据');
   }
 
   function renderCategory(data) {
     const groups = [...(data.categories ?? []), ...(data.unclassified ? [data.unclassified] : [])];
-    const items = groups.filter(item => item.child_count && (state.globalCategory === 'ALL' || item.category === state.globalCategory));
-    const allowShare = items.length === 1 || items.every(item => item.sales != null);
-    const total = items.reduce((sum, item) => sum + (num(item.sales ?? item.observed?.sales) ?? 0), 0);
+    const items = groups.filter(item => item.child_count &&
+      (state.globalCategory === 'ALL' || item.category === state.globalCategory) &&
+      ['sales', 'spend', 'tacos', 'settlement_gross_profit'].some(key => (item[key] ?? item.observed?.[key]) != null));
     const colors = {shower: 'bg-teal-600', faucet: 'bg-blue-600', tub: 'bg-indigo-500'};
     $('categoryContributionBody').innerHTML = items.map(item => {
       const sales = num(item.sales ?? item.observed?.sales);
       const spend = num(item.spend ?? item.observed?.spend);
       const tacos = num(item.tacos ?? item.observed?.tacos);
-      const share = allowShare ? quotient(sales, total) : null;
-      const width = Math.max(0, Math.min(100, (share ?? 0) * 100));
+      const share = num(item.sales_share_pct);
+      const width = Math.max(0, Math.min(100, share ?? 0));
       const periodNote = key => {
         const days = item.observed_days?.[key];
         return days != null && days < data.window_days ? ` (${days}/${data.window_days} 天)` : '';
       };
       return `<div class="space-y-1.5 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
         <div class="flex items-center justify-between text-xs"><span class="font-bold text-slate-800">${esc(categoryNames[item.category] ?? '未分类子体')}</span>
-        <span class="tabular-nums font-bold text-emerald-600">贡献利润 ${fmtMoney(data.settlement_available ? num(item.settlement_gross_profit) : null)}</span></div>
+        ${data.settlement_available ? `<span class="tabular-nums font-bold text-emerald-600">贡献利润 ${fmtMoney(num(item.settlement_gross_profit))}</span>` : ''}</div>
         <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full ${colors[item.category] ?? 'bg-teal-500'}" style="width:${width}%"></div></div>
         <div class="flex items-center justify-between text-[11px] text-slate-500 tabular-nums"><span>销售额 ${fmtMoney(sales)}${periodNote('sales') || (share == null ? '' : ` (占 ${percent(width)})`)}</span>
         <span>花费 ${fmtMoney(spend)}${periodNote('spend')} · TACOS ${percent(tacos)}${periodNote('tacos')}</span></div></div>`;
     }).join('');
-    if (!items.length) notice('categoryContributionBody', '当前日期范围待数据覆盖');
+    if (!items.length) notice('categoryContributionBody', '暂无数据');
   }
 
   function loadOverview() {
-    if (!store) return;
+    if (!store || !hasCoverage()) return;
     const params = {...scopeParams(), ...selectedDates()};
     const metrics = (state.chartCompareMode === 'time' ? [state.primaryTimeMetric] : state.selectedMetrics).map(metricApi).join(',');
-    const isToday = state.dateStart === today && state.dateEnd === today;
     return readView('overview', {...params, metrics, compare: state.chartCompareMode}, async signal => {
       const get = (path, query) => request(`${api}/overview/${path}`, query, {signal});
-      if (isToday) {
-        const [current, actions] = await Promise.all([get('today', scopeParams()), get('action-center', scopeParams())]);
-        return {current, actions};
-      }
       const [summary, trend, category, actions] = await Promise.all([
         get('summary-cards', params), get('trend', {...params, compare_mode: state.chartCompareMode, metrics}),
-        get('category-contribution', {...storeParams(), ...selectedDates()}), get('action-center', scopeParams())
+        get('category-contribution', {...storeParams(), ...selectedDates()}), get('action-center', params)
       ]);
       return {summary, trend, category, actions};
-    }, ({summary, trend, category, actions, current}) => {
-      if (current) renderToday(current);
-      else {
-        const financial = new Set(['reserve', 'profit']);
-        const cards = summary.settlement_available ? summary.cards ?? [] : (summary.cards ?? []).filter(card => !financial.has(card.metric));
-        if (!summary.settlement_available && trend.series) {
-          trend.series = Object.fromEntries(Object.entries(trend.series).filter(([metric]) => !financial.has(metric)));
-        }
-        drawChart(cards, trend, coverageNotes(summary, cards));
-        renderCategory(category);
-        if (summary.last_sync_pst) text('headerLastSync', `同步：${summary.last_sync_pst.slice(11, 16)} 美西`);
+    }, ({summary, trend, category, actions}) => {
+      const financial = new Set(['reserve', 'profit']);
+      const cards = summary.settlement_available ? summary.cards ?? [] : (summary.cards ?? []).filter(card => !financial.has(card.metric));
+      if (!summary.settlement_available && trend.series) {
+        trend.series = Object.fromEntries(Object.entries(trend.series).filter(([metric]) => !financial.has(metric)));
       }
+      drawChart(cards, trend, coverageNotes(summary, cards));
+      renderCategory(category);
+      if (summary.last_sync_pst) text('headerLastSync', `同步：${summary.last_sync_pst.slice(11, 16)} 美西`);
       renderActions('actionCenterList', actions);
     }, () => {
       drawChart([], {});
@@ -279,121 +269,108 @@ const PilotV5 = (() => {
     });
   }
 
-  function renderToday(data) {
-    const sales = data.sales ?? {};
-    const ads = data.sp?.totals ?? {};
-    const spend = num(ads.spend);
-    const adSales = num(ads.ad_sales);
-    const hourly = row => {
-      const day = row.sales ?? {};
-      const sp = row.sp ?? {};
-      const cost = num(sp.spend);
-      const attributed = num(sp.ad_sales);
-      const acos = quotient(cost, attributed);
-      return {volume: day[state.metricMode === 'units' ? 'total_units' : 'total_orders'], sales: day.total_sales,
-        spend: cost, ad_sales: attributed, acos: acos == null ? null : acos * 100, roas: quotient(attributed, cost)};
-    };
-    const ratio = quotient(spend, adSales);
-    const cards = [
-      {metric: 'volume', value: state.metricMode === 'units' ? sales.total_units : sales.total_orders},
-      {metric: 'sales', value: sales.total_sales}, {metric: 'spend', value: spend}, {metric: 'ad_sales', value: adSales},
-      {metric: 'acos', value: ratio == null ? null : ratio * 100}, {metric: 'roas', value: quotient(adSales, spend)}
-    ];
-    const hours = data.hours ?? [];
-    const labels = hours.map(row => `${String(row.hour).padStart(2, '0')}:00`);
-    const rows = hours.map(hourly);
-    const realtimeNotes = Object.fromEntries(LX_METRICS.map(({key}) => {
-      if (key === 'reserve' || key === 'profit') return [key, '本期暂缓'];
-      if (data.status !== 'ready') return [key, '今日待同步'];
-      if (key === 'tacos') return [key, '等待全渠道'];
-      if (key === 'volume' || key === 'sales') return [key, `已返回 ${data.ready_children}/${data.child_count} 个子体`];
-      return [key, data.sp?.has_scope_rows ? 'SP 样本' : '等待广告数据'];
-    }));
-    drawChart(cards, {labels, series: Object.fromEntries(['volume', 'sales', 'spend', 'ad_sales', 'acos', 'roas'].map(key =>
-      [key, {current: rows.map(row => num(row[key]))}]))}, realtimeNotes);
-    notice('categoryContributionBody', data.status === 'ready' ? '今日即时数据按已返回的子体和时段显示' : '今日同步中，等待领星小时数据');
-  }
-
   function matrixPeriod() {
-    return matrix?.status === 'ready' ? `${matrix.sales_start_date} - ${matrix.sales_end_date}` : '等待库存与广告数据';
+    if (!hasCoverage() || (matrixWindow === state.dateStart + state.dateEnd && matrix?.status !== 'ready')) return '暂无数据';
+    return `${state.dateStart} - ${state.dateEnd}`;
   }
 
   function advertised(row) {
     const ad = row.advertising ?? {};
     return {totalSales: num(ad.total_sales), spend: num(ad.spend), adSales: num(ad.ad_sales), orders: num(ad.ad_orders),
       units: num(ad.ad_units), clicks: num(ad.ad_clicks), ctr: null, cpc: num(ad.cpc), cvr: num(ad.cvr_pct),
-      directAcos: num(ad.direct_acos_pct ?? ad.acos_pct), parentAcos: num(ad.acos_pct), tacos: num(ad.tacos_pct),
+      directAcos: num(ad.direct_acos_pct), parentAcos: num(ad.acos_pct), tacos: num(ad.tacos_pct),
       fbaAvail: num(row.fba_available), fbaInbound: num(row.fba_inbound), breakEvenAcos: null, retReserve: null,
       postAdProfit: matrix?.settlement_available ? num(row.settlement_gross_profit) : null, postAdMargin: null};
   }
 
   function parents(ignoreGlobalCategory) {
+    if (!ignoreGlobalCategory && (!hasCoverage() || matrixWindow !== state.dateStart + state.dateEnd)) return [];
     return (matrix?.parents ?? []).map(parent => {
       const category = categoryCodes[parent.category] ?? parent.category;
       const stage = parent.children?.[0]?.lifecycle_stage;
       const children = (parent.children ?? []).map(child => ({...advertised(child), asin: child.child_asin,
+        thumbnail: child.thumbnail_url,
         variant: child.inventory_detail?.listing_active === false ? '已停售' : '在售子体',
         role: variantRoles[child.variant_role] ?? '常规变体', color: '#94a3b8', dos: num(child.dos_days),
         dosLabel: child.dos_state === 'no_sales' ? '无销量' : '待覆盖'}));
       const targets = new Set(parent.children.map(child => num(child.effective_target_acos)).filter(value => value != null));
       return {...advertised(parent), id: parent.parent_asin, parentAsin: parent.parent_asin, category,
-        name: esc(categoryNames[category] ?? parent.category ?? parent.parent_asin), stage, stageLabel: stages[stage] ?? '—',
+        thumbnail: parent.thumbnail_url, name: esc(categoryNames[category] ?? parent.category ?? parent.parent_asin),
+        stage, stageLabel: stages[stage] ?? '—',
         targetAcos: targets.size === 1 ? Array.from(targets)[0] : null, children, minDos: num(parent.dos_days),
         alerts: [parent.dos_alert === 'critical' || parent.dos_alert === 'warning' ? 'LOW_STOCK' : null,
           parent.over_target_acos ? 'OVER_ACOS' : null, parent.below_profit_floor ? 'LOW_MARGIN' : null].filter(Boolean)};
     }).filter(parent => ignoreGlobalCategory || state.globalCategory === 'ALL' || parent.category === state.globalCategory);
   }
 
-  async function loadMatrix(force = false) {
-    if (!matrix || force) {
-      if (!matrixRequest) matrixRequest = request(`${api}/ads/parent-matrix`, storeParams()).finally(() => { matrixRequest = null; });
-      matrix = await matrixRequest;
+  function loadMatrix(force = false) {
+    if (!hasCoverage()) return;
+    const range = state.dateStart + state.dateEnd;
+    const isMatrix = () => state.activeTab === 'adsdata' && state.adsSubTab === 'matrix';
+    if (matrixWindow === range && !force) {
+      if (isMatrix()) renderParentMatrix();
+      return;
+    }
+    const params = {...storeParams(), ...selectedDates()};
+    if (isMatrix()) emptyTable('parentMatrixBody', 15, '正在读取父子体数据');
+    return readView('matrix', params, signal => request(`${api}/ads/parent-matrix`, params, {signal}), data => {
+      matrix = data;
+      matrixWindow = range;
       if (!state.expanded.size || state.expanded.has('P01')) state.expanded = new Set(matrix.parents?.[0] ? [matrix.parents[0].parent_asin] : []);
       const select = $('dailyParentFilter');
       select.replaceChildren(new Option('全部父体汇总', 'ALL'), ...parents(true).map(parent =>
         new Option(`${categoryNames[parent.category] ?? '父体'} (${parent.parentAsin})`, parent.parentAsin)));
       select.value = state.dailyParent;
-    }
-    if (state.activeTab === 'adsdata' && state.adsSubTab === 'matrix') renderParentMatrix();
-    return matrix;
+      if (isMatrix()) {
+        renderParentMatrix();
+        if (matrix.status !== 'ready') emptyTable('parentMatrixBody', 15, '暂无数据');
+      }
+    }, () => {
+      if (isMatrix()) emptyTable('parentMatrixBody', 15, '父子体数据暂不可用');
+    });
   }
 
   function dailyParams() {
     return {...scopeParams(), parent_asin: state.dailyParent};
   }
 
-  function dailyCard(card, title) {
+  function dailyCard(card, title, baseline) {
     const format = value => ({sales: fmtMoney, spend: fmtMoney, cvr: percent, natural_order_share: percent,
       cpc: value => fmtFixed(value, 2, '', '$')})[card.metric]?.(num(value)) ?? fmtQuantity(value);
-    const baseline = state.dailyCompare === 't2' ? '较前日' : '较7日均';
     return {title, val: format(card.value), sub: `${baseline} ${format(card.baseline)}`,
       badge: badgeDelta(num(card.change_pct), ['spend', 'cpc'].includes(card.metric))};
   }
 
   function loadDaily() {
-    if (!store) return;
+    if (!store || !hasCoverage()) return;
     const scope = dailyParams();
     const granularity = state.dailyGranularity;
-    const params = {...scope, ...closedDates(), granularity, compare_base: state.dailyCompare};
+    const params = {...scope, ...selectedDates(), granularity, compare_base: state.dailyCompare,
+      ...(granularity === 'day' ? {limit: state.days} : {})};
     return readView('daily', params, signal => Promise.all([
-      request(`${api}/daily/snapshot`, {...scope, compare_base: params.compare_base}, {signal}),
-      params.start_date <= params.end_date ? request(`${api}/daily/period-logs`, {...scope, granularity,
-        start_date: params.start_date, end_date: params.end_date}, {signal}) : Promise.resolve({items: []}),
-      request(`${api}/daily/anomalies`, scope, {signal})
-    ]), ([snapshot, ledger, alerts]) => {
-      dailySnapshot = snapshot;
+      request(`${api}/daily/period-logs`, params, {signal}),
+      request(`${api}/daily/anomalies`, {...scope, report_date: params.end_date}, {signal})
+    ]), ([ledger, alerts]) => {
+      dailySnapshot = ledger.selected_period;
+      const isDay = granularity === 'day';
+      const baseline = params.compare_base === 'avg7' ? (isDay ? '较前7日均' : '较前7日均折算') :
+        isDay ? '较前日' : `较前 ${dailySnapshot?.baseline_days ?? '—'} 天`;
+      const dateLabel = dailySnapshot && (dailySnapshot.start_date === dailySnapshot.end_date
+        ? dailySnapshot.end_date : `${dailySnapshot.start_date} 至 ${dailySnapshot.end_date}`);
+      document.querySelector('#dailyCompareSwitch [data-base="t2"]').textContent = isDay ? '对比前日' : '对比前一等长区间';
       const titles = {sales: '总销售额', orders: '总订单', units: '总销量', spend: '广告花费',
         natural_order_share: '自然订单占比', cpc: '平均点击成本 (CPC)', cvr: '广告转化率 (CVR)'};
-      renderDailyCards((snapshot.metrics ?? []).map(card => dailyCard(card, titles[card.metric] ?? card.metric)));
-      text('dailyDateBadge', snapshot.report_date ? `最新报表日：${snapshot.report_date} 美西` : '等待日报数据');
+      renderDailyCards((dailySnapshot?.metrics ?? []).map(card => dailyCard(card, titles[card.metric] ?? card.metric, baseline)));
+      text('dailyDateBadge', dateLabel ? `统计区间 ${dateLabel} 美西` : '暂无数据');
+      text('dailyAnomalyTitle', `${params.end_date} 重点异动巡检`);
       text('dailyAnomalyCount', `检测到 ${alerts.items?.length ?? 0} 条异动`);
       renderActions('dailyAnomaliesList', alerts, true);
-      text('dailyTableTitle', {day: '按日经营明细流水（近 14 天）', week: '按周经营汇总趋势（近 6 周）', month: '按月经营汇总趋势（近 6 个月）'}[granularity]);
+      text('dailyTableTitle', {day: '按日经营明细流水', week: '按周经营汇总趋势', month: '按月经营汇总趋势'}[granularity]);
       text('dailyPeriodColHead', {day: '日期 (美西)', week: '统计周期 (周)', month: '统计月份'}[granularity]);
       dailyRows = (ledger.items ?? []).map((row, index) => ({
         label: esc(row.start_date === row.end_date ? row.start_date : `${row.start_date} - ${row.end_date}`),
         subLabel: row.provisional ? '归因暂定' : '', isLatest: index === 0 && row.observed_days > 0,
-        sales: num(row.sales), totalOrders: num(state.metricMode === 'units' ? row.units : row.orders),
+        sales: num(row.sales), totalOrders: num(params.metric_mode === 'units' ? row.units : row.orders),
         orgShare: num(row.natural_order_share), spend: num(row.spend), clicks: num(row.ad_clicks), cpc: num(row.cpc),
         adOrders: num(row.ad_orders), cvr: num(row.cvr), acos: num(row.acos), roas: num(row.roas), tacos: num(row.tacos),
         profit: ledger.profit_basis?.display_enabled ? num(row.settlement_profit) : null
@@ -401,6 +378,8 @@ const PilotV5 = (() => {
       renderDailyRows(dailyRows);
       if (!dailyRows.length) emptyTable('dailyLogBody', 13, '该区间暂无已发布的日报记录');
     }, () => {
+      dailySnapshot = null;
+      dailyRows = [];
       renderDailyCards([]);
       emptyTable('dailyLogBody', 13, '日报暂不可用');
       notice('dailyAnomaliesList', '异动数据暂不可用');
@@ -408,8 +387,9 @@ const PilotV5 = (() => {
   }
 
   async function copyBrief() {
+    if (!hasCoverage()) return showToast('所选日期暂无数据');
     try {
-      const data = await request(`${api}/daily/morning-brief`, dailyParams());
+      const data = await request(`${api}/daily/morning-brief`, {...dailyParams(), report_date: state.dateEnd});
       if (!data.brief_text) return showToast('当前父体或日期范围暂无可复制简报');
       await navigator.clipboard.writeText(data.brief_text);
       showToast('已复制真实运营早会简报');
@@ -425,7 +405,7 @@ const PilotV5 = (() => {
   };
 
   function termParams() {
-    return {...storeParams(), ...closedDates(), category: state.globalCategory, match_type: state.stMatch,
+    return {...storeParams(), ...selectedDates(), category: state.globalCategory, match_type: state.stMatch,
       rule_cat: state.stCat, search: state.stSearch.trim()};
   }
 
@@ -467,7 +447,7 @@ const PilotV5 = (() => {
   }
 
   function loadTerms(page) {
-    if (!store) return;
+    if (!store || !hasCoverage()) return;
     const params = termParams();
     const signature = JSON.stringify(params);
     termPage = page ?? (termSignature === signature ? termPage : 1);
@@ -495,6 +475,7 @@ const PilotV5 = (() => {
   const selectedTerms = () => [...document.querySelectorAll('.st-chk:checked')].map(input => input.value);
 
   async function enrichTerms(ids) {
+    if (!hasCoverage()) return;
     if (role === 'viewer') return showToast('查词刷新需要运营权限');
     const selected = ids ?? selectedTerms();
     const items = termItems.filter(item => selected.length ? selected.includes(item.term_id) : !item.xiyou_enriched);
@@ -503,7 +484,7 @@ const PilotV5 = (() => {
     const signature = termSignature;
     const page = termPage;
     try {
-      const body = {...storeParams(), ...closedDates(), items: items.map(({term_id, keyword, target_asin}) => ({term_id, keyword, target_asin}))};
+      const body = {...storeParams(), ...selectedDates(), items: items.map(({term_id, keyword, target_asin}) => ({term_id, keyword, target_asin}))};
       const result = await request(`${termsPath}/enrich-xiyou`, {}, {method: 'POST', body});
       if (signature === termSignature && page === termPage) {
         const matches = new Map(result.items.map(item => [item.term_id, item]));
@@ -526,6 +507,7 @@ const PilotV5 = (() => {
   }
 
   function exportTerms() {
+    if (!hasCoverage()) return showToast('所选日期暂无数据');
     const params = termParams();
     if (params.start_date > params.end_date) return showToast('请选择已结束的美西业务日');
     location.assign(url(`${termsPath}/export`, {...params, view: 'marked'}));
@@ -543,19 +525,22 @@ const PilotV5 = (() => {
   }
 
   function loadCampaigns(page) {
-    if (!store) return;
-    const range = closedDates();
-    const crossingLimit = store.workbench_window?.end_date;
-    if (crossingLimit && state.datePreset === '30d' && range.end_date > crossingLimit) range.end_date = crossingLimit;
-    const params = {...storeParams(), ...range, ad_type: state.campType, metric_mode: state.metricMode};
+    if (!store || !hasCoverage()) return;
+    const range = selectedDates();
+    const published = store.workbench_window ?? store;
+    if (range.start_date < published.start_date) range.start_date = published.start_date;
+    if (range.end_date > published.end_date) range.end_date = published.end_date;
+    const params = {...storeParams(), ...range, ad_type: state.campType, metric_mode: state.metricMode,
+      reference_date: range.end_date};
     const signature = JSON.stringify(params);
     campaignPage = page ?? (campaignSignature === signature ? campaignPage : 1);
     campaignSignature = signature;
-    if (range.start_date > range.end_date) {
-      emptyTable('campaignTableBody', 9, '广告活动按已结束的美西业务日发布');
+    if (range.start_date > range.end_date || state.globalCategory !== 'ALL') {
+      emptyTable('campaignTableBody', 9, state.globalCategory === 'ALL' ? '暂无数据' : '暂无按该品类归属的活动数据');
       pageBar('campaignTableBody', {}, loadCampaigns);
       return;
     }
+    text('adsWindowBadge', `${range.start_date} - ${range.end_date}`);
     const query = {...params, page: campaignPage};
     return readView('campaigns', query, signal => request(`${api}/ads/campaigns`, query, {signal}), data => {
       renderCampaigns((data.items ?? []).map(campaignRow));
@@ -593,8 +578,9 @@ const PilotV5 = (() => {
   }
 
   function exportDaily() {
-    if (state.dailyGranularity === 'day' && dailySnapshot?.export_revision && dailyRows.some(row => row.label === dailySnapshot.report_date)) {
-      return location.assign(url(`${api}/daily/export`, {...dailyParams(), report_date: dailySnapshot.report_date,
+    if (!hasCoverage()) return showToast('所选日期暂无数据');
+    if (state.dailyGranularity === 'day' && dailySnapshot?.export_revision && dailyRows.some(row => row.label === dailySnapshot.end_date)) {
+      return location.assign(url(`${api}/daily/export`, {...dailyParams(), report_date: dailySnapshot.end_date,
         revision: dailySnapshot.export_revision}));
     }
     csv('经营汇总.csv', ['美西区间', '销售额', state.metricMode === 'units' ? '总销量' : '总订单', '自然订单占比%', '广告花费',
@@ -618,7 +604,7 @@ const PilotV5 = (() => {
     const ads = data.advertising ?? {};
     const waterfall = data.profit_waterfall ?? {};
     text('drawerAsinTitle', item.child_asin);
-    text('drawerAsinSub', `Parent: ${item.parent_asin} ｜ ${matrixPeriod()}`);
+    text('drawerAsinSub', `Parent: ${item.parent_asin} ｜ ${data.sales_start_date} - ${data.sales_end_date}`);
     const moneyRows = [['总销售额 (Total Sales)', ads.total_sales], ['广告总花费 (Ad Spend)', ads.spend],
       ['广告归因销售额', ads.ad_sales], ['采购与头程成本 (COGS)', data.settlement_available ? waterfall.purchase_cost : null],
       ['亚马逊佣金与 FBA 履约费', data.settlement_available ? waterfall.fba_delivery_fee : null],
@@ -633,7 +619,8 @@ const PilotV5 = (() => {
   }
 
   async function openDetail(parentId, childAsin) {
-    const target = {parentId, childAsin};
+    if (!hasCoverage()) return showToast('所选日期暂无数据');
+    const target = {parentId, childAsin, dates: selectedDates()};
     state.editingTarget = target;
     detail = null;
     text('drawerAsinTitle', childAsin);
@@ -645,7 +632,7 @@ const PilotV5 = (() => {
     $('asinDrawerOverlay').classList.remove('hidden');
     $('asinDrawer').classList.remove('translate-x-full');
     try {
-      const data = await request(`${api}/asins/${childAsin}/detail`, storeParams());
+      const data = await request(`${api}/asins/${childAsin}/detail`, {...storeParams(), ...target.dates});
       if (state.editingTarget !== target) return;
       if (data.status !== 'ready') throw new Error('单品档案暂不可用');
       detail = data;
@@ -661,7 +648,7 @@ const PilotV5 = (() => {
     const button = $('btnRefreshRank');
     button.disabled = true;
     try {
-      const data = await request(`${api}/asins/${target.childAsin}/refresh-ranks`, storeParams(), {method: 'POST'});
+      const data = await request(`${api}/asins/${target.childAsin}/refresh-ranks`, {...storeParams(), ...target.dates}, {method: 'POST'});
       if (state.editingTarget === target) {
         detail = {...detail, xiyou_top5_ranks: data.xiyou_top5_ranks};
         showRanks(detail);
@@ -680,7 +667,7 @@ const PilotV5 = (() => {
     const variant_role = Object.keys(variantRoles).find(key => variantRoles[key] === $('editRole').value);
     const body = {variant_role, target_acos: $('editTargetAcos').value || null, return_reserve_rate: $('editReturnRate').value || null};
     try {
-      await request(`${api}/asins/${target.childAsin}/profile`, storeParams(), {method: 'PATCH', body});
+      await request(`${api}/asins/${target.childAsin}/profile`, {...storeParams(), ...target.dates}, {method: 'PATCH', body});
       if (state.editingTarget === target) closeAsinDrawer();
       await loadMatrix(true);
       showToast('已保存单品档案');
@@ -817,12 +804,12 @@ const PilotV5 = (() => {
 
   async function backfill() {
     if (role !== 'admin') return showToast('触发回刷需要管理员权限');
-    const start_date = offsetDate(yesterday, -13);
+    const start_date = offsetDate(pilotToday, -13);
     const request_id = crypto.randomUUID().replaceAll('-', '');
     const button = $('btnManualSync');
     button.disabled = true;
     try {
-      await request(`${api}/sync/backfill`, {}, {method: 'POST', body: {start_date, end_date: yesterday, request_id}});
+      await request(`${api}/sync/backfill`, {}, {method: 'POST', body: {start_date, end_date: pilotToday, request_id}});
       showToast('已提交近 14 天回刷，进度见同步监控');
       await loadSync();
     } catch (error) { showToast(error.message); }
@@ -848,10 +835,9 @@ const PilotV5 = (() => {
     const families = matrix?.parents ?? [];
     const parent = families.find(family => scopedAsins.includes(family.parent_asin));
     const child = families.flatMap(family => family.children).find(item => scopedAsins.includes(item.child_asin));
-    const range = chosen.intent === 'get_parent_attribution' && matrix ?
-      {start_date: matrix.sales_start_date, end_date: matrix.sales_end_date} : closedDates();
-    if (range.start_date > range.end_date) {
-      answer.textContent = '请选择已结束的美西业务日后再问数。';
+    const range = selectedDates();
+    if (!hasCoverage()) {
+      answer.textContent = '所选日期暂无数据';
       return;
     }
     const context = {date_start: range.start_date, date_end: range.end_date,
@@ -866,13 +852,24 @@ const PilotV5 = (() => {
 
   function loadActive() {
     if (!store) return;
+    const reportTabs = ['overview', 'daily', 'adsdata'];
+    const outOfRange = !hasCoverage();
+    const showEmpty = outOfRange && reportTabs.includes(state.activeTab);
+    $('pilotEmptyRange').classList.toggle('hidden', !showEmpty);
+    document.documentElement.toggleAttribute('data-pilot-empty-range', showEmpty);
+    if (outOfRange) {
+      for (const name of ['overview', 'daily', 'matrix', 'terms', 'campaigns']) ongoing.get(name)?.controller.abort();
+      if (state.editingTarget) closeAsinDrawer();
+      if (showEmpty) return;
+    }
     if (state.activeTab === 'overview') return loadOverview();
     if (state.activeTab === 'daily') return loadDaily();
     if (state.activeTab === 'rules') return loadRules().catch(error => showToast(error.message));
     if (state.activeTab === 'sync') return loadSync();
+    text('adsWindowBadge', `${state.dateStart} - ${state.dateEnd}`);
     if (state.adsSubTab === 'searchterms') return loadTerms();
     if (state.adsSubTab === 'campaigns') return loadCampaigns();
-    return loadMatrix().catch(error => showToast(error.message));
+    return loadMatrix();
   }
 
   function prepareShell() {
@@ -885,6 +882,19 @@ const PilotV5 = (() => {
     text('syncScheduleText', '等待同步状态');
     text('syncSnapshotText', '等待库存快照状态');
     text('syncStoreText', '等待读取试点店铺');
+    text('actionCenterDescription', '按已发布的 FBA 库存、广告与搜索词数据巡检');
+    text('categoryContributionDescription', '按父体品类汇总销售额、广告花费与 TACOS');
+    text('campaignBudgetHeading', '区间末日预算消耗');
+    text('pilotDataWindow', `演示数据 ${pilotStart} 至 ${pilotToday} 美西`);
+    $('pilotDataWindow').classList.remove('hidden');
+    for (const [value, name] of Object.entries(categoryNames)) {
+      const option = Array.from($('globalCategoryFilter').options).find(item => item.value === value);
+      option.textContent = name;
+    }
+    $('dailyParentFilter').replaceChildren(new Option('全部父体汇总', 'ALL'));
+    $('parentMatrixBody').replaceChildren();
+    $('stTableBody').replaceChildren();
+    $('campaignTableBody').replaceChildren();
     const signOut = document.createElement('button');
     signOut.type = 'button';
     signOut.className = 'text-slate-400 hover:text-white text-[11px] font-medium';
@@ -917,7 +927,7 @@ const PilotV5 = (() => {
     if (query.get('pending_only') === 'true') state.stCat = 'WASTE';
     const start = query.get('start_date');
     const end = query.get('end_date');
-    if (/^\d{4}-\d{2}-\d{2}$/.test(start ?? '') && /^\d{4}-\d{2}-\d{2}$/.test(end ?? '') && start <= end && end <= today) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(start ?? '') && /^\d{4}-\d{2}-\d{2}$/.test(end ?? '') && start <= end) {
       state.datePreset = 'custom';
       state.dateStart = start;
       state.dateEnd = end;
@@ -931,27 +941,38 @@ const PilotV5 = (() => {
     if (/^[A-Z0-9]{10}$/.test(childAsin ?? '')) openDetail(null, childAsin);
   }
 
+  function setupDates() {
+    const monthStart = `${pilotToday.slice(0, 7)}-01`;
+    const previousMonthEnd = offsetDate(monthStart, -1);
+    const windows = {
+      demo: [pilotStart, pilotToday],
+      today: [pilotToday, pilotToday],
+      yesterday: [offsetDate(pilotToday, -1), offsetDate(pilotToday, -1)],
+      '7d': [offsetDate(pilotToday, -6), pilotToday],
+      '30d': [offsetDate(pilotToday, -29), pilotToday],
+      this_month: [monthStart, pilotToday],
+      last_month: [`${previousMonthEnd.slice(0, 7)}-01`, previousMonthEnd],
+      this_year: [`${pilotToday.slice(0, 4)}-01-01`, pilotToday]
+    };
+    for (const [key, [start, end]] of Object.entries(windows)) {
+      DATE_PRESETS[key] = {...DATE_PRESETS[key], start, end, days: Math.round((new Date(end) - new Date(start)) / 86400000) + 1,
+        scale: 1, realtime: false};
+    }
+    applyDatePreset('demo', false);
+    document.querySelector('#lxDatePresets [data-preset="custom"]').classList.add('active');
+  }
+
   async function start() {
     prepareShell();
+    setupDates();
     try {
       const [scope, identity] = await Promise.all([request(`${api}/stores`), request(`${api}/auth/me`)]);
       store = scope.data.stores[0];
       if (!store) throw new Error('暂无已发布的试点店铺');
       role = identity.data.user?.role;
-      today = scope.data.today;
-      yesterday = scope.data.yesterday;
       const activeOption = $('storeSelector').options[0];
       activeOption.value = store.store_id;
       activeOption.textContent = `🇺🇸 ${store.store_id} · 美国站`;
-      const last = archivePeriod().end_date;
-      for (const [key, actual] of Object.entries(scope.data.periods)) {
-        const end = key === '30d' ? last : actual.end_date;
-        const start = key === '30d' ? offsetDate(last, -29) : actual.start_date;
-        Object.assign(DATE_PRESETS[key], {start, end, days: Math.round((new Date(end) - new Date(start)) / 86400000) + 1,
-          scale: 1, realtime: end === today});
-      }
-      $('customStartInput').max = today;
-      $('customEndInput').max = today;
       $('btnManualSync').disabled = role !== 'admin';
       for (const input of ['editTargetAcos', 'editReturnRate', 'editRole']) $(input).disabled = role === 'viewer';
       const ruleSave = document.querySelector('[onclick="saveRules()"]');
@@ -961,7 +982,6 @@ const PilotV5 = (() => {
         profileSave.disabled = role === 'viewer';
         profileSave.textContent = '保存单品参数';
       }
-      applyDatePreset('30d', false);
       selectInitialView();
       await Promise.allSettled([loadMatrix(), loadRules(), loadSync(), readColumns(), loadActive()]);
       const first = matrix?.parents?.[0];
@@ -978,7 +998,7 @@ const PilotV5 = (() => {
     finally { document.documentElement.setAttribute('data-pilot-ready', ''); }
   }
 
-  return {start, loadActive, loadOverview, loadDaily, copyBrief, parents, matrixPeriod, saveColumns,
+  return {start, hasCoverage, addThumbnail, loadActive, loadOverview, loadDaily, copyBrief, parents, matrixPeriod, saveColumns,
     loadTerms, enrichTerms, markTerms, exportTerms, loadCampaigns, exportMatrix, exportDaily,
     openDetail, refreshRanks, saveProfile, saveRules, backfill, ask};
 })();

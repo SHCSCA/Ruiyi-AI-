@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from asin_matrix_routes import matrix_response
 from core import StorageError
 from daily_anomalies import anomaly_report
-from daily_snapshot import FIELDS, daily_scope, previous_business_day, snapshot_metrics, totals
+from daily_snapshot import FIELDS, closed_business_day, daily_scope, previous_business_day, snapshot_metrics, totals
 from overview_metrics import load_evidence
 from overview_routes import SearchCategory
 from xiyou_rank_history import RANK_TYPES, rank_records, snapshot_path
@@ -145,9 +145,11 @@ def compose_brief(matrix, scoped, context, day, report, evidence_status):
 
 
 @router.get("/api/v1/daily/morning-brief")
-def morning_brief(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL"):
+def morning_brief(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
+                  report_date: str | None = None):
     status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
     if status != "ready":
         return matrix_response(status, brief_text=None, **context)
     evidence_status, report = load_evidence(matrix)
-    return matrix_response(**compose_brief(matrix,scoped,context,previous_business_day(),report,evidence_status))
+    day = previous_business_day() if report_date is None else closed_business_day(report_date)
+    return matrix_response(**compose_brief(matrix, scoped, context, day, report, evidence_status))

@@ -41,6 +41,14 @@ def previous_business_day():
     return datetime.now(PACIFIC).date() - timedelta(days=1)
 
 
+def closed_business_day(value):
+    cutoff = previous_business_day()
+    day = cutoff if value is None else parse_day(value, "报表业务日")
+    if day > cutoff:
+        raise ValueError("日报只查询已结束的美西业务日")
+    return day
+
+
 def latest_observed(report, end):
     return max((day for day, rows in report.facts.items() if day <= end and any(
         any(value is not None for value in (row.total_sales, row.total_orders, row.total_units, row.spend))
@@ -82,7 +90,7 @@ def human_value(field, value, *, average=False):
     return format(value.quantize(precision, rounding=ROUND_HALF_UP), "f")
 
 
-def snapshot_metrics(current, baselines, mode="orders"):
+def snapshot_metrics(current, baselines, mode="orders", *, period_days=1):
     comparison = {field: total_if_complete(day[field] for day in baselines) for field in FIELDS}
     out = []
     for metric in SNAPSHOT_METRICS:
@@ -90,6 +98,8 @@ def snapshot_metrics(current, baselines, mode="orders"):
         inputs = METRIC_INPUTS[field]
         value = raw_metric(field, current)
         base = raw_metric(field, comparison, len(baselines))
+        if base is not None and len(inputs) == 1:
+            base *= period_days
         delta = None if value is None or base is None else value - base
         out.append({
             "metric": field, "value": human_value(field, value),

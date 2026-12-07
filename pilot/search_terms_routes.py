@@ -107,12 +107,38 @@ def enrich_words(store_id, keywords):
     return results, live_calls
 
 
+def parent_classified_rows(rows, matrix, category):
+    from asin_matrix import category_code
+
+    by_child = {child.child_asin: category_code(parent.category)
+                for parent in matrix.parents for child in parent.children if parent.category} if matrix else {}
+    output = []
+    for row in rows:
+        child_category = by_child.get(row["target_asin"], row["category"])
+        if category in ("ALL", child_category):
+            output.append({**row, "category": child_category})
+    return output
+
+
+def search_rows(store_id, start, end, category="ALL", match_type="ALL", search=""):
+    from asin_matrix_routes import scoped_matrix
+    from gotonovo_demo import STORE_ID
+
+    if category not in ("ALL", *terms.CATEGORIES):
+        raise ValueError("品类筛选无效")
+    if store_id != STORE_ID:
+        return terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
+    rows = terms.aggregate(db_path(), store_id, start, end, "ALL", match_type, search)
+    _, matrix = scoped_matrix(store_id, None, None)
+    return parent_classified_rows(rows, matrix, category)
+
+
 def classified(store_id, start, end, category, match_type, search, rule_cat, *, pending_only=False):
     store_id = terms.store(store_id)
     if rule_cat not in ("ALL", *terms.RULES):
         raise ValueError("规则筛选无效")
     start, end = closed_period(start, end)
-    rows = terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
+    rows = search_rows(store_id, start, end, category, match_type, search)
     result = classify_rows(store_id, rows)
     return [row for row in result if (rule_cat == "ALL" or row["rule_category"] == rule_cat)
             and (not pending_only or terms.pending_review(row))]
@@ -203,7 +229,7 @@ def negative_handoff(store_id, start, end, category, match_type, rule_cat, searc
     store_id = terms.store(store_id)
     start, end = closed_period(start, end)
     # A negative applies to the ad group even when the screen shows one source match type or child.
-    rows = classify_rows(store_id, terms.aggregate(db_path(), store_id, start, end))
+    rows = classify_rows(store_id, search_rows(store_id, start, end))
     return prepare(rows, store_id=store_id, start=start, end=end, category=category,
                    match_type=match_type, rule_cat=rule_cat, search=search.strip())
 

@@ -251,6 +251,24 @@ class DailySnapshotTest(unittest.TestCase):
                          ("2026-11-01","2026-11-30",8,None))
         self.assertEqual(self.client.get(PERIODS,params={**self.params,"limit":1}).json()["status"],"awaiting_daily_evidence")
 
+    def test_selected_period_cards_follow_ledger_granularity_and_end_date(self):
+        self.seed_ledger()
+        base = {**self.params, "start_date": "2026-11-22", "end_date": "2026-11-29", "compare_base": "t2"}
+        expected = {
+            "day": ("2026-11-29", 1, "250.0000", 40),
+            "week": ("2026-11-23", 7, "600.0000", 150),
+            "month": ("2026-11-22", 8, "650.0000", 160),
+        }
+        for granularity, (start, days, sales, orders) in expected.items():
+            with self.subTest(granularity=granularity):
+                data = self.client.get(PERIODS, params={**base, "granularity": granularity}).json()
+                selected = data["selected_period"]
+                metrics = {item["metric"]: item["value"] for item in selected["metrics"]}
+                self.assertEqual((selected["start_date"], selected["end_date"], selected["days"]),
+                                 (start, base["end_date"], days))
+                self.assertEqual((metrics["sales"], metrics["orders"]), (sales, orders))
+                self.assertEqual(metrics["cpc"], data["items"][0]["cpc"])
+
     def test_period_ledger_checks_profit_status_evidence_gaps_and_calendar_boundaries(self):
         self.seed_ledger()
         self.source.settlement_status = "DisbursedAndPreSettled"

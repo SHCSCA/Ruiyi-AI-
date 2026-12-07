@@ -12,7 +12,7 @@ from asin_matrix import ratio
 from asin_matrix_routes import matrix_response
 from assemble_reconciliation import PACIFIC
 from campaign_evidence import DATA_ENV, CampaignEvidence
-from daily_snapshot import previous_business_day
+from daily_snapshot import closed_business_day, previous_business_day
 from pilot_scope import MODE
 from reconcile_30d import parse_day
 from warehouse import WarehouseUnavailable, campaign_workbench
@@ -93,7 +93,7 @@ def campaign_view(campaign, first, last, yesterday):
 def campaigns(store_id: str | None = None, start_date: str | None = None, end_date: str | None = None,
               ad_type: Literal["ALL", "SP", "SB", "SBV"] = "ALL", search: Annotated[str, Query(max_length=100)] = "",
               page: Annotated[int, Query(ge=1)] = 1, page_size: Annotated[int, Query(ge=1, le=100)] = 25,
-              metric_mode: MODE = "orders"):
+              metric_mode: MODE = "orders", reference_date: str | None = None):
     if (start_date is None) != (end_date is None):
         raise ValueError("开始和结束日期需同时提供")
     window = (parse_day(start_date, "活动开始日期"), parse_day(end_date, "活动结束日期")) if start_date is not None else None
@@ -105,7 +105,7 @@ def campaigns(store_id: str | None = None, start_date: str | None = None, end_da
     availability = {"store_id": report.store_id, "currency": report.currency, "timezone": PACIFIC.key,
                     "available_start_date": str(report.start_date), "available_end_date": str(report.end_date)}
     first, last = window or (report.start_date, report.end_date)
-    yesterday = previous_business_day()
+    yesterday = previous_business_day() if reference_date is None else closed_business_day(reference_date)
     if not report.start_date <= first <= last <= min(report.end_date, yesterday):
         return matrix_response("range_unavailable", items=[], **availability)
     term = search.strip().casefold()

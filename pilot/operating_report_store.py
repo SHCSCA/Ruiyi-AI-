@@ -1,15 +1,19 @@
 """Store verified ASIN and operating reports and read subsequent published days."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 import hashlib
 import json
 
 from pydantic import PrivateAttr
 
-from asin_matrix import Matrix
+from asin_matrix import Matrix, advertising_metrics
+from assemble_reconciliation import read_json
+from core import total_if_complete
 from fba_snapshot import apply_inventory, latest_snapshot
+import gotonovo_demo
 from overview_evidence import OverviewEvidence
-from reconcile_30d import ScopeError
-from warehouse import DSN_ENV, WarehouseUnavailable, configured_store, connect, lock_store, store_identity, warehouse_inputs
+from reconcile_30d import AD_CLICKS, DAILY, ScopeError
+from warehouse import DSN_ENV, WarehouseUnavailable, connect, lock_store, store_identity, warehouse_inputs
 
 
 class PublishedMatrix(Matrix):
@@ -28,6 +32,35 @@ class PublishedMatrix(Matrix):
     @property
     def lingxing_sid(self):
         return self._lingxing_sid
+
+
+def period_advertising(facts, dates, children):
+    rows = [facts[day].get(asin) for day in dates for asin in children]
+    amounts = {}
+    for field in (*DAILY, AD_CLICKS):
+        values = (getattr(row, field, None) for row in rows)
+        amounts[field] = total_if_complete(Decimal(value) if value is not None else None for value in values)
+    return advertising_metrics(amounts) if any(value is not None for value in amounts.values()) else None
+
+
+def matrix_for_window(matrix, first, last):
+    facts = matrix.published_overview.facts
+    days = [day for day in facts if first <= day <= last]
+    if len(days) != (last - first).days + 1:
+        return None
+    parents = []
+    unavailable_stock = ({"fba_available": None, "fba_inbound": None, "dos_days": None}
+                         if (matrix.inventory_date - last) > timedelta(days=1) else {})
+    profit = {"settlement_gross_profit": None, "profit_ready": False}
+    for parent in matrix.parents:
+        children = [child.model_copy(update={**profit, **unavailable_stock, "settlement_breakdown": None,
+                    "advertising": period_advertising(facts, days, [child.child_asin]),
+                    **({"dos_state": "pending_coverage"} if unavailable_stock else {})}) for child in parent.children]
+        parents.append(parent.model_copy(update={**profit, **unavailable_stock, "children": children,
+            "missing_child_dos": sum(child.dos_days is None for child in children),
+            "advertising": period_advertising(facts, days, [child.child_asin for child in children])}))
+    return matrix.model_copy(update={"sales_start_date": first, "sales_end_date": last, "parents": parents,
+                                     "settlement": None, "advertising_basis": "lingxing_published_daily"})
 
 
 def publish(dsn, spec, matrix, overview, source_sha256):
@@ -74,7 +107,8 @@ def published_matrix(env):
     except ImportError as exc:
         raise WarehouseUnavailable("PostgreSQL 运营报表驱动未就绪") from exc
     try:
-        identity = configured_store(inputs)
+        spec = read_json(inputs[0])
+        identity = store_identity(spec)
         with connect(dsn) as db:
             row = db.execute("""WITH latest AS (
                 SELECT p.*,s.sid FROM public.dwd_operating_report_publication p
@@ -92,6 +126,11 @@ def published_matrix(env):
         if row is None:
             return None
         matrix = PublishedMatrix.model_validate(row[0])
+        categories = dict(spec.get("parent_categories", {}))
+        if identity[:2] == (gotonovo_demo.STORE_ID, gotonovo_demo.SID):
+            categories = {**gotonovo_demo.PARENT_CATEGORIES, **categories}
+        matrix.parents = [parent.model_copy(update={"category": categories.get(parent.parent_asin, parent.category)})
+                          for parent in matrix.parents]
         overview = row[1]
         if any(date.fromisoformat(day) > matrix.sales_end_date for day in overview["facts"]):
             raise ScopeError("首批运营日事实晚于已核验区间")

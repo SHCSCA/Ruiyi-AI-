@@ -15,6 +15,7 @@ from asin_matrix import ratio, settlement_display_enabled
 from asin_matrix_routes import cached_aba, require_same_origin, scoped_matrix, selected_family
 from assemble_reconciliation import PACIFIC
 from core import MONEY_SCALE, StorageError
+from operating_report_store import PublishedMatrix, matrix_for_window
 from overview_metrics import load_evidence, total_if_complete
 from search_terms import review_window
 from search_terms_routes import db_path, fresh_evidence
@@ -175,6 +176,11 @@ def store_summary(matrix, window):
 
 def parent_attribution(matrix, parent, window):
     args = {"parent_asin": parent.parent_asin, **window.args()}
+    if (window.start, window.end) != (matrix.sales_start_date, matrix.sales_end_date) and isinstance(matrix, PublishedMatrix):
+        requested = matrix_for_window(matrix, window.start, window.end)
+        if requested is not None:
+            matrix = requested
+            parent = next(candidate for candidate in matrix.parents if candidate.parent_asin == parent.parent_asin)
     if (window.start, window.end) != (matrix.sales_start_date, matrix.sales_end_date):
         status = "range_unavailable"
     else:
@@ -185,7 +191,7 @@ def parent_attribution(matrix, parent, window):
     if status != "ready":
         return status, None, [item]
     lines = [f"父体 {parent.parent_asin} 的广告汇总，美西 {window.start} 至 {window.end}。",
-             f"- 广告花费 {ads.spend} USD，归因销售额 {ads.ad_sales} USD，广告订单 {ads.ad_orders} 单",
+             f"- 广告花费 {amount(ads.spend, ' USD')}，归因销售额 {amount(ads.ad_sales, ' USD')}，广告订单 {amount(ads.ad_orders, ' 单')}",
              f"- ACOS {amount(ads.acos_pct, '%')}，TACOS {amount(ads.tacos_pct, '%')}",
              "沿用父体矩阵的汇总归因口径，每项比率以区间总额相除。"]
     return status, "\n".join(lines), [item]

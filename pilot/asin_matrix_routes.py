@@ -13,7 +13,8 @@ from asin_matrix import Matrix, category_code, settlement_display_enabled
 from asin_profiles import ProfilePatch, family_reserve, load_profiles, profile_path, profile_view, save_profile
 from assemble_reconciliation import PACIFIC
 from business_rules import below_margin, current_rules, dos_alert
-from operating_report_store import published_matrix
+from listing_images import listing_images
+from operating_report_store import PublishedMatrix, matrix_for_window, published_matrix
 from rank_keyword_candidates import candidates_for
 from reconcile_30d import parse_day
 from search_terms_routes import fresh_evidence, reject_cross_site
@@ -78,7 +79,10 @@ def scoped_matrix(store_id, start_date, end_date):
         return "store_unavailable", None
     window = matrix.sales_start_date, matrix.sales_end_date
     if requested is not None and requested != window:
-        return "range_unavailable", matrix
+        selected = matrix_for_window(matrix, *requested) if isinstance(matrix, PublishedMatrix) else None
+        if selected is None:
+            return "range_unavailable", matrix
+        matrix = selected
     overrides = {asin: profile.rank_keywords for asin, profile in load_profiles(profile_path(), matrix.store_id).items()
                  if profile.rank_keywords is not None}
     if overrides:
@@ -156,8 +160,8 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
                and (not term or term in row.parent_asin or any(term in child.child_asin for child in row.children))]
     def sort_key(row):
         ads = row.advertising
-        attributed_sales = Decimal(ads.ad_sales) if ads else 0
-        acos = Decimal(ads.spend) / attributed_sales if attributed_sales > 0 else None
+        attributed_sales = Decimal(ads.ad_sales) if ads and ads.ad_sales is not None else 0
+        acos = Decimal(ads.spend) / attributed_sales if attributed_sales > 0 and ads.spend is not None else None
         value = {"dos_asc": row.dos_days, "profit_desc": row.settlement_gross_profit,
                  "spend_desc": ads.spend if ads else None, "acos_desc": acos}[sort_by]
         factor = 1 if sort_by == "dos_asc" else -1
@@ -170,11 +174,16 @@ def parent_matrix(store_id: str | None = None, start_date: str | None = None, en
     })
     saved = load_profiles(profile_path(), matrix.store_id)
     rules = current_rules(matrix.store_id, matrix.category_return_rates).values
+    thumbnails = listing_images(os.environ, matrix.store_id)
     for source, parent in zip(parents, data["parents"]):
         settings, summary = family_view(source, saved, rules)
         parent.update(summary)
         for child in parent["children"]:
             child.update(settings[child["child_asin"]])
+            child["thumbnail_url"] = thumbnails.get(child["child_asin"])
+        parent["thumbnail_url"] = next((child["thumbnail_url"] for child in parent["children"]
+                                        if child["thumbnail_url"] and (child["inventory_detail"] or {}).get("listing_active") is not False),
+                                       next((child["thumbnail_url"] for child in parent["children"] if child["thumbnail_url"]), None))
     data["settlement_available"] = settlement_display_enabled() and matrix.settlement is not None
     data["parents"] = [family for family in data["parents"] if show_alert(family, alert_filter)]
     today = datetime.now(PACIFIC).date()
@@ -199,8 +208,8 @@ def rank_day(matrix):
     return overview.available_end_date if overview is not None else matrix.sales_end_date
 
 
-def child_rank_view(matrix, child, words):
-    result = top_ranks(matrix.store_id, child.child_asin, words, rank_day(matrix))
+def child_rank_view(matrix, child, words, end=None):
+    result = top_ranks(matrix.store_id, child.child_asin, words, end or rank_day(matrix))
     if child.inventory_detail is not None and child.inventory_detail.listing_active is False:
         result.update(refresh_available=False, listing_inactive=True)
     return result
@@ -242,11 +251,12 @@ def child_detail(child_asin: ChildAsin,
     context = matrix.model_dump(mode="json", exclude={"purpose", "parents", "category_return_rates"})
     advertising = child.advertising.model_dump(mode="json") if child.advertising else None
     breakdown = child.settlement_breakdown.model_dump(mode="json") if child.settlement_breakdown else None
+    rank_end = matrix.sales_end_date if end_date is not None else rank_day(matrix)
     return matrix_response("ready", **context, profile=profile, profile_editable=path is not None, advertising=advertising,
                            profit_waterfall=breakdown,
                            settlement_available=settlement_display_enabled() and matrix.settlement is not None,
-                           keyword_candidates=candidates_for(path, matrix, child.child_asin, rank_day(matrix)),
-                           xiyou_top5_ranks=child_rank_view(matrix, child, child.rank_keywords))
+                           keyword_candidates=candidates_for(path, matrix, child.child_asin, rank_end),
+                           xiyou_top5_ranks=child_rank_view(matrix, child, child.rank_keywords, rank_end))
 
 
 @router.patch("/api/v1/asins/{child_asin}/profile")
@@ -272,7 +282,7 @@ def edit_profile(child_asin: ChildAsin, changes: ProfilePatch, request: Request,
     words = child.rank_keywords if words is None else words
     rank_update = {}
     if "rank_keywords" in changes.model_fields_set:
-        rank_update["xiyou_top5_ranks"] = child_rank_view(matrix, child, words)
+        rank_update["xiyou_top5_ranks"] = child_rank_view(matrix, child, words, matrix.sales_end_date if end_date else None)
     return matrix_response("saved", profile={**settings[child.child_asin], "rank_keywords": words}, parent=summary,
                            **rank_update)
 
@@ -289,9 +299,9 @@ def refresh_child_ranks(child_asin: ChildAsin, request: Request, store_id: str,
         return matrix_response("asin_unavailable", status_code=404)
     if child.inventory_detail is not None and child.inventory_detail.listing_active is False:
         return matrix_response("listing_inactive", status_code=409)
-    end = rank_day(matrix)
+    end = matrix.sales_end_date if end_date is not None else rank_day(matrix)
     if not child.rank_keywords or end >= datetime.now(PACIFIC).date():
         return matrix_response("keywords_pending" if not child.rank_keywords else "range_unavailable", status_code=409)
     result = refresh_daily(child.child_asin, child.rank_keywords, end)
-    ranks = child_rank_view(matrix, child, child.rank_keywords)
+    ranks = child_rank_view(matrix, child, child.rank_keywords, end)
     return matrix_response(result.pop("status"), **result, xiyou_top5_ranks=ranks)

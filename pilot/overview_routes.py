@@ -15,7 +15,7 @@ from asin_profiles import load_profiles, profile_path
 from business_rules import current_rules
 from core import StorageError
 from listing_images import listing_images
-from search_terms_routes import closed_period, db_path, fresh_evidence
+from search_terms_routes import closed_period, db_path, fresh_evidence, parent_classified_rows
 
 PAGE = Path(__file__).resolve().parent / "static" / "overview.html"
 METRICS_SCRIPT = PAGE.with_name("overview-metrics.js")
@@ -81,17 +81,17 @@ def asin_actions(matrix, category, scope, rules):
     return items, covered
 
 
-def search_action(scope, category, days, rules):
+def search_action(scope, category, days, rules, matrix):
     try:
         rows, observed, verified = search_terms.review_window(
-            db_path(), scope["store_id"], scope["start_date"], scope["end_date"], category)
+            db_path(), scope["store_id"], scope["start_date"], scope["end_date"], "ALL")
     except StorageError:
         return None, {"status": "unavailable", "window_days": days, "observed_days": None, "verified_days": None}
     coverage = {"status": "ready" if len(verified) == days else "partial" if observed else "awaiting_data",
                 "window_days": days, "observed_days": len(observed), "verified_days": len(verified)}
     if not observed:
         return None, coverage
-    unmarked = [row for row in rows if row["ops_status"] == "UNMARKED"]
+    unmarked = [row for row in parent_classified_rows(rows, matrix, category) if row["ops_status"] == "UNMARKED"]
     evidence = fresh_evidence(scope["store_id"], unmarked)
     classifier = rules.search_term_rules.classifier()
     pending = []
@@ -135,7 +135,7 @@ def action_center(store_id: str | None = None, start_date: str | None = None, en
     rules = current_rules(matrix.store_id, matrix.category_return_rates).values
     items, covered = asin_actions(matrix, category, scope, rules)
     days = (matrix.sales_end_date - matrix.sales_start_date).days + 1
-    term_item, term_coverage = search_action(scope, category, days, rules)
+    term_item, term_coverage = search_action(scope, category, days, rules, matrix)
     if term_item:
         items.append(term_item)
     thumbnails = listing_images(os.environ, matrix.store_id)

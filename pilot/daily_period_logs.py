@@ -1,14 +1,16 @@
 """Group closed Pacific business dates into ledger periods for the pilot."""
 from calendar import monthrange
-from datetime import timedelta
+from datetime import date, timedelta
+from hashlib import sha256
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 
 from asin_matrix import settlement_display_enabled
 from asin_matrix_routes import matrix_response
+from daily_export import daily_csv
 from daily_snapshot import (FIELDS, METRIC_INPUTS, daily_scope, human_value, previous_business_day,
-                            raw_metric, totals)
+                            raw_metric, snapshot_metrics, totals)
 from overview_metrics import load_evidence, total_if_complete
 from overview_routes import SearchCategory
 from pilot_scope import MODE
@@ -50,10 +52,30 @@ def period_record(report, children, start, end, cutoff, settlement, mode):
             "covered_days": covered, **values}
 
 
+def period_cards(report, dates, scoped, context, compare_base, mode):
+    first, last = (date.fromisoformat(dates[key]) for key in ("start_date", "end_date"))
+    children = [child.child_asin for _, child in scoped]
+    days = dates["days"]
+    baseline_days = 7 if compare_base == "avg7" else days
+    if first.toordinal() <= baseline_days:
+        raise ValueError("日报日期无法构成完整的对比区间")
+    current = [totals(report, first + timedelta(days=offset), children) for offset in range(days)]
+    baseline = [totals(report, first - timedelta(days=offset + 1), children) for offset in range(baseline_days)]
+    combined = {field: total_if_complete(row[field] for row in current) for field in FIELDS}
+    output = {"start_date": str(first), "end_date": str(last), "days": days,
+              "baseline_days": baseline_days, "metrics": snapshot_metrics(combined, baseline, mode, period_days=days)}
+    if days == 1:
+        exported = daily_csv(report, last, scoped, context)
+        if exported is not None:
+            output["export_revision"] = sha256(exported).hexdigest()
+    return output
+
+
 @router.get("/api/v1/daily/period-logs")
 def period_logs(store_id: str | None = None, granularity: Granularity = "day", parent_asin: str = "ALL",
                 category: SearchCategory = "ALL", limit: Annotated[int | None, Query(ge=1, le=366)] = None,
-                metric_mode: MODE = "orders", start_date: str | None = None, end_date: str | None = None):
+                metric_mode: MODE = "orders", start_date: str | None = None, end_date: str | None = None,
+                compare_base: Literal["t2", "avg7"] | None = None):
     count = DEFAULT_LIMITS[granularity] if limit is None else limit
     if count > MAX_LIMITS[granularity]:
         raise ValueError(f"该时间粒度最多可查询 {MAX_LIMITS[granularity]} 期")
@@ -94,5 +116,7 @@ def period_logs(store_id: str | None = None, granularity: Granularity = "day", p
         items.append(period_record(report, children, selected_first, last, cutoff, settlement, metric_mode))
         anchor = first - timedelta(days=1)
     status = "ready" if any(row["observed_days"] for row in items) else "awaiting_daily_evidence"
+    if compare_base is not None and items:
+        context["selected_period"] = period_cards(report, items[0], scoped, context, compare_base, metric_mode)
     return matrix_response(status, **context, cutoff_date=str(cutoff), profit_basis=profit_basis,
                            metric_mode=metric_mode, items=items)

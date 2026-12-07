@@ -127,9 +127,9 @@ def profile_view(child, saved, category_rate, mature_target=None):
     effective_target = target if target is not None else inherited_target
     ads = child.advertising
     reserve, exceeded = None, None
-    if ads and effective is not None:
+    if ads and ads.total_sales is not None and effective is not None:
         reserve = (Decimal(ads.total_sales) * effective / 100).quantize(Decimal(".0001"), rounding=ROUND_HALF_UP)
-    if ads and effective_target is not None and Decimal(ads.ad_sales) > 0:
+    if ads and ads.spend is not None and ads.ad_sales is not None and effective_target is not None and Decimal(ads.ad_sales) > 0:
         exceeded = (Decimal(ads.spend) * 100) > (Decimal(ads.ad_sales) * effective_target)
     return {
         "variant_role": settings.variant_role, "target_acos": None if target is None else format(target, ".2f"),

@@ -21,6 +21,7 @@ from assemble_reconciliation import PACIFIC
 from lingxing_inventory_audit import build as build_inventory
 from lingxing_profit_audit import SETTLEMENT_COMPONENTS
 from operating_report_store import PublishedMatrix
+from overview_evidence import DailyFact, OverviewEvidence
 from rank_keyword_candidates import FILE_NAME
 from reconcile_30d import ScopeError
 from xiyou_rank_history import RANK_DB_ENV, write_snapshots
@@ -194,6 +195,29 @@ class MatrixEvidenceTest(unittest.TestCase):
             self.assertNotIn("999999.1234", json.dumps(blocked))
             self.assertIsNone(client.get("/api/v1/asins/B0CHILD004/detail").json()["profit_waterfall"])
             self.assertNotIn("settlement_breakdown", client.get(URL).json()["parents"][0]["children"][0])
+
+    def test_selected_matrix_uses_published_daily_amounts_and_listing_images(self):
+        matrix = PublishedMatrix.model_validate(build(self.spec, self.inventory).model_dump())
+        selector = {child.child_asin: parent.parent_asin for parent in matrix.parents for child in parent.children}
+        day = matrix.sales_end_date
+        matrix._overview = OverviewEvidence(
+            purpose="lingxing_overview_daily", store_id=matrix.store_id, sales_start_date=matrix.sales_start_date,
+            sales_end_date=day, parent_by_child=selector,
+            facts={day: {asin: DailyFact(total_sales="10", spend="2", ad_sales="4", ad_orders=1, ad_units=1)
+                         for asin in selector}},
+        )
+        thumbnail = "https://m.media-amazon.com/images/I/product.jpg"
+        with (patch.dict(os.environ, {}, clear=True),
+              patch("asin_matrix_routes.load_matrix", return_value=("ready", matrix)),
+              patch("asin_matrix_routes.listing_images", return_value={CHILD: thumbnail}), TestClient(app) as client):
+            values = client.get(URL, params={"start_date": str(day), "end_date": str(day), "search": CHILD}).json()
+            parent, = values["parents"]
+            child = next(item for item in parent["children"] if item["child_asin"] == CHILD)
+            self.assertEqual((parent["thumbnail_url"], child["thumbnail_url"]), (thumbnail, thumbnail))
+            self.assertEqual((parent["advertising"]["spend"], parent["advertising"]["acos_pct"]), ("4.0000", "50.00"))
+            self.assertIsNone(child["advertising"]["direct_acos_pct"])
+            uncovered = client.get(URL, params={"start_date": "2026-10-01", "end_date": str(day)}).json()
+            self.assertEqual((uncovered["status"], uncovered["parents"]), ("range_unavailable", []))
 
     def test_private_candidate_pool_stays_in_scope_and_does_not_bind_or_refresh(self):
         matrix = PublishedMatrix.model_validate(build(self.spec, self.inventory).model_dump())
