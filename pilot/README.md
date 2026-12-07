@@ -44,6 +44,8 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8765
 
 工作台用同一份 [V5 原型源码](../prototype/index.html) 渲染布局和操作，`/v5-workbench.js` 接入数据。试点版本位于服务器 `/www/wwwroot/ruiyi.shcai.top/app/releases/<提交号>`，与原型静态文件一起归入该虚拟主机目录。
 
+经营风险卡片按子 ASIN 显示领星 Listing 的 `small_image_url`。首图目录 `listing-images.json` 与数仓的私有 Listing 文件放在同一目录，按已确认店铺和试点 ASIN 从原始回执生成。 [总览指标覆盖和计算](metrics.md#总览指标卡和趋势)
+
 | 角色 | 权限 |
 | --- | --- |
 | `viewer` 只读 | 查询、导出和双核问数。 |

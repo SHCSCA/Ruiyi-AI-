@@ -168,15 +168,29 @@ class OverviewMetricsTest(unittest.TestCase):
         self.assertEqual((data["start_date"],data["previous_start_date"],data["last_sync_pst"]),
                          ("2026-11-27","2026-11-24","2026-11-30T14:15:00-08:00"))
         self.assertEqual((cards["volume"]["value"], cards["volume"]["covered_days"]), (None,2))
+        self.assertEqual((cards["volume"]["observed_value"], cards["volume"]["observed_days"], cards["volume"]["change_pct"]),
+                         (8, 2, None))
         self.assertEqual((cards["sales"]["value"], cards["sales"]["previous"], cards["sales"]["change_pct"]),
                          ("250.0000","300.0000","-16.67"))
         self.assertEqual((cards["acos"]["value"],cards["acos"]["change_points"],cards["tacos"]["value"]),("41.67","16.67","10.00"))
         self.assertEqual((cards["roas"]["value"],cards["roas"]["previous"],cards["roas"]["change_pct"],
                           cards["roas"]["change_points"],cards["roas"]["covered_days"]),("2.40","4.00","-40.00",None,2))
+        self.assertEqual((cards["roas"]["observed_value"], cards["roas"]["observed_days"]), ("2.40", 3))
         self.assertEqual((cards["reserve"]["value"],cards["profit"]["value"]),("22.0250","12.0000"))
         units = self.client.get(CARDS,params={**self.params,"metric_mode":"units"}).json()["cards"]
         self.assertEqual(units[0]["value"],18)
         self.assertEqual(self.client.get(CARDS,params={"date_preset":"today"}).json()["status"],"awaiting_realtime")
+
+    def test_partial_ad_ratios_only_use_days_with_both_inputs(self):
+        child = self.evidence.facts[self.last][CHILD]
+        self.evidence.facts[self.last][CHILD] = child.model_copy(update={"spend": "300.0000", "ad_sales": None})
+        self.path.write_text(self.evidence.model_dump_json(), encoding="utf-8")
+        result = self.client.get(CARDS, params=self.params).json()["cards"]
+        cards = {card["metric"]: card for card in result}
+        for key, observed in (("acos", "41.67"), ("roas", "2.40")):
+            self.assertEqual((cards[key]["value"], cards[key]["observed_value"], cards[key]["observed_days"], cards[key]["change_pct"]),
+                             (None, observed, 2, None))
+        self.assertEqual((cards["spend"]["value"], cards["spend"]["observed_days"]), ("325.0000", 3))
 
     def test_trend_preserves_gaps_aligns_previous_dates_and_checks_scope(self):
         self.path.write_text(self.evidence.model_dump_json(),encoding="utf-8")

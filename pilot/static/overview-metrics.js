@@ -82,9 +82,10 @@
       tile.disabled = mode === "metric" && !active && selected.size >= 4;
       tile.addEventListener("click",() => chooseMetric(key));
       add(tile,"span",metricLabel(key,data),"metric-name");
-      add(tile, "strong", measurement(key, card.value, data.currency), "metric-value");
+      add(tile, "strong", measurement(key, card.value ?? card.observed_value, data.currency), "metric-value");
       const delta = percent.has(key) ? card.change_points : card.change_pct;
-      const note = card.value === null ? `${card.covered_days}/${data.window_days} 天可计算` :
+      const note = card.observed_days < data.window_days ? `已覆盖 ${card.observed_days}/${data.window_days} 天` :
+        card.value === null ? "无可计算值" :
         delta === null ? (card.previous === null ? "前期资料待补" : "前期为零") :
         `较前期 ${Number(delta) > 0 ? "+" : ""}${delta}${percent.has(key) ? " 个百分点" : "%"}`;
       add(tile,"span",note,"meta");

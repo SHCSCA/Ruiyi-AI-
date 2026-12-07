@@ -1,5 +1,6 @@
 """Build the overview action center from published pilot evidence and current rules."""
 from decimal import Decimal
+import os
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlencode
@@ -13,6 +14,7 @@ from asin_matrix_routes import available_window, child_view, matrix_response, sc
 from asin_profiles import load_profiles, profile_path
 from business_rules import current_rules
 from core import StorageError
+from listing_images import listing_images
 from search_terms_routes import closed_period, db_path, fresh_evidence
 
 PAGE = Path(__file__).resolve().parent / "static" / "overview.html"
@@ -136,6 +138,10 @@ def action_center(store_id: str | None = None, start_date: str | None = None, en
     term_item, term_coverage = search_action(scope, category, days, rules)
     if term_item:
         items.append(term_item)
+    thumbnails = listing_images(os.environ, matrix.store_id)
+    for item in items:
+        if item["child_asin"] in thumbnails:
+            item["thumbnail_url"] = thumbnails[item["child_asin"]]
     return matrix_response("ready", **scope, inventory_date=str(matrix.inventory_date),
                            inventory_captured_to=matrix.inventory_captured_to.isoformat() if matrix.inventory_captured_to else None,
                            currency=matrix.currency,

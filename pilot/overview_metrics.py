@@ -24,6 +24,8 @@ MAX_BYTES = 16 * 1024 * 1024
 METRICS = ("volume", "sales", "spend", "ad_sales", "acos", "roas", "reserve", "profit", "tacos")
 ADDITIVE = ("volume", "sales", "spend", "ad_sales", "reserve", "profit")
 RATIOS = {"acos", "tacos"}
+METRIC_INPUTS = {**{key: (key,) for key in ADDITIVE}, "acos": ("spend", "ad_sales"),
+                 "roas": ("spend", "ad_sales"), "tacos": ("spend", "sales")}
 CATEGORIES = ("shower", "faucet", "tub")
 router = APIRouter()
 
@@ -181,6 +183,12 @@ def period_metrics(days):
     return metric_set({key: total_if_complete(record[key] for record in days) for key in ADDITIVE})
 
 
+def observed_metric(days, key):
+    inputs = METRIC_INPUTS[key]
+    covered = [row for row in days if all(row[field] is not None for field in inputs)]
+    return (period_metrics(covered)[key], len(covered)) if covered else (None, 0)
+
+
 def change(current, previous, key):
     if current is None or previous is None:
         return None, None
@@ -196,8 +204,10 @@ def summary(context, dates, prior, current, previous):
     cards = []
     for key in METRICS:
         percent, points = change(active[key], comparison[key], key)
+        observed_value, observed_days = observed_metric(current, key)
         cards.append({"metric": key, "value": active[key], "previous": comparison[key], "change_pct": percent,
-                      "change_points": points, "covered_days": sum(day[key] is not None for day in daily),
+                      "change_points": points, "observed_value": observed_value, "observed_days": observed_days,
+                      "covered_days": sum(day[key] is not None for day in daily),
                       "previous_covered_days": sum(day[key] is not None for day in prior_daily)})
     return matrix_response("ready", **context, cards=cards)
 

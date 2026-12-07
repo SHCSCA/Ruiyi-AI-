@@ -1454,7 +1454,7 @@
       return { volume, sales, spend, adSales, acos, roas: roasValue(adSales, spend), reserve, profit, tacos };
     }
 
-    function renderLxMetricCards(summary, comparison) {
+    function renderLxMetricCards(summary, comparison, coverage = {}) {
       const grid = document.getElementById('lxMetricCardsGrid');
       const deltas = comparison ?? {
         volume: '+6.2%', sales: '+8.4%', spend: '+4.1%', adSales: '+9.2%',
@@ -1468,6 +1468,7 @@
           : state.primaryTimeMetric === m.key;
         const val = summary[m.key];
         const deltaStr = deltas[m.key] ?? '—';
+        const note = coverage[m.key];
         const isNeg = deltaStr.startsWith('-');
         const isGood = goodNegative.has(m.key) ? isNeg : !isNeg;
         const deltaCls = deltaStr === '—' ? 'text-slate-400' : isGood ? 'text-emerald-600' : 'text-rose-500';
@@ -1482,8 +1483,8 @@
             </div>
             <div class="text-[17px] font-bold text-slate-900 mt-1.5 tabular-nums truncate">${fmtMetricVal(m.key, val)}</div>
             <div class="flex items-center justify-between mt-1.5 text-[10.5px] tabular-nums">
-              <span class="text-slate-400">环比</span>
-              <span class="font-semibold ${deltaCls}">${deltaStr}</span>
+              <span class="${note ? 'text-amber-700' : 'text-slate-400'}">${note ?? '环比'}</span>
+              ${note ? '' : `<span class="font-semibold ${deltaCls}">${deltaStr}</span>`}
             </div>
           </div>
         `;

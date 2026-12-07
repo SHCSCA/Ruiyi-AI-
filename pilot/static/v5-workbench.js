@@ -117,11 +117,14 @@ const PilotV5 = (() => {
     return store.operating_window ?? store;
   }
 
-  function drawChart(cards, trend) {
+  function drawChart(cards, trend, coverage = {}) {
     const byMetric = new Map(cards.map(card => [card.metric, card]));
-    const summary = Object.fromEntries(LX_METRICS.map(({key}) => [key, num(byMetric.get(metricApi(key))?.value)]));
+    const summary = Object.fromEntries(LX_METRICS.map(({key}) => {
+      const card = byMetric.get(metricApi(key));
+      return [key, num(card?.value ?? card?.observed_value)];
+    }));
     const deltas = Object.fromEntries(LX_METRICS.map(({key}) => [key, signed(num(byMetric.get(metricApi(key))?.change_pct))]));
-    renderLxMetricCards(summary, deltas);
+    renderLxMetricCards(summary, deltas, coverage);
     const labels = (trend.labels ?? []).map(label => /^\d{4}-\d{2}-\d{2}$/.test(label)
       ? `${Number(label.slice(5, 7))}/${Number(label.slice(8, 10))}` : label);
     const entries = LX_METRICS.map(({key}) => [key, trend.series?.[metricApi(key)] ?? {}]);
@@ -131,6 +134,21 @@ const PilotV5 = (() => {
         currentSeries: Object.fromEntries(entries.map(([key, series]) => [key, (series.current ?? labels.map(() => null)).map(num)])),
         prevSeries: Object.fromEntries(entries.map(([key, series]) => [key, (series.previous ?? labels.map(() => null)).map(num)]))});
     }
+  }
+
+  function coverageNotes(summary, cards) {
+    const days = summary.window_days;
+    const byMetric = new Map(cards.map(card => [card.metric, card]));
+    const zeroBasis = {acos: '归因销售额为零', roas: '广告花费为零', tacos: '销售额为零'};
+    const notes = {};
+    for (const {key} of LX_METRICS) {
+      const card = byMetric.get(metricApi(key));
+      if (!summary.settlement_available && (key === 'reserve' || key === 'profit')) notes[key] = '本期暂缓';
+      else if (!card) notes[key] = '等待数据';
+      else if (card.observed_days < days) notes[key] = `已覆盖 ${card.observed_days}/${days} 天`;
+      else if (card.value == null && zeroBasis[key]) notes[key] = zeroBasis[key];
+    }
+    return notes;
   }
 
   function actionCard(item, daily = false) {
@@ -159,6 +177,17 @@ const PilotV5 = (() => {
       <div class="flex items-center gap-2 shrink-0">
       ${hasAsin ? '<button data-diagnose class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800">✦ 双核诊断</button>' : ''}
       <button data-open class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold hover:border-blue-500">${hasAsin ? '去处理 →' : '去查词清洗 →'}</button></div>`;
+    if (hasAsin && item.thumbnail_url) {
+      const image = document.createElement('img');
+      image.className = 'w-9 h-9 shrink-0 rounded border border-slate-200 bg-white object-contain';
+      image.alt = `${item.child_asin} 商品首图`;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => image.remove(), {once: true});
+      image.src = item.thumbnail_url;
+      row.firstElementChild.firstElementChild.after(image);
+    }
     row.querySelector('[data-diagnose]')?.addEventListener('click', () => {
       toggleMcp(true);
       ask(inventory ? '核对 FBA 可售与自然订单' : '核对父体广告归因', {
@@ -230,7 +259,7 @@ const PilotV5 = (() => {
         if (!summary.settlement_available && trend.series) {
           trend.series = Object.fromEntries(Object.entries(trend.series).filter(([metric]) => !financial.has(metric)));
         }
-        drawChart(cards, trend);
+        drawChart(cards, trend, coverageNotes(summary, cards));
         renderCategory(category);
         if (summary.last_sync_pst) text('headerLastSync', `同步：${summary.last_sync_pst.slice(11, 16)} 美西`);
       }
@@ -265,8 +294,15 @@ const PilotV5 = (() => {
     const hours = data.hours ?? [];
     const labels = hours.map(row => `${String(row.hour).padStart(2, '0')}:00`);
     const rows = hours.map(hourly);
+    const realtimeNotes = Object.fromEntries(LX_METRICS.map(({key}) => {
+      if (key === 'reserve' || key === 'profit') return [key, '本期暂缓'];
+      if (data.status !== 'ready') return [key, '今日待同步'];
+      if (key === 'tacos') return [key, '等待全渠道'];
+      if (key === 'volume' || key === 'sales') return [key, `已返回 ${data.ready_children}/${data.child_count} 个子体`];
+      return [key, data.sp?.has_scope_rows ? 'SP 样本' : '等待广告数据'];
+    }));
     drawChart(cards, {labels, series: Object.fromEntries(['volume', 'sales', 'spend', 'ad_sales', 'acos', 'roas'].map(key =>
-      [key, {current: rows.map(row => num(row[key]))}]))});
+      [key, {current: rows.map(row => num(row[key]))}]))}, realtimeNotes);
     notice('categoryContributionBody', data.status === 'ready' ? '今日即时数据按已返回的子体和时段显示' : '今日同步中，等待领星小时数据');
   }
 
