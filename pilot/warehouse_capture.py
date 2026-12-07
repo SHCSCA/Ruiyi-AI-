@@ -15,6 +15,7 @@ from lingxing_openapi_probe import integer
 from reconcile_30d import ASIN, DAYS, Scope, ScopeError
 from search_terms import store
 from promoted_products import collect_groups
+import parent_sales
 from verify_lingxing_rolling import capture_times, product_rows
 
 
@@ -31,6 +32,8 @@ class CapturedWindow:
     store_sales: list
     campaign_workbench: CampaignEvidence
     promoted_groups: dict
+    child_sales: dict
+    sales_listing: tuple | None
 
 
 def scope_fingerprint(scope):
@@ -100,6 +103,8 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
     assignments = read_assignments(assignments_path, sid, scope)
     scope_sha = scope_fingerprint(scope)
     sources_by_day, windows, search_rows, products, store_sales = {}, {}, [], {}, []
+    child_sales = {}
+    sales_listing = parent_sales.listing_observation(source_scope(listing, sid))
     for day, required in plan(end, count).items():
         file = evidence_path(directory, day)
         if not file.is_file():
@@ -124,6 +129,10 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
                                 Decimal(spend).scaleb(-4), Decimal(sales).scaleb(-4)))
         separate = evidence_path(business_dir, day) if business_dir else None
         business = source_scope(read_json(separate), sid, day) if separate and separate.is_file() else sources
+        child_sales[day] = summary["data_sha256"], parent_sales.sale_observation(business, day)
+        sales_listing = parent_sales.latest(sales_listing, parent_sales.listing_observation(sources))
+        if business is not sources:
+            sales_listing = parent_sales.latest(sales_listing, parent_sales.listing_observation(business))
         if (fact := store_sales_fact(business, store_id, day, now)) is not None:
             store_sales.append(fact)
         sources_by_day[day] = sources
@@ -140,4 +149,5 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
                              classifications, set(day_hashes.values()))
     report = report.model_copy(update={"day_sha256":day_hashes})
     groups = {day: (day_hashes[day], collect_groups(sources, day)) for day, sources in sources_by_day.items()}
-    return CapturedWindow(store_id, sid, scope_sha, now.date(), days, ads, campaigns, search_rows, store_sales, report, groups)
+    return CapturedWindow(store_id, sid, scope_sha, now.date(), days, ads, campaigns, search_rows, store_sales,
+                          report, groups, child_sales, sales_listing)

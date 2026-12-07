@@ -18,14 +18,15 @@ from operating_report_store import PublishedMatrix
 from overview_evidence import DATA_ENV, OverviewEvidence
 from overview_routes import SearchCategory
 from pilot_scope import DATE_PRESET, MODE, preset_dates
+import parent_sales
 from reconcile_30d import parse_day
 
 MAX_BYTES = 16 * 1024 * 1024
 METRICS = ("volume", "sales", "spend", "ad_sales", "acos", "roas", "reserve", "profit", "tacos")
-ADDITIVE = ("volume", "sales", "spend", "ad_sales", "reserve", "profit")
+ADDITIVE = ("volume", "units", "sales", "spend", "ad_sales", "reserve", "profit")
 RATIOS = {"acos", "tacos"}
 METRIC_INPUTS = {**{key: (key,) for key in ADDITIVE}, "acos": ("spend", "ad_sales"),
-                 "roas": ("spend", "ad_sales"), "tacos": ("spend", "sales")}
+                 "roas": ("spend", "ad_sales"), "tacos": ("spend", "pilot_sales")}
 CATEGORIES = ("shower", "faucet", "tub")
 router = APIRouter()
 
@@ -107,6 +108,7 @@ def reserve_rates(matrix, category):
 def day_facts(report, day, rates, mode):
     rows = report.facts.get(day, {})
     fields = {"volume": "total_orders" if mode == "orders" else "total_units", "sales": "total_sales",
+              "units": "total_units",
               "spend": "spend", "ad_sales": "ad_sales", "profit": "gross_profit", "profit_income": "gross_profit_income"}
     amounts, reserves = [], []
     for child, rate in rates.items():
@@ -118,6 +120,7 @@ def day_facts(report, day, rates, mode):
                         (Decimal(sales) * rate / 100).quantize(Decimal(".0001"), rounding=ROUND_HALF_UP))
     result = {key: total_if_complete(item[key] for item in amounts) for key in fields}
     result["reserve"] = total_if_complete(reserves)
+    result["pilot_sales"] = result["sales"]
     return result
 
 
@@ -127,8 +130,8 @@ def metric_set(amounts):
 
     ad_sales = amounts["ad_sales"]
     roas = ratio(ad_sales, amounts["spend"], percentage=False) if ad_sales is not None else None
-    return {key: (None if amounts[key] is None else int(amounts[key]) if key == "volume" else format(amounts[key], ".4f"))
-            for key in ADDITIVE} | {"acos": weighted("ad_sales"), "roas": roas, "tacos": weighted("sales")}
+    return {key: (None if amounts[key] is None else int(amounts[key]) if key in ("volume", "units") else format(amounts[key], ".4f"))
+            for key in ADDITIVE} | {"acos": weighted("ad_sales"), "roas": roas, "tacos": weighted("pilot_sales")}
 
 
 def selected_window(store_id, preset, start, end, category, mode):
@@ -166,7 +169,7 @@ def provisional_days(dates, records, today):
             if today - timedelta(days=3) <= day < today and record["spend"] is not None]
 
 
-def calculated(query, store_id, preset, start, end, category, mode):
+def calculated(query, store_id, preset, start, end, category, mode, *, paired=False):
     window, pending = selected_window(store_id, preset, start, end, category, mode)
     if pending is not None:
         return pending
@@ -176,11 +179,27 @@ def calculated(query, store_id, preset, start, end, category, mode):
     current = [day_facts(window.report, day, rates, mode) for day in dates]
     previous = [day_facts(window.report, day, rates, mode) for day in prior]
     context = {**window.context, "child_count": len(rates), "provisional_dates": provisional_days(dates, current, window.today)}
+    if paired:
+        parents = [p.parent_asin for p in window.matrix.parents if category == "ALL" or category_code(p.category) == category]
+        basis = parent_sales.sales_by_parent(window.matrix, parents, prior[0], dates[-1])
+        context["paired"] = True
+        context["sales_scope"] = "published_pilot"
+        if getattr(window.matrix, "lingxing_sid", None):
+            context["sales_scope"] = "lingxing_parents"
+            context["listing_as_of"] = basis["listing_as_of"] if basis else None
+            context["parent_count"] = len(parents)
+            context["parent_comparison"] = parent_sales.compare_parents(basis, window.matrix, window.report, dates)
+            trial = period_metrics(current)
+            context["pilot_sales_totals"] = {key: trial[key] for key in ("sales", "volume", "units")}
+            for day, record in zip(dates + prior, current + previous):
+                day_sales = parent_sales.day_totals(basis, day) if basis else {}
+                record.update(sales=day_sales.get("total_sales"), volume=day_sales.get("total_orders"),
+                              units=day_sales.get("total_units"))
     return query(context, dates, prior, current, previous)
 
 
 def period_metrics(days):
-    return metric_set({key: total_if_complete(record[key] for record in days) for key in ADDITIVE})
+    return metric_set({key: total_if_complete(record[key] for record in days) for key in (*ADDITIVE, "pilot_sales")})
 
 
 def observed_metric(days, key):
@@ -202,21 +221,33 @@ def summary(context, dates, prior, current, previous):
     active, comparison = period_metrics(current), period_metrics(previous)
     daily, prior_daily = [metric_set(day) for day in current], [metric_set(day) for day in previous]
     cards = []
-    for key in METRICS:
+    keys = ("volume", "units", *METRICS[1:]) if context.get("paired") else METRICS
+    for key in keys:
         percent, points = change(active[key], comparison[key], key)
         observed_value, observed_days = observed_metric(current, key)
         cards.append({"metric": key, "value": active[key], "previous": comparison[key], "change_pct": percent,
                       "change_points": points, "observed_value": observed_value, "observed_days": observed_days,
                       "covered_days": sum(day[key] is not None for day in daily),
                       "previous_covered_days": sum(day[key] is not None for day in prior_daily)})
+    if context.get("paired"):
+        provisional = context["provisional_dates"]
+        labels = list(map(str, dates))
+        for card in cards:
+            if card["metric"] == "volume":
+                card["metric"] = "orders"
+        context.update(labels=labels, previous_labels=list(map(str, prior)), has_provisional_tail=bool(provisional),
+                       provisional_start_index=labels.index(provisional[0]) if provisional else None,
+                       series={("orders" if key == "volume" else key): {"current": [day[key] for day in daily],
+                                     "previous": [day[key] for day in prior_daily]} for key in keys})
     return matrix_response("ready", **context, cards=cards)
 
 
 @router.get("/api/v1/overview/summary-cards")
 def summary_cards(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
                   start_date: str | None = None, end_date: str | None = None,
-                  category: SearchCategory = "ALL", metric_mode: MODE = "orders"):
-    return calculated(summary, store_id, date_preset, start_date, end_date, category, metric_mode)
+                  category: SearchCategory = "ALL", metric_mode: MODE = "orders", paired: bool = False):
+    return calculated(summary, store_id, date_preset, start_date, end_date, category,
+                      "orders" if paired else metric_mode, paired=paired)
 
 
 @router.get("/api/v1/overview/trend")
@@ -241,8 +272,11 @@ def trend(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
     return calculated(series, store_id, date_preset, start_date, end_date, category, metric_mode)
 
 
-def category_period(window, rates):
+def category_period(window, rates, basis=None):
     records = [day_facts(window.report, day, rates, "orders") for day in window.dates]
+    if basis is not None:
+        for day, record in zip(window.dates, records):
+            record["sales"] = parent_sales.day_totals(basis, day)["total_sales"]
     metrics = period_metrics(records)
     days = {"sales": sum(day["sales"] is not None for day in records),
             "spend": sum(day["spend"] is not None for day in records),
@@ -259,7 +293,7 @@ def category_period(window, rates):
 
 @router.get("/api/v1/overview/category-contribution")
 def category_contribution(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
-                          start_date: str | None = None, end_date: str | None = None):
+                          start_date: str | None = None, end_date: str | None = None, paired: bool = False):
     window, pending = selected_window(store_id, date_preset, start_date, end_date, "ALL", "orders")
     if pending is not None:
         return pending
@@ -269,7 +303,16 @@ def category_contribution(store_id: str | None = None, date_preset: DATE_PRESET 
         code = category_code(parent.category)
         groups[code if code in CATEGORIES else "unclassified"].update(
             {child.child_asin: rates[child.child_asin] for child in parent.children})
-    windows = {key: category_period(window, value) for key, value in groups.items()}
+    parents = {p.parent_asin: category_code(p.category) for p in window.matrix.parents}
+    basis = parent_sales.sales_by_parent(window.matrix, parents, window.dates[0], window.dates[-1]) if paired else None
+    windows = {}
+    for key, value in groups.items():
+        subset = None
+        if paired and getattr(window.matrix, "lingxing_sid", None):
+            ids = [asin for asin, code in parents.items() if (code if code in CATEGORIES else "unclassified") == key]
+            subset = {"parents": dict.fromkeys(ids), "days": {
+                day: {asin: rows[asin] for asin in ids if asin in rows} for day, rows in (basis or {}).get("days", {}).items()}}
+        windows[key] = category_period(window, value, subset)
     total_sales = total_if_complete(Decimal(row["sales"]) if row["sales"] is not None else None
                                    for row in windows.values() if row["child_count"])
     for code, row in windows.items():

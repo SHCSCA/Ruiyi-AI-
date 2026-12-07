@@ -217,3 +217,10 @@ CREATE TABLE IF NOT EXISTS public.sys_pilot_inspection (
     FOREIGN KEY (store_id,publication_sha256)
         REFERENCES public.dwd_operating_report_publication (store_id,sha256)
 );
+CREATE TABLE IF NOT EXISTS public.dwd_child_sales_receipt (
+    store_id text NOT NULL, report_date date NOT NULL, source_sha256 text NOT NULL,
+    observed_at timestamptz NOT NULL, children jsonb NOT NULL, PRIMARY KEY(store_id,report_date)
+);
+CREATE TABLE IF NOT EXISTS public.dwd_sales_listing (
+    store_id text PRIMARY KEY, observed_at timestamptz NOT NULL, parents jsonb NOT NULL
+);

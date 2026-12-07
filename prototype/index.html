@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    @media (min-width:1280px) {html[data-settlement-off] #lxMetricCardsGrid {grid-template-columns:repeat(7,minmax(0,1fr))}}
+    @media (min-width:1280px) {html[data-settlement-off] #lxMetricCardsGrid {grid-template-columns:repeat(8,minmax(0,1fr))}}
     html:not([data-pilot-live]) [data-pilot-only], html[data-settlement-off] [data-finance], html[data-settlement-off] #subtab-matrix :is([data-col="profit"],[data-col="beAcos"],[data-col="reserve"],[data-alert="LOW_MARGIN"]) { display:none !important; }
     .pilot-filter { border:1px solid #cbd5e1; border-radius:.5rem; padding:.35rem .55rem; font-size:.75rem; background:white; color:#334155; }
     .pilot-filter:focus-visible { outline:2px solid #60a5fa; outline-offset:1px; }
@@ -219,12 +219,6 @@
 
         <div class="flex items-center gap-2 flex-wrap">
           <span id="pilotIdentity" data-pilot-only class="text-xs text-slate-600"></span>
-          <!-- Orders / Units Switch -->
-          <div class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200" id="metricSwitch" title="切换转化率/单量统计口径">
-            <button data-mode="orders" class="px-2.5 py-1 text-xs rounded-md bg-white text-blue-600 font-semibold shadow-sm">Orders (按单)</button>
-            <button data-mode="units" class="px-2.5 py-1 text-xs rounded-md text-slate-600 font-medium hover:text-slate-900">Units (按件)</button>
-          </div>
-
           <button id="openMcpBtn" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition">
             <span class="text-teal-400">✦</span> AI 双核问数 <span class="text-[10px] px-1.5 py-0.2 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">领星+西柚</span>
           </button>
@@ -314,7 +308,8 @@
           </div>
 
           <!-- 8 Clickable Lingxing-Style Metric Cards -->
-          <div id="lxMetricCardsGrid" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-9 gap-2.5"></div>
+          <div id="lxMetricCardsGrid" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-10 gap-2.5"></div>
+          <div id="overviewSalesBasis" data-pilot-only class="text-xs text-slate-600"></div>
 
           <!-- Active Mode Hint & Legend Bar -->
           <div class="flex items-center justify-between flex-wrap gap-2 pt-1 text-xs">
@@ -392,7 +387,8 @@
           </div>
         </div>
 
-        <div id="dailyKpiGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5"></div>
+        <div id="dailyKpiGrid" class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3.5"></div>
+        <div id="dailySalesBasis" data-pilot-only class="text-xs text-slate-600"></div>
 
         <!-- Yesterday Anomaly Watchlist -->
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -454,7 +450,7 @@
               <h2 id="dailyTableTitle" class="text-sm font-bold text-slate-900">按日经营明细流水（近 14 天）</h2>
               <p class="text-xs text-slate-500 mt-0.5">支持按日 / 按周 / 按月自由汇总，数据口径与领星 ERP 保持一致</p>
             </div>
-            <button onclick="exportDailyCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">导出当前报表 CSV</button>
+            <div class="flex gap-2"><button type="button" hidden data-pilot-only id="dailyDetailExport" onclick="PilotV5.exportDaily(true)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs">试点子体明细 CSV</button><button onclick="exportDailyCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">导出当前报表 CSV</button></div>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
@@ -463,11 +459,12 @@
                   <th id="dailyPeriodColHead" class="py-2.5 px-4 whitespace-nowrap">日期 (PST)</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">总销售额</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">总订单</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">总件数</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">自然单占比</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">广告花费</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">广告点击</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">CPC</th>
-                  <th class="py-2.5 px-3 text-right whitespace-nowrap">广告订单</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">广告订单 / 件数</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">CVR</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">ACOS</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">ROAS</th>
@@ -585,7 +582,7 @@
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">广告花费</th>
                   <th data-col="clicks" class="py-2.5 px-3 text-right whitespace-nowrap">点击 / CTR</th>
                   <th data-col="cpc" class="py-2.5 px-3 text-right whitespace-nowrap">CPC</th>
-                  <th id="thVolCol" data-col="vol" class="py-2.5 px-3 text-right whitespace-nowrap">广告 Orders</th>
+                  <th id="thVolCol" data-col="vol" class="py-2.5 px-3 text-right whitespace-nowrap">广告订单 / 件数</th>
                   <th data-col="cvr" class="py-2.5 px-3 text-right whitespace-nowrap">CVR</th>
                   <th data-col="directAcos" class="py-2.5 px-3 text-right whitespace-nowrap">子体直接 ACOS</th>
                   <th data-col="parentAcos" class="py-2.5 px-3 text-right whitespace-nowrap">父体统筹 ACOS</th>
@@ -1050,21 +1047,22 @@
     };
 
     const LX_METRICS = [
-      { key: 'volume',  label: '订单/销量', color: '#6366f1', unit: 'count', axis: 'y',  tip: '当前模式下展示广告与自然总订单量或销量' },
-      { key: 'sales',   label: '销售额',     color: '#22c55e', unit: 'money', axis: 'y',  tip: '全店总销售额 (自然订单 + 广告订单)' },
+      { key: 'volume', label: '总订单量', color: '#6366f1', unit: 'count', axis: 'y', tip: '所选父体的销售订单数' },
+      { key: 'units', label: '总件数', color: '#ca8a04', unit: 'count', axis: 'y', tip: '所选父体的销量，一单可以包含多件商品' },
+      { key: 'sales',   label: '销售额',     color: '#22c55e', unit: 'money', axis: 'y',  tip: '领星完整 Listing 下所选父体的销售额（美元）' },
       { key: 'spend',   label: '广告花费',   color: '#0284c7', unit: 'money', axis: 'y',  tip: 'SP / SB / SD 全渠道广告总花费' },
       { key: 'adSales', label: '广告销售额', color: '#8b5cf6', unit: 'money', axis: 'y',  tip: '亚马逊官方归因口径下的广告成交额' },
       { key: 'acos',    label: 'ACOS',       color: '#f43f5e', unit: 'pct',   axis: 'y1', tip: '父体统筹口径：广告花费 ÷ 广告销售额' },
       { key: 'roas',    label: 'ROAS',       color: '#0f766e', unit: 'ratio', axis: 'y2', tip: '归因广告销售额合计 ÷ 广告花费合计' },
       { key: 'reserve', label: '退款/预提',  color: '#64748b', unit: 'money', axis: 'y',  tip: '按卫浴细分类目退货率预提的售后准备金' },
       { key: 'profit',  label: '贡献利润',   color: '#0d9488', unit: 'money', axis: 'y',  tip: '扣减采购、FBA费用、退货预提及广告花费后的净贡献利润' },
-      { key: 'tacos',   label: 'TACOS',      color: '#f59e0b', unit: 'pct',   axis: 'y1', tip: '全店广告占比：广告总花费 ÷ 店铺总销售额' }
+      { key: 'tacos',   label: '试点 TACOS', color: '#f59e0b', unit: 'pct',   axis: 'y1', tip: '试点子体广告花费 ÷ 同一批试点子体销售额' }
     ];
 
     const MATRIX_COLS = [
       { key: 'clicks',     label: '点击 / CTR',    defaultOn: false },
       { key: 'cpc',        label: 'CPC 单次点击',  defaultOn: false },
-      { key: 'vol',        label: '广告单量/销量', defaultOn: true  },
+      { key: 'vol',        label: '广告订单 / 件数', defaultOn: true  },
       { key: 'cvr',        label: '转化率 (CVR)',  defaultOn: true  },
       { key: 'directAcos', label: '子体直接 ACOS', defaultOn: true  },
       { key: 'parentAcos', label: '父体统筹 ACOS', defaultOn: true  },
@@ -1105,7 +1103,6 @@
       scale: 1.0,
       realtime: false,
       globalCategory: 'ALL',
-      metricMode: 'orders',
       chartCompareMode: 'metric',
       selectedMetrics: ['sales', 'spend', 'acos'],
       primaryTimeMetric: 'sales',
@@ -1455,6 +1452,7 @@
       if (val == null) return '—';
       const m = LX_METRICS.find(x => x.key === metricKey);
       if (!m) return val;
+      if (metricKey === 'sales') return formatSales(val);
       if (m.unit === 'money') return fmtMoney(val);
       if (m.unit === 'pct') return val.toFixed(1) + '%';
       if (m.unit === 'ratio') return val === null ? '—' : `${val.toFixed(2)} 倍`;
@@ -1463,6 +1461,14 @@
 
     function fmtFixed(value, digits, suffix = '', prefix = '') {
       return value == null ? '—' : prefix + Number(value).toFixed(digits) + suffix;
+    }
+
+    function formatSales(value) {
+      return value == null ? '—' : Number(value).toLocaleString('en-US', {style:'currency', currency:'USD'});
+    }
+
+    function orderUnits(orders, units) {
+      return fmtQuantity(orders) + ' / ' + fmtQuantity(units);
     }
 
     function fmtQuantity(value) {
@@ -1480,10 +1486,11 @@
       const reserve = computed.reduce((s, p) => s + p.retReserve, 0);
       const adOrders = computed.reduce((s, p) => s + p.orders, 0);
       const adUnits = computed.reduce((s, p) => s + p.units, 0);
-      const volume = state.metricMode === 'orders' ? Math.round(adOrders * 2.55) : Math.round(adUnits * 2.58);
+      const volume = Math.round(adOrders * 2.55);
+      const units = Math.round(adUnits * 2.58);
       const acos = adSales > 0 ? (spend / adSales * 100) : 0;
       const tacos = sales > 0 ? (spend / sales * 100) : 0;
-      return { volume, sales, spend, adSales, acos, roas: roasValue(adSales, spend), reserve, profit, tacos };
+      return { volume, units, sales, spend, adSales, acos, roas: roasValue(adSales, spend), reserve, profit, tacos };
     }
 
     function renderLxMetricCards(summary, comparison, coverage = {}) {
@@ -1504,7 +1511,7 @@
         const isNeg = deltaStr.startsWith('-');
         const isGood = goodNegative.has(m.key) ? isNeg : !isNeg;
         const deltaCls = deltaStr === '—' ? 'text-slate-400' : isGood ? 'text-emerald-600' : 'text-rose-500';
-        const label = m.key === 'volume' ? (state.metricMode === 'orders' ? '总订单量' : '总销量') : m.label;
+        const label = m.label;
 
         return `
           <div onclick="toggleMetricCard('${m.key}')" class="lx-metric-card ${isSelected ? 'selected' : ''}" title="${m.tip}">
@@ -1998,13 +2005,14 @@
             ${d.subLabel ? `<span class="ml-1.5 text-[11px] text-slate-400">${d.subLabel}</span>` : ''}
             ${d.isLatest ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px] font-bold">最新</span>' : ''}
           </td>
-          <td class="py-2.5 px-3 text-right font-semibold text-slate-900">${fmtMoney(d.sales)}</td>
+          <td class="py-2.5 px-3 text-right font-semibold text-slate-900">${formatSales(d.sales)}</td>
           <td class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(d.totalOrders)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(d.units)}</td>
           <td class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(d.orgShare, 1, '%')}</td>
           <td class="py-2.5 px-3 text-right font-medium text-slate-800">${fmtMoney(d.spend)}</td>
           <td class="py-2.5 px-3 text-right text-slate-600">${fmtQuantity(d.clicks)}</td>
           <td class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(d.cpc, 2, '', '$')}</td>
-          <td class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(d.adOrders)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${orderUnits(d.adOrders,d.adUnits)}</td>
           <td class="py-2.5 px-3 text-right text-slate-700">${fmtFixed(d.cvr, 1, '%')}</td>
           <td class="py-2.5 px-3 text-right font-medium ${d.acos > rules.targetAcosMature ? 'text-amber-600' : 'text-slate-800'}">${fmtFixed(d.acos, 1, '%')}</td>
           <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${fmtMetricVal('roas', d.roas)}</td>
@@ -2091,7 +2099,7 @@
     function renderParentMatrix() {
       const computed = computeParents();
       document.getElementById('adsWindowBadge').textContent = pilotMode ? PilotV5.matrixPeriod() : `${state.dateStart} - ${state.dateEnd}`;
-      document.getElementById('thVolCol').textContent = state.metricMode === 'orders' ? '广告 Orders' : '广告 Units';
+      document.getElementById('thVolCol').textContent = '广告订单 / 件数';
 
       let filtered = computed.filter(p => {
         if (state.stage !== 'ALL' && p.stage !== state.stage) return false;
@@ -2124,7 +2132,7 @@
 
       filtered.forEach(p => {
         const isOpen = state.expanded.has(p.id);
-        const vol = state.metricMode === 'orders' ? p.orders : p.units;
+        const vol = orderUnits(p.orders, p.units);
         const acosOver = p.parentAcos != null && p.targetAcos != null && p.parentAcos > p.targetAcos;
         const marginLow = p.postAdMargin != null && p.postAdMargin < rules.minMargin;
         const dosColor = p.minDos == null ? 'bg-slate-100 text-slate-600' : (p.minDos < rules.dosCrit ? 'bg-rose-100 text-rose-700' : (p.minDos < rules.dosWarn ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'));
@@ -2145,7 +2153,7 @@
           <td class="py-3 px-3 text-right font-semibold text-slate-900">${fmtMoney(p.spend)}</td>
           <td data-col="clicks" class="py-3 px-3 text-right text-slate-600">${fmtQuantity(p.clicks)} / ${fmtFixed(p.ctr, 1, '%')}</td>
           <td data-col="cpc" class="py-3 px-3 text-right text-slate-600">${fmtFixed(p.cpc, 2, '', '$')}</td>
-          <td data-col="vol" class="py-3 px-3 text-right font-semibold text-slate-900">${fmtQuantity(vol)}</td>
+          <td data-col="vol" class="py-3 px-3 text-right font-semibold text-slate-900">${vol}</td>
           <td data-col="cvr" class="py-3 px-3 text-right text-slate-700">${fmtFixed(p.cvr, 1, '%')}</td>
           <td data-col="directAcos" class="py-3 px-3 text-right text-slate-400 text-xs">展开看变体</td>
           <td data-col="parentAcos" class="py-3 px-3 text-right">
@@ -2183,7 +2191,7 @@
 
         if (isOpen) {
           p.children.forEach(c => {
-            const cVol = state.metricMode === 'orders' ? c.orders : c.units;
+            const cVol = orderUnits(c.orders, c.units);
             const roleBadge = c.role === '引流变体'
               ? 'bg-sky-50 text-sky-700 border border-sky-200'
               : (c.role === '收割变体' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600');
@@ -2205,7 +2213,7 @@
               <td class="py-2.5 px-3 text-right text-slate-700">${fmtMoney(c.spend)}</td>
               <td data-col="clicks" class="py-2.5 px-3 text-right text-slate-500">${fmtQuantity(c.clicks)} / ${fmtFixed(c.ctr, 1, '%')}</td>
               <td data-col="cpc" class="py-2.5 px-3 text-right text-slate-500">${fmtFixed(c.cpc, 2, '', '$')}</td>
-              <td data-col="vol" class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(cVol)}</td>
+              <td data-col="vol" class="py-2.5 px-3 text-right text-slate-700">${cVol}</td>
               <td data-col="cvr" class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(c.cvr, 1, '%')}</td>
               <td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold ${c.directAcos > 45 ? 'text-amber-600' : 'text-emerald-600'}">${fmtFixed(c.directAcos, 1, '%')}</td>
               <td data-col="parentAcos" class="py-2.5 px-3 text-right text-slate-400 text-[11px]">归入父体 (${fmtFixed(p.parentAcos, 1, '%')})</td>
@@ -2815,17 +2823,6 @@
         state.chartCompareMode = btn.dataset.mode;
         syncCompareSwitchUI();
         renderOverview();
-      });
-    });
-
-    document.querySelectorAll('#metricSwitch button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#metricSwitch button').forEach(b => b.className = 'px-2.5 py-1 text-xs rounded-md text-slate-600 font-medium hover:text-slate-900');
-        btn.className = 'px-2.5 py-1 text-xs rounded-md bg-white text-blue-600 font-semibold shadow-sm';
-        state.metricMode = btn.dataset.mode;
-        if (pilotMode) return PilotV5.loadActive();
-        renderOverview();
-        renderParentMatrix();
       });
     });
 

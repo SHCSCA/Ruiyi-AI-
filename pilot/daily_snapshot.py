@@ -22,7 +22,7 @@ METRIC_INPUTS = {
     "sales": ("total_sales",), "orders": ("total_orders",), "units": ("total_units",), "spend": ("spend",),
     "natural_order_share": ("natural_orders", "total_orders"), "cpc": ("spend", "ad_clicks"),
     "cvr": ("ad_orders", "ad_clicks"),
-    "ad_clicks": ("ad_clicks",), "ad_orders": ("ad_orders",),
+    "ad_clicks": ("ad_clicks",), "ad_orders": ("ad_orders",), "ad_units": ("ad_units",),
     "acos": ("spend", "ad_sales"), "roas": ("ad_sales", "spend"), "tacos": ("spend", "total_sales"),
     "settlement_profit": ("gross_profit",),
 }
@@ -84,16 +84,16 @@ def raw_metric(field, parts, days=1):
 def human_value(field, value, *, average=False):
     if value is None:
         return None
-    if field in ("orders", "units", "ad_clicks", "ad_orders") and not average:
+    if field in ("orders", "units", "ad_clicks", "ad_orders", "ad_units") and not average:
         return int(value)
     precision = Decimal(".0001") if field in ("sales", "spend", "settlement_profit") else Decimal(".01")
     return format(value.quantize(precision, rounding=ROUND_HALF_UP), "f")
 
 
-def snapshot_metrics(current, baselines, mode="orders", *, period_days=1):
+def snapshot_metrics(current, baselines, mode="orders", *, period_days=1, paired=False):
     comparison = {field: total_if_complete(day[field] for day in baselines) for field in FIELDS}
     out = []
-    for metric in SNAPSHOT_METRICS:
+    for metric in (("sales", "orders", "units", *SNAPSHOT_METRICS[2:]) if paired else SNAPSHOT_METRICS):
         field = mode if metric == "orders" else metric
         inputs = METRIC_INPUTS[field]
         value = raw_metric(field, current)

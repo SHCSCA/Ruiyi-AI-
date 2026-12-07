@@ -8,6 +8,7 @@ from pathlib import Path
 from assemble_reconciliation import read_json, source_scope
 from campaign_evidence import complete_rows
 from reconcile_30d import ASIN, ScopeError
+import parent_sales
 
 
 def collect_groups(sources, day):
@@ -68,7 +69,7 @@ def sku_directory(matrix, env):
     return result
 
 
-def restore_receipts(archive, start, end):
+def restore_receipts(archive, start, end, *, with_sales=False):
     """Add membership to existing days only if their accepted daily source hash matches."""
     from lingxing_capture_batch import RECONCILIATION_SOURCES, ROLLING_SOURCES, day_summary
     from warehouse import DSN_ENV, configured_store, connect, initialize, lock_store, warehouse_inputs
@@ -78,15 +79,18 @@ def restore_receipts(archive, start, end):
         initialize(db)
         expected = dict(db.execute("""SELECT report_date,source_sha256 FROM public.dwd_load_day
             WHERE store_id=%s AND report_date BETWEEN %s AND %s""", (store, start, end)))
-        matched = {}
+        matched, sales = {}, {}
+        newest_listing = None
         for path in sorted(archive.glob("*/lingxing-sources-????-??-??.json")):
             day = date.fromisoformat(path.stem[-10:])
-            if day not in expected or day in matched:
+            if day not in expected or day in matched and not with_sales:
                 continue
             payload = read_json(path)
             if payload.get("sid") != sid:
                 continue
             sources = source_scope(payload, sid, day)
+            if with_sales:
+                newest_listing = parent_sales.latest(newest_listing, parent_sales.listing_observation(sources))
             for fields in (ROLLING_SOURCES, RECONCILIATION_SOURCES):
                 if not set(fields) <= sources.keys():
                     continue
@@ -95,7 +99,10 @@ def restore_receipts(archive, start, end):
                 except ScopeError:
                     continue
                 if digest == expected[day]:
-                    matched[day] = expected[day], collect_groups(sources, day)
+                    if day not in matched:
+                        matched[day] = expected[day], collect_groups(sources, day)
+                    if with_sales:
+                        sales[day] = parent_sales.latest(sales.get(day), parent_sales.sale_observation(sources, day))
                     break
         if set(expected) != set(matched) or not matched:
             raise ScopeError("缺少与已发布日包一致的推广证据 " + str(sorted(set(expected) - set(matched))))
@@ -105,6 +112,10 @@ def restore_receipts(archive, start, end):
         if current != expected:
             raise ScopeError("恢复期间日包版本已变化")
         save_group_days(db, store, matched)
+        if with_sales:
+            if newest_listing is None or any(not sales.get(day) for day in expected):
+                raise ScopeError("缺少完整的 Listing 或订单、件数、销售额日包")
+            parent_sales.save(db, store, {day: (expected[day], sales[day]) for day in expected}, newest_listing)
         return {"days": len(matched), "groups": sum(len(groups) for _, groups in matched.values())}
 
 
@@ -114,5 +125,6 @@ if __name__ == "__main__":
     parser.add_argument("archive", type=Path)
     parser.add_argument("start", type=date.fromisoformat)
     parser.add_argument("end", type=date.fromisoformat)
+    parser.add_argument("--with-sales", action="store_true", help="同时恢复完整父体销售证据")
     args = parser.parse_args()
-    print(json.dumps(restore_receipts(args.archive, args.start, args.end)))
+    print(json.dumps(restore_receipts(args.archive, args.start, args.end, with_sales=args.with_sales)))

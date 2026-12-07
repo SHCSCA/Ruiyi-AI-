@@ -14,7 +14,7 @@ const PilotV5 = (() => {
   const categoryCodes = {'花洒': 'shower', '水龙头': 'faucet', '浴缸龙头': 'tub'};
   const stages = {NEW: '新品期', GROWTH: '成长期', MATURE: '成熟期', CLEARANCE: '清仓期'};
   const variantRoles = {DRIVER: '引流变体', HARVESTER: '收割变体', NEW_TEST: '新品测试', NORMAL: '常规变体'};
-  const metricApi = key => key === 'adSales' ? 'ad_sales' : key;
+  const metricApi = key => ({adSales:'ad_sales',volume:'orders'})[key] ?? key;
   const ongoing = new Map();
   const {pilotStart, pilotToday} = document.documentElement.dataset;
   let store;
@@ -80,7 +80,7 @@ const PilotV5 = (() => {
   }
 
   function scopeParams() {
-    return {...storeParams(), category: state.globalCategory, metric_mode: state.metricMode};
+    return {...storeParams(), category: state.globalCategory, metric_mode: 'orders'};
   }
 
   function selectedDates() {
@@ -118,7 +118,8 @@ const PilotV5 = (() => {
     const byMetric = new Map(cards.map(card => [card.metric, card]));
     const summary = Object.fromEntries(LX_METRICS.map(({key}) => {
       const card = byMetric.get(metricApi(key));
-      return [key, num(card?.value ?? card?.observed_value)];
+      const fullParent = trend.sales_scope === 'lingxing_parents' && ['sales','units','volume'].includes(key);
+      return [key, num(fullParent ? card?.value : card?.value ?? card?.observed_value)];
     }));
     const deltas = Object.fromEntries(LX_METRICS.map(({key}) => [key, signed(num(byMetric.get(metricApi(key))?.change_pct))]));
     renderLxMetricCards(summary, deltas, coverage);
@@ -247,32 +248,70 @@ const PilotV5 = (() => {
     if (!items.length) notice('categoryContributionBody', '暂无数据');
   }
 
-  function loadOverview() {
-    if (!store || !hasCoverage()) return;
-    const params = {...scopeParams(), ...selectedDates()};
-    const metrics = (state.chartCompareMode === 'time' ? [state.primaryTimeMetric] : state.selectedMetrics).map(metricApi).join(',');
-    return readView('overview', {...params, metrics, compare: state.chartCompareMode}, async signal => {
-      const get = (path, query) => request(`${api}/overview/${path}`, query, {signal});
-      const [summary, trend, category, actions] = await Promise.all([
-        get('summary-cards', params), get('trend', {...params, compare_mode: state.chartCompareMode, metrics}),
-        get('category-contribution', {...storeParams(), ...selectedDates()}), get('action-center', params)
-      ]);
-      return {summary, trend, category, actions};
-    }, ({summary, trend, category, actions}) => {
-      const financial = new Set(['reserve', 'profit']);
-      const cards = summary.settlement_available ? summary.cards ?? [] : (summary.cards ?? []).filter(card => !financial.has(card.metric));
-      if (!summary.settlement_available && trend.series) {
-        trend.series = Object.fromEntries(Object.entries(trend.series).filter(([metric]) => !financial.has(metric)));
+  function paintSalesBasis(id, data) {
+    const host = $(id);
+    host.replaceChildren();
+    if (data.sales_scope !== 'lingxing_parents') return;
+    const detail = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.className = 'cursor-pointer text-slate-600';
+    summary.textContent = `销售、订单和件数按领星完整父体汇总 · 广告、库存、搜索词、TACOS 及自然单占比按所选 ${data.child_count} 个试点子体计算`;
+    detail.append(summary);
+    const totals = data.parent_comparison ?? [];
+    for (const row of totals) {
+      const a = row.listing, b = row.pilot;
+      const line = document.createElement('div');
+      line.className = 'pt-1.5 pl-3 tabular-nums';
+      line.textContent = `${row.parent_asin}　领星 ${formatSales(a.total_sales)} · ${fmtQuantity(a.total_orders)} 单 / ${fmtQuantity(a.total_units)} 件　｜　试点 ${formatSales(b.total_sales)} · ${fmtQuantity(b.total_orders)} 单 / ${fmtQuantity(b.total_units)} 件`;
+      detail.append(line);
+      if (a.total_sales != null && b.total_sales != null && a.total_orders != null && b.total_orders != null && a.total_units != null && b.total_units != null) {
+        const sales = Number(a.total_sales) - Number(b.total_sales);
+        const orders = a.total_orders - b.total_orders, units = a.total_units - b.total_units;
+        if (Math.abs(sales) > 0.0001 || orders || units) {
+          const sign = v => v > 0 ? '+' : '';
+          summary.textContent += ` · ${row.parent_asin} 差额 ${sign(sales)}${formatSales(sales)}、${sign(orders)}${orders} 单、${sign(units)}${units} 件`;
+          if (row.listing_only.length) line.textContent += `　父体内试点外子体 ${row.listing_only.join('、')}`;
+          if (row.pilot_only.length) line.textContent += `　试点内已换父体 ${row.pilot_only.join('、')}`;
+        }
       }
-      drawChart(cards, trend, coverageNotes(summary, cards));
-      renderCategory(category);
+    }
+    if (data.listing_as_of) detail.title = `领星 Listing 采集于 ${data.listing_as_of}，销售按所选美西业务日统计`;
+    else summary.textContent += ' · 完整 Listing 暂无可核验证据';
+    host.append(detail);
+  }
+
+  let overviewSnapshot;
+  let overviewKey;
+  function loadOverview(refresh = false) {
+    if (!store || !hasCoverage()) return;
+    const params = {...scopeParams(), ...selectedDates(), paired: true};
+    const key = JSON.stringify(params);
+    const paint = summary => {
+      drawChart(summary.cards ?? [], summary, coverageNotes(summary, summary.cards ?? []));
+      paintSalesBasis('overviewSalesBasis', summary);
       if (summary.last_sync_pst) text('headerLastSync', `同步：${summary.last_sync_pst.slice(11, 16)} 美西`);
-      renderActions('actionCenterList', actions);
-    }, () => {
-      drawChart([], {});
-      notice('actionCenterList', '经营数据暂未读到');
-      notice('categoryContributionBody', '品类数据暂未读到');
-    });
+    };
+    if (overviewKey === key && overviewSnapshot && !refresh) return paint(overviewSnapshot);
+    if (overviewKey !== key) {
+      overviewSnapshot = null;
+      $('lxMetricCardsGrid').replaceChildren();
+      $('overviewSalesBasis').replaceChildren();
+      if (trendChartInstance) { trendChartInstance.destroy(); trendChartInstance = null; }
+      $('chartActiveLegend').replaceChildren();
+    }
+    overviewKey = key;
+    notice('actionCenterList', '正在读取经营待办…');
+    notice('categoryContributionBody', '正在读取品类贡献…');
+    const get = (path, query, signal) => request(`${api}/overview/${path}`, query, {signal});
+    const primary = readView('overview', params, signal => get('summary-cards', params, signal), summary => {
+      overviewSnapshot = summary;
+      paint(summary);
+    }, () => { overviewSnapshot = null; drawChart([], {}); $('overviewSalesBasis').replaceChildren(); });
+    readView('category', params, signal => get('category-contribution', params, signal), renderCategory,
+      () => notice('categoryContributionBody', '品类数据暂未读到'));
+    readView('actions', params, signal => get('action-center', params, signal), data => renderActions('actionCenterList', data),
+      () => notice('actionCenterList', '经营待办暂未读到'));
+    return primary;
   }
 
   function matrixPeriod() {
@@ -488,7 +527,7 @@ const PilotV5 = (() => {
   }
 
   function dailyCard(card, title, baseline) {
-    const format = value => ({sales: fmtMoney, spend: fmtMoney, cvr: percent, natural_order_share: percent,
+    const format = value => ({sales: formatSales, spend: fmtMoney, cvr: percent, natural_order_share: percent,
       cpc: value => fmtFixed(value, 2, '', '$')})[card.metric]?.(num(value)) ?? fmtQuantity(value);
     return {title, val: format(card.value), sub: `${baseline} ${format(card.baseline)}`,
       badge: badgeDelta(num(card.change_pct), ['spend', 'cpc'].includes(card.metric))};
@@ -498,20 +537,25 @@ const PilotV5 = (() => {
     if (!store || !hasCoverage()) return;
     const scope = dailyParams();
     const granularity = state.dailyGranularity;
-    const params = {...scope, ...selectedDates(), granularity, compare_base: state.dailyCompare,
+    const params = {...scope, ...selectedDates(), paired: true, granularity, compare_base: state.dailyCompare,
       ...(granularity === 'day' ? {limit: state.days} : {})};
     return readView('daily', params, signal => Promise.all([
       request(`${api}/daily/period-logs`, params, {signal}),
       request(`${api}/daily/anomalies`, {...scope, report_date: params.end_date}, {signal})
     ]), ([ledger, alerts]) => {
       dailySnapshot = ledger.selected_period;
+      paintSalesBasis('dailySalesBasis', ledger);
+      const filter = $('dailyParentFilter');
+      filter.replaceChildren(new Option('全部父体汇总','ALL'), ...(ledger.parents ?? []).map(p => new Option(`${categoryNames[p.category] ?? '父体'} (${p.parent_asin})`, p.parent_asin)));
+      filter.value = state.dailyParent;
+      $('dailyDetailExport').hidden = !(granularity === 'day' && dailySnapshot?.export_revision);
       const isDay = granularity === 'day';
       const baseline = params.compare_base === 'avg7' ? (isDay ? '较前7日均' : '较前7日均折算') :
         isDay ? '较前日' : `较前 ${dailySnapshot?.baseline_days ?? '—'} 天`;
       const dateLabel = dailySnapshot && (dailySnapshot.start_date === dailySnapshot.end_date
         ? dailySnapshot.end_date : `${dailySnapshot.start_date} 至 ${dailySnapshot.end_date}`);
       document.querySelector('#dailyCompareSwitch [data-base="t2"]').textContent = isDay ? '对比前日' : '对比前一等长区间';
-      const titles = {sales: '总销售额', orders: '总订单', units: '总销量', spend: '广告花费',
+      const titles = {sales: '总销售额', orders: '总订单', units: '总件数', spend: '广告花费',
         natural_order_share: '自然订单占比', cpc: '平均点击成本 (CPC)', cvr: '广告转化率 (CVR)'};
       renderDailyCards((dailySnapshot?.metrics ?? []).map(card => dailyCard(card, titles[card.metric] ?? card.metric, baseline)));
       text('dailyDateBadge', dateLabel ? `统计区间 ${dateLabel} 美西` : '暂无数据');
@@ -523,15 +567,17 @@ const PilotV5 = (() => {
       dailyRows = (ledger.items ?? []).map((row, index) => ({
         label: esc(row.start_date === row.end_date ? row.start_date : `${row.start_date} - ${row.end_date}`),
         subLabel: row.provisional ? '归因暂定' : '', isLatest: index === 0 && row.observed_days > 0,
-        sales: num(row.sales), totalOrders: num(params.metric_mode === 'units' ? row.units : row.orders),
+        sales: num(row.sales), totalOrders: num(row.orders), units: num(row.units),
         orgShare: num(row.natural_order_share), spend: num(row.spend), clicks: num(row.ad_clicks), cpc: num(row.cpc),
-        adOrders: num(row.ad_orders), cvr: num(row.cvr), acos: num(row.acos), roas: num(row.roas), tacos: num(row.tacos),
+        adOrders: num(row.ad_orders), adUnits: num(row.ad_units), cvr: num(row.cvr), acos: num(row.acos), roas: num(row.roas), tacos: num(row.tacos),
         profit: ledger.profit_basis?.display_enabled ? num(row.settlement_profit) : null
       }));
       renderDailyRows(dailyRows);
       if (!dailyRows.length) emptyTable('dailyLogBody', 13, '该区间暂无已发布的日报记录');
     }, () => {
       dailySnapshot = null;
+      $('dailyDetailExport').hidden = true;
+      $('dailySalesBasis').replaceChildren();
       dailyRows = [];
       renderDailyCards([]);
       emptyTable('dailyLogBody', 13, '日报暂不可用');
@@ -542,7 +588,7 @@ const PilotV5 = (() => {
   async function copyBrief() {
     if (!hasCoverage()) return showToast('所选日期暂无数据');
     try {
-      const data = await request(`${api}/daily/morning-brief`, {...dailyParams(), report_date: state.dateEnd});
+      const data = await request(`${api}/daily/morning-brief`, {...dailyParams(), paired:true, report_date: state.dateEnd});
       if (!data.brief_text) return showToast('当前父体或日期范围暂无可复制简报');
       await navigator.clipboard.writeText(data.brief_text);
       showToast('已复制真实运营早会简报');
@@ -717,7 +763,7 @@ const PilotV5 = (() => {
     const settings = item.settings;
     const stateName = {ENABLED:'投放中', PAUSED:'已暂停', ARCHIVED:'已归档'};
     const budget = item.yesterday_budget ?? settings?.daily_budget;
-    const cols = [kind || '—', fmtMoney(num(budget)), fmtQuantity(state.metricMode === 'units' ? item.ad_units : item.ad_orders),
+    const cols = [kind || '—', fmtMoney(num(budget)), orderUnits(num(item.ad_orders), num(item.ad_units)),
       fmtMoney(num(item.spend)), fmtMoney(num(item.ad_sales)), percent(num(item.acos_pct)), fmtFixed(num(item.roas),2,' 倍'),
       settings ? stateName[String(settings.state).toUpperCase()] ?? settings.state ?? '待同步' : kind ? '待同步' : '—'];
     cols.forEach((v,i) => {
@@ -790,7 +836,7 @@ const PilotV5 = (() => {
     const available = hasCoverage() && range.start_date >= published.start_date && range.end_date <= published.end_date;
     const header = $('campaignTableBody').closest('table').tHead.rows[0].cells;
     header[0].textContent = brand ? '品牌广告活动' : '父体 / 子体 / 广告活动 / 广告组';
-    header[3].textContent = state.metricMode === 'units' ? '广告件数' : '广告订单';
+    header[3].textContent = '广告订单 / 件数';
     text('adsWindowBadge', `${range.start_date} - ${range.end_date}`);
     const hidePager = () => { if ($('campaignTableBodyPager')) $('campaignTableBodyPager').hidden = true; };
     if (!available || (brand && state.globalCategory !== 'ALL')) {
@@ -805,7 +851,7 @@ const PilotV5 = (() => {
     if (!brand) {
       const {parent_asin,child_asin} = productParams('campaignProduct');
       Object.assign(params,{category:state.globalCategory,parent_asin,child_asin,product:$('campaignSku').value.trim()});
-    } else Object.assign(params,{reference_date:range.end_date,metric_mode:state.metricMode});
+    } else Object.assign(params,{reference_date:range.end_date,metric_mode:'orders'});
     const signature = JSON.stringify([brand,params]);
     campaignPage = page ?? (campaignSignature === signature ? campaignPage : 1);
     campaignSignature = signature;
@@ -869,15 +915,15 @@ const PilotV5 = (() => {
       '归因广告销售额', '广告订单', '广告销量', '子体直接ACOS%', '父体ACOS%'], rows);
   }
 
-  function exportDaily() {
+  function exportDaily(details = false) {
     if (!hasCoverage()) return showToast('所选日期暂无数据');
-    if (state.dailyGranularity === 'day' && dailySnapshot?.export_revision && dailyRows.some(row => row.label === dailySnapshot.end_date)) {
+    if (details && state.dailyGranularity === 'day' && dailySnapshot?.export_revision && dailyRows.some(row => row.label === dailySnapshot.end_date)) {
       return location.assign(url(`${api}/daily/export`, {...dailyParams(), report_date: dailySnapshot.end_date,
         revision: dailySnapshot.export_revision}));
     }
-    csv('经营汇总.csv', ['美西区间', '销售额', state.metricMode === 'units' ? '总销量' : '总订单', '自然订单占比%', '广告花费',
-      '广告点击', 'CPC', '广告订单', 'CVR%', 'ACOS%', 'ROAS', 'TACOS%'], dailyRows.map(row =>
-      [row.label, row.sales, row.totalOrders, row.orgShare, row.spend, row.clicks, row.cpc, row.adOrders, row.cvr, row.acos, row.roas, row.tacos]));
+    csv('经营汇总.csv', ['美西区间', '父体销售额', '父体总订单', '父体总件数', '试点自然订单占比%', '广告花费',
+      '广告点击', 'CPC', '广告订单', '广告件数', 'CVR%', 'ACOS%', 'ROAS', '试点TACOS%'], dailyRows.map(row =>
+      [row.label, row.sales, row.totalOrders, row.units, row.orgShare, row.spend, row.clicks, row.cpc, row.adOrders, row.adUnits, row.cvr, row.acos, row.roas, row.tacos]));
   }
 
   function profileControls(data) {
@@ -1204,17 +1250,19 @@ const PilotV5 = (() => {
     $('pilotEmptyRange').classList.toggle('hidden', !showEmpty);
     document.documentElement.toggleAttribute('data-pilot-empty-range', showEmpty);
     if (outOfRange) {
-      for (const name of ['overview', 'daily', 'matrix', 'terms', 'campaigns']) ongoing.get(name)?.controller.abort();
+      for (const name of ['overview', 'category', 'actions', 'daily', 'matrix', 'terms', 'campaigns']) ongoing.get(name)?.controller.abort();
       if (state.editingTarget) closeAsinDrawer();
       if (showEmpty) return;
     }
-    if (state.activeTab === 'overview') return loadOverview();
+    if (state.activeTab === 'overview') return loadOverview(true);
     if (state.activeTab === 'daily') return loadDaily();
     if (state.activeTab === 'rules') return loadRules().catch(error => showToast(error.message));
     if (state.activeTab === 'sync') return loadSync();
     text('adsWindowBadge', `${state.dateStart} - ${state.dateEnd}`);
     if (state.adsSubTab === 'searchterms') return loadTerms();
     if (state.adsSubTab === 'campaigns') return loadCampaigns();
+    if (!columnPreference) readColumns().catch(error => showToast(error.message));
+    if (!savedRules) loadRules().then(() => { if (matrix && state.adsSubTab === 'matrix') renderParentMatrix(); }).catch(error => showToast(error.message));
     return loadMatrix();
   }
 
@@ -1229,7 +1277,7 @@ const PilotV5 = (() => {
     text('syncSnapshotText', '等待库存快照状态');
     text('syncStoreText', '等待读取试点店铺');
     text('actionCenterDescription', '按已发布的 FBA 库存、广告与搜索词数据巡检');
-    text('categoryContributionDescription', '按父体品类汇总销售额、广告花费与 TACOS');
+    text('categoryContributionDescription', '销售额按领星完整父体汇总，广告花费与 TACOS 按试点子体计算');
     text('campaignBudgetHeading', '区间末日预算消耗');
     text('pilotDataWindow', `演示数据 ${pilotStart} 至 ${pilotToday} 美西`);
     $('pilotDataWindow').classList.remove('hidden');
@@ -1336,7 +1384,8 @@ const PilotV5 = (() => {
         profileSave.textContent = '保存单品参数';
       }
       selectInitialView();
-      await Promise.allSettled([loadMatrix(), loadRules(), loadSync(), readColumns(), loadActive()]);
+      document.documentElement.setAttribute('data-pilot-ready', '');
+      if (state.activeTab !== 'sync') loadSync();
       const first = matrix?.parents?.[0];
       const child = first?.children?.find(item => item.inventory_detail?.listing_active !== false);
       const examples = ['查询所选区间的店铺销售额、广告花费和 ACOS',

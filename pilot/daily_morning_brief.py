@@ -12,8 +12,9 @@ from daily_snapshot import FIELDS, closed_business_day, daily_scope, previous_bu
 from overview_metrics import load_evidence
 from overview_routes import SearchCategory
 from xiyou_rank_history import RANK_TYPES, rank_records, snapshot_path
+import parent_sales
 
-METRIC_LABELS = {"sales": "总销售额", "orders": "总订单", "spend": "广告花费",
+METRIC_LABELS = {"sales": "总销售额", "orders": "总订单", "units": "总件数", "spend": "广告花费",
                  "natural_order_share": "自然单占比", "cpc": "广告 CPC", "cvr": "广告 CVR"}
 CATEGORY_LABELS = {"ALL": "全部品类", "shower": "花洒", "faucet": "水龙头", "tub": "浴缸龙头"}
 RANK_LABELS = {"organic": "自然位", "advertising": "广告位"}
@@ -59,7 +60,7 @@ def metric_text(metric, currency):
     if key in ("natural_order_share", "cvr"):
         display, delta, unit = f"{value}%", metric["change_points"], " 个百分点"
     else:
-        display = f"{value:,}" if key == "orders" else f"{currency} {Decimal(value):,f}"
+        display = f"{value:,}" if key in ("orders", "units") else f"{currency} {Decimal(value):,f}"
         delta, unit = metric["change_pct"], "%"
     if delta is not None:
         sign = "+" if Decimal(delta) > 0 else ""
@@ -84,6 +85,8 @@ def brief_text(context, day, prior, metrics, alerts, ranking, *, brand_pending=F
     parent = "全部父体" if context["parent_asin"] == "ALL" else context["parent_asin"]
     scope = f"{context['store_id']} · 美国站 · {CATEGORY_LABELS[context['category']]} · {parent}"
     lines = [f"运营早会简报｜美西 {day}", f"{scope}（对比 {prior}）", "", "领星昨日经营"]
+    if context.get("sales_scope") == "lingxing_parents":
+        lines.append("销售、订单、件数按领星完整父体汇总。广告和自然单占比按确认的试点子体计算。")
     lines.extend(metric_text(metric, context["currency"]) for metric in metrics)
     if any(metric["metric"] == "spend" and metric["value"] is not None for metric in metrics):
         lines.append("昨日广告数据仍可能回补。")
@@ -120,11 +123,18 @@ def brief_text(context, day, prior, metrics, alerts, ranking, *, brand_pending=F
     return "\n".join(lines)
 
 
-def compose_brief(matrix, scoped, context, day, report, evidence_status):
+def compose_brief(matrix, scoped, context, day, report, evidence_status, *, paired=False):
     prior = day - timedelta(days=1)
     children = [child.child_asin for _, child in scoped]
     current, previous = (totals(report, when, children) if report else dict.fromkeys(FIELDS) for when in (day, prior))
-    metrics = snapshot_metrics(current, [previous])
+    metrics = snapshot_metrics(current, [previous], paired=paired)
+    if paired and getattr(matrix, "lingxing_sid", None):
+        basis = parent_sales.sales_by_parent(matrix, {p.parent_asin for p, _ in scoped}, prior, day)
+        counts = [{**parts, **(parent_sales.day_totals(basis, when) if basis else dict.fromkeys(parent_sales.SALES.values()))}
+                  for parts, when in ((current, day), (previous, prior))]
+        sales_cards = {card["metric"]: card for card in snapshot_metrics(counts[0], counts[1:], paired=True)}
+        metrics = [sales_cards[c["metric"]] if c["metric"] in ("sales", "orders", "units") else c for c in metrics]
+        context = {**context, "sales_scope": "lingxing_parents"}
     try:
         alerts = anomaly_report(matrix, scoped, day, report, evidence_status)
     except StorageError:
@@ -146,10 +156,10 @@ def compose_brief(matrix, scoped, context, day, report, evidence_status):
 
 @router.get("/api/v1/daily/morning-brief")
 def morning_brief(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
-                  report_date: str | None = None):
+                  report_date: str | None = None, paired: bool = False):
     status, matrix, scoped, context = daily_scope(store_id, parent_asin, category)
     if status != "ready":
         return matrix_response(status, brief_text=None, **context)
     evidence_status, report = load_evidence(matrix)
     day = previous_business_day() if report_date is None else closed_business_day(report_date)
-    return matrix_response(**compose_brief(matrix, scoped, context, day, report, evidence_status))
+    return matrix_response(**compose_brief(matrix, scoped, context, day, report, evidence_status, paired=paired))

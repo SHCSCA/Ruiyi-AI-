@@ -14,6 +14,7 @@ from core import MONEY_SCALE, StorageError
 from lingxing_openapi_probe import ProbeError
 from postgres_bootstrap import validate_test_database
 from promoted_products import save_group_days
+import parent_sales
 from reconcile_30d import Scope, ScopeError, parse_day
 from search_terms import replace_lingxing_days, store
 from warehouse_capture import capture_window, scope_fingerprint
@@ -153,6 +154,7 @@ def publish(db, batch):
     with db.transaction():
         check_scope_and_freshness(db, batch)
         save_group_days(db, batch.store_id, batch.promoted_groups)
+        parent_sales.save(db, batch.store_id, batch.child_sales, batch.sales_listing)
         changes = {"ads": replace_rows(db, ADS, batch.ads, batch.store_id, dates),
                    "campaigns": replace_rows(db, CAMPAIGNS, batch.campaigns, batch.store_id, dates,
                                              blocked=([day for day, row in batch.days.items() if row[-2]],

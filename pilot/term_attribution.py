@@ -19,7 +19,7 @@ def group_owner(children, parents):
     return "UNATTRIBUTED", "", None, known
 
 
-def attributed_rows(path, store, start, end, matrix, days, match_type="ALL", search=""):
+def attributed_rows(path, store, start, end, matrix, days, match_type="ALL", search="", *, owned_only=False):
     parents = {c.child_asin: p.parent_asin for p in matrix.parents for c in p.children}
     categories = {p.parent_asin: category_code(p.category) for p in matrix.parents}
     groups = {}
@@ -34,9 +34,18 @@ def attributed_rows(path, store, start, end, matrix, days, match_type="ALL", sea
     with closing(terms.connection(path)) as db:
         db.execute("BEGIN")
         marks = dict(db.execute("SELECT term_id,ops_status FROM search_term_marks WHERE store_id=?", (store,)))
-        rows = db.execute("""SELECT * FROM search_term_daily WHERE store_id=? AND report_date BETWEEN ? AND ?
-            AND (?='ALL' OR match_type=?) AND instr(lower(keyword),lower(?))""",
-            (store, start, end, match_type, match_type, search.strip()))
+        filters = ""
+        params = [store, start, end, match_type, match_type, search.strip()]
+        if owned_only:
+            db.execute("CREATE TEMP TABLE pilot_groups (day TEXT,campaign TEXT,grp TEXT,PRIMARY KEY(day,campaign,grp)) WITHOUT ROWID")
+            db.executemany("INSERT INTO pilot_groups VALUES(?,?,?)",
+                           [(day, *key.split(":")[1:]) for (day, key), (owner, _, _) in groups.items() if owner[2]])
+            filters = """ AND (target_asin IN (SELECT value FROM json_each(?)) OR
+                (COALESCE(target_asin,'')='' AND EXISTS (SELECT 1 FROM pilot_groups g
+                  WHERE g.day=d.report_date AND g.campaign=d.campaign_id AND g.grp=d.ad_group_id)))"""
+            params.append(json.dumps(list(parents)))
+        rows = db.execute("""SELECT * FROM search_term_daily d WHERE store_id=? AND report_date BETWEEN ? AND ?
+            AND (?='ALL' OR match_type=?) AND instr(lower(keyword),lower(?))""" + filters, params)
         for row in rows:
             source_id = row["term_id"]
             key = f"SP:{row['campaign_id']}:{row['ad_group_id']}"
@@ -44,6 +53,8 @@ def attributed_rows(path, store, start, end, matrix, days, match_type="ALL", sea
             if row["target_asin"]:
                 members = (row["target_asin"],)
                 scope, child, parent, related = group_owner(members, parents)
+            if owned_only and not parent:
+                continue
             bucket = source_id, scope, child, parent, related, profile
             if bucket not in result:
                 original_scope = not profile and (row["target_asin"] or scope == "UNATTRIBUTED" and not related)

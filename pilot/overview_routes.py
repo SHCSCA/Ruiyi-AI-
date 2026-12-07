@@ -82,18 +82,18 @@ def asin_actions(matrix, category, scope, rules):
 
 
 def search_action(scope, category, days, rules, matrix):
+    published = bool(getattr(matrix, "lingxing_sid", None))
     try:
         rows, observed, verified = search_terms.review_window(
-            db_path(), scope["store_id"], scope["start_date"], scope["end_date"], "ALL")
+            db_path(), scope["store_id"], scope["start_date"], scope["end_date"], "ALL", coverage_only=published)
     except StorageError:
         return None, {"status": "unavailable", "window_days": days, "observed_days": None, "verified_days": None}
     coverage = {"status": "ready" if len(verified) == days else "partial" if observed else "awaiting_data",
                 "window_days": days, "observed_days": len(observed), "verified_days": len(verified)}
     if not observed:
         return None, coverage
-    if getattr(matrix, "lingxing_sid", None):
-        rows = [row for row in search_rows(scope["store_id"], scope["start_date"], scope["end_date"], category)
-                if row.get("parent_asin")]
+    if published:
+        rows = search_rows(scope["store_id"], scope["start_date"], scope["end_date"], category, matrix=matrix, owned_only=True)
     else:
         rows = parent_classified_rows(rows, matrix, category)
     unmarked = [row for row in rows if row["ops_status"] == "UNMARKED"]

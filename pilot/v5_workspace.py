@@ -37,4 +37,5 @@ def workbench_script():
 
 @router.get("/v5-assets/{asset}", include_in_schema=False)
 def vendor_script(asset: Literal["tailwind-3.4.17.js", "chart-4.4.1.js"]):
-    return FileResponse(VENDOR / asset, media_type="text/javascript")
+    return FileResponse(VENDOR / asset, media_type="text/javascript",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})

@@ -123,7 +123,7 @@ def parent_classified_rows(rows, matrix, category):
     return output
 
 
-def search_rows(store_id, start, end, category="ALL", match_type="ALL", search=""):
+def search_rows(store_id, start, end, category="ALL", match_type="ALL", search="", *, matrix=None, owned_only=False):
     from asin_matrix_routes import load_matrix
     from promoted_products import group_days
     from warehouse import DSN_ENV, connect
@@ -132,7 +132,7 @@ def search_rows(store_id, start, end, category="ALL", match_type="ALL", search="
         raise ValueError("品类筛选无效")
     if not os.environ.get(DSN_ENV):
         return terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
-    status, matrix = load_matrix()
+    status, matrix = ("ready", matrix) if matrix is not None else load_matrix()
     if status in ("pending_configuration", "awaiting_data"):
         # Search-term intake may be published before the first operating matrix.
         return terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
@@ -142,7 +142,7 @@ def search_rows(store_id, start, end, category="ALL", match_type="ALL", search="
         return terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
     with connect(os.environ[DSN_ENV]) as db:
         days = group_days(db, store_id, start, end)
-    rows = attributed_rows(db_path(), store_id, start, end, matrix, days, match_type, search)
+    rows = attributed_rows(db_path(), store_id, start, end, matrix, days, match_type, search, owned_only=owned_only)
     return [row for row in rows if category in ("ALL", row["category"])]
 
 
@@ -152,7 +152,7 @@ def classified(store_id, start, end, category, match_type, search, rule_cat, *, 
     if rule_cat not in ("ALL", *terms.RULES):
         raise ValueError("规则筛选无效")
     start, end = closed_period(start, end)
-    rows = search_rows(store_id, start, end, category, match_type, search)
+    rows = search_rows(store_id, start, end, category, match_type, search, owned_only=scope_view == "pilot" or bool(parent_asin))
     result = classify_rows(store_id, [row for row in rows if in_view(row, scope_view, parent_asin, child_asin)])
     return [row for row in result if (rule_cat == "ALL" or row["rule_category"] == rule_cat)
             and (not pending_only or terms.pending_review(row))]
@@ -206,7 +206,8 @@ def listing(store_id: str, start_date: str | None = None, end_date: str | None =
         raise ValueError("规则筛选无效")
     store_id = terms.store(store_id)
     start, end = closed_period(start_date, end_date)
-    rows = search_rows(store_id, start, end, category, match_type, search)
+    rows = search_rows(store_id, start, end, category, match_type, search,
+                       owned_only=scope_view == "pilot" or bool(parent_asin))
     shared_groups = {(r["campaign_id"],r["ad_group_id"]) for r in rows if child_asin and
                      r.get("attribution_scope") == "PARENT_SHARED" and child_asin in r["related_children"]}
     items = classify_rows(store_id, [r for r in rows if in_view(r, scope_view, parent_asin, child_asin)])

@@ -242,7 +242,7 @@ def grouped_rows(db, store_id, start, end, category, match_type, search, *, ling
     return [dict(row) for row in result]
 
 
-def review_window(path, store_id, start, end, category, *, lingxing_keyword=None, verified_sid=None):
+def review_window(path, store_id, start, end, category, *, lingxing_keyword=None, verified_sid=None, coverage_only=False):
     """Read the queue and ingestion evidence from the same SQLite snapshot."""
     store_id = store(store_id)
     start, end = period(start, end)
@@ -277,7 +277,7 @@ def review_window(path, store_id, start, end, category, *, lingxing_keyword=None
             if "search_term_lingxing_days" in tables:
                 verified.update(row[0] for row in db.execute(
                     "SELECT report_date FROM search_term_lingxing_days WHERE store_id=? AND report_date BETWEEN ? AND ?", values))
-            rows = grouped_rows(db, store_id, start, end, category, "ALL", "")
+            rows = [] if coverage_only else grouped_rows(db, store_id, start, end, category, "ALL", "")
             return rows, observed | verified, verified
     except (OSError, sqlite3.Error) as exc:
         raise StorageError("搜索词覆盖暂不可读") from exc
