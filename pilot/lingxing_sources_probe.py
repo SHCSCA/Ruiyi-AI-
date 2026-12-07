@@ -289,6 +289,8 @@ def campaign_settings_rows(rows, ad_type):
             **dict(zip(CREATIVE_KEY[:2], identity)), "ad_type": ad_type, "name": optional_text(row, "name"),
             "state": optional_text(row, "state"), "budget_type": budget_type, "budget": amount,
             "daily_budget": amount if budget_type == "daily" else None,
+            **({"portfolio_id": str(row["portfolio_id"])} if row.get("portfolio_id") else {}),
+            **({"targeting_type": row["targeting_type"]} if isinstance(row.get("targeting_type"), str) else {}),
         })
     return records, {"budget_time_basis": "current_query_interval",
                      "missing_budget_rows": sum(r["budget"] is None for r in records),

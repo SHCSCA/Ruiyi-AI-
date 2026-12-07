@@ -33,6 +33,14 @@ CREATE TABLE IF NOT EXISTS public.dwd_ads_daily (
     PRIMARY KEY (store_id, report_date, ad_type, campaign_id, ad_group_id, child_asin)
 );
 
+CREATE TABLE IF NOT EXISTS public.dwd_promoted_groups (
+    store_id text NOT NULL REFERENCES public.dwd_store_scope,
+    report_date date NOT NULL,
+    source_sha256 text NOT NULL,
+    groups jsonb NOT NULL,
+    PRIMARY KEY (store_id, report_date)
+);
+
 CREATE TABLE IF NOT EXISTS public.dwd_campaign_daily (
     store_id text NOT NULL REFERENCES public.dwd_store_scope,
     report_date date NOT NULL,

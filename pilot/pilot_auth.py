@@ -43,6 +43,7 @@ INSPECTION_PATH = "/api/v1/daily/inspection"
 STATIC = Path(__file__).resolve().parent / "static"
 ADMIN_WRITE = {("POST", "/api/v1/sync/backfill"), ("PUT", "/api/v1/rules")}
 OPERATOR_WRITE = {
+    ("PATCH", "/api/v1/ads/parent-categories"),
     ("POST", "/api/import"), ("POST", "/api/v1/ads/search-terms/import"),
     ("POST", "/api/v1/ads/search-terms/enrich-xiyou"), ("POST", "/api/v1/ads/search-terms/mark-status"),
     ("POST", INSPECTION_PATH),

@@ -13,7 +13,7 @@ fi
 export PATH="$pg:$PATH" PYTHONDONTWRITEBYTECODE=1
 cd -- "$repo"
 
-for page in pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview,daily,campaigns,ask,login}.html; do
+for page in prototype/index.html pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview,daily,campaigns,ask,login}.html; do
   "$python" scripts/check_prototype.py "$page"
 done
 node --check pilot/static/overview-metrics.js
@@ -21,6 +21,7 @@ node --check pilot/static/pilot-scope.js
 node --check pilot/static/pilot-session.js
 node --check pilot/static/matrix-columns.js
 node --check pilot/static/pilot-workspace.js
+node --check pilot/static/v5-workbench.js
 "$python" - <<'PY'
 from pathlib import Path
 

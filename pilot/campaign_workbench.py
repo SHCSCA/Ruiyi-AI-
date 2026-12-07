@@ -1,7 +1,7 @@
 """Keep rolling campaign coverage and separately dated budget observations."""
 from datetime import timedelta
 
-from campaign_evidence import Campaign, SETTINGS
+from campaign_evidence import Campaign
 from reconcile_30d import DAYS, ScopeError
 
 
@@ -60,7 +60,7 @@ def merge_report(previous, current):
                  if (item := merge_campaign(old.get(key), new.get(key), current, start, end)) is not None]
     coverage = {key: sorted(replace_days(dict.fromkeys(previous.source_days.get(key, [])),
                                         dict.fromkeys(current.source_days.get(key, [])), current, start, end))
-                for key in (*SETTINGS, "SB")}
+                for key in previous.source_days.keys() | current.source_days.keys()}
     hashes = replace_days(previous.day_sha256, current.day_sha256, current, start, end)
     return current.model_copy(update={
         "start_date":start, "end_date":end, "source_days":coverage, "campaigns":campaigns,

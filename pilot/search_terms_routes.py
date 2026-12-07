@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import search_terms as terms
+from term_attribution import attributed_rows, in_view
 from business_rules import current_rules
 from negative_handoff import prepare
 
@@ -37,6 +38,8 @@ class Enrichment(BaseModel):
 
 class MarkRequest(BaseModel):
     store_id: str
+    start_date: str | None = None
+    end_date: str | None = None
     term_ids: list[str] = Field(min_length=1)
     ops_status: Literal["TO_NEGATE", "TO_SCALE", "REVIEWED", "UNMARKED"]
 
@@ -121,25 +124,33 @@ def parent_classified_rows(rows, matrix, category):
 
 
 def search_rows(store_id, start, end, category="ALL", match_type="ALL", search=""):
-    from asin_matrix_routes import scoped_matrix
-    from gotonovo_demo import STORE_ID
+    from asin_matrix_routes import load_matrix
+    from promoted_products import group_days
+    from warehouse import DSN_ENV, connect
 
     if category not in ("ALL", *terms.CATEGORIES):
         raise ValueError("品类筛选无效")
-    if store_id != STORE_ID:
+    if not os.environ.get(DSN_ENV):
         return terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
-    rows = terms.aggregate(db_path(), store_id, start, end, "ALL", match_type, search)
-    _, matrix = scoped_matrix(store_id, None, None)
-    return parent_classified_rows(rows, matrix, category)
+    status, matrix = load_matrix()
+    if status != "ready":
+        raise HTTPException(503, "商品归属数据暂不可用")
+    if store_id != matrix.store_id:
+        return terms.aggregate(db_path(), store_id, start, end, category, match_type, search)
+    with connect(os.environ[DSN_ENV]) as db:
+        days = group_days(db, store_id, start, end)
+    rows = attributed_rows(db_path(), store_id, start, end, matrix, days, match_type, search)
+    return [row for row in rows if category in ("ALL", row["category"])]
 
 
-def classified(store_id, start, end, category, match_type, search, rule_cat, *, pending_only=False):
+def classified(store_id, start, end, category, match_type, search, rule_cat, *, pending_only=False,
+               scope_view="all", parent_asin=None, child_asin=None):
     store_id = terms.store(store_id)
     if rule_cat not in ("ALL", *terms.RULES):
         raise ValueError("规则筛选无效")
     start, end = closed_period(start, end)
     rows = search_rows(store_id, start, end, category, match_type, search)
-    result = classify_rows(store_id, rows)
+    result = classify_rows(store_id, [row for row in rows if in_view(row, scope_view, parent_asin, child_asin)])
     return [row for row in result if (rule_cat == "ALL" or row["rule_category"] == rule_cat)
             and (not pending_only or terms.pending_review(row))]
 
@@ -186,10 +197,20 @@ async def upload(request: Request, store_id: str, source: Literal["sample", "upl
 @router.get(API)
 def listing(store_id: str, start_date: str | None = None, end_date: str | None = None,
             category: str = "ALL", match_type: str = "ALL", rule_cat: str = "ALL", search: str = "",
-            page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100), pending_only: bool = False):
-    items = classified(store_id, start_date, end_date, category, match_type, search, rule_cat, pending_only=pending_only)
+            page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=100), pending_only: bool = False,
+            scope_view: Literal["all","pilot","shared","outside"]="all", parent_asin: str | None=None, child_asin: str | None=None):
+    if rule_cat not in ("ALL", *terms.RULES):
+        raise ValueError("规则筛选无效")
+    store_id = terms.store(store_id)
+    start, end = closed_period(start_date, end_date)
+    rows = search_rows(store_id, start, end, category, match_type, search)
+    shared_groups = {(r["campaign_id"],r["ad_group_id"]) for r in rows if child_asin and
+                     r.get("attribution_scope") == "PARENT_SHARED" and child_asin in r["related_children"]}
+    items = classify_rows(store_id, [r for r in rows if in_view(r, scope_view, parent_asin, child_asin)])
+    items = [r for r in items if rule_cat in ("ALL",r["rule_category"]) and (not pending_only or terms.pending_review(r))]
     offset = (page - 1) * page_size
-    return {"items": items[offset:offset + page_size], "total": len(items), "page": page, "page_size": page_size}
+    return {"items": items[offset:offset + page_size], "total": len(items), "page": page, "page_size": page_size,
+            "shared_group_count": len(shared_groups)}
 
 
 @router.post(API + "/enrich-xiyou")
@@ -197,7 +218,7 @@ def enrich(body: Enrichment, request: Request):
     reject_cross_site(request)
     store_id = terms.store(body.store_id)
     start, end = closed_period(body.start_date, body.end_date)
-    available = {row["term_id"]: row for row in terms.aggregate(db_path(), store_id, start, end)}
+    available = {row["term_id"]: row for row in search_rows(store_id, start, end)}
     wanted = {}
     for item in body.items:
         row = available.get(item.term_id)
@@ -219,10 +240,15 @@ def enrich(body: Enrichment, request: Request):
 @router.post(API + "/mark-status")
 def mark(body: MarkRequest, request: Request):
     reject_cross_site(request)
-    return {"updated": terms.change_marks(db_path(), body.store_id, body.term_ids, body.ops_status)}
+    allowed = None
+    if body.start_date is not None or body.end_date is not None:
+        start, end = closed_period(body.start_date, body.end_date)
+        allowed = {row["term_id"] for row in search_rows(terms.store(body.store_id), start, end)}
+    return {"updated": terms.change_marks(db_path(), body.store_id, body.term_ids, body.ops_status, allowed=allowed)}
 
 
-def negative_handoff(store_id, start, end, category, match_type, rule_cat, search):
+def negative_handoff(store_id, start, end, category, match_type, rule_cat, search,
+                     scope_view="all", parent_asin=None, child_asin=None):
     if category not in ("ALL", *terms.CATEGORIES) or match_type not in ("ALL", *terms.MATCH_TYPES) or (
             rule_cat not in ("ALL", *terms.RULES)):
         raise ValueError("搜索词筛选无效")
@@ -230,24 +256,29 @@ def negative_handoff(store_id, start, end, category, match_type, rule_cat, searc
     start, end = closed_period(start, end)
     # A negative applies to the ad group even when the screen shows one source match type or child.
     rows = classify_rows(store_id, search_rows(store_id, start, end))
+    product_scope = {"scope_view": scope_view, "parent_asin": parent_asin, "child_asin": child_asin}
+    selected = {r["term_id"] for r in rows if in_view(r, scope_view, parent_asin, child_asin)}
     return prepare(rows, store_id=store_id, start=start, end=end, category=category,
-                   match_type=match_type, rule_cat=rule_cat, search=search.strip())
+                   match_type=match_type, rule_cat=rule_cat, search=search.strip(), selected_ids=selected,
+                   product_scope=product_scope if parent_asin or child_asin or scope_view != "all" else None)
 
 
 @router.get(API + "/negative-preview")
 def negative_preview(store_id: str, start_date: str | None = None, end_date: str | None = None,
-                     category: str = "ALL", match_type: str = "ALL", rule_cat: str = "ALL", search: str = ""):
-    result = negative_handoff(store_id, start_date, end_date, category, match_type, rule_cat, search)
+                     category: str = "ALL", match_type: str = "ALL", rule_cat: str = "ALL", search: str = "",
+                     scope_view: Literal["all","pilot","shared","outside"]="all", parent_asin: str | None=None, child_asin: str | None=None):
+    result = negative_handoff(store_id, start_date, end_date, category, match_type, rule_cat, search, scope_view, parent_asin, child_asin)
     return JSONResponse(result.preview(), headers={"Cache-Control": "no-store"})
 
 
 @router.get(API + "/export")
 def export(store_id: str, start_date: str | None = None, end_date: str | None = None, category: str = "ALL",
-           match_type: str = "ALL", rule_cat: str = "ALL", search: str = "",
+           match_type: str = "ALL", rule_cat: str = "ALL", search: str = "", pending_only: bool = False,
            view: Literal["marked", "negative", "negative-handoff"] = "marked",
+           scope_view: Literal["all","pilot","shared","outside"]="all", parent_asin: str | None=None, child_asin: str | None=None,
            revision: str | None = Query(None, pattern=r"^[0-9a-f]{64}$")):
     if view == "negative-handoff":
-        result = negative_handoff(store_id, start_date, end_date, category, match_type, rule_cat, search)
+        result = negative_handoff(store_id, start_date, end_date, category, match_type, rule_cat, search, scope_view, parent_asin, child_asin)
         if revision != result.revision:
             raise HTTPException(409, "否词证据或标记已变化，请刷新预览。")
         if not result.items:
@@ -257,6 +288,7 @@ def export(store_id: str, start_date: str | None = None, end_date: str | None = 
         return StreamingResponse(result.csv(), media_type="text/csv",
                                  headers={"Cache-Control": "no-store",
                                           "Content-Disposition": f'attachment; filename="{filename}"'})
-    items = classified(store_id, start_date, end_date, category, match_type, search, rule_cat)
+    items = classified(store_id, start_date, end_date, category, match_type, search, rule_cat, pending_only=pending_only,
+                       scope_view=scope_view, parent_asin=parent_asin, child_asin=child_asin)
     return Response(terms.export_terms(items, view == "negative"), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="search-term-review.csv"'})

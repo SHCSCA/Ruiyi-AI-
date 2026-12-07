@@ -10,7 +10,8 @@ from fastapi import APIRouter, HTTPException, Path as PathParam, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from asin_matrix import Matrix, category_code, settlement_display_enabled
-from asin_profiles import ProfilePatch, family_reserve, load_profiles, profile_path, profile_view, save_profile
+from asin_profiles import (CategoryChange, ProfilePatch, family_reserve, load_profiles, parent_categories,
+                           profile_path, profile_view, save_categories, save_profile)
 from assemble_reconciliation import PACIFIC
 from business_rules import below_margin, current_rules, dos_alert
 from listing_images import listing_images
@@ -44,7 +45,7 @@ def page():
     return FileResponse(PAGE)
 
 
-def load_matrix():
+def load_source_matrix():
     try:
         if (matrix := published_matrix(os.environ)) is not None:
             return "ready", matrix
@@ -64,6 +65,33 @@ def load_matrix():
     except (OSError, ValueError):
         return "data_unavailable", None
     return "ready", matrix
+
+
+def load_matrix():
+    status, matrix = load_source_matrix()
+    if matrix is not None:
+        manual = parent_categories(profile_path(), matrix.store_id)
+        if manual:
+            matrix = matrix.model_copy(update={"parents": [
+                parent.model_copy(update={"category": manual[parent.parent_asin]}) if parent.parent_asin in manual else parent
+                for parent in matrix.parents]})
+    return status, matrix
+
+
+@router.patch("/api/v1/ads/parent-categories")
+def edit_categories(body: CategoryChange, request: Request, store_id: str):
+    require_same_origin(request)
+    status, matrix = scoped_matrix(store_id, None, None)
+    if status != "ready":
+        return matrix_response(status, status_code=409)
+    allowed = {parent.parent_asin for parent in matrix.parents}
+    if not set(body.parent_asins) <= allowed:
+        raise HTTPException(422, "所选父 ASIN 超出当前店铺试点范围")
+    path = profile_path()
+    if path is None:
+        raise HTTPException(503, "父体档案存储尚未配置")
+    save_categories(path, matrix.store_id, body)
+    return matrix_response("saved", parent_asins=list(dict.fromkeys(body.parent_asins)), category=body.category)
 
 
 def scoped_matrix(store_id, start_date, end_date):
@@ -304,4 +332,6 @@ def refresh_child_ranks(child_asin: ChildAsin, request: Request, store_id: str,
         return matrix_response("keywords_pending" if not child.rank_keywords else "range_unavailable", status_code=409)
     result = refresh_daily(child.child_asin, child.rank_keywords, end)
     ranks = child_rank_view(matrix, child, child.rank_keywords, end)
-    return matrix_response(result.pop("status"), **result, xiyou_top5_ranks=ranks)
+    status = result.pop("status")
+    return matrix_response(status, **result, closed_day=end.isoformat(),
+                           cache_hit=status == "OK" and result["live_calls"] == 0, xiyou_top5_ranks=ranks)

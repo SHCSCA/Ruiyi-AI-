@@ -9,7 +9,8 @@ const PilotV5 = (() => {
   const quotient = (a, b) => a != null && b > 0 ? a / b : null;
   const api = '/api/v1';
   const termsPath = `${api}/ads/search-terms`;
-  const categoryNames = {shower: '淋浴花洒类', faucet: '水龙头类', tub: '浴缸龙头类'};
+  const categoryNames = {shower: '淋浴花洒类', faucet: '面盆水龙头类', tub: '浴缸龙头类', unclassified: '待分类'};
+  const canOperate = () => role === 'admin' || role === 'operator';
   const categoryCodes = {'花洒': 'shower', '水龙头': 'faucet', '浴缸龙头': 'tub'};
   const stages = {NEW: '新品期', GROWTH: '成长期', MATURE: '成熟期', CLEARANCE: '清仓期'};
   const variantRoles = {DRIVER: '引流变体', HARVESTER: '收割变体', NEW_TEST: '新品测试', NORMAL: '常规变体'};
@@ -47,7 +48,8 @@ const PilotV5 = (() => {
     const payload = await response.json();
     if (!response.ok) {
       const message = typeof payload.detail === 'string' ? payload.detail : payload.message;
-      throw new Error(message || (response.status === 412 ? '数据版本已更新，请刷新后重试' : '接口请求暂未完成'));
+      const reasons = {listing_inactive:'停售子体不支持刷新排名',keywords_pending:'请先绑定核心词',range_unavailable:'所选日期暂无闭合数据',profile_storage_pending:'档案存储尚未配置'};
+      throw new Error(message || reasons[payload.status] || (response.status === 412 ? '数据版本已更新，请刷新后重试' : '接口请求暂未完成'));
     }
     return payload;
   }
@@ -194,7 +196,11 @@ const PilotV5 = (() => {
       });
     });
     row.querySelector('[data-open]').addEventListener('click', () => {
-      if (!hasAsin) return switchTab('adsdata', 'searchterms');
+      if (!hasAsin) {
+        populateProducts('termProduct', 'pilot');
+        $('termPending').checked = true;
+        return switchTab('adsdata', 'searchterms');
+      }
       state.search = item.child_asin;
       $('asinSearchInput').value = item.child_asin;
       state.expanded.add(item.parent_asin);
@@ -286,7 +292,7 @@ const PilotV5 = (() => {
   function parents(ignoreGlobalCategory) {
     if (!ignoreGlobalCategory && (!hasCoverage() || matrixWindow !== state.dateStart + state.dateEnd)) return [];
     return (matrix?.parents ?? []).map(parent => {
-      const category = categoryCodes[parent.category] ?? parent.category;
+      const category = categoryCodes[parent.category] ?? (Object.hasOwn(categoryNames,parent.category) ? parent.category : 'unclassified');
       const stage = parent.children?.[0]?.lifecycle_stage;
       const children = (parent.children ?? []).map(child => ({...advertised(child), asin: child.child_asin,
         thumbnail: child.thumbnail_url,
@@ -315,12 +321,15 @@ const PilotV5 = (() => {
     if (isMatrix()) emptyTable('parentMatrixBody', 15, '正在读取父子体数据');
     return readView('matrix', params, signal => request(`${api}/ads/parent-matrix`, params, {signal}), data => {
       matrix = data;
+      document.documentElement.toggleAttribute('data-settlement-off', !data.settlement_available);
       matrixWindow = range;
       if (!state.expanded.size || state.expanded.has('P01')) state.expanded = new Set(matrix.parents?.[0] ? [matrix.parents[0].parent_asin] : []);
       const select = $('dailyParentFilter');
       select.replaceChildren(new Option('全部父体汇总', 'ALL'), ...parents(true).map(parent =>
         new Option(`${categoryNames[parent.category] ?? '父体'} (${parent.parentAsin})`, parent.parentAsin)));
       select.value = state.dailyParent;
+      populateProducts('termProduct');
+      populateProducts('campaignProduct');
       if (isMatrix()) {
         renderParentMatrix();
         if (matrix.status !== 'ready') emptyTable('parentMatrixBody', 15, '暂无数据');
@@ -328,6 +337,150 @@ const PilotV5 = (() => {
     }, () => {
       if (isMatrix()) emptyTable('parentMatrixBody', 15, '父子体数据暂不可用');
     });
+  }
+
+  function rowLinks(tr, parent, child) {
+    const cell = tr.lastElementChild;
+    const links = document.createElement('div');
+    links.className = 'flex justify-center gap-2 mt-1 text-[11px] text-blue-700';
+    for (const [view, label] of [['searchterms', '搜索词'], ['campaigns', '广告']]) {
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.textContent = label;
+      link.onclick = event => {
+        event.stopPropagation();
+        const selector = view === 'campaigns' ? 'campaignProduct' : 'termProduct';
+        if (view === 'searchterms') $('termPending').checked = false;
+        if (view === 'campaigns') {
+          $('campaignView').value = 'product';
+          state.campType = 'ALL';
+          $('campTypeFilter').value = 'ALL';
+          for (const id of ['campaignSku','campaignSearch','campaignPortfolio','campaignTargeting']) $(id).value = '';
+          $('campaignState').value = 'ALL';
+        }
+        populateProducts(selector, child ? `c:${child}` : `p:${parent}`);
+        switchTab('adsdata', view);
+      };
+      links.append(link);
+    }
+    cell.append(links);
+  }
+
+  function populateProducts(id, wanted) {
+    const select = $(id);
+    const families = parents(true).filter(p => state.globalCategory === 'ALL' || p.category === state.globalCategory);
+    const termView = id === 'termProduct';
+    const initial = new URLSearchParams(location.search);
+    const preselected = initial.get('child_asin') ? 'c:' + initial.get('child_asin') : initial.get('parent_asin') ? 'p:' + initial.get('parent_asin') : '';
+    const previous = wanted ?? (select.value || preselected);
+    select.replaceChildren(new Option('全部试点商品', 'pilot'));
+    for (const p of families) {
+      const group = document.createElement('optgroup');
+      group.label = `${p.parentAsin} · ${categoryNames[p.category] ?? '待分类'}`;
+      group.append(new Option(`${p.parentAsin} · 全部变体`, `p:${p.parentAsin}`));
+      for (const c of p.children) group.append(new Option(`${c.asin} · ${c.variant}`, `c:${c.asin}`));
+      select.append(group);
+    }
+    if (termView) {
+      select.add(new Option('跨父共享 / 待归属', 'shared'));
+      select.add(new Option('已识别的试点外商品', 'outside'));
+    }
+    const valid = [...select.options].some(o => o.value === previous);
+    select.value = valid ? previous : termView && families.length ? `p:${families[0].parentAsin}` : 'pilot';
+  }
+
+  function productParams(id) {
+    const value = $(id).value;
+    if (value.startsWith('c:')) return {child_asin:value.slice(2)};
+    if (value.startsWith('p:')) return {parent_asin:value.slice(2)};
+    return {scope_view:value || 'pilot'};
+  }
+
+  const categorySelection = new Set();
+  function paintCategoryEditor() {
+    const query = $('categoryParentSearch').value.trim().toUpperCase();
+    const visible = parents(true).filter(p => p.parentAsin.includes(query));
+    $('categoryParents').replaceChildren(...visible.map(p => {
+      const label = document.createElement('label');
+      label.className = 'flex items-center gap-2 py-2 text-xs text-slate-700';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = categorySelection.has(p.parentAsin);
+      input.onchange = () => {
+        if (input.checked) categorySelection.add(p.parentAsin);
+        else categorySelection.delete(p.parentAsin);
+        paintCategoryEditor();
+      };
+      label.append(input, `${p.parentAsin} · ${categoryNames[p.category] ?? '待分类'}`);
+      return label;
+    }));
+    $('categorySelectAll').checked = visible.length > 0 && visible.every(p => categorySelection.has(p.parentAsin));
+    $('categorySelectAll').onchange = e => {
+      for (const p of visible) {
+        if (e.target.checked) categorySelection.add(p.parentAsin);
+        else categorySelection.delete(p.parentAsin);
+      }
+      paintCategoryEditor();
+    };
+    $('categoryApply').disabled = !categorySelection.size || !canOperate();
+    text('categoryFeedback', visible.length ? `已选择 ${categorySelection.size} 个父体` : '没有匹配的父 ASIN');
+  }
+
+  async function applyCategories() {
+    if (!canOperate() || !categorySelection.size) return;
+    const button = $('categoryApply');
+    button.disabled = true;
+    const ids = [...categorySelection];
+    const category = $('categoryChoice').value || null;
+    try {
+      await request(`${api}/ads/parent-categories`, storeParams(), {method:'PATCH', body:{parent_asins:ids,category}});
+      matrixWindow = null;
+      await loadMatrix(true);
+      $('categoryDialog').close();
+      showToast(`已更新 ${ids.length} 个父体的分类`);
+      if (state.activeTab !== 'adsdata' || state.adsSubTab !== 'matrix') await loadActive();
+    } catch (error) {
+      text('categoryFeedback', error.message);
+    } finally { button.disabled = false; }
+  }
+
+  function setupProductFilters() {
+    $('categoryChoice').replaceChildren(...Object.entries(categoryNames).map(([v,n]) => new Option(n,v)),
+      new Option('恢复店铺默认分类', ''));
+    $('editCategories').onclick = () => {
+      if (!canOperate()) return showToast('当前账号只读，调整分类需要运营或管理员权限');
+      categorySelection.clear();
+      $('categoryParentSearch').value = '';
+      paintCategoryEditor();
+      $('categoryDialog').showModal();
+    };
+    $('categoryParentSearch').oninput = paintCategoryEditor;
+    $('categoryApply').onclick = applyCategories;
+    $('termProduct').onchange = () => loadTerms(1);
+    $('termPending').onchange = () => loadTerms(1);
+    for (const id of ['campaignProduct','campaignView','campaignState','campaignPortfolio','campaignTargeting']) {
+      $(id).onchange = () => {
+        if (id === 'campaignView') {
+          const brand = $(id).value === 'brand';
+          state.campType = brand ? 'SB' : 'ALL';
+          $('campaignPortfolio').value = '';
+          $('campaignTargeting').value = '';
+          $('campTypeFilter').value = state.campType;
+          if (brand) {
+            $('campaignProduct').value = 'pilot';
+            $('campaignSku').value = '';
+            $('campaignPortfolio').value = '';
+            $('campaignTargeting').value = '';
+          }
+        }
+        loadCampaigns(1);
+      };
+    }
+    let delayed;
+    for (const id of ['campaignSearch','campaignSku']) $(id).oninput = () => {
+      clearTimeout(delayed);
+      delayed = setTimeout(() => loadCampaigns(1), 220);
+    };
   }
 
   function dailyParams() {
@@ -405,16 +558,23 @@ const PilotV5 = (() => {
   };
 
   function termParams() {
-    return {...storeParams(), ...selectedDates(), category: state.globalCategory, match_type: state.stMatch,
-      rule_cat: state.stCat, search: state.stSearch.trim()};
+    return {...storeParams(), ...selectedDates(), ...productParams('termProduct'), category: state.globalCategory, match_type: state.stMatch,
+      rule_cat: state.stCat, search: state.stSearch.trim(), pending_only: $('termPending').checked};
   }
 
   function termRow(item) {
     const cat = item.rule_category in termLabels ? item.rule_category : 'NORMAL';
     const [label, cls] = termLabels[cat];
     const rate = quotient(num(item.ad_orders), num(item.clicks));
+    const related = (item.related_parents ?? []).map(esc).join(' / ');
+    const labels = {CHILD_EXACT:esc(item.target_asin), PARENT_SHARED:esc(item.parent_asin) + ' · 同父共享',
+      CROSS_PARENT_SHARED:'跨父共享', UNATTRIBUTED:'待归属'};
+    const owner = labels[item.attribution_scope] ?? (item.target_asin ? esc(item.target_asin) : '待归属');
+    const lineage = item.parent_asin && item.attribution_scope === 'CHILD_EXACT' ? '父 ' + esc(item.parent_asin) : related;
+    const legacy = item.previous_mark ? ' · 有历史组级标记，待按商品复核' : '';
+    const context = (lineage ? lineage + ' · ' : '') + '活动 ' + esc(item.campaign_id) + ' / 组 ' + esc(item.ad_group_id) + legacy;
     return {
-      id: item.term_id, term: esc(item.keyword), parent: esc(item.target_asin || item.campaign_id), match: esc(item.match_type),
+      id:item.term_id, term:esc(item.keyword), parent:owner + '<small class="block text-slate-500">' + context + '</small>', match:esc(item.match_type),
       clicks: num(item.clicks), spend: num(item.spend), orders: num(item.ad_orders), units: num(item.ad_units),
       cvr: rate == null ? null : rate * 100, acos: num(item.acos_percentage), xiyouEnriched: item.xiyou_enriched,
       abaRank: num(item.aba_rank), searchVol: num(item.weekly_search_volume), orgRank: '—', spRank: '—',
@@ -446,8 +606,11 @@ const PilotV5 = (() => {
     next.onclick = () => go(page + 1);
   }
 
-  function loadTerms(page) {
+  async function loadTerms(page) {
     if (!store || !hasCoverage()) return;
+    if (matrixWindow !== state.dateStart + state.dateEnd) await loadMatrix();
+    if (!hasCoverage() || state.adsSubTab !== 'searchterms') return;
+    populateProducts('termProduct');
     const params = termParams();
     const signature = JSON.stringify(params);
     termPage = page ?? (termSignature === signature ? termPage : 1);
@@ -462,6 +625,16 @@ const PilotV5 = (() => {
     }
     return readView('terms', query, signal => request(termsPath, query, {signal}), data => {
       termItems = data.items ?? [];
+      const scopeNote = $('termScopeNote');
+      scopeNote.replaceChildren();
+      if (data.shared_group_count && params.child_asin) {
+        const parent = parents(true).find(p => p.children.some(c => c.asin === params.child_asin));
+        const link = document.createElement('button');
+        link.className = 'py-2 hover:underline';
+        link.textContent = `该变体参与了 ${data.shared_group_count} 个同父共享广告组，查看父体搜索词 →`;
+        link.onclick = () => { if (parent) { populateProducts('termProduct', 'p:' + parent.parentAsin); loadTerms(1); } };
+        scopeNote.append(link);
+      }
       $('stCheckAll').checked = false;
       renderSearchTerms(termItems.map(termRow));
       if (!termItems.length) emptyTable('stTableBody', 11, '该区间或筛选条件暂无搜索词');
@@ -500,7 +673,7 @@ const PilotV5 = (() => {
     const term_ids = selectedTerms();
     if (!term_ids.length) return showToast('请先勾选至少一条搜索词');
     try {
-      const data = await request(`${termsPath}/mark-status`, {}, {method: 'POST', body: {...storeParams(), term_ids, ops_status}});
+      const data = await request(`${termsPath}/mark-status`, {}, {method: 'POST', body: {...storeParams(), ...selectedDates(), term_ids, ops_status}});
       await loadTerms();
       showToast(`已更新 ${data.updated} 条搜索词标记`);
     } catch (error) { showToast(error.message); }
@@ -513,40 +686,158 @@ const PilotV5 = (() => {
     location.assign(url(`${termsPath}/export`, {...params, view: 'marked'}));
   }
 
-  function campaignRow(item) {
-    const settings = item.settings ?? {};
-    const status = ({ENABLED: '投放中', PAUSED: '已暂停', ARCHIVED: '已归档'})[String(settings.state).toUpperCase()] ?? settings.state ?? '待同步';
-    return {
-      name: esc(settings.name ?? item.campaign_id), type: esc(item.ad_type), status: esc(status),
-      spend30: num(item.spend), sales30: num(item.ad_sales), spendYesterday: num(item.yesterday_spend),
-      budget: num(item.yesterday_budget ?? settings.daily_budget), utilization: num(item.yesterday_budget_utilization_pct),
-      acos: num(item.acos_pct), roas: num(item.roas)
-    };
+  const adOpen = new Set();
+  let openedInitialBranch = false;
+
+  function campaignFilterOptions(id, values, label) {
+    const select = $(id), previous = select.value;
+    select.replaceChildren(new Option(values.length ? label : `${label} · 暂无来源数据`, ''),
+      ...values.map(value => new Option(value, value)));
+    if (values.includes(previous)) select.value = previous;
+    select.disabled = !values.length;
   }
 
-  function loadCampaigns(page) {
-    if (!store || !hasCoverage()) return;
+  function adTableRow(item, name, hint, level, expanded, kind, sharedBudget) {
+    const tr = document.createElement('tr');
+    tr.className = level === 0 ? 'bg-slate-50 font-semibold' : 'hover:bg-slate-50';
+    const first = tr.insertCell();
+    first.className = 'py-2.5 pr-3 text-slate-900';
+    first.style.paddingLeft = `${16 + level * 16}px`;
+    const title = document.createElement(expanded == null ? 'span' : 'button');
+    if (expanded != null) {
+      title.type = 'button';
+      title.setAttribute('aria-expanded', String(expanded));
+    }
+    title.textContent = `${expanded == null ? '' : expanded ? '▾  ' : '▸  '}${name}`;
+    first.append(title);
+    const sub = document.createElement('small');
+    sub.className = 'block text-slate-500 font-normal';
+    sub.textContent = hint;
+    first.append(sub);
+    const settings = item.settings;
+    const stateName = {ENABLED:'投放中', PAUSED:'已暂停', ARCHIVED:'已归档'};
+    const budget = item.yesterday_budget ?? settings?.daily_budget;
+    const cols = [kind || '—', fmtMoney(num(budget)), fmtQuantity(state.metricMode === 'units' ? item.ad_units : item.ad_orders),
+      fmtMoney(num(item.spend)), fmtMoney(num(item.ad_sales)), percent(num(item.acos_pct)), fmtFixed(num(item.roas),2,' 倍'),
+      settings ? stateName[String(settings.state).toUpperCase()] ?? settings.state ?? '待同步' : kind ? '待同步' : '—'];
+    cols.forEach((v,i) => {
+      const td = tr.insertCell();
+      td.className = 'py-2.5 px-3 ' + (i === 0 ? 'text-left' : i === 7 ? 'text-center' : 'text-right');
+      td.textContent = v;
+      if (i === 1 && budget != null) {
+        const note = document.createElement('small');
+        note.className = 'block text-slate-500 font-normal';
+        const observed = item.yesterday_budget != null ? '当日观测' : '设置快照';
+        note.textContent = `${observed} · ${sharedBudget ?? '活动级'}`;
+        td.append(note);
+      }
+    });
+    return [tr,title];
+  }
+
+  function paintProductAds(items) {
+    const body = $('campaignTableBody');
+    body.replaceChildren();
+    if (!items.length) return emptyTable('campaignTableBody',9,'当前商品与筛选条件下暂无推广商品广告记录');
+    if (!openedInitialBranch) {
+      adOpen.add(items[0].parent_asin);
+      openedInitialBranch = true;
+    }
+    function add(item, name, hint, level, key, kind, budget) {
+      const open = key ? adOpen.has(key) : null;
+      const [row,button] = adTableRow(item,name,hint,level,open,kind,budget);
+      if (key) button.onclick = () => {
+        if (open) adOpen.delete(key); else adOpen.add(key);
+        paintProductAds(items);
+      };
+      body.append(row);
+      return open;
+    }
+    for (const parent of items) {
+      if (!add(parent,parent.parent_asin,`${categoryNames[parent.category] ?? '待分类'} · ${parent.children.length} 个有广告记录的子体`,0,parent.parent_asin)) continue;
+      for (const child of parent.children) {
+        const ck = `${parent.parent_asin}/${child.child_asin}`;
+        if (!add(child,child.child_asin,(child.skus ?? []).join(' / '),1,ck)) continue;
+        for (const campaign of child.campaigns) {
+          const key = `${ck}/${campaign.ad_type}/${campaign.profile_id}/${campaign.campaign_id}`;
+          const budget = campaign.product_count > 1 ? `${campaign.product_count} 个商品共享` : '活动级';
+          const id = `活动 ${campaign.campaign_id}` + (campaign.profile_id ? '' : ' · 活动设置待核验');
+          if (!add(campaign,campaign.settings?.name ?? campaign.campaign_id,id,2,key,campaign.ad_type,budget)) continue;
+          for (const group of campaign.groups) add(group,`广告组 ${group.ad_group_id}`,'',3);
+        }
+      }
+    }
+  }
+
+  async function loadCampaigns(page) {
+    if (!store || state.adsSubTab !== 'campaigns') return;
+    if (hasCoverage() && matrixWindow !== state.dateStart + state.dateEnd) await loadMatrix();
+    if (state.adsSubTab !== 'campaigns') return;
+    populateProducts('campaignProduct');
+    const brand = $('campaignView').value === 'brand';
+    const types = brand ? [['SB','SB 整体活动'],['SBV','已识别视频创意']] : [['ALL','全部商品广告'],['SP','SP 商品推广'],['SD','SD 展示推广']];
+    const type = $('campTypeFilter');
+    type.replaceChildren(...types.map(([v,label]) => new Option(label,v)));
+    state.campType = types.some(([v]) => v === state.campType) ? state.campType : types[0][0];
+    type.value = state.campType;
+    $('campaignProduct').disabled = brand;
+    $('campaignSku').disabled = brand;
     const range = selectedDates();
     const published = store.workbench_window ?? store;
-    if (range.start_date < published.start_date) range.start_date = published.start_date;
-    if (range.end_date > published.end_date) range.end_date = published.end_date;
-    const params = {...storeParams(), ...range, ad_type: state.campType, metric_mode: state.metricMode,
-      reference_date: range.end_date};
-    const signature = JSON.stringify(params);
+    if (state.dateStart === pilotStart && state.dateEnd === pilotToday && published.start_date > range.start_date)
+      range.start_date = published.start_date;
+    const available = hasCoverage() && range.start_date >= published.start_date && range.end_date <= published.end_date;
+    const header = $('campaignTableBody').closest('table').tHead.rows[0].cells;
+    header[0].textContent = brand ? '品牌广告活动' : '父体 / 子体 / 广告活动 / 广告组';
+    header[3].textContent = state.metricMode === 'units' ? '广告件数' : '广告订单';
+    text('adsWindowBadge', `${range.start_date} - ${range.end_date}`);
+    const hidePager = () => { if ($('campaignTableBodyPager')) $('campaignTableBodyPager').hidden = true; };
+    if (!available || (brand && state.globalCategory !== 'ALL')) {
+      ongoing.get('campaigns')?.controller.abort();
+      ongoing.delete('campaigns');
+      hidePager();
+      text('campaignNote', `活动数据覆盖 ${published.start_date} 至 ${published.end_date} 美西`);
+      return emptyTable('campaignTableBody',9,available ? '品牌广告仅有店铺级证据，选择全部品类后查看' : '所选日期暂无数据');
+    }
+    const params = {...storeParams(), ...range, ad_type:state.campType, state:$('campaignState').value,
+      search:$('campaignSearch').value.trim(), portfolio:$('campaignPortfolio').value, targeting:$('campaignTargeting').value};
+    if (!brand) {
+      const {parent_asin,child_asin} = productParams('campaignProduct');
+      Object.assign(params,{category:state.globalCategory,parent_asin,child_asin,product:$('campaignSku').value.trim()});
+    } else Object.assign(params,{reference_date:range.end_date,metric_mode:state.metricMode});
+    const signature = JSON.stringify([brand,params]);
     campaignPage = page ?? (campaignSignature === signature ? campaignPage : 1);
     campaignSignature = signature;
-    if (range.start_date > range.end_date || state.globalCategory !== 'ALL') {
-      emptyTable('campaignTableBody', 9, state.globalCategory === 'ALL' ? '暂无数据' : '暂无按该品类归属的活动数据');
-      pageBar('campaignTableBody', {}, loadCampaigns);
-      return;
-    }
-    text('adsWindowBadge', `${range.start_date} - ${range.end_date}`);
-    const query = {...params, page: campaignPage};
-    return readView('campaigns', query, signal => request(`${api}/ads/campaigns`, query, {signal}), data => {
-      renderCampaigns((data.items ?? []).map(campaignRow));
-      if (!data.items?.length) emptyTable('campaignTableBody', 9, '该区间暂无已发布的活动数据');
-      pageBar('campaignTableBody', data, loadCampaigns);
-    }, () => emptyTable('campaignTableBody', 9, '广告活动暂不可用'));
+    if (brand) params.page = campaignPage;
+    const path = brand ? 'campaigns' : 'product-campaigns';
+    return readView('campaigns',{path,...params},signal => request(`${api}/ads/${path}`,params,{signal}),data => {
+      const items = data.items ?? [];
+      campaignFilterOptions('campaignPortfolio',data.portfolios ?? [],'全部组合');
+      campaignFilterOptions('campaignTargeting',data.targetings ?? [],'全部投放方式');
+      if (!brand) {
+        hidePager();
+        text('campaignNote', `推广商品归属已覆盖 ${data.evidence_days ?? 0}/${data.days ?? 0} 天。花费按推广子体汇总，日预算只在活动行显示。`);
+        paintProductAds(items);
+        return;
+      }
+      text('campaignNote', `品牌广告按全店展示。所选条件有 ${data.observed_campaign_days ?? 0} 条活动日报，区间内有 ${data.unclassified_creative_rows ?? 0} 条创意记录缺少类型。覆盖不全的活动标出实际观测天数。`);
+      const body = $('campaignTableBody');
+      body.replaceChildren();
+      for (const item of items) {
+        const observed = {...item};
+        for (const key of ['spend','ad_sales','ad_orders','ad_units']) observed[key] ??= item.observed?.[key];
+        const seen = item.covered_days?.spend ?? 0;
+        const hint = `活动 ${item.campaign_id} · 已观测 ${seen}/${data.days} 天`;
+        body.append(adTableRow(observed,item.settings?.name ?? item.campaign_id,hint,1,null,item.ad_type,'品牌活动级')[0]);
+      }
+      if (!items.length) emptyTable('campaignTableBody',9,'当前筛选条件下暂无品牌活动');
+      pageBar('campaignTableBody',data,loadCampaigns);
+      $('campaignTableBodyPager').hidden = false;
+    },() => {
+      hidePager();
+      text('campaignNote','本次读取失败，可重新选择筛选条件或刷新页面');
+      emptyTable('campaignTableBody',9,'广告活动暂不可用');
+    });
   }
 
   function csv(filename, columns, rows) {
@@ -588,6 +879,25 @@ const PilotV5 = (() => {
       [row.label, row.sales, row.totalOrders, row.orgShare, row.spend, row.clicks, row.cpc, row.adOrders, row.cvr, row.acos, row.roas, row.tacos]));
   }
 
+  function profileControls(data) {
+    const writable = Boolean(data?.profile_editable && canOperate());
+    for (const id of ['editRole','editTargetAcos','editReturnRate']) $(id).disabled = !writable;
+    const save = document.querySelector('[onclick="saveAsinOverride()"]');
+    save.disabled = !writable;
+    const reason = !canOperate() ? '当前账号只读，保存变体角色需要运营或管理员权限。'
+      : !data?.profile_editable ? '单品档案暂不可写。' : '';
+    text('profileFeedback', reason);
+    save.title = reason;
+  }
+
+  function rankReason(ranks) {
+    if (!canOperate()) return '当前账号只读，刷新坑位需要运营或管理员权限。';
+    if (ranks.listing_inactive) return '该变体已停售。';
+    if (!ranks.items?.length) return '该变体尚未绑定核心词。';
+    if (!ranks.refresh_available) return '当前区间或西柚连接暂不支持刷新。';
+    return '';
+  }
+
   function showRanks(data) {
     const ranks = data.xiyou_top5_ranks ?? {};
     const displayRank = observation => observation?.rank == null ? '—' : fmtQuantity(observation.rank);
@@ -596,7 +906,10 @@ const PilotV5 = (() => {
       spRank: displayRank(item.advertising), delta: num(item.organic?.rank_delta_7d)
     }))}, ranks.status === 'ready' ? '西柚 MCP · 已有关键词排名快照' : '等待已确认核心词和可用的西柚快照');
     if (!ranks.items?.length) emptyTable('drawerKeywordRankBody', 4, '暂无已配置核心词');
-    $('btnRefreshRank').disabled = role === 'viewer' || !ranks.refresh_available;
+    const reason = rankReason(ranks);
+    $('btnRefreshRank').disabled = Boolean(reason);
+    $('btnRefreshRank').title = reason;
+    text('rankFeedback', reason);
   }
 
   function paintDetail(data) {
@@ -606,10 +919,17 @@ const PilotV5 = (() => {
     text('drawerAsinTitle', item.child_asin);
     text('drawerAsinSub', `Parent: ${item.parent_asin} ｜ ${data.sales_start_date} - ${data.sales_end_date}`);
     const moneyRows = [['总销售额 (Total Sales)', ads.total_sales], ['广告总花费 (Ad Spend)', ads.spend],
-      ['广告归因销售额', ads.ad_sales], ['采购与头程成本 (COGS)', data.settlement_available ? waterfall.purchase_cost : null],
-      ['亚马逊佣金与 FBA 履约费', data.settlement_available ? waterfall.fba_delivery_fee : null],
-      ['领星结算毛利润', data.settlement_available ? item.settlement_gross_profit : null]];
+      ['广告归因销售额', ads.ad_sales]];
+    if (data.settlement_available) moneyRows.push(['采购成本',waterfall.purchase_cost], ['头程成本',waterfall.first_mile_cost],
+      ['亚马逊佣金',waterfall.platform_fee], ['FBA 履约费',waterfall.fba_delivery_fee], ['领星结算毛利润',item.settlement_gross_profit]);
     $('waterfallList').innerHTML = moneyRows.map(([label, amount]) => `<div class="flex justify-between items-center text-slate-700"><span>${label}</span><span class="font-semibold">${fmtMoney(num(amount))}</span></div>`).join('');
+    if (!data.settlement_available) {
+      const note = document.createElement('p');
+      note.className = 'pt-2 text-[11px] text-slate-500';
+      note.textContent = '本期未接结算 · 后续可接领星 MSKU 利润报表';
+      $('waterfallList').append(note);
+    }
+    profileControls(data);
     $('editTargetAcos').value = item.target_acos ?? '';
     $('editTargetAcos').placeholder = item.effective_target_acos ?? '';
     $('editReturnRate').value = item.return_reserve_rate ?? '';
@@ -625,6 +945,8 @@ const PilotV5 = (() => {
     detail = null;
     text('drawerAsinTitle', childAsin);
     text('drawerAsinSub', '正在读取单品档案');
+    text('rankFeedback', '');
+    profileControls(null);
     notice('waterfallList', '正在读取');
     text('drawerInvInfo', '—');
     emptyTable('drawerKeywordRankBody', 4, '正在读取关键词快照');
@@ -644,34 +966,57 @@ const PilotV5 = (() => {
 
   async function refreshRanks() {
     const target = state.editingTarget;
-    if (!target || !detail || role === 'viewer') return;
+    if (!target || !detail) return;
+    const blocked = rankReason(detail.xiyou_top5_ranks ?? {});
+    if (blocked) return showToast(blocked);
     const button = $('btnRefreshRank');
+    if (button.disabled) return;
     button.disabled = true;
+    text('rankFeedback', '正在查询西柚坑位…');
+    const outcomes = {QUOTA_EXCEEDED:'西柚当日额度已用完', UPSTREAM_UNAVAILABLE:'西柚暂时不可用',
+      CACHE_BACKEND_UNAVAILABLE:'排名缓存暂不可用', PENDING_CONFIGURATION:'西柚尚未配置',
+      HISTORY_UNAVAILABLE:'排名历史暂不可写', PARTIAL:'部分核心词有排名', NO_DATA:'西柚没有返回该日排名'};
     try {
-      const data = await request(`${api}/asins/${target.childAsin}/refresh-ranks`, {...storeParams(), ...target.dates}, {method: 'POST'});
-      if (state.editingTarget === target) {
-        detail = {...detail, xiyou_top5_ranks: data.xiyou_top5_ranks};
-        showRanks(detail);
-        showToast(`已更新 ${data.refreshed_keywords ?? 0} 个词的排名 · 直调 ${data.live_calls ?? 0} 次`);
-      }
+      const data = await request(`${api}/asins/${target.childAsin}/refresh-ranks`, {...storeParams(), ...target.dates}, {method:'POST'});
+      if (target !== state.editingTarget) return;
+      detail = {...detail, xiyou_top5_ranks:data.xiyou_top5_ranks};
+      showRanks(detail);
+      const message = data.status === 'OK' ? (data.cache_hit ? '已使用缓存' : '已更新排名') : outcomes[data.status] ?? '刷新未完成';
+      text('rankFeedback', `${message} · 美西 ${data.closed_day} · ${data.refreshed_keywords ?? 0}/${data.requested_keywords ?? 0} 个核心词`);
     } catch (error) {
-      if (state.editingTarget === target) button.disabled = !detail.xiyou_top5_ranks?.refresh_available;
-      showToast(error.message);
+      if (target === state.editingTarget) text('rankFeedback', `刷新失败 · ${error.message}`);
+    } finally {
+      if (target === state.editingTarget) button.disabled = Boolean(rankReason(detail.xiyou_top5_ranks ?? {}));
     }
   }
 
   async function saveProfile() {
     const target = state.editingTarget;
     if (!target || !detail) return;
-    if (role === 'viewer') return showToast('保存单品档案需要运营权限');
+    if (!canOperate()) return showToast('保存单品档案需要运营或管理员权限');
+    const button = document.querySelector('[onclick="saveAsinOverride()"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    text('profileFeedback', '正在保存…');
     const variant_role = Object.keys(variantRoles).find(key => variantRoles[key] === $('editRole').value);
     const body = {variant_role, target_acos: $('editTargetAcos').value || null, return_reserve_rate: $('editReturnRate').value || null};
     try {
       await request(`${api}/asins/${target.childAsin}/profile`, {...storeParams(), ...target.dates}, {method: 'PATCH', body});
-      if (state.editingTarget === target) closeAsinDrawer();
+      const updated = await request(`${api}/asins/${target.childAsin}/detail`, {...storeParams(), ...target.dates});
+      if (updated.profile?.variant_role !== variant_role) throw new Error('角色回读与提交结果不一致，请重新打开单品档案');
+      if (state.editingTarget === target) {
+        detail = updated;
+        paintDetail(updated);
+        text('profileFeedback', '已保存 · ' + variantRoles[updated.profile.variant_role]);
+      }
       await loadMatrix(true);
-      showToast('已保存单品档案');
-    } catch (error) { showToast(error.message); }
+      showToast('单品参数已保存');
+    } catch (error) {
+      if (target === state.editingTarget) text('profileFeedback', '保存失败 · ' + error.message);
+      showToast(error.message);
+    } finally {
+      if (target === state.editingTarget) button.disabled = !detail?.profile_editable || !canOperate();
+    }
   }
 
   const ruleFields = [
@@ -887,6 +1232,9 @@ const PilotV5 = (() => {
     text('campaignBudgetHeading', '区间末日预算消耗');
     text('pilotDataWindow', `演示数据 ${pilotStart} 至 ${pilotToday} 美西`);
     $('pilotDataWindow').classList.remove('hidden');
+    $('globalCategoryFilter').add(new Option('待分类','unclassified'));
+    document.documentElement.setAttribute('data-settlement-off','');
+    setupProductFilters();
     for (const [value, name] of Object.entries(categoryNames)) {
       const option = Array.from($('globalCategoryFilter').options).find(item => item.value === value);
       option.textContent = name;
@@ -924,7 +1272,10 @@ const PilotV5 = (() => {
     }
     state.search = query.get('search') ?? '';
     $('asinSearchInput').value = state.search;
-    if (query.get('pending_only') === 'true') state.stCat = 'WASTE';
+    if (query.get('pending_only') === 'true') {
+      populateProducts('termProduct','pilot');
+      $('termPending').checked = true;
+    }
     const start = query.get('start_date');
     const end = query.get('end_date');
     if (/^\d{4}-\d{2}-\d{2}$/.test(start ?? '') && /^\d{4}-\d{2}-\d{2}$/.test(end ?? '') && start <= end) {
@@ -970,6 +1321,7 @@ const PilotV5 = (() => {
       store = scope.data.stores[0];
       if (!store) throw new Error('暂无已发布的试点店铺');
       role = identity.data.user?.role;
+      text('pilotIdentity', `${identity.data.user?.user_id ?? '未登录'} · ${{viewer:'只读',operator:'运营',admin:'管理员'}[role] ?? '本地预览'}`);
       const activeOption = $('storeSelector').options[0];
       activeOption.value = store.store_id;
       activeOption.textContent = `🇺🇸 ${store.store_id} · 美国站`;
@@ -998,7 +1350,7 @@ const PilotV5 = (() => {
     finally { document.documentElement.setAttribute('data-pilot-ready', ''); }
   }
 
-  return {start, hasCoverage, addThumbnail, loadActive, loadOverview, loadDaily, copyBrief, parents, matrixPeriod, saveColumns,
+  return {start, hasCoverage, addThumbnail, rowLinks, loadActive, loadOverview, loadDaily, copyBrief, parents, matrixPeriod, saveColumns,
     loadTerms, enrichTerms, markTerms, exportTerms, loadCampaigns, exportMatrix, exportDaily,
     openDetail, refreshRanks, saveProfile, saveRules, backfill, ask};
 })();

@@ -14,13 +14,13 @@ from zoneinfo import ZoneInfo
 from core import MONEY_SCALE, StorageError, _date, _identifier, _metric
 
 MATCH_TYPES = ("EXACT", "PHRASE", "BROAD", "AUTO", "UNKNOWN")
-CATEGORIES = ("shower", "faucet", "tub")
+CATEGORIES = ("shower", "faucet", "tub", "unclassified")
 MARKS = ("TO_NEGATE", "TO_SCALE", "REVIEWED", "UNMARKED")
 RULES = ("WASTE", "PROTECTED", "ACCIDENTAL", "SCALE", "NORMAL")
 PACIFIC = ZoneInfo("America/Los_Angeles")
 FIELDS = ("store_id", "report_date", "campaign_id", "ad_group_id", "target_asin", "category", "match_type",
           "keyword", "clicks", "ad_orders", "ad_units", "spend", "ad_sales")
-EXPORT_FIELDS = ("keyword", "campaign_id", "ad_group_id", "target_asin", "match_type", "category",
+EXPORT_FIELDS = ("keyword", "campaign_id", "ad_group_id", "target_asin", "parent_asin", "attribution_scope", "match_type", "category",
                  "clicks", "ad_orders", "ad_units", "spend", "ad_sales", "acos_percentage", "rule_category",
                  "reason", "aba_rank", "weekly_search_volume", "ops_status")
 SCHEMA = """
@@ -287,15 +287,17 @@ def pending_review(row):
     return row["ops_status"] == "UNMARKED" and row["rule_category"] != "NORMAL"
 
 
-def change_marks(path, store_id, term_ids, status):
+def change_marks(path, store_id, term_ids, status, *, allowed=None):
     store_id = store(store_id)
     if status not in MARKS or not term_ids or len(set(term_ids)) != len(term_ids):
         raise ValueError("复核标记或条目列表无效")
     pairs = [(store_id, term) for term in term_ids]
     with closing(connection(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if any(db.execute("SELECT 1 FROM search_term_daily WHERE store_id=? AND term_id=? LIMIT 1",
-                          pair).fetchone() is None for pair in pairs):
+        if allowed is None:
+            allowed = {term for pair in pairs for term, in db.execute(
+                "SELECT term_id FROM search_term_daily WHERE store_id=? AND term_id=? LIMIT 1", pair)}
+        if not set(term_ids) <= allowed:
             raise ValueError("部分搜索词不在本店铺范围内")
         if status == "UNMARKED":
             db.executemany("DELETE FROM search_term_marks WHERE store_id=? AND term_id=?", pairs)

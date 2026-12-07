@@ -131,7 +131,8 @@ def settlement_display_enabled():
 
 def category_code(category):
     label = category.strip() if category else ""
-    return CATEGORY_CODES.get(label, label.lower())
+    code = CATEGORY_CODES.get(label, label.lower())
+    return code if code in CATEGORY_CODES.values() else "unclassified"
 
 
 def evidence(path):

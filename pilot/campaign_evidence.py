@@ -19,7 +19,7 @@ from private_output import private_text
 from reconcile_30d import Scope, ScopeError, parse_day
 
 DATA_ENV = "RUIYI_CAMPAIGNS_FILE"
-AdType = Literal["SP", "SB", "SBV"]
+AdType = Literal["SP", "SD", "SB", "SBV"]
 NumericID = Annotated[int, Field(strict=True, ge=1, le=2**63-1)]
 SETTINGS = {"SP": "sp_campaign_settings", "SBV": "sb_campaign_settings"}
 
@@ -32,6 +32,8 @@ class CampaignDay(BaseModel):
 
 
 class CampaignSnapshot(BaseModel):
+    portfolio_id: str | None = None
+    targeting_type: str | None = None
     observed_from: AwareDatetime
     observed_to: AwareDatetime
     name: str | None
@@ -122,7 +124,9 @@ def settings_snapshot(row, begin, end):
     if daily != reported_daily or budget is not None and Decimal(budget) < 0:
         raise ScopeError("活动预算数值与预算类型不一致")
     return CampaignSnapshot(observed_from=begin, observed_to=end, name=row.get("name"), state=row.get("state"),
-                            budget_type=row.get("budget_type"), budget=budget, daily_budget=daily)
+                            budget_type=row.get("budget_type"), budget=budget, daily_budget=daily,
+                            portfolio_id=str(row["portfolio_id"]) if row.get("portfolio_id") else None,
+                            targeting_type=row.get("targeting_type"))
 
 
 def collect_settings(captures, now, *, sources_by_type=SETTINGS):
@@ -238,9 +242,9 @@ def daily_campaigns(daily_sources, classifications):
 
 
 def campaign_report(store_id, start, end, metrics, brand, source_days, gaps, snapshots, classifications, digests):
-    keys = {key for key in metrics if key[0] in {"SP", "SB", "SBV"}}
+    keys = {key for key in metrics if key[0] in {"SP", "SD", "SB", "SBV"}}
     keys.update(("SB" if kind == "SBV" else kind, profile, campaign)
-                for kind, profile, campaign in snapshots if kind in SETTINGS)
+                for kind, profile, campaign in snapshots if kind in {*SETTINGS, "SD"})
     keys.update(("SBV", *key[:2]) for key, kind in classifications.items() if kind == "SBV")
     if not keys and not any(source_days.values()):
         raise ScopeError("未取得广告活动日指标或可归类的活动配置")

@@ -69,6 +69,45 @@ def profile_path():
     return Path(location) if location else None
 
 
+CategoryName = Literal["shower", "faucet", "tub", "unclassified"]
+
+
+class CategoryChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    parent_asins: list[Annotated[str, Field(pattern=r"^[A-Z0-9]{10}$")]] = Field(min_length=1, max_length=500)
+    category: CategoryName | None
+
+
+def parent_categories(path, store_id):
+    if path is None or not path.is_file():
+        return {}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='parent_categories'").fetchone():
+                return {}
+            return dict(db.execute("SELECT parent_asin,category FROM parent_categories WHERE store_id=?", (store_id,)))
+    except (OSError, sqlite3.Error) as exc:
+        raise StorageError("父体分类暂不可读") from exc
+
+
+def save_categories(path, store_id, change):
+    try:
+        path.touch(mode=0o600, exist_ok=True)
+        with closing(sqlite3.connect(path, timeout=5)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""CREATE TABLE IF NOT EXISTS parent_categories (
+                store_id TEXT NOT NULL, parent_asin TEXT NOT NULL, category TEXT NOT NULL,
+                PRIMARY KEY(store_id,parent_asin)) WITHOUT ROWID""")
+            keys = [(store_id, parent) for parent in dict.fromkeys(change.parent_asins)]
+            if change.category is None:
+                db.executemany("DELETE FROM parent_categories WHERE store_id=? AND parent_asin=?", keys)
+            else:
+                db.executemany("""INSERT INTO parent_categories VALUES (?,?,?) ON CONFLICT(store_id,parent_asin)
+                    DO UPDATE SET category=excluded.category""", [(*key, change.category) for key in keys])
+    except (OSError, sqlite3.Error) as exc:
+        raise StorageError("父体分类保存失败") from exc
+
+
 def read_settings(row):
     role, target, reserve, rank_keywords = row
     return Profile(variant_role=role, target_acos=None if target is None else Decimal(target).scaleb(-2),

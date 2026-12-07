@@ -15,13 +15,13 @@ from asin_profiles import load_profiles, profile_path
 from business_rules import current_rules
 from core import StorageError
 from listing_images import listing_images
-from search_terms_routes import closed_period, db_path, fresh_evidence, parent_classified_rows
+from search_terms_routes import closed_period, db_path, fresh_evidence, parent_classified_rows, search_rows
 
 PAGE = Path(__file__).resolve().parent / "static" / "overview.html"
 METRICS_SCRIPT = PAGE.with_name("overview-metrics.js")
 router = APIRouter()
 PRIORITY = {"LOW_STOCK_CRIT": 0, "LOW_STOCK_WARN": 1, "OVER_ACOS": 2, "PENDING_SEARCH_TERMS": 3}
-SearchCategory = Literal["ALL", "shower", "faucet", "tub"]
+SearchCategory = Literal["ALL", "shower", "faucet", "tub", "unclassified"]
 
 
 @router.get("/overview")
@@ -91,7 +91,12 @@ def search_action(scope, category, days, rules, matrix):
                 "window_days": days, "observed_days": len(observed), "verified_days": len(verified)}
     if not observed:
         return None, coverage
-    unmarked = [row for row in parent_classified_rows(rows, matrix, category) if row["ops_status"] == "UNMARKED"]
+    if getattr(matrix, "lingxing_sid", None):
+        rows = [row for row in search_rows(scope["store_id"], scope["start_date"], scope["end_date"], category)
+                if row.get("parent_asin")]
+    else:
+        rows = parent_classified_rows(rows, matrix, category)
+    unmarked = [row for row in rows if row["ops_status"] == "UNMARKED"]
     evidence = fresh_evidence(scope["store_id"], unmarked)
     classifier = rules.search_term_rules.classifier()
     pending = []
@@ -105,7 +110,7 @@ def search_action(scope, category, days, rules, matrix):
     details = {"pending_count": len(pending), "aba_pending_count": sum(row["aba_review_pending"] for row in pending),
                "rule_counts": counts, "coverage": coverage["status"]}
     link = "/search-terms?" + urlencode({**scope, "category": category, "pending_only": "true"})
-    label = {"ALL": "全部品类", "shower": "花洒", "faucet": "水龙头", "tub": "浴缸龙头"}[category]
+    label = {"ALL": "全部品类", "shower": "花洒", "faucet": "水龙头", "tub": "浴缸龙头", "unclassified": "待分类"}[category]
     prompt = (f"店铺 {scope['store_id']}，美国站，美西 {scope['start_date']} 至 {scope['end_date']}，"
               f"品类 {label}，目前已导入数据内有 {len(pending)} 条搜索词待复核。请使用领星只读核对点击、订单、"
               "件数和广告归因，优先复核高花费条目。仅在需要时补充西柚 ABA 排名，标注核心词保护和证据缺口，列出供人工复核的建议。")

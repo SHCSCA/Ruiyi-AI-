@@ -75,15 +75,18 @@ class Handoff:
             yield buffer.getvalue().encode("utf-8")
 
 
-def prepare(rows, *, store_id, start, end, category, match_type, rule_cat, search):
+def prepare(rows, *, store_id, start, end, category, match_type, rule_cat, search, selected_ids=None, product_scope=None):
     demo = store_id == "DEMO"
     scope = {"store_id": store_id, "start_date": start, "end_date": end, "category": category,
              "source_match_type": match_type, "rule_cat": rule_cat, "search": search, "demo": demo}
     by_group, candidates = defaultdict(list), defaultdict(list)
+    if product_scope:
+        scope.update(product_scope)
     for row in rows:
         key = group_key(row)
         by_group[key].append(row)
-        if (row["ops_status"] == "TO_NEGATE" and category in ("ALL", row["category"])
+        if ((selected_ids is None or row["term_id"] in selected_ids)
+                and row["ops_status"] == "TO_NEGATE" and category in ("ALL", row["category"])
                 and match_type in ("ALL", row["match_type"]) and rule_cat in ("ALL", row["rule_category"])
                 and search.lower() in row["keyword"].lower()):
             candidates[key].append(row)

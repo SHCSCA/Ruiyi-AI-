@@ -9,6 +9,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
+    @media (min-width:1280px) {html[data-settlement-off] #lxMetricCardsGrid {grid-template-columns:repeat(7,minmax(0,1fr))}}
+    html:not([data-pilot-live]) [data-pilot-only], html[data-settlement-off] [data-finance], html[data-settlement-off] #subtab-matrix :is([data-col="profit"],[data-col="beAcos"],[data-col="reserve"],[data-alert="LOW_MARGIN"]) { display:none !important; }
+    .pilot-filter { border:1px solid #cbd5e1; border-radius:.5rem; padding:.35rem .55rem; font-size:.75rem; background:white; color:#334155; }
+    .pilot-filter:focus-visible { outline:2px solid #60a5fa; outline-offset:1px; }
+    .pilot-filter:disabled { opacity:.55; cursor:not-allowed; }
     body {
       font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
       background-color: #f1f5f9;
@@ -213,6 +218,7 @@
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
+          <span id="pilotIdentity" data-pilot-only class="text-xs text-slate-600"></span>
           <!-- Orders / Units Switch -->
           <div class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200" id="metricSwitch" title="切换转化率/单量统计口径">
             <button data-mode="orders" class="px-2.5 py-1 text-xs rounded-md bg-white text-blue-600 font-semibold shadow-sm">Orders (按单)</button>
@@ -466,7 +472,7 @@
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">ACOS</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">ROAS</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">TACOS</th>
-                  <th class="py-2.5 px-4 text-right whitespace-nowrap">贡献利润</th>
+                  <th data-finance class="py-2.5 px-4 text-right whitespace-nowrap">贡献利润</th>
                 </tr>
               </thead>
               <tbody id="dailyLogBody" class="divide-y divide-slate-100 tabular-nums text-xs"></tbody>
@@ -498,6 +504,14 @@
           </div>
         </div>
 
+        <dialog id="categoryDialog" data-pilot-only class="rounded-xl border border-slate-200 p-5 shadow-xl w-[28rem] max-w-[94vw]">
+          <form method="dialog" class="flex justify-between items-center mb-3"><h2 class="font-bold text-slate-900">调整父体分类</h2><button class="pilot-filter" aria-label="关闭分类窗口">关闭</button></form>
+          <input id="categoryParentSearch" aria-label="搜索要分类的父 ASIN" placeholder="搜索父 ASIN" class="pilot-filter w-full">
+          <label class="flex gap-2 items-center my-3 text-xs"><input type="checkbox" id="categorySelectAll">选择当前搜索结果</label>
+          <div id="categoryParents" class="max-h-56 overflow-auto divide-y divide-slate-100"></div>
+          <div class="flex gap-2 items-center mt-4"><select id="categoryChoice" aria-label="目标分类" class="pilot-filter flex-1"></select><button id="categoryApply" type="button" class="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold">应用分类</button></div>
+          <div id="categoryFeedback" role="status" class="mt-2 text-xs text-slate-500"></div>
+        </dialog>
         <!-- SUB-TAB A: Parent-Child Matrix -->
         <div id="subtab-matrix" class="ads-subpanel bg-white rounded-xl border border-slate-200 shadow-sm overflow-visible">
           <div class="p-4 border-b border-slate-200 space-y-3">
@@ -507,6 +521,7 @@
                 <p class="text-xs text-slate-500 mt-0.5">点击父体行展开变体对比「子体直接 ACOS vs 父体统筹 ACOS」；自定义列配置自动记忆</p>
               </div>
               <div class="flex items-center gap-2 relative">
+                <button id="editCategories" data-pilot-only type="button" class="pilot-filter">调整父体分类</button>
                 <button id="customColBtn" onclick="toggleColPopover()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-blue-400 hover:text-blue-600 text-xs font-medium text-slate-700 transition">
                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                   自定义列 <span class="text-[10px] text-slate-400">(已记忆)</span>
@@ -553,7 +568,7 @@
                 <span>排序：</span>
                 <select id="sortSelect" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white text-slate-700 outline-none">
                   <option value="spend_desc">按广告花费 (高→低)</option>
-                  <option value="profit_desc">按贡献利润 (高→低)</option>
+                  <option data-finance value="profit_desc">按贡献利润 (高→低)</option>
                   <option value="acos_desc">按父体 ACOS (高→低)</option>
                   <option value="dos_asc">按可售天数 (低→高)</option>
                 </select>
@@ -610,6 +625,8 @@
 
             <div class="flex items-center justify-between flex-wrap gap-3">
               <div class="flex items-center gap-2 flex-wrap">
+                <select id="termProduct" data-pilot-only aria-label="搜索词归属商品" class="pilot-filter max-w-64"></select>
+                <label data-pilot-only class="text-xs text-slate-600"><input id="termPending" type="checkbox"> 仅待复核</label>
                 <input id="stSearchInput" type="text" placeholder="搜索客户搜索词..." class="px-3 py-1.5 w-48 border border-slate-300 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500" />
                 <select id="stMatchFilter" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700">
                   <option value="ALL">匹配方式：全部</option>
@@ -632,11 +649,12 @@
 
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
+              <caption id="termScopeNote" data-pilot-only class="caption-top px-4 text-left text-xs text-blue-700"></caption>
               <thead>
                 <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
                   <th class="py-2.5 px-3 w-10 text-center"><input type="checkbox" id="stCheckAll" /></th>
                   <th class="py-2.5 px-3">客户搜索词 (Search Term)</th>
-                  <th class="py-2.5 px-3">归属父体 / 匹配</th>
+                  <th class="py-2.5 px-3">商品归属 / 匹配</th>
                   <th class="py-2.5 px-3 text-right">点击</th>
                   <th class="py-2.5 px-3 text-right">花费</th>
                   <th class="py-2.5 px-3 text-right">Orders / Units</th>
@@ -654,12 +672,22 @@
 
         <!-- SUB-TAB C: Campaign List Preview -->
         <div id="subtab-campaigns" class="ads-subpanel hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div id="campaignFilters" data-pilot-only class="flex flex-wrap items-center gap-2 px-4 pt-4">
+            <select id="campaignProduct" aria-label="广告商品" class="pilot-filter max-w-64"></select>
+            <input id="campaignSku" aria-label="搜索商品 ASIN 或 MSKU" placeholder="父 / 子 ASIN 或 MSKU" class="pilot-filter">
+            <input id="campaignSearch" aria-label="搜索广告活动" placeholder="活动名、活动或广告组 ID" class="pilot-filter">
+            <select id="campaignState" aria-label="广告状态" class="pilot-filter"><option value="ALL">全部状态</option><option value="ENABLED">投放中</option><option value="PAUSED">已暂停</option><option value="ARCHIVED">已归档</option><option value="UNKNOWN">状态待同步</option></select>
+            <select id="campaignPortfolio" aria-label="广告组合" class="pilot-filter"><option value="">全部组合</option></select>
+            <select id="campaignTargeting" aria-label="投放方式" class="pilot-filter"><option value="">全部投放方式</option></select>
+          </div>
+          <p id="campaignNote" data-pilot-only role="status" class="px-4 pt-2 text-xs text-slate-500"></p>
           <div class="p-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
             <div>
               <h2 class="text-sm font-bold text-slate-900">SP / SB 广告活动明细（第一阶段只读监控 · 阶段二开放调价）</h2>
               <p class="text-xs text-slate-500 mt-0.5">同步领星广告活动结构，联动全局日期区间查看花费、转化与预算消耗率</p>
             </div>
             <div class="flex items-center gap-2">
+              <select id="campaignView" data-pilot-only aria-label="广告明细视图" class="pilot-filter"><option value="product">按商品查看</option><option value="brand">品牌广告与归属缺口</option></select>
               <select id="campTypeFilter" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 outline-none">
                 <option value="ALL">全部活动类型</option>
                 <option value="SP">SP 商品推广</option>
@@ -935,6 +963,7 @@
         </div>
       </div>
 
+      <div data-pilot-only id="rankFeedback" role="status" class="text-xs text-slate-600 -mt-1"></div>
       <!-- 3. Editable Profile Form -->
       <div class="bg-white rounded-xl p-4 border border-slate-200 space-y-3">
         <div class="text-xs font-bold text-slate-800">3. 单品经营参数覆盖（PATCH /api/v1/asins/{asin}/profile）</div>
@@ -963,6 +992,7 @@
         <button onclick="saveAsinOverride()" class="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition">
           保存单品参数并重算父体利润
         </button>
+        <div id="profileFeedback" data-pilot-only role="status" class="text-xs text-slate-600"></div>
       </div>
     </div>
   </aside>
@@ -1464,7 +1494,7 @@
       };
       const goodNegative = new Set(['spend', 'acos', 'reserve', 'tacos']);
 
-      grid.innerHTML = LX_METRICS.map(m => {
+      grid.innerHTML = LX_METRICS.filter(m => !pilotMode || !document.documentElement.hasAttribute('data-settlement-off') || !['profit','reserve'].includes(m.key)).map(m => {
         const isSelected = state.chartCompareMode === 'metric'
           ? state.selectedMetrics.includes(m.key)
           : state.primaryTimeMetric === m.key;
@@ -1979,7 +2009,7 @@
           <td class="py-2.5 px-3 text-right font-medium ${d.acos > rules.targetAcosMature ? 'text-amber-600' : 'text-slate-800'}">${fmtFixed(d.acos, 1, '%')}</td>
           <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${fmtMetricVal('roas', d.roas)}</td>
           <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${fmtFixed(d.tacos, 1, '%')}</td>
-          <td class="py-2.5 px-4 text-right font-semibold text-emerald-600">${fmtMoney(d.profit)}</td>
+          <td data-finance class="py-2.5 px-4 text-right font-semibold text-emerald-600">${fmtMoney(d.profit)}</td>
         </tr>
       `).join('');
     }
@@ -2018,7 +2048,7 @@
     // ================= TAB 3: MATRIX + XIYOU ENRICHED SEARCH TERMS =================
     function renderCustomColChecklist() {
       const box = document.getElementById('customColChecklist');
-      box.innerHTML = MATRIX_COLS.map(c => `
+      box.innerHTML = MATRIX_COLS.filter(c => !pilotMode || !document.documentElement.hasAttribute('data-settlement-off') || !['profit','reserve','beAcos'].includes(c.key)).map(c => `
         <label class="flex items-center justify-between px-2 py-1 rounded hover:bg-slate-50 cursor-pointer">
           <span>${c.label}</span>
           <input type="checkbox" ${state.visibleCols.has(c.key) ? 'checked' : ''} onchange="toggleMatrixCol('${c.key}', this.checked)" class="rounded text-blue-600 focus:ring-blue-500" />
@@ -2140,7 +2170,10 @@
             </div>
           </td>
         `;
-        if (pilotMode) PilotV5.addThumbnail(tr.querySelector('[data-parent-identity]'), p.thumbnail, p.parentAsin);
+        if (pilotMode) {
+          PilotV5.addThumbnail(tr.querySelector('[data-parent-identity]'), p.thumbnail, p.parentAsin);
+          PilotV5.rowLinks(tr, p.parentAsin);
+        }
         tr.addEventListener('click', () => {
           if (state.expanded.has(p.id)) state.expanded.delete(p.id);
           else state.expanded.add(p.id);
@@ -2186,11 +2219,14 @@
               </td>
               <td class="py-2.5 px-3 text-center">
                 <button onclick="openAsinDrawer('${p.id}', '${c.asin}')" class="px-2.5 py-1 rounded bg-white border border-slate-300 hover:border-orange-400 hover:text-orange-700 text-[11px] font-semibold text-slate-700 shadow-sm">
-                  利润 / 坑位 / 调参
+                  ${pilotMode && document.documentElement.hasAttribute('data-settlement-off') ? '坑位 / 调参' : '利润 / 坑位 / 调参'}
                 </button>
               </td>
             `;
-            if (pilotMode) PilotV5.addThumbnail(cTr.querySelector('[data-child-identity]'), c.thumbnail, c.asin);
+            if (pilotMode) {
+              PilotV5.addThumbnail(cTr.querySelector('[data-child-identity]'), c.thumbnail, c.asin);
+              PilotV5.rowLinks(cTr, p.parentAsin, c.asin);
+            }
             tbody.appendChild(cTr);
           });
         }

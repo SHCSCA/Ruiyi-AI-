@@ -14,6 +14,7 @@ from lingxing_capture_batch import CURRENT_SNAPSHOTS, day_summary, evidence_path
 from lingxing_openapi_probe import integer
 from reconcile_30d import ASIN, DAYS, Scope, ScopeError
 from search_terms import store
+from promoted_products import collect_groups
 from verify_lingxing_rolling import capture_times, product_rows
 
 
@@ -29,6 +30,7 @@ class CapturedWindow:
     search_terms: list
     store_sales: list
     campaign_workbench: CampaignEvidence
+    promoted_groups: dict
 
 
 def scope_fingerprint(scope):
@@ -41,6 +43,9 @@ def campaign_records(sources_by_day, settings, today):
     metrics, brand, coverage, video_gaps, brand_gaps = daily_campaigns(sources_by_day, classifications)
     for day, sources in sources_by_day.items():
         rows = complete_rows(sources, "sd_campaigns", str(day))
+        if rows is None:
+            continue
+        coverage.setdefault("SD", []).append(day)
         for identity, row in by_identity(rows, CREATIVE_KEY[:2], "SD 活动日报").items():
             metrics["SD", *identity][day] = daily_fact([row], day)
     return metrics, snapshots, classifications, brand, coverage, brand_gaps, video_gaps
@@ -134,4 +139,5 @@ def capture_window(spec, listing, directory, start, end, *, assignments_path=Non
     report = campaign_report(store_id, start, end, metrics, brand, coverage, video_gaps, snapshots,
                              classifications, set(day_hashes.values()))
     report = report.model_copy(update={"day_sha256":day_hashes})
-    return CapturedWindow(store_id, sid, scope_sha, now.date(), days, ads, campaigns, search_rows, store_sales, report)
+    groups = {day: (day_hashes[day], collect_groups(sources, day)) for day, sources in sources_by_day.items()}
+    return CapturedWindow(store_id, sid, scope_sha, now.date(), days, ads, campaigns, search_rows, store_sales, report, groups)
