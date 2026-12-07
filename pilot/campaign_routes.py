@@ -143,6 +143,7 @@ def campaigns(store_id: str | None = None, start_date: str | None = None, end_da
                            source_covered_days={kind: sum(first <= day <= last for day in set(dates))
                                                 for kind, dates in report.source_days.items()},
                            unclassified_creative_rows=sum(count for day, count in report.creative_gaps.items() if first <= day <= last),
+                           end_date_unclassified_creative_rows=report.creative_gaps.get(last, 0),
                            items=rows[start:start+page_size], observed_campaign_days=record_days,
                            portfolios=sorted(portfolios), targetings=sorted(targetings))
 

@@ -567,7 +567,7 @@ const PilotV5 = (() => {
     const [label, cls] = termLabels[cat];
     const rate = quotient(num(item.ad_orders), num(item.clicks));
     const related = (item.related_parents ?? []).map(esc).join(' / ');
-    const labels = {CHILD_EXACT:esc(item.target_asin), PARENT_SHARED:esc(item.parent_asin) + ' · 同父共享',
+    const labels = {CHILD_EXACT:esc(item.target_asin), PARENT_SHARED:esc(item.parent_asin) + ` · 同父共享（${item.related_children?.length ?? 0} 个变体）`,
       CROSS_PARENT_SHARED:'跨父共享', UNATTRIBUTED:'待归属'};
     const owner = labels[item.attribution_scope] ?? (item.target_asin ? esc(item.target_asin) : '待归属');
     const lineage = item.parent_asin && item.attribution_scope === 'CHILD_EXACT' ? '父 ' + esc(item.parent_asin) : related;
@@ -761,7 +761,8 @@ const PilotV5 = (() => {
         for (const campaign of child.campaigns) {
           const key = `${ck}/${campaign.ad_type}/${campaign.profile_id}/${campaign.campaign_id}`;
           const budget = campaign.product_count > 1 ? `${campaign.product_count} 个商品共享` : '活动级';
-          const id = `活动 ${campaign.campaign_id}` + (campaign.profile_id ? '' : ' · 活动设置待核验');
+          const id = `活动 ${campaign.campaign_id}` + (campaign.product_count > 1 ? ` · ${campaign.product_count} 个商品共享` : '') +
+            (campaign.profile_id ? '' : ' · 活动设置待核验');
           if (!add(campaign,campaign.settings?.name ?? campaign.campaign_id,id,2,key,campaign.ad_type,budget)) continue;
           for (const group of campaign.groups) add(group,`广告组 ${group.ad_group_id}`,'',3);
         }
@@ -820,7 +821,7 @@ const PilotV5 = (() => {
         paintProductAds(items);
         return;
       }
-      text('campaignNote', `品牌广告按全店展示。所选条件有 ${data.observed_campaign_days ?? 0} 条活动日报，区间内有 ${data.unclassified_creative_rows ?? 0} 条创意记录缺少类型。覆盖不全的活动标出实际观测天数。`);
+      text('campaignNote', `品牌广告按全店展示。所选条件有 ${data.observed_campaign_days ?? 0} 条活动日报。缺少创意类型的记录期末有 ${data.end_date_unclassified_creative_rows ?? 0} 条，区间累计 ${data.unclassified_creative_rows ?? 0} 条。`);
       const body = $('campaignTableBody');
       body.replaceChildren();
       for (const item of items) {
