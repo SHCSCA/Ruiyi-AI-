@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>锐一 AI · V5 搜索词清洗与广告活动交互原型（低保真）</title>
+<style>
+  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--nav:#0f172a;--nav2:#1e293b;--blue:#2563eb;--teal:#0d9488;--rose:#e11d48;--amber:#d97706;--indigo:#4f46e5}
+  *{box-sizing:border-box}
+  body{margin:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);display:flex;min-height:100vh}
+  button,input,select{font:inherit}
+  button{cursor:pointer}
+  .num{font-variant-numeric:tabular-nums}
+  /* V5 左侧导航 */
+  .sidebar{width:220px;background:var(--nav);color:#cbd5e1;display:flex;flex-direction:column;flex-shrink:0;position:sticky;top:0;height:100vh}
+  .brand{padding:16px;border-bottom:1px solid #1e293b;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;gap:8px}
+  .brand i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#38bdf8,#2563eb);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:11px}
+  .nav{padding:12px 10px;flex:1}
+  .nav-item{padding:8px 10px;border-radius:8px;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#94a3b8}
+  .nav-item.active{background:var(--nav2);color:#fff;font-weight:600}
+  .nav-badge{font-size:11px;padding:1px 6px;border-radius:999px;background:#334155;color:#e2e8f0}
+  .nav-foot{padding:12px 14px;border-top:1px solid #1e293b;font-size:11px;color:#94a3b8;line-height:1.7}
+  /* 主体区 */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:20}
+  .top-left,.top-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pill{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:7px;border:1px solid var(--line);background:#fff;font-size:12px;color:#334155}
+  .pill.warn{background:#fffbeb;border-color:#fde68a;color:#92400e}
+  .pill.role{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;font-weight:600}
+  .content{padding:16px 20px 40px;max-width:1440px;width:100%}
+  /* 二级 Tab 与模拟入口 */
+  .subbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .subtabs{display:inline-flex;background:#e2e8f0;padding:3px;border-radius:9px;gap:2px}
+  .subtabs button{border:0;background:transparent;padding:6px 14px;border-radius:7px;color:#475569;font-weight:600;font-size:12.5px}
+  .subtabs button.active{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(15,23,42,.08)}
+  .sim-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+  .sim-bar button{border:1px dashed #94a3b8;background:#fff;color:#334155;border-radius:6px;padding:3px 8px;font-size:11.5px}
+  .sim-bar button:hover{border-color:var(--blue);color:var(--blue)}
+  /* 面包屑与口径条 */
+  .crumb{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:9px;padding:8px 12px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px}
+  .crumb a,.link-btn{color:var(--blue);background:none;border:0;padding:0;font-weight:600;text-decoration:underline;cursor:pointer}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:14px}
+  .card-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  /* 筛选区与可搜索商品选择器 */
+  .filters{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#fcfdff}
+  .picker{position:relative}
+  .picker-btn{height:32px;padding:0 10px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:var(--ink);display:inline-flex;align-items:center;gap:6px;min-width:220px;justify-content:space-between}
+  .picker-pop{position:absolute;top:36px;left:0;width:330px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 25px rgba(15,23,42,.12);z-index:30;padding:8px;display:none}
+  .picker-pop.open{display:block}
+  .picker-pop input{width:100%;height:30px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;margin-bottom:6px}
+  .picker-list{max-height:220px;overflow:auto}
+  .picker-opt{padding:6px 8px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px}
+  .picker-opt:hover{background:#f1f5f9}
+  .picker-opt.sel{background:#eff6ff;color:#1d4ed8;font-weight:600}
+  .picker-opt small{color:var(--muted);font-size:11px}
+  .ctrl{height:32px;padding:0 9px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:var(--ink);font-size:12px}
+  .ctrl:disabled{background:#f1f5f9;color:#94a3b8;cursor:not-allowed}
+  .btn{height:32px;padding:0 12px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-weight:600;font-size:12px;display:inline-flex;align-items:center;gap:5px}
+  .btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+  .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.sm{height:26px;padding:0 8px;font-size:11.5px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  /* 筛选回显 Chips */
+  .chips{padding:8px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#fff;font-size:11.5px}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
+  .chip button{border:0;background:none;color:#64748b;padding:0;font-weight:700}
+  /* 四态切页与提示 */
+  .scope-tabs{padding:8px 16px 0;display:flex;gap:14px;border-bottom:1px solid var(--line);background:#fff;flex-wrap:wrap}
+  .scope-tab{border:0;background:none;padding:8px 2px 10px;font-size:12.5px;color:#64748b;font-weight:600;border-bottom:2px solid transparent}
+  .scope-tab.active{color:var(--blue);border-bottom-color:var(--blue)}
+  .banner{margin:10px 16px 0;padding:8px 12px;border-radius:8px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .banner.info{background:#f0fdfa;border:1px solid #99f6e4;color:#115e59}
+  .banner.prog{background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3}
+  .bar{width:140px;height:6px;background:#c7d2fe;border-radius:999px;overflow:hidden;display:inline-block;vertical-align:middle}
+  .bar i{display:block;height:100%;background:var(--indigo)}
+  /* 表格 */
+  .tbl-wrap{overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;white-space:nowrap}
+  th{background:#f8fafc;color:#475569;font-weight:600}
+  td.r,th.r{text-align:right}
+  tr.l1{background:#fff}
+  tr.l1:hover{background:#f8fafc}
+  tr.l2{background:#f8fafc}
+  tr.hl{outline:2px solid var(--blue);background:#eff6ff!important}
+  .tag{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600}
+  .t-rose{background:#fff1f2;color:#be123c;border:1px solid #fecdd3}
+  .t-indigo{background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe}
+  .t-amber{background:#fffbeb;color:#b45309;border:1px solid #fde68a}
+  .t-emerald{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
+  .t-slate{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
+  .subtxt{display:block;font-size:11px;color:var(--muted);font-weight:400}
+  .empty{padding:40px 20px;text-align:center;color:var(--muted)}
+  .empty h4{margin:0 0 6px;color:var(--ink);font-size:14px}
+  /* 右侧抽屉：单品核心词闭环 */
+  .overlay{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:40;display:none}
+  .overlay.open{display:block}
+  .drawer{position:fixed;top:0;right:0;width:440px;max-width:95vw;height:100vh;background:#fff;z-index:50;box-shadow:-8px 0 24px rgba(15,23,42,.15);display:none;flex-direction:column}
+  .drawer.open{display:flex}
+  .drawer-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .drawer-body{padding:14px 16px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:14px}
+  .drawer-foot{padding:12px 16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;background:#f8fafc}
+  .box{border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+  .kw-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-size:12px;margin:3px 4px 3px 0}
+  .toast{position:fixed;bottom:18px;right:18px;background:#0f172a;color:#fff;padding:9px 14px;border-radius:8px;font-size:12px;z-index:60;display:none}
+  .hidden{display:none!important}
+  @media (max-width:860px){
+    body{display:block}.sidebar{position:static;width:100%;height:auto}.sidebar nav,.nav-foot{display:none}
+    .brand{padding:8px 14px}.topbar,.subbar,.card-head{flex-wrap:wrap;gap:8px}
+    .filters,.top-left,.top-right{flex-wrap:wrap}.content{padding:10px}.picker{max-width:100%}
+  }
+</style>
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand"><i>锐</i><span>锐一 AI 运营工作台</span></div>
+  <nav class="nav">
+    <div class="nav-item"><span>运营总览</span></div>
+    <div class="nav-item"><span>运营日报</span></div>
+    <div class="nav-item active"><span>广告与数据</span><span class="nav-badge" id="navPending">6</span></div>
+    <div class="nav-item"><span>业务规则</span></div>
+    <div class="nav-item"><span>数仓与缓存监控</span></div>
+  </nav>
+  <div class="nav-foot">
+    <div>演示数据（虚构样本）</div>
+    <div>窗口：近 1 年至美西今日</div>
+    <div>口径：已闭合历史 / 当日暂估 / 当刻快照</div>
+  </div>
+</aside>
+
+<div class="main">
+  <header class="topbar">
+    <div class="top-left">
+      <span class="pill">🇺🇸 DEMO-BATH-US · 美国站</span>
+      <span class="pill">区间：2026-11-08 ~ 2026-12-07（美西）</span>
+      <span class="pill warn">历史缺口：2026-11-12（1日未回刷，不补0）</span>
+    </div>
+    <div class="top-right">
+      <span class="pill role">交互评审稿 · 虚构数据</span>
+      <span class="pill">规则问数（已发布证据）</span>
+    </div>
+  </header>
+
+  <main class="content">
+    <div class="subbar">
+      <div class="subtabs">
+        <button id="tabBtnTerms" class="active" onclick="switchPage('terms')">搜索词清洗观察池</button>
+        <button id="tabBtnCamps" onclick="switchPage('campaigns')">广告活动明细</button>
+      </div>
+      <div class="sim-bar">
+        <span>模拟入口切换：</span>
+        <button onclick="enterFrom('parent','P-DEMO-01')">从父体进入</button>
+        <button onclick="enterFrom('child','C-DEMO-01A')">从子体进入</button>
+        <button onclick="enterFrom('store','ALL')">全店视图</button>
+        <button onclick="openKwDrawer('C-DEMO-01A')">打开单品核心词抽屉</button>
+      </div>
+    </div>
+
+    <!-- 返回路径面包屑 -->
+    <div id="breadcrumb" class="crumb hidden"></div>
+
+    <!-- ==================== 页面 1：搜索词清洗观察池 ==================== -->
+    <section id="pageTerms" class="card">
+      <div class="card-head">
+        <div>
+          <strong>搜索词清洗观察池</strong>
+          <span class="subtxt">选择商品后查看买家搜索词。共享词可在对应归属页查看。</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn blue" id="btnBatchLookup" onclick="batchLookup()">批量查热度</button>
+          <button class="btn" onclick="toast('原型演示导出入口，正式看板按当前商品和日期导出')">导出当前范围 CSV</button>
+        </div>
+      </div>
+
+      <!-- 筛选栏 -->
+      <div class="filters">
+        <div class="picker" id="termPicker"></div>
+        <select class="ctrl" id="stMatch" onchange="state.st.match=this.value;renderTerms()">
+          <option value="ALL">全部匹配方式</option><option value="EXACT">EXACT</option><option value="PHRASE">PHRASE</option><option value="BROAD">BROAD</option><option value="AUTO">AUTO</option>
+        </select>
+        <select class="ctrl" id="stRule" onchange="state.st.rule=this.value;renderTerms()">
+          <option value="ALL">全部规则分类</option><option value="WASTE">高点击无单</option><option value="PROTECTED">ABA大词防误杀</option><option value="ACCIDENTAL">偶然出单/B2B</option><option value="SCALE">高转化扩词</option>
+        </select>
+        <input class="ctrl" id="stQuery" placeholder="搜索关键词…" style="width:180px" oninput="state.st.q=this.value;renderTerms()">
+        <button class="btn" onclick="resetTermFilters()">清空筛选</button>
+      </div>
+
+      <!-- 已选筛选回显 Chips -->
+      <div id="termChips" class="chips"></div>
+
+      <!-- 四态归属切页 -->
+      <div id="termScopeTabs" class="scope-tabs"></div>
+
+      <!-- 子体层同父共享引导 / 批量进度条 -->
+      <div id="termSharedHint" class="banner info hidden"></div>
+      <div id="termBatchProg" class="banner prog hidden" role="status" aria-live="polite"></div>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="stChkAll" onclick="toggleAllTerms(this.checked)"></th>
+              <th>搜索词 / 匹配</th>
+              <th>真实商品归属</th>
+              <th class="r">点击</th>
+              <th class="r">花费</th>
+              <th class="r">广告订单 / 件数</th>
+              <th class="r">ACOS</th>
+              <th>规则判定</th>
+              <th>ABA 排名 / 周搜索量</th>
+              <th>自然位 / 广告位</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="termTbody"></tbody>
+        </table>
+      </div>
+      <div id="termEmpty" class="empty hidden">
+        <h4>当前筛选条件下暂无搜索词</h4>
+        <p style="margin:0 0 10px">可清空筛选或切换至「同父共享 / 待归属」视图核查。</p>
+        <button class="btn primary" onclick="resetTermFilters()">重置全部筛选</button>
+      </div>
+    </section>
+
+    <!-- ==================== 页面 2：广告活动明细 ==================== -->
+    <section id="pageCampaigns" class="card hidden">
+      <div class="card-head">
+        <div>
+          <strong>广告活动明细（2 层双粒度视图）</strong>
+          <span class="subtxt">展开商品可查看所属活动和广告组。日预算列在活动行，共享品牌活动单列。</span>
+        </div>
+        <div class="subtabs">
+          <button id="campModeProd" class="active" onclick="state.camp.mode='product';renderCampaigns()">商品视角（父/子体展开）</button>
+          <button id="campModeBrand" onclick="state.camp.mode='brand';renderCampaigns()">品牌广告与共享缺口（独立总账）</button>
+        </div>
+      </div>
+
+      <div class="filters">
+        <div class="picker" id="campPicker"></div>
+        <select class="ctrl" id="cpType" onchange="state.camp.type=this.value;renderCampaigns()">
+          <option value="ALL">全部类型 (SP/SD)</option><option value="SP">SP 商品推广</option><option value="SD">SD 展示推广</option>
+        </select>
+        <select class="ctrl" id="cpState" onchange="state.camp.status=this.value;renderCampaigns()">
+          <option value="ALL">全部状态</option><option value="ENABLED">启用中</option><option value="PAUSED">已暂停</option><option value="ARCHIVED">已归档</option>
+        </select>
+        <input class="ctrl" id="cpQuery" placeholder="活动名 / 活动 ID…" style="width:170px" oninput="state.camp.q=this.value;renderCampaigns()">
+        <select class="ctrl" disabled title="历史采集包未返回该字段"><option>广告组合（历史包暂无来源）</option></select>
+        <select class="ctrl" disabled title="历史采集包未返回该字段"><option>投放方式（历史包暂无来源）</option></select>
+        <button class="btn" onclick="resetCampFilters()">清空筛选</button>
+      </div>
+
+      <div id="campChips" class="chips"></div>
+
+      <!-- 商品视角 2 层表 -->
+      <div id="campProdWrap" class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>商品（父/子 ASIN · MSKU） / 展开活动与广告组</th>
+              <th>类型 / 状态</th>
+              <th class="r">活动日预算</th>
+              <th class="r">商品花费</th>
+              <th class="r">归因销售额</th>
+              <th class="r">广告订单 / 件数</th>
+              <th class="r">ACOS</th>
+              <th class="r">ROAS</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="campTbody"></tbody>
+        </table>
+      </div>
+
+      <!-- 品牌广告独立总账 -->
+      <div id="campBrandWrap" class="hidden">
+        <div class="banner info" style="margin-bottom:10px">
+          <span>品牌广告示例。缺少推广商品证据的活动只在品牌视图展示。</span>
+          <span class="tag t-amber">SB/SBV 缺商品证据归入本视图</span>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>品牌活动名 / ID</th><th>格式与证据</th><th>状态</th><th class="r">日预算</th><th class="r">花费</th><th class="r">归因销售额</th><th class="r">订单 / 件数</th><th class="r">ACOS / ROAS</th></tr></thead>
+            <tbody id="brandTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="campEmpty" class="empty hidden">
+        <h4>当前筛选条件下暂无广告活动</h4>
+        <p style="margin:0 0 10px">请检查商品选择、活动状态或切换至「品牌广告与共享缺口」视图。</p>
+        <button class="btn primary" onclick="resetCampFilters()">重置全部筛选</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ==================== 单品核心词管理抽屉（闭环演示） ==================== -->
+<div id="drawerOverlay" class="overlay" onclick="closeKwDrawer()"></div>
+<aside id="kwDrawer" class="drawer">
+  <div class="drawer-head">
+    <div>
+      <strong id="drTitle">单品核心词管理</strong>
+      <span class="subtxt" id="drSub">上限 5 个去重核心词 · 保存不触发西柚外调</span>
+    </div>
+    <button class="btn sm" onclick="closeKwDrawer()">关闭</button>
+  </div>
+  <div class="drawer-body">
+    <div class="box">
+      <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+        <strong>已绑定核心词（<span id="drCount">0</span> / 5）</strong>
+        <span class="subtxt" id="drRankNote">排名快照：2026-12-06 美西闭合日</span>
+      </div>
+      <div id="drBoundList"></div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <input id="drManualInput" maxlength="160" class="ctrl" style="flex:1" placeholder="手动输入核心词（自动去重）">
+        <button class="btn" onclick="addManualKw()">手填添加</button>
+      </div>
+    </div>
+
+    <div class="box">
+      <strong>来自该子体已归属搜索词（仅 CHILD_EXACT 候选）</strong>
+      <span class="subtxt" style="margin:2px 0 8px">严格不把父体共享词（PARENT_SHARED）自动绑给子体，避免跨变体污染</span>
+      <div id="drCandidates"></div>
+    </div>
+
+    <div class="box" style="background:#f8fafc">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>独立手动刷新西柚排名</strong>
+        <button class="btn blue sm" id="btnDrRefresh" onclick="refreshDrawerRank()">刷新排名（按闭合日）</button>
+      </div>
+      <div id="drRefreshStatus" class="subtxt" style="margin-top:6px">等待人工点击刷新（仅针对已保存核心词）</div>
+    </div>
+  </div>
+  <div class="drawer-foot">
+    <button class="btn" onclick="closeKwDrawer()">取消</button>
+    <button class="btn primary" onclick="saveDrawerKw()">运营确认保存并定位该子体</button>
+  </div>
+</aside>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+// ==================== 虚构演示数据（零真实店铺数据） ====================
+const PRODUCTS = [
+  {type:'ALL', id:'ALL', label:'全部试点商品（2 父体 / 3 子体）', sub:'全店视图'},
+  {type:'PARENT', id:'P-DEMO-01', label:'P-DEMO-01 · 哑光黑恒温花洒套装（父体）', sub:'含 2 子体'},
+  {type:'CHILD', id:'C-DEMO-01A', parent:'P-DEMO-01', msku:'MSKU-SHW-BLK-10', label:'C-DEMO-01A · 10寸哑光黑花洒', sub:'MSKU-SHW-BLK-10 · 引流变体'},
+  {type:'CHILD', id:'C-DEMO-01B', parent:'P-DEMO-01', msku:'MSKU-SHW-NIC-12', label:'C-DEMO-01B · 12寸拉丝镍花洒', sub:'MSKU-SHW-NIC-12 · 收割变体'},
+  {type:'PARENT', id:'P-DEMO-02', label:'P-DEMO-02 · 瀑布台面水龙头（父体）', sub:'含 1 子体'},
+  {type:'CHILD', id:'C-DEMO-02A', parent:'P-DEMO-02', msku:'MSKU-FCT-BLK-01', label:'C-DEMO-02A · 哑光黑瀑布水龙头', sub:'MSKU-FCT-BLK-01 · 常规变体'}
+];
+
+const TERMS = [
+  {id:'T1', kw:'matte black rain shower system', match:'EXACT', scope:'CHILD_EXACT', parent:'P-DEMO-01', child:'C-DEMO-01A', clicks:38, spend:54.2, orders:0, units:0, acos:null, rule:'PROTECTED', xy:{state:'done', aba:18400, vol:14200, time:'缓存 12-06 08:10'}, rank:{org:'第2页 #18', sp:'第1页 #4', date:'12-06'}},
+  {id:'T2', kw:'outdoor rv plastic shower kit', match:'BROAD', scope:'CHILD_EXACT', parent:'P-DEMO-01', child:'C-DEMO-01A', clicks:34, spend:41.8, orders:0, units:0, acos:null, rule:'WASTE', xy:{state:'idle'}, rank:null},
+  {id:'T3', kw:'thermostatic shower set brass', match:'PHRASE', scope:'CHILD_EXACT', parent:'P-DEMO-01', child:'C-DEMO-01A', clicks:29, spend:36.5, orders:5, units:7, acos:19.4, rule:'SCALE', xy:{state:'idle'}, rank:null},
+  {id:'T4', kw:'luxury hotel shower combo', match:'BROAD', scope:'PARENT_SHARED', parent:'P-DEMO-01', child:null, sharedCount:2, clicks:26, spend:33.0, orders:1, units:6, acos:15.2, rule:'ACCIDENTAL', xy:{state:'idle'}, rank:null},
+  {id:'T5', kw:'bathroom matte black fixtures set', match:'AUTO', scope:'CROSS_PARENT_SHARED', parent:null, child:null, parents:['P-DEMO-01','P-DEMO-02'], clicks:22, spend:28.4, orders:0, units:0, acos:null, rule:'WASTE', xy:{state:'empty', time:'直调 12-07 14:20'}, rank:null},
+  {id:'T6', kw:'legacy deleted group faucet term', match:'AUTO', scope:'UNATTRIBUTED', parent:null, child:null, campName:'SP-Old-Archive-09', clicks:19, spend:21.5, orders:0, units:0, acos:null, rule:'WASTE', xy:{state:'error', msg:'西柚上游超时'}, rank:null},
+  {id:'T7', kw:'waterfall bathroom sink faucet black', match:'EXACT', scope:'CHILD_EXACT', parent:'P-DEMO-02', child:'C-DEMO-02A', clicks:41, spend:49.0, orders:6, units:6, acos:21.8, rule:'SCALE', xy:{state:'done', aba:26500, vol:9800, time:'缓存 12-06 08:10'}, rank:{org:'第1页 #11', sp:'第1页 #2', date:'12-06'}}
+];
+
+const CAMPAIGNS = [
+  {parent:'P-DEMO-01', child:'C-DEMO-01A', msku:'MSKU-SHW-BLK-10', name:'10寸哑光黑花洒', spend:612.4, sales:2480.0, orders:18, units:22, items:[
+    {cid:'CMP-1001', cname:'SP-花洒-精准大词', group:'AG-哑光黑核心', type:'SP', status:'ENABLED', shared:false, budget:60, spend:390.4, sales:1690.0, orders:12, units:14},
+    {cid:'CMP-1002', cname:'SP-花洒-父体多变体自动', group:'AG-全变体自动', type:'SP', status:'ENABLED', shared:true, budget:80, campTotal:510.2, spend:222.0, sales:790.0, orders:6, units:8}
+  ]},
+  {parent:'P-DEMO-01', child:'C-DEMO-01B', msku:'MSKU-SHW-NIC-12', name:'12寸拉丝镍花洒', spend:288.2, sales:1020.0, orders:7, units:9, items:[
+    {cid:'CMP-1002', cname:'SP-花洒-父体多变体自动', group:'AG-全变体自动', type:'SP', status:'ENABLED', shared:true, budget:80, campTotal:510.2, spend:288.2, sales:1020.0, orders:7, units:9}
+  ]},
+  {parent:'P-DEMO-02', child:'C-DEMO-02A', msku:'MSKU-FCT-BLK-01', name:'哑光黑瀑布水龙头', spend:245.0, sales:1180.0, orders:11, units:13, items:[
+    {cid:'CMP-2001', cname:'SP-水龙头-精准转化', group:'AG-瀑布龙头', type:'SP', status:'PAUSED', shared:false, budget:40, spend:245.0, sales:1180.0, orders:11, units:13}
+  ]}
+];
+
+const BRAND_CAMPS = [
+  {cid:'SB-9001', name:'SBV-恒温花洒安装视频', format:'SBV（已核验 VIDEO）', status:'ENABLED', budget:50, spend:420.5, sales:1860.0, orders:14, units:16},
+  {cid:'SB-9002', name:'SB-卫浴全系商品集', format:'SB（品牌共享 / 源端缺创意ID）', status:'ENABLED', budget:70, spend:310.0, sales:1120.0, orders:8, units:11}
+];
+
+const CORE_KWS = {'C-DEMO-01A':['matte black rain shower system'], 'C-DEMO-01B':[], 'C-DEMO-02A':['waterfall bathroom sink faucet black']};
+
+const state = {
+  page:'terms', from:null, hlChild:null,
+  st:{product:'ALL', scope:'ALL', match:'ALL', rule:'ALL', q:''},
+  camp:{mode:'product', product:'ALL', type:'ALL', status:'ALL', q:'', expanded:new Set(['C-DEMO-01A'])},
+  drawer:{child:null, draft:[]}
+};
+
+const $ = id => document.getElementById(id);
+function textForHtml(value) {
+  const node = document.createElement('span');
+  node.textContent = String(value);
+  return node.innerHTML;
+}
+const fmtMoney = n => n == null ? '—' : '$' + n.toFixed(2);
+const fmtRatio = (a,b,pct) => (!b ? '—' : pct ? (a/b*100).toFixed(1)+'%' : (a/b).toFixed(2)+'x');
+
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._tm); t._tm=setTimeout(()=>t.style.display='none',2600); }
+
+function switchPage(p){
+  state.page = p;
+  $('pageTerms').classList.toggle('hidden', p !== 'terms');
+  $('pageCampaigns').classList.toggle('hidden', p !== 'campaigns');
+  $('tabBtnTerms').classList.toggle('active', p === 'terms');
+  $('tabBtnCamps').classList.toggle('active', p === 'campaigns');
+  renderAll();
+}
+
+let returnContext = null;
+function openProductTerms(id) {
+  returnContext = {page:state.page, from:state.from, st:{...state.st}, camp:{...state.camp,expanded:new Set(state.camp.expanded)}};
+  enterFrom('child',id,true);
+  switchPage('terms');
+}
+function restoreProductContext() {
+  if(!returnContext) return;
+  const prev = returnContext;
+  returnContext = null;
+  state.st = prev.st; state.camp = prev.camp; state.from = prev.from;
+  switchPage(prev.page);
+}
+function enterFrom(kind, id, keepReturn=false){
+  if (!keepReturn) returnContext = null;
+  state.from = kind === 'store' ? null : {kind, id};
+  state.st.product = id;
+  state.st.scope = kind === 'child' ? 'CHILD_EXACT' : 'ALL';
+  state.camp.product = id;
+  renderAll();
+  toast(kind === 'store' ? '已切换为全店视图' : `已从${kind==='parent'?'父体':'子体'} ${id} 带范围进入`);
+}
+
+function renderBreadcrumb(){
+  const b = $('breadcrumb');
+  if(!state.from){ b.classList.add('hidden'); return; }
+  const p = PRODUCTS.find(x => x.id === state.from.id);
+  b.classList.remove('hidden');
+  b.innerHTML = `<span>当前路径：父子体矩阵 / <strong>${p ? p.label : state.from.id}</strong> / ${state.page==='terms'?'搜索词清洗池':'广告活动明细'}</span>
+    <button class="link-btn" onclick="enterFrom('store','ALL')">← 返回全店视图</button>
+    ${returnContext ? '<button class="link-btn" onclick="restoreProductContext()">← 返回原活动与筛选</button>' : ''}`;
+}
+
+// 可搜索商品选择器组件
+function buildPicker(containerId, currentVal, onSelect){
+  const box = $(containerId);
+  const cur = PRODUCTS.find(x => x.id === currentVal) || PRODUCTS[0];
+  box.innerHTML = `<button type="button" class="picker-btn" onclick="togglePicker('${containerId}')">
+      <span style="overflow:hidden;text-overflow:ellipsis">${cur.label}</span><span>▾</span>
+    </button>
+    <div class="picker-pop" id="${containerId}Pop">
+      <input type="text" placeholder="搜索父/子 ASIN、MSKU 或名称…" oninput="filterPicker('${containerId}', this.value)">
+      <div class="picker-list" id="${containerId}List"></div>
+    </div>`;
+  box._onSelect = onSelect;
+  box._val = currentVal;
+  filterPicker(containerId, '');
+}
+function togglePicker(id){
+  document.querySelectorAll('.picker-pop').forEach(el => { if(el.id !== id+'Pop') el.classList.remove('open'); });
+  $(id+'Pop').classList.toggle('open');
+}
+function filterPicker(id, kw){
+  const box = $(id), q = kw.trim().toLowerCase();
+  const list = PRODUCTS.filter(p => !q || (p.label+p.id+(p.msku||'')+p.sub).toLowerCase().includes(q));
+  $(id+'List').innerHTML = list.map(p => `<div class="picker-opt ${p.id===box._val?'sel':''}" onclick="pickItem('${id}','${p.id}')">
+    <span>${p.label}</span><small>${p.sub}</small></div>`).join('') || '<div class="subtxt" style="padding:8px">无匹配商品</div>';
+}
+function pickItem(id, val){ $(id+'Pop').classList.remove('open'); $(id)._onSelect(val); }
+document.addEventListener('click', e => { if(!e.target.closest('.picker')) document.querySelectorAll('.picker-pop').forEach(el=>el.classList.remove('open')); });
+
+// ==================== 页面 1：搜索词渲染与查词状态机 ====================
+function matchTermProduct(t, prodId){
+  if(prodId === 'ALL') return true;
+  const p = PRODUCTS.find(x => x.id === prodId);
+  if(!p) return true;
+  if(p.type === 'PARENT') return t.parent === p.id;
+  if(p.type === 'CHILD') return t.child === p.id;
+  return true;
+}
+
+function filteredTerms(ignoreScope=false){
+  const s = state.st;
+  return TERMS.filter(t => matchTermProduct(t, s.product)
+    && (ignoreScope || s.scope === 'ALL' || t.scope === s.scope)
+    && (s.match === 'ALL' || t.match === s.match)
+    && (s.rule === 'ALL' || t.rule === s.rule)
+    && (!s.q.trim() || t.kw.toLowerCase().includes(s.q.trim().toLowerCase())));
+}
+
+function renderTerms(){
+  buildPicker('termPicker', state.st.product, val => { state.st.product = val; renderTerms(); });
+  $('stMatch').value = state.st.match; $('stRule').value = state.st.rule; $('stQuery').value = state.st.q;
+
+  // 筛选回显 Chips
+  const chips = [];
+  if(state.st.product !== 'ALL') chips.push(['商品：'+state.st.product, ()=>{state.st.product='ALL';renderTerms();}]);
+  if(state.st.scope !== 'ALL') chips.push(['归属：'+state.st.scope, ()=>{state.st.scope='ALL';renderTerms();}]);
+  if(state.st.match !== 'ALL') chips.push(['匹配：'+state.st.match, ()=>{state.st.match='ALL';renderTerms();}]);
+  if(state.st.rule !== 'ALL') chips.push(['规则：'+state.st.rule, ()=>{state.st.rule='ALL';renderTerms();}]);
+  if(state.st.q.trim()) chips.push(['关键词：'+state.st.q.trim(), ()=>{state.st.q='';renderTerms();}]);
+  $('termChips').innerHTML = chips.length
+    ? '<span style="color:#64748b">已选条件：</span>' + chips.map((c,i)=>`<span class="chip">${textForHtml(c[0])}<button onclick="window._rmT[${i}]()">×</button></span>`).join('')
+      + ' <button class="link-btn" style="margin-left:6px" onclick="resetTermFilters()">清空全部</button>'
+    : '<span style="color:#94a3b8">当前展示全部试点商品</span>';
+  window._rmT = chips.map(c => c[1]);
+
+  // 四态计数 Tab
+  const base = filteredTerms(true);
+  const scopes = [
+    ['ALL','全部归属'], ['CHILD_EXACT','精准子体'], ['PARENT_SHARED','同父共享'],
+    ['CROSS_PARENT_SHARED','跨父共享'], ['UNATTRIBUTED','待归属']
+  ];
+  $('termScopeTabs').innerHTML = scopes.map(([k,n]) => {
+    const cnt = k==='ALL' ? base.length : base.filter(x=>x.scope===k).length;
+    return `<button class="scope-tab ${state.st.scope===k?'active':''}" onclick="state.st.scope='${k}';renderTerms()">${n} (${cnt})</button>`;
+  }).join('');
+
+  // 子体层同父共享引导
+  const selProd = PRODUCTS.find(x => x.id === state.st.product);
+  const hint = $('termSharedHint');
+  if(selProd && selProd.type === 'CHILD'){
+    const shared = TERMS.filter(t => t.scope === 'PARENT_SHARED' && t.parent === selProd.parent);
+    if(shared.length){
+      hint.classList.remove('hidden');
+      hint.innerHTML = `<span>当前变体 <strong>${selProd.id}</strong> 参与了 <strong>${shared.length}</strong> 个同父共享广告组（为防重复计费，未计入单子体合计）。</span>
+        <button class="link-btn" onclick="enterFrom('parent','${selProd.parent}')">切至父体层查看共享词 →</button>`;
+    } else hint.classList.add('hidden');
+  } else hint.classList.add('hidden');
+
+  const rows = filteredTerms(false);
+  $('termEmpty').classList.toggle('hidden', rows.length > 0);
+  $('termTbody').innerHTML = rows.map(t => {
+    const attrHtml = t.scope==='CHILD_EXACT' ? `<strong>${t.child}</strong><span class="subtxt">父体 ${t.parent} · 精准子体</span>`
+      : t.scope==='PARENT_SHARED' ? `<span class="tag t-indigo">同父共享 (${t.sharedCount}变体)</span><span class="subtxt">父体 ${t.parent}</span>`
+      : t.scope==='CROSS_PARENT_SHARED' ? `<span class="tag t-amber">跨父共享</span><span class="subtxt">${t.parents.join(' / ')}</span>`
+      : `<span class="tag t-slate">待归属</span><span class="subtxt">活动：${t.campName}</span>`;
+    const ruleMap = {WASTE:['高点击无单','t-rose'], PROTECTED:['ABA大词防误杀','t-indigo'], ACCIDENTAL:['偶然出单 · B2B','t-amber'], SCALE:['高转化扩词','t-emerald']};
+    const [rTxt, rCls] = ruleMap[t.rule];
+    let xyHtml = `<span class="subtxt">未查词</span>`;
+    if(t.xy.state==='loading') xyHtml = `<span class="tag t-indigo">处理中…</span>`;
+    else if(t.xy.state==='done') xyHtml = `<strong class="num">#${t.xy.aba.toLocaleString()}</strong> / <span class="num">${t.xy.vol.toLocaleString()}</span><span class="subtxt">${t.xy.time}</span>`;
+    else if(t.xy.state==='empty') xyHtml = `<span class="tag t-slate">无数据</span><span class="subtxt">${t.xy.time}</span>`;
+    else if(t.xy.state==='error') xyHtml = `<span class="tag t-rose">失败：${t.xy.msg}</span> <button class="link-btn" onclick="lookupOne('${t.id}')">重试</button>`;
+    const rankHtml = t.rank ? `${t.rank.org} / ${t.rank.sp}<span class="subtxt">闭合日 ${t.rank.date}</span>` : `<span class="subtxt">${t.child?'当前子体暂无该日排名':'需先指定子体'}</span>`;
+    const hl = state.hlChild && t.child === state.hlChild ? 'hl' : '';
+    return `<tr class="${hl}">
+      <td><input type="checkbox" class="st-chk" value="${t.id}"></td>
+      <td><strong>${t.kw}</strong><span class="subtxt">${t.match}</span></td>
+      <td>${attrHtml}</td>
+      <td class="r num">${t.clicks}</td>
+      <td class="r num">${fmtMoney(t.spend)}</td>
+      <td class="r num"><strong>${t.orders}</strong> 单 / ${t.units} 件</td>
+      <td class="r num">${t.acos==null?'—':t.acos+'%'}</td>
+      <td><span class="tag ${rCls}">${rTxt}</span></td>
+      <td>${xyHtml}</td>
+      <td>${rankHtml}</td>
+      <td>
+        <button class="btn sm" ${t.xy.state==='loading'?'disabled':''} onclick="lookupOne('${t.id}')">${t.xy.state==='error'?'重试':t.xy.state==='loading'?'查询中…':'查热度'}</button>
+        ${t.child ? `<button class="btn sm" onclick="openKwDrawer('${t.child}')">核心词</button>` : ''}
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function toggleAllTerms(v){ document.querySelectorAll('.st-chk').forEach(c=>c.checked=v); }
+function resetTermFilters(){ state.st={product:'ALL',scope:'ALL',match:'ALL',rule:'ALL',q:''}; state.from=null; renderAll(); }
+
+function lookupOne(id, cb){
+  const t = TERMS.find(x => x.id === id);
+  if(!t || t.xy.state==='loading') return;
+  const previous = t.xy;
+  t.xy = {state:'loading'};
+  renderTerms();
+  setTimeout(() => {
+    if(id === 'T2') t.xy = {state:'done', aba:142000, vol:920, time:'直调 12-07 15:10'};
+    else if(id === 'T3') t.xy = {state:'done', aba:31200, vol:6400, time:'缓存 12-06 08:10'};
+    else if(id === 'T4') t.xy = {state:'empty', time:'直调 12-07 15:10'};
+    else if(id === 'T6') t.xy = {state:'done', aba:89400, vol:1350, time:'重试成功 12-07 15:11'};
+    else t.xy = {state:'done', aba:previous.aba||24800, vol:previous.vol||11200, time:'缓存命中 12-06 08:10'};
+    renderTerms();
+    if(cb) cb(t);
+  }, 450);
+}
+
+function batchLookup(){
+  const selected = new Set([...document.querySelectorAll('.st-chk:checked')].map(input => input.value));
+  const targets = filteredTerms(false).filter(t => !['done','loading'].includes(t.xy.state)
+    && (!selected.size || selected.has(t.id)));
+  if(!targets.length) return toast('当前筛选范围内暂无待查词');
+  const bar = $('termBatchProg');
+  $('btnBatchLookup').disabled = true;
+  bar.classList.remove('hidden');
+  let done = 0, cache = 0, live = 0, empty = 0;
+  const update = () => {
+    const pct = Math.round(done / targets.length * 100);
+    bar.innerHTML = `<span>批量查词进度：<strong>${done} / ${targets.length}</strong>（缓存 ${cache} · 直调 ${live} · 无数据 ${empty}）</span>
+      <span><span class="bar"><i style="width:${pct}%"></i></span> ${pct}%</span>`;
+  };
+  update();
+  targets.forEach(t => lookupOne(t.id, res => {
+    done++;
+    if(res.xy.state==='empty') empty++;
+    else if(res.xy.time.includes('缓存')) cache++;
+    else live++;
+    update();
+    if(done === targets.length) { $('btnBatchLookup').disabled = false; toast('批量查热度完成'); }
+  }));
+}
+
+// ==================== 页面 2：广告活动 2 层双粒度渲染 ====================
+function renderCampaigns(){
+  buildPicker('campPicker', state.camp.product, val => { state.camp.product = val; renderCampaigns(); });
+  $('cpType').value = state.camp.type; $('cpState').value = state.camp.status; $('cpQuery').value = state.camp.q;
+  $('campModeProd').classList.toggle('active', state.camp.mode === 'product');
+  $('campModeBrand').classList.toggle('active', state.camp.mode === 'brand');
+  $('campProdWrap').classList.toggle('hidden', state.camp.mode !== 'product');
+  $('campBrandWrap').classList.toggle('hidden', state.camp.mode !== 'brand');
+
+  const chips = [];
+  if(state.camp.mode === 'product' && state.camp.product !== 'ALL') chips.push(['商品：'+state.camp.product, ()=>{state.camp.product='ALL';renderCampaigns();}]);
+  if(state.camp.mode === 'product' && state.camp.type !== 'ALL') chips.push(['类型：'+state.camp.type, ()=>{state.camp.type='ALL';renderCampaigns();}]);
+  if(state.camp.status !== 'ALL') chips.push(['状态：'+state.camp.status, ()=>{state.camp.status='ALL';renderCampaigns();}]);
+  if(state.camp.q.trim()) chips.push(['活动：'+state.camp.q.trim(), ()=>{state.camp.q='';renderCampaigns();}]);
+  $('campChips').innerHTML = chips.length
+    ? '<span style="color:#64748b">已选条件：</span>' + chips.map((c,i)=>`<span class="chip">${textForHtml(c[0])}<button onclick="window._rmC[${i}]()">×</button></span>`).join('')
+      + ' <button class="link-btn" style="margin-left:6px" onclick="resetCampFilters()">清空全部</button>'
+    : '<span style="color:#94a3b8">可按商品、活动名称或状态筛选</span>';
+  window._rmC = chips.map(c => c[1]);
+
+  const brandMode = state.camp.mode === 'brand';
+  $('campPicker').classList.toggle('hidden',brandMode);
+  $('cpType').classList.toggle('hidden',brandMode);
+  if(brandMode){
+    const query = state.camp.q.trim().toLowerCase();
+    const shown = BRAND_CAMPS.filter(item => (state.camp.status === 'ALL' || item.status === state.camp.status)
+      && (!query || (item.name + ' ' + item.cid).toLowerCase().includes(query)));
+    $('campEmpty').classList.toggle('hidden', shown.length > 0);
+    $('brandTbody').innerHTML = shown.map(b => `<tr>
+      <td><strong>${b.name}</strong><span class="subtxt">${b.cid}</span></td>
+      <td><span class="tag ${b.format.includes('缺')?'t-amber':'t-indigo'}">${b.format}</span></td>
+      <td><span class="tag t-emerald">${b.status}</span></td>
+      <td class="r num">${fmtMoney(b.budget)}</td>
+      <td class="r num">${fmtMoney(b.spend)}</td>
+      <td class="r num">${fmtMoney(b.sales)}</td>
+      <td class="r num"><strong>${b.orders}</strong> 单 / ${b.units} 件</td>
+      <td class="r num">${fmtRatio(b.spend,b.sales,true)} / ${fmtRatio(b.sales,b.spend,false)}</td>
+    </tr>`).join('');
+    return;
+  }
+
+  const pSel = PRODUCTS.find(x => x.id === state.camp.product);
+  const q = state.camp.q.trim().toLowerCase();
+  const rows = [];
+  CAMPAIGNS.forEach(c => {
+    if(pSel && pSel.type==='PARENT' && c.parent !== pSel.id) return;
+    if(pSel && pSel.type==='CHILD' && c.child !== pSel.id) return;
+    const sub = c.items.filter(it => (state.camp.type==='ALL' || it.type===state.camp.type)
+      && (state.camp.status==='ALL' || it.status===state.camp.status)
+      && (!q || (it.cname+it.cid+it.group).toLowerCase().includes(q)));
+    if(sub.length) {
+      const total = field => sub.reduce((sum, item) => sum + item[field], 0);
+      rows.push({...c, items:sub, spend:total('spend'), sales:total('sales'), orders:total('orders'), units:total('units')});
+    }
+  });
+
+  $('campEmpty').classList.toggle('hidden', rows.length > 0);
+  $('campTbody').innerHTML = rows.map(c => {
+    const exp = state.camp.expanded.has(c.child);
+    const hl = state.hlChild === c.child ? 'hl' : '';
+    const l1 = `<tr class="l1 ${hl}">
+      <td><button class="btn sm" onclick="toggleCamp('${c.child}')">${exp?'▾':'▸'}</button>
+        <strong style="margin-left:4px">${c.child}</strong> · ${c.name}
+        <span class="subtxt">父体 ${c.parent} ｜ MSKU ${c.msku} ｜ 下挂 ${c.items.length} 个活动/组</span></td>
+      <td><span class="tag t-slate">商品汇总 (L1)</span></td>
+      <td class="r num" title="共享活动预算不在商品行累加">—</td>
+      <td class="r num"><strong>${fmtMoney(c.spend)}</strong></td>
+      <td class="r num">${fmtMoney(c.sales)}</td>
+      <td class="r num"><strong>${c.orders}</strong> 单 / ${c.units} 件</td>
+      <td class="r num">${fmtRatio(c.spend,c.sales,true)}</td>
+      <td class="r num">${fmtRatio(c.sales,c.spend,false)}</td>
+      <td><button class="btn sm" onclick="openProductTerms('${c.child}')">看搜索词</button></td>
+    </tr>`;
+    const l2 = exp ? c.items.map(it => `<tr class="l2">
+      <td style="padding-left:34px"><strong>${it.cname}</strong> <span class="tag ${it.shared?'t-amber':'t-emerald'}">${it.shared?'共享活动':'独享'}</span>
+        <span class="subtxt">${it.cid} ｜ 广告组：${it.group}</span></td>
+      <td>${it.type} · ${it.status==='ENABLED'?'启用中':'已暂停'}</td>
+      <td class="r num"><strong>${fmtMoney(it.budget)}</strong><span class="subtxt">${it.shared?'活动级(共享) · 活动总花 '+fmtMoney(it.campTotal):'活动级(独享)'}</span></td>
+      <td class="r num">${fmtMoney(it.spend)}</td>
+      <td class="r num">${fmtMoney(it.sales)}</td>
+      <td class="r num">${it.orders} 单 / ${it.units} 件</td>
+      <td class="r num">${fmtRatio(it.spend,it.sales,true)}</td>
+      <td class="r num">${fmtRatio(it.sales,it.spend,false)}</td>
+      <td><span class="subtxt">商品级业绩</span></td>
+    </tr>`).join('') : '';
+    return l1 + l2;
+  }).join('');
+}
+function toggleCamp(child){ state.camp.expanded.has(child) ? state.camp.expanded.delete(child) : state.camp.expanded.add(child); renderCampaigns(); }
+function resetCampFilters(){ state.camp={...state.camp, product:'ALL', type:'ALL', status:'ALL', q:''}; state.from=null; renderAll(); }
+
+// ==================== 单品核心词抽屉闭环 ====================
+function openKwDrawer(childId){
+  state.drawer.child = childId;
+  state.drawer.draft = [...(CORE_KWS[childId] || [])];
+  $('drTitle').textContent = `单品核心词管理 · ${childId}`;
+  $('drRefreshStatus').textContent = '等待人工点击刷新（仅针对已保存核心词）';
+  $('drawerOverlay').classList.add('open');
+  $('kwDrawer').classList.add('open');
+  renderDrawer();
+}
+function closeKwDrawer(){ $('drawerOverlay').classList.remove('open'); $('kwDrawer').classList.remove('open'); }
+
+function renderDrawer(){
+  const list = state.drawer.draft;
+  $('drCount').textContent = list.length;
+  $('drBoundList').innerHTML = list.length
+    ? list.map((kw,i) => `<span class="kw-chip">${textForHtml(kw)}<button style="border:0;background:none;color:#1d4ed8" onclick="state.drawer.draft.splice(${i},1);renderDrawer()">×</button></span>`).join('')
+    : '<span class="subtxt">暂无绑定核心词，请手填或从下方候选加入</span>';
+  const cands = TERMS.filter(t => t.scope === 'CHILD_EXACT' && t.child === state.drawer.child);
+  $('drCandidates').innerHTML = cands.map(t => {
+    const added = list.includes(t.kw);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #f1f5f9">
+      <div><strong>${t.kw}</strong><span class="subtxt">点击 ${t.clicks} · 订单 ${t.orders} / 件数 ${t.units} · ${t.match}</span></div>
+      <button class="btn sm" ${added?'disabled':''} onclick="addCandKw('${t.kw}')">${added?'已加入':'加入'}</button>
+    </div>`;
+  }).join('') || '<span class="subtxt">该子体暂无已归属的 CHILD_EXACT 搜索词候选</span>';
+}
+
+function addCandKw(kw){
+  if(state.drawer.draft.includes(kw)) return toast('该核心词已存在');
+  if(state.drawer.draft.length >= 5) return toast('单个子体最多绑定 5 个核心词');
+  state.drawer.draft.push(kw);
+  renderDrawer();
+}
+function addManualKw(){
+  const input = $('drManualInput'), kw = input.value.trim().toLowerCase();
+  if(!kw) return;
+  if(kw.length > 160) return toast('核心词最多 160 字符');
+  addCandKw(kw);
+  input.value = '';
+}
+function saveDrawerKw(){
+  const id = state.drawer.child;
+  CORE_KWS[id] = [...state.drawer.draft];
+  state.hlChild = id;
+  state.st.product = id;
+  state.camp.product = id;
+  closeKwDrawer();
+  renderAll();
+  toast(`已保存 ${id} 的 ${CORE_KWS[id].length} 个核心词（演示保存）并定位至该子体`);
+}
+function refreshDrawerRank(){
+  const id = state.drawer.child, saved = CORE_KWS[id] || [];
+  if(!saved.length) return toast('请先确认保存核心词后再刷新排名');
+  const btn = $('btnDrRefresh'); btn.disabled = true;
+  $('drRefreshStatus').textContent = '请求中… 正在按美西闭合日 2026-12-06 查询西柚排名';
+  setTimeout(() => {
+    btn.disabled = false;
+    $('drRefreshStatus').textContent = `已更新排名 · 美西 2026-12-06 · ${saved.length}/${saved.length} 个核心词（缓存命中 1 · 直调 ${Math.max(0,saved.length-1)}）`;
+    toast('单品核心词排名已刷新');
+  }, 500);
+}
+
+function renderAll(){ renderBreadcrumb(); renderTerms(); renderCampaigns(); }
+renderAll();
+</script>
+</body>
+</html>
