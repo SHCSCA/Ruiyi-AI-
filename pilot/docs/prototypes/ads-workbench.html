@@ -215,14 +215,23 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
 .pickRight button { display: flex; align-items: center; min-height: 38px; border-color: transparent; text-align: left; padding: 6px 9px; }
 .pickRight button:hover { background: var(--tint); }
 .pickRight button.active { background: #f0fdfa; color: #0f766e; border-color: #99e6db; }
-#drawer { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(465px,100%); border: 0; border-radius: 0; }
-#drawer .dlgHead { background: var(--ink); border: 0; color: white; padding: 18px 20px; }
-#drawer .dlgHead button { color: #cbd5e1; }
-#drawer .dlgBody { padding: 18px 20px; }
-#drawer .identity { border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+#drawer { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(500px,95vw); max-width: 95vw; border: 0; border-left: 1px solid var(--line); border-radius: 0; }
+#drawer::backdrop { background: rgb(15 23 42 / 40%); }
+#drawer .dlgHead { background: var(--ink); border: 0; color: white; padding: 16px 20px; }
+#drawer .dlgHead button { color: #94a3b8; }
+#drawer .dlgBody { display: grid; gap: 16px; padding: 20px; }
+.drawerCard { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.productCard { background: var(--tint); }
+.rankCard { background: #fffaf5; border-color: #fed7aa; }
+.drawerCardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#drawer .drawerCard h3 { margin: 0; font-size: 12px; }
+#drawer .drawerCard .candidatesTitle { margin-top: 16px; }
 #drawer .photo { width: 46px; height: 46px; }
-#drawer details { padding: 10px 0; color: var(--sub); font-size: 12px; }
+#drawer details { margin-top: 9px; color: var(--sub); font-size: 12px; }
 #drawer details[open] summary { margin-bottom: 5px; }
+#drawer .rankCard .note:not(:empty) { margin-top: 10px; border-color: #fed7aa; background: white; padding: 7px 10px; }
+.rankCard .note p { margin: 3px 0; }
+.saveKeywords { width: 100%; margin-top: 12px; min-height: 32px; }
 .kwlist { list-style: none; padding: 0; }
 .kwlist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .kwlist button { min-height: 24px; padding: 1px 7px; white-space: nowrap; }
@@ -722,10 +731,33 @@ function renderTerms(){
     $('dtBody').innerHTML=`${groupIdentity(t.owners,t.outside)}<h3 style="margin:14px 0">${html(t.word)}</h3><p>${html(matchTypes[t.match]||'未提供')} · ${html(campaignMap.get(t.campaign)?.name||'活动名称未提供')}</p><p class="note">点击 ${quantity(t.clicks)} · 花费 ${money(t.cost)} · ${quantity(t.orders)} 单 / ${quantity(t.units)} 件 · ACOS ${ratio(t.cost,t.sales)}</p><p>${rk?`自然位 ${quantity(rk.organic)} · 广告位 ${quantity(rk.ad)}<small class="sub">　观察日 ${html(rk.day)}</small>`:single?'此款与该词暂无排名快照':'选择具体款式后可查看它的自然位与广告位'}</p><div class="actions" style="margin-top:14px"><button data-mark="${html(id)}">${marks.has(id)?'撤销复核':'标记已复核'}</button>${single?`<button class="strong" data-drawer="${html(single)}">管理此款核心词</button>`:''}</div>`;
     if(!$('detail').open) $('detail').showModal();
   }
-  function drawKeywords(){
-    const p=products.get(state.drawer); if(!p)return;
-    const candidates=[...new Set(data.terms.filter(t=>t.owners.length===1&&!t.outside&&t.owners[0]===p.id).sort((a,b)=>b.orders-a.orders||b.clicks-a.clicks).map(t=>t.word))].slice(0,5);
-    $('drawBody').innerHTML=`${label(p.id)}<details><summary>查看商品编号</summary><div>ASIN ${html(p.id)}</div><div>父 ASIN ${html(p.family)}</div>${p.skus?.length?`<div>MSKU ${p.skus.map(html).join(' / ')}</div>`:''}</details><h3>已选核心词 · ${state.draft.length} / 5</h3><ul class="kwlist">${state.draft.map((k,i)=>`<li>${html(k)} <button data-delkw="${i}">移除</button></li>`).join('')||'<li class="muted">还没有核心词，可手填或从下方挑选。</li>'}</ul><form class="kwBox" id="addForm"><input id="manual" maxlength="150" placeholder="输入要监控的核心词" aria-label="输入核心词"><button type="submit">添加</button></form><h3>此款的搜索词候选</h3><div class="kwlist">${candidates.map((kw,i)=>`<li>${html(kw)} <button data-addkw="${i}" ${state.draft.includes(kw)?'disabled':''}>${state.draft.includes(kw)?'已选':'加入'}</button></li>`).join('')||'<p class="muted">暂无直接关联此款的候选词。</p>'}</div><div class="actions"><button class="strong" data-savekw>确认保存</button><button data-rank>查看已存排名</button></div><p class="message" id="kwMsg" role="status"></p><div id="rankText" class="note"></div>`;
+  function drawKeywords() {
+    const p = products.get(state.drawer);
+    if (!p) return;
+    const candidates = [...new Set(data.terms.filter(t=>t.owners.length===1 && !t.outside && t.owners[0]===p.id)
+      .sort((a,b)=>b.orders-a.orders || b.clicks-a.clicks).map(t=>t.word))].slice(0,5);
+    const selected = state.draft.map((word,i)=>`<li>${html(word)} <button data-delkw="${i}">移除</button></li>`).join('');
+    const suggested = candidates.map((word,i)=>{
+      const added=state.draft.includes(word);
+      return `<li>${html(word)} <button data-addkw="${i}" ${added?'disabled':''}>${added?'已选':'加入'}</button></li>`;
+    }).join('');
+    $('drawBody').innerHTML = `
+      <section class="drawerCard productCard">
+        ${label(p.id)}
+        <details><summary>查看商品编号</summary><div>ASIN ${html(p.id)}</div><div>父 ASIN ${html(p.family)}</div>${p.skus?.length?`<div>MSKU ${p.skus.map(html).join(' / ')}</div>`:''}</details>
+      </section>
+      <section class="drawerCard rankCard">
+        <div class="drawerCardHead"><h3>核心词坑位监控</h3><button class="rowbtn" data-rank>查看已存排名</button></div>
+        <div id="rankText" class="note" aria-live="polite"></div>
+      </section>
+      <section class="drawerCard">
+        <h3>已选核心词 · ${state.draft.length} / 5</h3>
+        <ul class="kwlist">${selected || '<li class="muted">还没有核心词，可手填或从下方挑选。</li>'}</ul>
+        <form class="kwBox" id="addForm"><input id="manual" maxlength="150" placeholder="输入要监控的核心词" aria-label="输入核心词"><button type="submit">添加</button></form>
+        <h3 class="candidatesTitle">此款的搜索词候选</h3>
+        <ul class="kwlist">${suggested || '<li class="muted">暂无直接关联此款的候选词。</li>'}</ul>
+        <button class="strong saveKeywords" data-savekw>确认保存</button><p class="message" id="kwMsg" role="status"></p>
+      </section>`;
     $('drawBody')._candidates=candidates;
   }
   function showDrawer(id){
