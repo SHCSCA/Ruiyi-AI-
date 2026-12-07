@@ -2,768 +2,355 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>锐一 AI · V5 搜索词清洗与广告活动交互原型（低保真）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>锐一 AI · 广告与数据交互评审</title>
 <style>
-  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--nav:#0f172a;--nav2:#1e293b;--blue:#2563eb;--teal:#0d9488;--rose:#e11d48;--amber:#d97706;--indigo:#4f46e5}
-  *{box-sizing:border-box}
-  body{margin:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);display:flex;min-height:100vh}
-  button,input,select{font:inherit}
-  button{cursor:pointer}
-  .num{font-variant-numeric:tabular-nums}
-  /* V5 左侧导航 */
-  .sidebar{width:220px;background:var(--nav);color:#cbd5e1;display:flex;flex-direction:column;flex-shrink:0;position:sticky;top:0;height:100vh}
-  .brand{padding:16px;border-bottom:1px solid #1e293b;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;gap:8px}
-  .brand i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#38bdf8,#2563eb);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:11px}
-  .nav{padding:12px 10px;flex:1}
-  .nav-item{padding:8px 10px;border-radius:8px;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#94a3b8}
-  .nav-item.active{background:var(--nav2);color:#fff;font-weight:600}
-  .nav-badge{font-size:11px;padding:1px 6px;border-radius:999px;background:#334155;color:#e2e8f0}
-  .nav-foot{padding:12px 14px;border-top:1px solid #1e293b;font-size:11px;color:#94a3b8;line-height:1.7}
-  /* 主体区 */
-  .main{flex:1;min-width:0;display:flex;flex-direction:column}
-  .topbar{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:20}
-  .top-left,.top-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .pill{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:7px;border:1px solid var(--line);background:#fff;font-size:12px;color:#334155}
-  .pill.warn{background:#fffbeb;border-color:#fde68a;color:#92400e}
-  .pill.role{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;font-weight:600}
-  .content{padding:16px 20px 40px;max-width:1440px;width:100%}
-  /* 二级 Tab 与模拟入口 */
-  .subbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
-  .subtabs{display:inline-flex;background:#e2e8f0;padding:3px;border-radius:9px;gap:2px}
-  .subtabs button{border:0;background:transparent;padding:6px 14px;border-radius:7px;color:#475569;font-weight:600;font-size:12.5px}
-  .subtabs button.active{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(15,23,42,.08)}
-  .sim-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
-  .sim-bar button{border:1px dashed #94a3b8;background:#fff;color:#334155;border-radius:6px;padding:3px 8px;font-size:11.5px}
-  .sim-bar button:hover{border-color:var(--blue);color:var(--blue)}
-  /* 面包屑与口径条 */
-  .crumb{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:9px;padding:8px 12px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px}
-  .crumb a,.link-btn{color:var(--blue);background:none;border:0;padding:0;font-weight:600;text-decoration:underline;cursor:pointer}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:14px}
-  .card-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-  /* 筛选区与可搜索商品选择器 */
-  .filters{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#fcfdff}
-  .picker{position:relative}
-  .picker-btn{height:32px;padding:0 10px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:var(--ink);display:inline-flex;align-items:center;gap:6px;min-width:220px;justify-content:space-between}
-  .picker-pop{position:absolute;top:36px;left:0;width:330px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 25px rgba(15,23,42,.12);z-index:30;padding:8px;display:none}
-  .picker-pop.open{display:block}
-  .picker-pop input{width:100%;height:30px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;margin-bottom:6px}
-  .picker-list{max-height:220px;overflow:auto}
-  .picker-opt{padding:6px 8px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px}
-  .picker-opt:hover{background:#f1f5f9}
-  .picker-opt.sel{background:#eff6ff;color:#1d4ed8;font-weight:600}
-  .picker-opt small{color:var(--muted);font-size:11px}
-  .ctrl{height:32px;padding:0 9px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:var(--ink);font-size:12px}
-  .ctrl:disabled{background:#f1f5f9;color:#94a3b8;cursor:not-allowed}
-  .btn{height:32px;padding:0 12px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-weight:600;font-size:12px;display:inline-flex;align-items:center;gap:5px}
-  .btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-  .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
-  .btn.sm{height:26px;padding:0 8px;font-size:11.5px}
-  .btn:disabled{opacity:.45;cursor:not-allowed}
-  /* 筛选回显 Chips */
-  .chips{padding:8px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#fff;font-size:11.5px}
-  .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
-  .chip button{border:0;background:none;color:#64748b;padding:0;font-weight:700}
-  /* 四态切页与提示 */
-  .scope-tabs{padding:8px 16px 0;display:flex;gap:14px;border-bottom:1px solid var(--line);background:#fff;flex-wrap:wrap}
-  .scope-tab{border:0;background:none;padding:8px 2px 10px;font-size:12.5px;color:#64748b;font-weight:600;border-bottom:2px solid transparent}
-  .scope-tab.active{color:var(--blue);border-bottom-color:var(--blue)}
-  .banner{margin:10px 16px 0;padding:8px 12px;border-radius:8px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-  .banner.info{background:#f0fdfa;border:1px solid #99f6e4;color:#115e59}
-  .banner.prog{background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3}
-  .bar{width:140px;height:6px;background:#c7d2fe;border-radius:999px;overflow:hidden;display:inline-block;vertical-align:middle}
-  .bar i{display:block;height:100%;background:var(--indigo)}
-  /* 表格 */
-  .tbl-wrap{overflow:auto}
-  table{width:100%;border-collapse:collapse;font-size:12px}
-  th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;white-space:nowrap}
-  th{background:#f8fafc;color:#475569;font-weight:600}
-  td.r,th.r{text-align:right}
-  tr.l1{background:#fff}
-  tr.l1:hover{background:#f8fafc}
-  tr.l2{background:#f8fafc}
-  tr.hl{outline:2px solid var(--blue);background:#eff6ff!important}
-  .tag{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600}
-  .t-rose{background:#fff1f2;color:#be123c;border:1px solid #fecdd3}
-  .t-indigo{background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe}
-  .t-amber{background:#fffbeb;color:#b45309;border:1px solid #fde68a}
-  .t-emerald{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
-  .t-slate{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
-  .subtxt{display:block;font-size:11px;color:var(--muted);font-weight:400}
-  .empty{padding:40px 20px;text-align:center;color:var(--muted)}
-  .empty h4{margin:0 0 6px;color:var(--ink);font-size:14px}
-  /* 右侧抽屉：单品核心词闭环 */
-  .overlay{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:40;display:none}
-  .overlay.open{display:block}
-  .drawer{position:fixed;top:0;right:0;width:440px;max-width:95vw;height:100vh;background:#fff;z-index:50;box-shadow:-8px 0 24px rgba(15,23,42,.15);display:none;flex-direction:column}
-  .drawer.open{display:flex}
-  .drawer-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
-  .drawer-body{padding:14px 16px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:14px}
-  .drawer-foot{padding:12px 16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;background:#f8fafc}
-  .box{border:1px solid var(--line);border-radius:9px;padding:10px 12px}
-  .kw-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-size:12px;margin:3px 4px 3px 0}
-  .toast{position:fixed;bottom:18px;right:18px;background:#0f172a;color:#fff;padding:9px 14px;border-radius:8px;font-size:12px;z-index:60;display:none}
-  .hidden{display:none!important}
-  @media (max-width:860px){
-    body{display:block}.sidebar{position:static;width:100%;height:auto}.sidebar nav,.nav-foot{display:none}
-    .brand{padding:8px 14px}.topbar,.subbar,.card-head{flex-wrap:wrap;gap:8px}
-    .filters,.top-left,.top-right{flex-wrap:wrap}.content{padding:10px}.picker{max-width:100%}
-  }
-</style>
-</head>
-<body>
-<aside class="sidebar">
-  <div class="brand"><i>锐</i><span>锐一 AI 运营工作台</span></div>
-  <nav class="nav">
-    <div class="nav-item"><span>运营总览</span></div>
-    <div class="nav-item"><span>运营日报</span></div>
-    <div class="nav-item active"><span>广告与数据</span><span class="nav-badge" id="navPending">6</span></div>
-    <div class="nav-item"><span>业务规则</span></div>
-    <div class="nav-item"><span>数仓与缓存监控</span></div>
-  </nav>
-  <div class="nav-foot">
-    <div>演示数据（虚构样本）</div>
-    <div>窗口：近 1 年至美西今日</div>
-    <div>口径：已闭合历史 / 当日暂估 / 当刻快照</div>
-  </div>
-</aside>
-
-<div class="main">
-  <header class="topbar">
-    <div class="top-left">
-      <span class="pill">🇺🇸 DEMO-BATH-US · 美国站</span>
-      <span class="pill">区间：2026-11-08 ~ 2026-12-07（美西）</span>
-      <span class="pill warn">历史缺口：2026-11-12（1日未回刷，不补0）</span>
-    </div>
-    <div class="top-right">
-      <span class="pill role">交互评审稿 · 虚构数据</span>
-      <span class="pill">规则问数（已发布证据）</span>
-    </div>
-  </header>
-
-  <main class="content">
-    <div class="subbar">
-      <div class="subtabs">
-        <button id="tabBtnTerms" class="active" onclick="switchPage('terms')">搜索词清洗观察池</button>
-        <button id="tabBtnCamps" onclick="switchPage('campaigns')">广告活动明细</button>
-      </div>
-      <div class="sim-bar">
-        <span>模拟入口切换：</span>
-        <button onclick="enterFrom('parent','P-DEMO-01')">从父体进入</button>
-        <button onclick="enterFrom('child','C-DEMO-01A')">从子体进入</button>
-        <button onclick="enterFrom('store','ALL')">全店视图</button>
-        <button onclick="openKwDrawer('C-DEMO-01A')">打开单品核心词抽屉</button>
-      </div>
-    </div>
-
-    <!-- 返回路径面包屑 -->
-    <div id="breadcrumb" class="crumb hidden"></div>
-
-    <!-- ==================== 页面 1：搜索词清洗观察池 ==================== -->
-    <section id="pageTerms" class="card">
-      <div class="card-head">
-        <div>
-          <strong>搜索词清洗观察池</strong>
-          <span class="subtxt">选择商品后查看买家搜索词。共享词可在对应归属页查看。</span>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn blue" id="btnBatchLookup" onclick="batchLookup()">批量查热度</button>
-          <button class="btn" onclick="toast('原型演示导出入口，正式看板按当前商品和日期导出')">导出当前范围 CSV</button>
-        </div>
-      </div>
-
-      <!-- 筛选栏 -->
-      <div class="filters">
-        <div class="picker" id="termPicker"></div>
-        <select class="ctrl" id="stMatch" onchange="state.st.match=this.value;renderTerms()">
-          <option value="ALL">全部匹配方式</option><option value="EXACT">EXACT</option><option value="PHRASE">PHRASE</option><option value="BROAD">BROAD</option><option value="AUTO">AUTO</option>
-        </select>
-        <select class="ctrl" id="stRule" onchange="state.st.rule=this.value;renderTerms()">
-          <option value="ALL">全部规则分类</option><option value="WASTE">高点击无单</option><option value="PROTECTED">ABA大词防误杀</option><option value="ACCIDENTAL">偶然出单/B2B</option><option value="SCALE">高转化扩词</option>
-        </select>
-        <input class="ctrl" id="stQuery" placeholder="搜索关键词…" style="width:180px" oninput="state.st.q=this.value;renderTerms()">
-        <button class="btn" onclick="resetTermFilters()">清空筛选</button>
-      </div>
-
-      <!-- 已选筛选回显 Chips -->
-      <div id="termChips" class="chips"></div>
-
-      <!-- 四态归属切页 -->
-      <div id="termScopeTabs" class="scope-tabs"></div>
-
-      <!-- 子体层同父共享引导 / 批量进度条 -->
-      <div id="termSharedHint" class="banner info hidden"></div>
-      <div id="termBatchProg" class="banner prog hidden" role="status" aria-live="polite"></div>
-
-      <div class="tbl-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th><input type="checkbox" id="stChkAll" onclick="toggleAllTerms(this.checked)"></th>
-              <th>搜索词 / 匹配</th>
-              <th>真实商品归属</th>
-              <th class="r">点击</th>
-              <th class="r">花费</th>
-              <th class="r">广告订单 / 件数</th>
-              <th class="r">ACOS</th>
-              <th>规则判定</th>
-              <th>ABA 排名 / 周搜索量</th>
-              <th>自然位 / 广告位</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="termTbody"></tbody>
-        </table>
-      </div>
-      <div id="termEmpty" class="empty hidden">
-        <h4>当前筛选条件下暂无搜索词</h4>
-        <p style="margin:0 0 10px">可清空筛选或切换至「同父共享 / 待归属」视图核查。</p>
-        <button class="btn primary" onclick="resetTermFilters()">重置全部筛选</button>
-      </div>
-    </section>
-
-    <!-- ==================== 页面 2：广告活动明细 ==================== -->
-    <section id="pageCampaigns" class="card hidden">
-      <div class="card-head">
-        <div>
-          <strong>广告活动明细（2 层双粒度视图）</strong>
-          <span class="subtxt">展开商品可查看所属活动和广告组。日预算列在活动行，共享品牌活动单列。</span>
-        </div>
-        <div class="subtabs">
-          <button id="campModeProd" class="active" onclick="state.camp.mode='product';renderCampaigns()">商品视角（父/子体展开）</button>
-          <button id="campModeBrand" onclick="state.camp.mode='brand';renderCampaigns()">品牌广告与共享缺口（独立总账）</button>
-        </div>
-      </div>
-
-      <div class="filters">
-        <div class="picker" id="campPicker"></div>
-        <select class="ctrl" id="cpType" onchange="state.camp.type=this.value;renderCampaigns()">
-          <option value="ALL">全部类型 (SP/SD)</option><option value="SP">SP 商品推广</option><option value="SD">SD 展示推广</option>
-        </select>
-        <select class="ctrl" id="cpState" onchange="state.camp.status=this.value;renderCampaigns()">
-          <option value="ALL">全部状态</option><option value="ENABLED">启用中</option><option value="PAUSED">已暂停</option><option value="ARCHIVED">已归档</option>
-        </select>
-        <input class="ctrl" id="cpQuery" placeholder="活动名 / 活动 ID…" style="width:170px" oninput="state.camp.q=this.value;renderCampaigns()">
-        <select class="ctrl" disabled title="历史采集包未返回该字段"><option>广告组合（历史包暂无来源）</option></select>
-        <select class="ctrl" disabled title="历史采集包未返回该字段"><option>投放方式（历史包暂无来源）</option></select>
-        <button class="btn" onclick="resetCampFilters()">清空筛选</button>
-      </div>
-
-      <div id="campChips" class="chips"></div>
-
-      <!-- 商品视角 2 层表 -->
-      <div id="campProdWrap" class="tbl-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>商品（父/子 ASIN · MSKU） / 展开活动与广告组</th>
-              <th>类型 / 状态</th>
-              <th class="r">活动日预算</th>
-              <th class="r">商品花费</th>
-              <th class="r">归因销售额</th>
-              <th class="r">广告订单 / 件数</th>
-              <th class="r">ACOS</th>
-              <th class="r">ROAS</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="campTbody"></tbody>
-        </table>
-      </div>
-
-      <!-- 品牌广告独立总账 -->
-      <div id="campBrandWrap" class="hidden">
-        <div class="banner info" style="margin-bottom:10px">
-          <span>品牌广告示例。缺少推广商品证据的活动只在品牌视图展示。</span>
-          <span class="tag t-amber">SB/SBV 缺商品证据归入本视图</span>
-        </div>
-        <div class="tbl-wrap">
-          <table>
-            <thead><tr><th>品牌活动名 / ID</th><th>格式与证据</th><th>状态</th><th class="r">日预算</th><th class="r">花费</th><th class="r">归因销售额</th><th class="r">订单 / 件数</th><th class="r">ACOS / ROAS</th></tr></thead>
-            <tbody id="brandTbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="campEmpty" class="empty hidden">
-        <h4>当前筛选条件下暂无广告活动</h4>
-        <p style="margin:0 0 10px">请检查商品选择、活动状态或切换至「品牌广告与共享缺口」视图。</p>
-        <button class="btn primary" onclick="resetCampFilters()">重置全部筛选</button>
-      </div>
-    </section>
-  </main>
-</div>
-
-<!-- ==================== 单品核心词管理抽屉（闭环演示） ==================== -->
-<div id="drawerOverlay" class="overlay" onclick="closeKwDrawer()"></div>
-<aside id="kwDrawer" class="drawer">
-  <div class="drawer-head">
-    <div>
-      <strong id="drTitle">单品核心词管理</strong>
-      <span class="subtxt" id="drSub">上限 5 个去重核心词 · 保存不触发西柚外调</span>
-    </div>
-    <button class="btn sm" onclick="closeKwDrawer()">关闭</button>
-  </div>
-  <div class="drawer-body">
-    <div class="box">
-      <div style="display:flex;justify-content:space-between;margin-bottom:6px">
-        <strong>已绑定核心词（<span id="drCount">0</span> / 5）</strong>
-        <span class="subtxt" id="drRankNote">排名快照：2026-12-06 美西闭合日</span>
-      </div>
-      <div id="drBoundList"></div>
-      <div style="display:flex;gap:6px;margin-top:8px">
-        <input id="drManualInput" maxlength="160" class="ctrl" style="flex:1" placeholder="手动输入核心词（自动去重）">
-        <button class="btn" onclick="addManualKw()">手填添加</button>
-      </div>
-    </div>
-
-    <div class="box">
-      <strong>来自该子体已归属搜索词（仅 CHILD_EXACT 候选）</strong>
-      <span class="subtxt" style="margin:2px 0 8px">严格不把父体共享词（PARENT_SHARED）自动绑给子体，避免跨变体污染</span>
-      <div id="drCandidates"></div>
-    </div>
-
-    <div class="box" style="background:#f8fafc">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <strong>独立手动刷新西柚排名</strong>
-        <button class="btn blue sm" id="btnDrRefresh" onclick="refreshDrawerRank()">刷新排名（按闭合日）</button>
-      </div>
-      <div id="drRefreshStatus" class="subtxt" style="margin-top:6px">等待人工点击刷新（仅针对已保存核心词）</div>
-    </div>
-  </div>
-  <div class="drawer-foot">
-    <button class="btn" onclick="closeKwDrawer()">取消</button>
-    <button class="btn primary" onclick="saveDrawerKw()">运营确认保存并定位该子体</button>
-  </div>
-</aside>
-
-<div id="toast" class="toast" role="status" aria-live="polite"></div>
-
+:root{--ink:#14253a;--sub:#52657a;--muted:#66788b;--line:#dce5ee;--page:#f1f5f9;--nav:#101c30;--blue:#2161bc;--teal:#087e78;--soft:#edf8f6;--white:#fff;font:14px/1.5 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:var(--ink);background:var(--page)}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{background:#fff;border:1px solid var(--line);border-radius:7px;padding:6px 12px}button:hover{border-color:#8cacc3;color:var(--blue)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #80bded;outline-offset:2px}button:disabled{opacity:.55;cursor:default}button[hidden],[hidden]{display:none!important}h1,h2,h3,p{margin:0}button.link{border:0;background:none;color:var(--blue);padding:3px 4px}button.strong{background:var(--teal);border-color:var(--teal);color:#fff}.sub{font-size:12px;color:var(--sub)}.muted{color:var(--muted)}.nowrap{white-space:nowrap}.nums{font-variant-numeric:tabular-nums}
+.layout{display:grid;grid-template-columns:178px minmax(0,1fr);min-height:100vh}.side{color:#dce7f2;background:var(--nav);padding:22px 13px;display:flex;flex-direction:column;gap:30px}.logo{font-weight:750;font-size:15px;display:flex;align-items:center;gap:9px}.logo span{display:grid;place-items:center;background:#118a83;color:#fff;border-radius:9px;width:33px;height:33px}.side small{color:#9baec3;display:block;margin:0 8px 8px;letter-spacing:.05em}.side nav button{display:block;width:100%;background:transparent;border:1px solid transparent;color:#c6d4e2;text-align:left;padding:10px;margin:4px 0}.side nav button[aria-current=page]{color:#7be5d6;background:#14313e;border-color:#21505a}.sideFoot{margin-top:auto;color:#a4b5c9;font-size:12px;padding:8px}.top{height:51px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 25px;color:var(--sub);font-size:12px}.top strong{color:var(--ink)}.dataBadge{margin-left:auto;border:1px solid #c5ddd8;background:#f5faf8;color:#32675f;padding:3px 9px;border-radius:15px}
+main{min-width:0}.work{padding:23px clamp(12px,2vw,30px) 32px;max-width:1700px;margin:auto}.title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:14px}.title h1{font-size:23px;letter-spacing:-.03em}.title .period{font-size:12px;color:var(--sub)}.series{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:15px}.series button{display:flex;text-align:left;align-items:center;gap:11px;min-height:69px;padding:8px 12px;background:#fff;border:1px solid #d5e0ea}.series button[aria-pressed=true]{border:2px solid var(--teal);background:var(--soft);padding:7px 11px}.series strong,.identity strong,.chosen strong{display:block;font-size:14px}.series small,.identity small,.chosen small{display:block;color:var(--sub);font-size:12px;line-height:1.45}.photo{object-fit:contain;background:#fff;border:1px solid #e2e8ed;border-radius:6px;flex-shrink:0;width:38px;height:38px}.series .photo,.chosen .photo{width:48px;height:48px}.identity{display:flex;align-items:center;gap:9px;min-width:0}.identity span{min-width:0}.identity strong{font-size:13px;line-height:1.35}.identity small{margin-top:2px}.identity .photo{width:33px;height:33px}.stack{display:inline-flex;align-items:center;min-width:42px}.stack .photo{width:29px;height:29px}.stack .photo+.photo{margin-left:-14px;margin-top:11px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 7px #17354d07;overflow:visible}.toolrow,.toolbar,.context,.sum,.listhead,.pager{padding:12px 16px}.context{display:flex;gap:12px;align-items:center;background:#f8fcfb;border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}.context .chosen{display:flex;align-items:center;gap:10px;flex:1}.context .photo{width:41px;height:41px}.context small,.context button{font-size:12px}.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line)}.toolbar input[type=search]{min-width:150px;flex:1 1 190px;max-width:350px}.toolbar select,.toolbar input,.adv select,.kwBox input,.pickSearch{height:34px;padding:5px 10px;border:1px solid #cbd9e5;border-radius:7px;background:#fff}.toolbar button,.toolbar select,.toolbar input{font-size:13px}.prodBtn{display:flex;align-items:center;gap:9px;min-height:34px;white-space:nowrap;border-color:#a9c6cf;font-weight:650}.tiny{font-size:11px;color:var(--sub)}.toolbar .spacer,.listhead .spacer{flex:1}.adv{margin:0;padding:12px 16px;background:#fafcfe;border-bottom:1px solid var(--line);display:flex;gap:15px;align-items:center;flex-wrap:wrap}.adv label{font-size:12px;color:var(--sub);display:inline-flex;align-items:center;gap:6px}.chips{display:flex;gap:6px;padding:8px 16px 0;flex-wrap:wrap}.chips:empty{display:none}.chips button{border:0;background:#eff4f8;font-size:12px;padding:3px 9px}.sum{display:flex;align-items:center;flex-wrap:wrap;gap:12px 25px;background:#f7fafc;border-bottom:1px solid var(--line);font-size:12px;color:var(--sub)}.sum strong{font-size:17px;color:var(--ink);display:inline-block;margin-left:5px}.listhead{display:flex;align-items:center;gap:7px}.listhead h2{font-size:15px}.listhead button{font-size:12px}.banner{margin:7px 16px;padding:8px 11px;color:#285c6c;background:#eff8fb;border-radius:6px;font-size:12px}.scroll{overflow:auto;max-width:100%}table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}th{text-align:left;background:#f4f7fa;color:#465b70;font-size:12px;font-weight:650;white-space:nowrap}th,td{padding:10px 9px;border-block:1px solid #e6ecf1;vertical-align:middle}th:first-child,td:first-child{padding-left:16px}td.num,th.num{text-align:right;white-space:nowrap}td.word{min-width:145px;max-width:220px;overflow-wrap:anywhere}td.productCol{min-width:139px;max-width:200px}td small{display:block;font-size:11.5px;color:var(--muted)}.rowbtn{padding:3px 7px;font-size:12px;white-space:nowrap}.adTitle{display:flex;gap:6px;align-items:center}.adTitle button{padding:3px 5px;color:var(--blue);min-width:24px}.group{background:#f8fbfd}.group .adTitle{padding-left:17px;color:var(--sub)}.tag{display:inline-block;border-radius:4px;padding:1px 6px;font-size:11px;white-space:nowrap;background:#edf2f7;color:#495e75}.tag.gold{background:#fff1d7;color:#875400}.tag.green{background:#e0f4eb;color:#176746}.tag.blue{background:#e6effc;color:#285b9b}.tag.red{background:#ffebe5;color:#9b3633}.positive{color:var(--teal)}.empty{text-align:center;padding:33px;color:var(--sub)}.pager{display:flex;justify-content:flex-end;align-items:center;gap:8px;color:var(--sub);font-size:12px}.pager button{padding:3px 9px}.actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.load{color:var(--blue)}.busy::before{content:"";display:inline-block;border:2px solid #bcd4ef;border-top-color:var(--blue);width:9px;height:9px;border-radius:50%;margin-right:4px;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+dialog{border:1px solid var(--line);box-shadow:0 22px 80px #001b3440;border-radius:12px;padding:0;color:var(--ink);max-height:82vh;width:min(700px,94vw)}dialog::backdrop{background:#0f22374d}.dlgHead{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid var(--line)}.dlgHead h2{font-size:17px}.dlgHead button{border:0;font-size:20px;line-height:1}.dlgBody{padding:15px 18px}.pickSearch{width:100%;margin-bottom:12px}.pickCols{display:grid;grid-template-columns:210px minmax(0,1fr);gap:12px;min-height:230px}.pickLeft{border-right:1px solid var(--line);padding-right:10px}.pickLeft button,.pickRight button{width:100%;margin:2px 0;text-align:left;display:flex;align-items:center;gap:9px;padding:7px;border:1px solid transparent}.pickLeft button.active,.pickRight button.active{border-color:#a2d4cb;background:var(--soft)}.pickRight,.pickLeft{max-height:50vh;overflow:auto}.pickRight .itemStrong{font-weight:650}.pickRight button:hover,.pickLeft button:hover{background:#f0f7f8}.pickRight h3{font-size:13px;margin:2px 0 5px}.pickRight small{font-size:12px;color:var(--sub)}.kwBox{display:flex;gap:6px;margin:9px 0}.kwBox input{flex:1;min-width:0}.kwlist{list-style:none;padding:0}.kwlist li{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:7px 0}.kwlist button{padding:2px 6px;font-size:12px}#drawer{max-width:430px;margin:0 0 0 auto;height:100%;max-height:100%;border-radius:10px 0 0 10px}#drawer h3{font-size:14px;margin:14px 0 5px}#drawer .identity .photo{width:48px;height:48px}#drawer details{margin:11px 0;color:var(--sub);font-size:12px}#drawer summary{cursor:pointer}.note{font-size:12px;color:var(--sub);margin:8px 0}.message{min-height:17px;color:var(--teal);font-size:12px}.foot{padding:12px 0;color:var(--sub);font-size:11px}
+@media(max-width:1200px){.layout{grid-template-columns:152px minmax(0,1fr)}.work{padding:16px 14px}.toolbar,.context,.sum,.listhead,.pager{padding-inline:12px}th,td{padding:8px 6px}.series button{padding:7px}.series strong{font-size:13px}}
+@media(max-width:980px){.layout{grid-template-columns:1fr}.side{display:none}.top{height:43px;padding:0 13px}.mobile{display:flex!important}.work{padding:12px}.series{gap:5px}.series .photo{width:35px;height:35px}.series button{gap:6px;min-height:52px}.series small{font-size:11px}.toolrow{padding-inline:10px}table{min-width:780px}}
+.mobile{display:none;gap:5px;margin-bottom:9px}.mobile button[aria-current=page]{background:var(--soft);color:var(--teal)}@media(max-width:620px){.title{align-items:flex-start;flex-direction:column}.top{gap:3px;font-size:11px}.series{grid-template-columns:repeat(3,minmax(0,1fr))}.series button{display:block;text-align:center}.series .photo{width:40px;height:40px}.series small{display:none}.pickCols{grid-template-columns:1fr}.pickLeft{display:flex;border:0;overflow:auto;gap:3px}.pickLeft button{width:auto;min-width:95px}.pickLeft .photo{display:none}.context{flex-wrap:wrap}.top .crumb{display:none}}
+</style></head><body>
+<div class="layout"><aside class="side"><div class="logo"><span>锐</span>锐一 AI 工作台</div><nav><small>广告与数据</small><button data-page="terms">搜索词清洗观察池</button><button data-page="campaigns">广告活动明细</button></nav><div class="sideFoot">gotonovo · 美国站</div></aside>
+<main><header class="top"><strong>gotonovo 美国站</strong><span class="crumb"> / 广告与数据</span><span class="dataBadge" id="modeText">交互评审</span></header>
+<div class="work"><nav class="mobile"><button data-page="terms">搜索词清洗观察池</button><button data-page="campaigns">广告活动明细</button></nav><div class="title"><h1 id="title"></h1><span class="period" id="period"></span></div>
+<div class="series" id="series"></div><section class="panel"><div class="context" id="context" hidden></div>
+<div class="toolbar"><button id="choose" class="prodBtn">选择商品 ▾</button><input type="search" id="query" aria-label="搜索列表"><select id="quick" aria-label="主要筛选"></select><button id="more" aria-expanded="false">更多筛选 ▾</button><button class="link" id="reset" hidden>重置筛选</button></div>
+<div class="adv" id="adv" hidden></div><div class="chips" id="chips"></div><div class="banner" id="refer" hidden></div><div class="banner" id="progress" role="status" aria-live="polite" hidden></div>
+<div class="sum" id="summary" hidden></div><div class="listhead"><h2 id="listTitle"></h2><small class="sub" id="count"></small><div class="spacer"></div><button id="batch" class="rowbtn" hidden>批量查词</button></div>
+<div class="scroll"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<div id="empty" class="empty" hidden></div><div class="pager" id="pager"></div></section><div class="foot" id="note"></div></div></main></div>
+<dialog id="picker" aria-labelledby="pickTitle"><div class="dlgHead"><h2 id="pickTitle">选择商品</h2><button data-close="picker" aria-label="关闭商品选择器">×</button></div><div class="dlgBody"><input class="pickSearch" id="pickQuery" type="search" placeholder="搜中文简称、颜色、尺寸、ASIN 或 MSKU" aria-label="搜索商品"><div class="pickCols"><div id="families" class="pickLeft"></div><div id="variants" class="pickRight"></div></div></div></dialog>
+<dialog id="drawer" aria-labelledby="drawTitle"><div class="dlgHead"><h2 id="drawTitle">商品与核心词</h2><button data-close="drawer" aria-label="关闭商品档案">×</button></div><div class="dlgBody" id="drawBody"></div></dialog>
+<dialog id="detail" aria-labelledby="dtTitle"><div class="dlgHead"><h2 id="dtTitle">搜索词明细</h2><button data-close="detail" aria-label="关闭搜索词明细">×</button></div><div id="dtBody" class="dlgBody"></div></dialog>
+<script id="productCatalog" type="application/json">{"families":[{"id":"B0FHH716BR","name":"瀑布面盆龙头","detail":"4 英寸中置双把","cover":"B0F2YXDWPS"},{"id":"B0HTHQH5V6","name":"浴缸组合花洒","detail":"手持花洒配浴缸出水口","cover":"B0B6CN11LY"},{"id":"B0HS3P2G2D","name":"方形滑杆花洒","detail":"顶喷配可调滑杆","cover":"B09JWH4CG2"}],"products":[{"id":"B0F2YXDWPS","family":"B0FHH716BR","spec":"纯黑","img":1,"localName":"瀑布水龙头-纯黑","skus":["DEMO-01"]},{"id":"B0F2YYR78B","family":"B0FHH716BR","spec":"拉丝镍","img":2,"localName":"瀑布水龙头-拉丝镍","skus":["DEMO-02"]},{"id":"B0F3D4SZ36","family":"B0FHH716BR","spec":"拉丝金","img":6,"localName":"瀑布水龙头-纯金","skus":["DEMO-03"]},{"id":"B0FJRQRQLH","family":"B0FHH716BR","spec":"黑金","img":0,"localName":"瀑布水龙头-黑金","skus":["DEMO-04"]},{"id":"B0FJRSWYRP","family":"B0FHH716BR","spec":"黑配拉丝镍","img":5,"localName":"瀑布水龙头-拉丝镍+黑","skus":["DEMO-05"]},{"id":"B0D94HGM3H","family":"B0HTHQH5V6","spec":"亮铬","img":8,"localName":"组合花洒-镀铬","skus":["DEMO-06"]},{"id":"B0B6CN11LY","family":"B0HTHQH5V6","spec":"哑光黑","img":3,"localName":"组合花洒-黑色","skus":["DEMO-07"]},{"id":"B09JWH4CG2","family":"B0HS3P2G2D","spec":"12 英寸 · 拉丝镍","img":4,"localName":"组合花洒-方形-拉丝镍","skus":["DEMO-08"]},{"id":"B0F1CZR1QS","family":"B0HS3P2G2D","spec":"12 英寸 · 哑光黑","img":7,"localName":"组合花洒-方形-黑色","skus":["DEMO-09"]},{"id":"B0F66XSJSM","family":"B0HS3P2G2D","spec":"12 英寸 · 亮铬","img":7,"localName":"组合花洒-方形-镀铬","skus":["DEMO-10"]},{"id":"B0HS3G8ZQ9","family":"B0HS3P2G2D","spec":"10 英寸 · 拉丝金","img":9,"localName":"","skus":["DEMO-11"]},{"id":"B0HS3JTF8W","family":"B0HS3P2G2D","spec":"10 英寸 · 拉丝镍","img":10,"localName":"","skus":["DEMO-12"]},{"id":"B0HS3LF5QW","family":"B0HS3P2G2D","spec":"12 英寸 · 拉丝金","img":9,"localName":"","skus":["DEMO-13"]},{"id":"B0HS3V7CF4","family":"B0HS3P2G2D","spec":"10 英寸 · 哑光黑","img":9,"localName":"","skus":["DEMO-14"]}],"images":["data:image/jpeg;base64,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","data:image/jpeg;base64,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","data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAUFBQkGCQkJCQwTDg4MDg4ZEg4SEBcOEBAXEBcXEBQXFBQaFxMTFxoUFxgjGBwZHxoYIRgjGCMiIiQnKCMXJzUBCQkFCQkJDAkJEyEXDhoiHAwYKSIoGiIkIiIZLCIoISIUIyIaHx8aGhwYHCIaJCQjDhkkIRcvGRoXIiEnHxckKv/AABEIAEsASwMBIgACEQEDEQH/xAB/AAACAwEBAQEAAAAAAAAAAAAABgQFBwgCAQMQAAIBAwIDBAUJBwUAAAAAAAECAwAEEQUhBhIxE0FRYQcVInGRFCMyQlOBkpXBJFJicqGxsnODo9HSAQEBAQAAAAAAAAAAAAAAAAAAAQIRAQEBAQAAAAAAAAAAAAAAAAAREkH/2gAMAwEAAhEDEQA/AOy6KKxz0nekT1eDp1kwMz5BPcgGzMf8QvRjnOwwQd9b9JGlaTI0Jd55V6pAnacvvclYh7i1U0Hpa06bYRuh8HH6oJRXNFnr97bBY4sPzN0Kc8kjOfvySdhse4Durc9J0uaCJDchPlB3blG0ZPcD3kd7DbuXbcg9txuMBhGAPBiwb4FFYV+Z9IES9YSfcx/VRWcXcci3US83sHmyvj7Jx59aqLtdn9x76mljfeHuJItcExiRl7IrnJBzzZqzoAxRVQUUUUFFx1r7cP6Pf36gkxR9QM8mSF5z5JnNc96Bwppuv2lpfJqCm6u+UzB3UiLKF+ULgPlAMDJ3xXRvFd21tZNynBdlBPkPbf4qpFc8x6xZahP2QsYnbm6vGnj5qOu2KBk0HgFNNvornto5yE+bCHIV3JTJ9wyB5571rR9YtFtGhjXuTc+JzuaVOF3h0gGW3tFHaMSVR2UEjKhgp5sZXoAAMYq7udbj1h+eMYMWVYBg2DQKN+P2iI+bf4ml27+tTDqrCORWPdn+xpWedZQ3KayrpeiiitIKKKKBe4zw8EMf7zS9f9KRf1rK9M4c9YSBU9kscF+joNi2PAjKjwIkJG4rVuKYu0a1HlP/AIVQabI9nEJYOUFsqCRz4xhttx+9QVdsixySIgwqOyqO4BTyqB7gMUt8Itk6mPC8l/uasPkesQSyyJLBcKzsQrq1s4yc45l7RT8BVHwzFe6U2pHULV4+3undDH+1KVbfqmWH3rWVe+MGKW0rDy/qQKgaRpUdxpdtLLkSMH5mRyucMwG3TpUfjjWrQ2F0UmUsoTKZw/01+ocNUzhC/S70OzcEZIm2zvtI4p0Xtrrdz84wd8qRlu1YM2c7mmLTtf1K4WQwdo6xY5vZWQjOcbbyHp3A0jWjDluie5k/WtE9G0qSfL+VgcGHv/nqibZ8VXsp2g7XGxCowYEbHP0sEHY5AxTlaytNGrvGYyeqMQSPgSK+0VUQtahEvZ+Qf+uKjnQFnt4E7RoipY+wEOS++G5lbp5YNTtVuoLfkMzheuB1J8cAZJxUMcUWp6Bz54H/AHSipk4fvovoNFN+K3IH/MGP4KqrhJ4B87bSpvsQnbA+fzRlwPNgtPlrq9vdHlRsHwIwa9UGNXslvfh4iY5wvVDyygeTKc49xFJF7w9YPnEAj84i0BH4Cq/EGumr7TLW/ULdQJKB0EiK4HuyDSze+j7TrjPZGWAk9UlL/cFkEqKPcoqQrCNK4WjnW4iN1cGMBSUMik942cIrCrO3sIdLV0tE7Pm3ZslnYjoSxJNafZej+e0klxeKY3x1g+cAH8XachJ8eTA8KYLTgnToN5UNw3jMecH/AG8CH7wgpkq908k29uSckxpv1J2FFAAAAFFUZT6UdE4kuZrW+4eWCYxIyy2sp7N5MkFeR8qnxK4rMk4j4ttcJLwrO0n8FwpT8YVxXUdFIMK4cj401S+tJLmwg0qzjkRpO0lF5cyqu/IgUhF5uhLBStbNrVpPOFEKs3st9G4a27171VjU+igS/VF93wy/ms3/AJFB0e8+wm/NZqdKKBL9TXf2E/5tPR6nvPsJvzWanSigpNHsbmCQGRJFXP1rx7juI6MKu6KKD//Z","data:image/jpeg;base64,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","data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAUFBQkGCQkJCQwTDg4MDg4ZEg4SEBcOEBAXEBcXEBQXFBQaFxMTFxoUFxgjGBwZHxoYIRgjGCMiIiQnKCMXJzUBCQkFCQkJDAkJEyEXDhoiHAwYKSIoGiIkIiIZLCIoISIUIyIaHx8aGhwYHCIaJCQjDhkkIRcvGRoXIiEnHxckKv/AABEIAEsAPAMBIgACEQEDEQH/xACBAAACAwADAQAAAAAAAAAAAAAFBgAEBwECAwgQAAIBAwIDBAcHBAMAAAAAAAECAwAEEQUSBiExEyJRoTI0NUFxc7IHI1JhYnKCFkJ0gZGxswEBAQEBAAAAAAAAAAAAAAAAAAECAxEBAQACAgMBAAAAAAAAAAAAAAECEQMhBBIyQf/aAAwDAQACEQMRAD8A+xhrVt38sRtZgcqeqnBqtc8TWFtkNMCfBQX8wCKVf6OnS9vbvtPWHPQg4XJIHeXlVq40qC2OV0yWb9TSowP8e0b6am6rvPx7bLyjiY/mxEY/7Y1yeKJmjaUpsjAyWWN5MfyAIoaddubL1fSRB+ewge7wRR7/ACNL+o8WXmoRvBIsYRwMptPx6lsj3efhTY0/QLm5uomlnztc5jJABKHmpwOY5eIBq7WQ2muX8XZLHPtWNcKgUFccgMg5Pnnzpog4m1IAfciX4IwPlkeVNmjtUpftuJbtyBJps4/NcH6uzpgt5jMu4oyfpbGfIkVUSpXD3cUciRM6h39FSwDN1PIdTyBP+qoS6+qvIqJvVWwHDAg8gT/weX+qAhUdFcYYAjwPOhw4gT3xN5URsdSS9LhFYbMZyAOufAnwoIqBeQGKWtF4ol1N4WaNY43VieZYrgE+l3R5Uy0m6zZwafcL2EaoFtpyAoA6JJUDlDPHON0bhx4qQwqUA4K9UkPjK30rR+qEn7RpWs7eK8hVTNCJthYbhnYTzFJ/CmsyXWlWty6gNKHZlX0QSxyBkk4pq+066ktbW0kQgATHcxYKwXac9n4yfhXnmk7Sry1ewiuI5e2iAdhJgKW2khjgcuRyKxeaXL0/Z26TxsphOW/N6e+kcSy3huVnZUZHO2PAVsAkDkTuORg5rSOF5jK1znwj891IWllb0zPGVYK2FdBybmRyzhuWMHPXwFPHCi7JLxPwiHz3GrGDHSpxR6wP8W4/85Ka6y+811766BmCKTGyiAJcGXDqUbvCFgSMnmOlWjQeHJO0t2bAH3jdBjwq/Qbg5w9gjA7sse/seMP+pVdUYCjNWIB8UcOSa8bSLthHCjkyqEDvIMclBOVHxwazXUdMt9JM+nRehGTgfMHanzatmqUoxDhlpbSKVHJPe7rMDuYEs3Mn0iM9a0nhLe0t9IykKwh2sQQrY3A7T0OK9uKrSK4a07SfsecgH3ZkLE4PuIwABzNGtDtktrOGNJRKuGIkHIMGJbxPjUkXb2oPe+1rH9j/AEvRigt97Xsf2P8AS9VF3hj2bZfKWrtUeF/Ztl8pavUEqVKlAt8ZWTGFLyItvhIBQNtR1Zh168wehApk06ySxgjgjGAo6fE7j5mhnFvs25/h9a0TqCUjaVq76xf2FwyBO6/INu/tenmolhbo4lWJQ4zhgoB51QP4UOdLsflLRCqPC/s20/ZV6g//2Q==","data:image/jpeg;base64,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","data:image/jpeg;base64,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","data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAUFBQkGCQkJCQwTDg4MDg4ZEg4SEBcOEBAXEBcXEBQXFBQaFxMTFxoUFxgjGBwZHxoYIRgjGCMiIiQnKCMXJzUBCQkFCQkJDAkJEyEXDhoiHAwYKSIoGiIkIiIZLCIoISIUIyIaHx8aGhwYHCIaJCQjDhkkIRcvGRoXIiEnHxckKv/AABEIAEsAPAMBIgACEQEDEQH/xACAAAADAQADAQEAAAAAAAAAAAAGBwgABAUJAQIQAAIBAwMCAgUKBQUAAAAAAAECAwAEBQYREgcTITEINlJxdBQiI0FDYaOxsrNCUXOBoRYyZZG0AQEBAAAAAAAAAAAAAAAAAAAAAhEBAQACAgMAAAAAAAAAAAAAAAECEgMxExQy/9oADAMBAAIRAxEAPwCjJesumILmezmve3LBPJG4aGUKHjYxsOfApsGFbK9ZtJ4vwlykT/dBvd/tCQUgM36OuZv81ksh3bYw3d9PJx7zq/CaUyeXY2BC0wpeneGwbt8i0hLdbfaTXMM0bfeFe4nf8Kg4WU9KHDQ7pY2c87/Vy4QI3+Xk/DoXynXPWE8D3VnhBa26jxmlhmnVfdIewlE3+us3h0EeP0mlgP6bsg3MXn24IU8O57X2T0tNT9UNQais5sfe9iGKdVDxJCYXK7cypaSSQp5oCf4PpPqjagozo/l9RZjGteZ9RtP2ntnARe5FIgcMQh/UFNMqoWxWvtR4uG3tLTJusVvGiRx9mFgqIOKjZ4y31fW3IbBCw4XDKz8T1V1gSu9gt0v3Wk6ufH21JX8IfmoCmq1K/EdR81deF1pq7T+k6t+8LSmhj7t7uJZXgeAnzjl4cx7+DyJ/0xoNWr493FHIkTOod/8AapYBm8z4DzPgCf7UmdU9drTT2Uu8a1k83ycoDKkibMXRZKBz1pI1lUq6hgfMEbikMnpJYj+Oxu/7CFvzmWmLoLqXYa4N6LKGaI2nZ5iZUXfu89uPF5PYoDNI1jGygAfyA2FTzonrveaqz9tjjZRW1s/ykOxlMsg7KO+4baNPNaoep819jLHTmbxj4+2itlGNzjssMSwhikBIJCgUFA4rNWWYiM1hcxXMYOxeGVZkB2B23Ukb7Gv1SY9HiJU0/MU8mu3/AMRQx/mtOegCeosrWdvFeQqpmhEvAsOQ34E+IqD9UZN76/ubmQAPKImKrvxBMabgbknYVdXU66ktbW0kQgATHkxYKwXid+3/ADk9ldjvUL62v4nyt9LbTd2Nli+k2A57RIG8B4eDAip80uek77X62UwnLfm3UN4O7FxJKl34DwC+IjCkkgEnY7qPM1VHoyHeXUY+A/O4qVcYi3YlLttx4+Q3B5b/AJbVVXozEm41Lud/DH+/7eqQqCkJ1m8MpYn/AIfUH/mp91Hua11f6oytlLe4WSPa2vYlsNrkTypdIIZd3Fr5oN23QNQOT0fTvplPirr9dN6lV0FgaDS9qrwtGTJMeTBlEwc8xKiuFYK1NWg6PVGnJM8bSLvCOFJCZVCB3kG3goJ3Ue/Y1A3VjCrjNSZawtI2ZUMGwVCx+fDG5r0VrUHljjrG6xsbfKIJIQ+3AyRtHz4778eQG/Hcb7eW4qsvRjsrhDnrmSF1inFl2pWQqkvAzh+D+T8KKuu2msZmThXyWYTG9s3KoHhM5m7vaJ2AdCoTh4tTN6dYGDT+Cx9jbXQu4kVylyoAWUSu0wI2LDb51AS0sdT+uuk/h8p+haZ1K/U/rtpL4fKfoWgKum3q5hPg4P00TUMdNfVzC/CQ0T0GrVq1AifSI0kuQxIzEXM3Fh4KgICOtw8aNzpyaR07FprF2WMhJZbeMDk3mxO7Ox8wOTEnah7qt6uZP3RfupRnQapW0p1LOutZYF3thA1qMkgCv3Q4ZD9y+xVU1wI9K4mK8XIJYwLdLy2uBAizDkOJ+eAG8RQdP019XcN8LFRPQx019XcN8LHRPQf/2Q==","data:image/jpeg;base64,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","data:image/jpeg;base64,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","data:image/jpeg;base64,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"]}</script>
+<script id="reviewData" type="application/json">{"mode":"example","period":"示例区间 · 美西 11/30 – 12/06","terms":[{"id":"w0","word":"black waterfall bathroom faucet","owners":["B0F2YXDWPS"],"match":"EXACT","campaign":"SP-01","group":"G-01","clicks":47,"cost":38.2,"sales":205,"orders":3,"units":4},{"id":"w1","word":"4 inch centerset bathroom faucet","owners":["B0F2YYR78B"],"match":"PHRASE","campaign":"SP-01","group":"G-02","clicks":35,"cost":29.4,"sales":156,"orders":3,"units":4},{"id":"w2","word":"matte black tub shower faucet set","owners":["B0B6CN11LY"],"match":"PHRASE","campaign":"SP-06","group":"G-07","clicks":29,"cost":25.7,"sales":189,"orders":2,"units":3},{"id":"w3","word":"rain shower faucet with slide bar","owners":["B09JWH4CG2","B0F1CZR1QS"],"match":"BROAD","campaign":"SP-03","group":"G-04","clicks":38,"cost":29.6,"sales":128,"orders":1,"units":1},{"id":"w4","word":"black faucet replacement handle","owners":["B0F2YXDWPS"],"match":"BROAD","campaign":"SP-01","group":"G-01","clicks":34,"cost":18,"sales":0,"orders":0,"units":0},{"id":"w5","word":"brushed gold bathroom faucet","owners":["B0F3D4SZ36"],"match":"EXACT","campaign":"SP-08","group":"G-08","clicks":23,"cost":15.8,"sales":101,"orders":1,"units":2},{"id":"w6","word":"shower faucet set black","owners":["B0B6CN11LY","B0D94HGM3H"],"match":"PHRASE","campaign":"SP-06","group":"G-07","clicks":16,"cost":9.4,"sales":0,"orders":0,"units":0},{"id":"w7","word":"waterfall sink tap brushed nickel","owners":["B0F2YYR78B"],"match":"EXACT","campaign":"SP-01","group":"G-02","clicks":12,"cost":6.1,"sales":65,"orders":1,"units":1},{"id":"w8","word":"bathroom shower trim set","owners":[],"match":"BROAD","campaign":"SP-09","group":"G-09","clicks":6,"cost":4.6,"sales":0,"orders":0,"units":0}],"campaigns":[{"id":"SP-01","name":"瀑布龙头 · 核心搜索词","type":"SP","status":"enabled","budget":35,"groups":[{"id":"G-01","name":"黑色款 · 精准匹配","parts":{"B0F2YXDWPS":{"cost":56.2,"sales":323,"orders":5,"units":6}},"totals":{"cost":56.2,"sales":323,"orders":5,"units":6}},{"id":"G-02","name":"拉丝镍款 · 词组匹配","parts":{"B0F2YYR78B":{"cost":29.45,"sales":182,"orders":3,"units":4}},"totals":{"cost":29.45,"sales":182,"orders":3,"units":4}}],"related":[],"totals":{"cost":85.65,"sales":505,"orders":8,"units":10}},{"id":"SBV-02","name":"浴缸花洒 · 安装视频","type":"SBV","status":"enabled","budget":50,"groups":[{"id":"G-03","name":"安装视频","parts":{},"totals":{"cost":79.18,"sales":416,"orders":3,"units":4}}],"related":["B0B6CN11LY","B0D94HGM3H"],"totals":{"cost":79.18,"sales":416,"orders":3,"units":4}},{"id":"SP-03","name":"滑杆花洒 · 买家搜索","type":"SP","status":"enabled","budget":30,"groups":[{"id":"G-04","name":"顶喷套装","parts":{"B09JWH4CG2":{"cost":52.7,"sales":295,"orders":2,"units":2},"B0F1CZR1QS":{"cost":15,"sales":128,"orders":1,"units":1}},"totals":{"cost":67.7,"sales":423,"orders":3,"units":3}}],"related":[],"totals":{"cost":67.7,"sales":423,"orders":3,"units":3}},{"id":"SB-04","name":"品牌系列 · 商品集","type":"SB","status":"enabled","budget":45,"groups":[{"id":"G-05","name":"卫浴商品集","parts":{},"totals":{"cost":57,"sales":319,"orders":3,"units":4}}],"related":[],"totals":{"cost":57,"sales":319,"orders":3,"units":4}},{"id":"SD-05","name":"瀑布龙头 · 商品再营销","type":"SD","status":"paused","budget":25,"groups":[{"id":"G-06","name":"拉丝金款","parts":{"B0F3D4SZ36":{"cost":34.58,"sales":101,"orders":1,"units":2}},"totals":{"cost":34.58,"sales":101,"orders":1,"units":2}}],"related":[],"totals":{"cost":34.58,"sales":101,"orders":1,"units":2}},{"id":"SP-06","name":"组合花洒 · 词组匹配","type":"SP","status":"enabled","budget":22,"groups":[{"id":"G-07","name":"浴缸组合","parts":{"B0B6CN11LY":{"cost":28.4,"sales":189,"orders":2,"units":3}},"totals":{"cost":28.4,"sales":189,"orders":2,"units":3}}],"related":[],"totals":{"cost":28.4,"sales":189,"orders":2,"units":3}}],"heat":{"black waterfall bathroom faucet":{"aba":19600,"volume":1895,"week":"示例周报"},"4 inch centerset bathroom faucet":{"aba":25050,"volume":824,"week":"示例周报"}},"ranks":{"B0F2YXDWPS|black waterfall bathroom faucet":{"organic":55,"ad":18,"day":"示例观察日"}},"core":{"B0F2YXDWPS":["black waterfall bathroom faucet"],"B0F2YYR78B":["4 inch centerset bathroom faucet"],"B0B6CN11LY":["gotonovo shower faucet set"]}}</script>
 <script>
-// ==================== 虚构演示数据（零真实店铺数据） ====================
-const PRODUCTS = [
-  {type:'ALL', id:'ALL', label:'全部试点商品（2 父体 / 3 子体）', sub:'全店视图'},
-  {type:'PARENT', id:'P-DEMO-01', label:'P-DEMO-01 · 哑光黑恒温花洒套装（父体）', sub:'含 2 子体'},
-  {type:'CHILD', id:'C-DEMO-01A', parent:'P-DEMO-01', msku:'MSKU-SHW-BLK-10', label:'C-DEMO-01A · 10寸哑光黑花洒', sub:'MSKU-SHW-BLK-10 · 引流变体'},
-  {type:'CHILD', id:'C-DEMO-01B', parent:'P-DEMO-01', msku:'MSKU-SHW-NIC-12', label:'C-DEMO-01B · 12寸拉丝镍花洒', sub:'MSKU-SHW-NIC-12 · 收割变体'},
-  {type:'PARENT', id:'P-DEMO-02', label:'P-DEMO-02 · 瀑布台面水龙头（父体）', sub:'含 1 子体'},
-  {type:'CHILD', id:'C-DEMO-02A', parent:'P-DEMO-02', msku:'MSKU-FCT-BLK-01', label:'C-DEMO-02A · 哑光黑瀑布水龙头', sub:'MSKU-FCT-BLK-01 · 常规变体'}
-];
-
-const TERMS = [
-  {id:'T1', kw:'matte black rain shower system', match:'EXACT', scope:'CHILD_EXACT', parent:'P-DEMO-01', child:'C-DEMO-01A', clicks:38, spend:54.2, orders:0, units:0, acos:null, rule:'PROTECTED', xy:{state:'done', aba:18400, vol:14200, time:'缓存 12-06 08:10'}, rank:{org:'第2页 #18', sp:'第1页 #4', date:'12-06'}},
-  {id:'T2', kw:'outdoor rv plastic shower kit', match:'BROAD', scope:'CHILD_EXACT', parent:'P-DEMO-01', child:'C-DEMO-01A', clicks:34, spend:41.8, orders:0, units:0, acos:null, rule:'WASTE', xy:{state:'idle'}, rank:null},
-  {id:'T3', kw:'thermostatic shower set brass', match:'PHRASE', scope:'CHILD_EXACT', parent:'P-DEMO-01', child:'C-DEMO-01A', clicks:29, spend:36.5, orders:5, units:7, acos:19.4, rule:'SCALE', xy:{state:'idle'}, rank:null},
-  {id:'T4', kw:'luxury hotel shower combo', match:'BROAD', scope:'PARENT_SHARED', parent:'P-DEMO-01', child:null, sharedCount:2, clicks:26, spend:33.0, orders:1, units:6, acos:15.2, rule:'ACCIDENTAL', xy:{state:'idle'}, rank:null},
-  {id:'T5', kw:'bathroom matte black fixtures set', match:'AUTO', scope:'CROSS_PARENT_SHARED', parent:null, child:null, parents:['P-DEMO-01','P-DEMO-02'], clicks:22, spend:28.4, orders:0, units:0, acos:null, rule:'WASTE', xy:{state:'empty', time:'直调 12-07 14:20'}, rank:null},
-  {id:'T6', kw:'legacy deleted group faucet term', match:'AUTO', scope:'UNATTRIBUTED', parent:null, child:null, campName:'SP-Old-Archive-09', clicks:19, spend:21.5, orders:0, units:0, acos:null, rule:'WASTE', xy:{state:'error', msg:'西柚上游超时'}, rank:null},
-  {id:'T7', kw:'waterfall bathroom sink faucet black', match:'EXACT', scope:'CHILD_EXACT', parent:'P-DEMO-02', child:'C-DEMO-02A', clicks:41, spend:49.0, orders:6, units:6, acos:21.8, rule:'SCALE', xy:{state:'done', aba:26500, vol:9800, time:'缓存 12-06 08:10'}, rank:{org:'第1页 #11', sp:'第1页 #2', date:'12-06'}}
-];
-
-const CAMPAIGNS = [
-  {parent:'P-DEMO-01', child:'C-DEMO-01A', msku:'MSKU-SHW-BLK-10', name:'10寸哑光黑花洒', spend:612.4, sales:2480.0, orders:18, units:22, items:[
-    {cid:'CMP-1001', cname:'SP-花洒-精准大词', group:'AG-哑光黑核心', type:'SP', status:'ENABLED', shared:false, budget:60, spend:390.4, sales:1690.0, orders:12, units:14},
-    {cid:'CMP-1002', cname:'SP-花洒-父体多变体自动', group:'AG-全变体自动', type:'SP', status:'ENABLED', shared:true, budget:80, campTotal:510.2, spend:222.0, sales:790.0, orders:6, units:8}
-  ]},
-  {parent:'P-DEMO-01', child:'C-DEMO-01B', msku:'MSKU-SHW-NIC-12', name:'12寸拉丝镍花洒', spend:288.2, sales:1020.0, orders:7, units:9, items:[
-    {cid:'CMP-1002', cname:'SP-花洒-父体多变体自动', group:'AG-全变体自动', type:'SP', status:'ENABLED', shared:true, budget:80, campTotal:510.2, spend:288.2, sales:1020.0, orders:7, units:9}
-  ]},
-  {parent:'P-DEMO-02', child:'C-DEMO-02A', msku:'MSKU-FCT-BLK-01', name:'哑光黑瀑布水龙头', spend:245.0, sales:1180.0, orders:11, units:13, items:[
-    {cid:'CMP-2001', cname:'SP-水龙头-精准转化', group:'AG-瀑布龙头', type:'SP', status:'PAUSED', shared:false, budget:40, spend:245.0, sales:1180.0, orders:11, units:13}
-  ]}
-];
-
-const BRAND_CAMPS = [
-  {cid:'SB-9001', name:'SBV-恒温花洒安装视频', format:'SBV（已核验 VIDEO）', status:'ENABLED', budget:50, spend:420.5, sales:1860.0, orders:14, units:16},
-  {cid:'SB-9002', name:'SB-卫浴全系商品集', format:'SB（品牌共享 / 源端缺创意ID）', status:'ENABLED', budget:70, spend:310.0, sales:1120.0, orders:8, units:11}
-];
-
-const CORE_KWS = {'C-DEMO-01A':['matte black rain shower system'], 'C-DEMO-01B':[], 'C-DEMO-02A':['waterfall bathroom sink faucet black']};
-
-const state = {
-  page:'terms', from:null, hlChild:null,
-  st:{product:'ALL', scope:'ALL', match:'ALL', rule:'ALL', q:''},
-  camp:{mode:'product', product:'ALL', type:'ALL', status:'ALL', q:'', expanded:new Set(['C-DEMO-01A'])},
-  drawer:{child:null, draft:[]}
-};
-
-const $ = id => document.getElementById(id);
-function textForHtml(value) {
-  const node = document.createElement('span');
-  node.textContent = String(value);
-  return node.innerHTML;
-}
-const fmtMoney = n => n == null ? '—' : '$' + n.toFixed(2);
-const fmtRatio = (a,b,pct) => (!b ? '—' : pct ? (a/b*100).toFixed(1)+'%' : (a/b).toFixed(2)+'x');
-
-function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._tm); t._tm=setTimeout(()=>t.style.display='none',2600); }
-
-function switchPage(p){
-  state.page = p;
-  $('pageTerms').classList.toggle('hidden', p !== 'terms');
-  $('pageCampaigns').classList.toggle('hidden', p !== 'campaigns');
-  $('tabBtnTerms').classList.toggle('active', p === 'terms');
-  $('tabBtnCamps').classList.toggle('active', p === 'campaigns');
-  renderAll();
-}
-
-let returnContext = null;
-function openProductTerms(id) {
-  returnContext = {page:state.page, from:state.from, st:{...state.st}, camp:{...state.camp,expanded:new Set(state.camp.expanded)}};
-  enterFrom('child',id,true);
-  switchPage('terms');
-}
-function restoreProductContext() {
-  if(!returnContext) return;
-  const prev = returnContext;
-  returnContext = null;
-  state.st = prev.st; state.camp = prev.camp; state.from = prev.from;
-  switchPage(prev.page);
-}
-function enterFrom(kind, id, keepReturn=false){
-  if (!keepReturn) returnContext = null;
-  state.from = kind === 'store' ? null : {kind, id};
-  state.st.product = id;
-  state.st.scope = kind === 'child' ? 'CHILD_EXACT' : 'ALL';
-  state.camp.product = id;
-  renderAll();
-  toast(kind === 'store' ? '已切换为全店视图' : `已从${kind==='parent'?'父体':'子体'} ${id} 带范围进入`);
-}
-
-function renderBreadcrumb(){
-  const b = $('breadcrumb');
-  if(!state.from){ b.classList.add('hidden'); return; }
-  const p = PRODUCTS.find(x => x.id === state.from.id);
-  b.classList.remove('hidden');
-  b.innerHTML = `<span>当前路径：父子体矩阵 / <strong>${p ? p.label : state.from.id}</strong> / ${state.page==='terms'?'搜索词清洗池':'广告活动明细'}</span>
-    <button class="link-btn" onclick="enterFrom('store','ALL')">← 返回全店视图</button>
-    ${returnContext ? '<button class="link-btn" onclick="restoreProductContext()">← 返回原活动与筛选</button>' : ''}`;
-}
-
-// 可搜索商品选择器组件
-function buildPicker(containerId, currentVal, onSelect){
-  const box = $(containerId);
-  const cur = PRODUCTS.find(x => x.id === currentVal) || PRODUCTS[0];
-  box.innerHTML = `<button type="button" class="picker-btn" onclick="togglePicker('${containerId}')">
-      <span style="overflow:hidden;text-overflow:ellipsis">${cur.label}</span><span>▾</span>
-    </button>
-    <div class="picker-pop" id="${containerId}Pop">
-      <input type="text" placeholder="搜索父/子 ASIN、MSKU 或名称…" oninput="filterPicker('${containerId}', this.value)">
-      <div class="picker-list" id="${containerId}List"></div>
-    </div>`;
-  box._onSelect = onSelect;
-  box._val = currentVal;
-  filterPicker(containerId, '');
-}
-function togglePicker(id){
-  document.querySelectorAll('.picker-pop').forEach(el => { if(el.id !== id+'Pop') el.classList.remove('open'); });
-  $(id+'Pop').classList.toggle('open');
-}
-function filterPicker(id, kw){
-  const box = $(id), q = kw.trim().toLowerCase();
-  const list = PRODUCTS.filter(p => !q || (p.label+p.id+(p.msku||'')+p.sub).toLowerCase().includes(q));
-  $(id+'List').innerHTML = list.map(p => `<div class="picker-opt ${p.id===box._val?'sel':''}" onclick="pickItem('${id}','${p.id}')">
-    <span>${p.label}</span><small>${p.sub}</small></div>`).join('') || '<div class="subtxt" style="padding:8px">无匹配商品</div>';
-}
-function pickItem(id, val){ $(id+'Pop').classList.remove('open'); $(id)._onSelect(val); }
-document.addEventListener('click', e => { if(!e.target.closest('.picker')) document.querySelectorAll('.picker-pop').forEach(el=>el.classList.remove('open')); });
-
-// ==================== 页面 1：搜索词渲染与查词状态机 ====================
-function matchTermProduct(t, prodId){
-  if(prodId === 'ALL') return true;
-  const p = PRODUCTS.find(x => x.id === prodId);
-  if(!p) return true;
-  if(p.type === 'PARENT') return t.parent === p.id;
-  if(p.type === 'CHILD') return t.child === p.id;
-  return true;
-}
-
-function filteredTerms(ignoreScope=false){
-  const s = state.st;
-  return TERMS.filter(t => matchTermProduct(t, s.product)
-    && (ignoreScope || s.scope === 'ALL' || t.scope === s.scope)
-    && (s.match === 'ALL' || t.match === s.match)
-    && (s.rule === 'ALL' || t.rule === s.rule)
-    && (!s.q.trim() || t.kw.toLowerCase().includes(s.q.trim().toLowerCase())));
-}
+'use strict';
+  const $ = id => document.getElementById(id);
+  const catalog = JSON.parse($('productCatalog').textContent);
+  const data = JSON.parse($('reviewData').textContent);
+  const products = new Map(catalog.products.map(item => [item.id, item]));
+  const families = new Map(catalog.families.map(item => [item.id, item]));
+  const owned = owners => [...new Set(owners)].filter(id => products.has(id));
+  const isLiveSample = data.mode === 'snapshot';
+  const termMap = new Map(data.terms.map(item => [item.id, item]));
+  const campaignMap = new Map(data.campaigns.map(item => [item.id, item]));
+  const core = Object.assign(Object.create(null), data.core);
+  const lookups = new Map(), marks = new Set(), picked = new Set(), expanded = new Set();
+  const filters = () => ({q:'', quick:'', scope:'', status:'', match:'', heat:'', campaign:'', review:'', page:1});
+  const state = {page:location.hash === '#campaigns' ? 'campaigns' : 'terms', product:'', terms:filters(), campaigns:filters(),
+    pickerFamily:catalog.families[0].id, more:false, returnTo:null, drawer:null, draft:[], activeTerm:null, activeBatch:false};
+  const PAGE_SIZE = 12;
+  const termRules = {negative:'高点击无单', scale:'有转化', watch:'观察中'};
+  const matchTypes = {EXACT:'精准', PHRASE:'词组', BROAD:'广泛', AUTO:'自动', UNKNOWN:'未提供'};
+  const statuses = {enabled:'投放中', paused:'已暂停', archived:'已归档', unknown:'状态未提供'};
+  const ownersText = {single:'单款', shared:'多款共享', unknown:'商品待识别'};
+  const html = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const money = value => value == null ? '—' : '$' + Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const quantity = value => value == null ? '—' : Number(value).toLocaleString('en-US');
+  const ratio = (a,b,factor=100) => a == null || b == null || b <= 0 ? '—' : (a/b*factor).toFixed(factor===100?1:2) + (factor===100?'%':'×');
+  const norm = s => (s || '').trim().toLowerCase();
+  const tag = (text,color='') => `<span class="tag ${color}">${html(text)}</span>`;
+  const emptyMetrics = () => ({cost:0,sales:0,orders:0,units:0});
+  const addMetrics = items => Object.fromEntries(Object.keys(emptyMetrics()).map(key=>[key, items.length && items.every(v=>v[key]!=null) ? items.reduce((n,v)=>n+Number(v[key]),0) : null]));
+  function description(id) {
+    if (families.has(id)) return families.get(id).name;
+    const p=products.get(id);
+    return p ? `${families.get(p.family).name} · ${p.spec}` : '全部商品';
+  }
+  function photo(id) {
+    const item=products.get(id) || products.get(families.get(id)?.cover);
+    const uri = item ? catalog.images[item.img] : "";
+    return typeof uri === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(uri) ? `<img class="photo" src="${html(uri)}" alt="${html(description(id))}首图" width="38" height="38">` : '';
+  }
+  function label(id) {
+    const item=products.get(id), family=families.get(id);
+    if (item) return `<div class="identity">${photo(id)}<span><strong>${html(families.get(item.family).name)}</strong><small>${html(item.spec)}</small></span></div>`;
+    if (family) return `<div class="identity">${photo(id)}<span><strong>${html(family.name)}</strong><small>${catalog.products.filter(p=>p.family===id).length} 款 · ${html(family.detail)}</small></span></div>`;
+    return '全部商品';
+  }
+  function ownerKind(ids,outside=false) {return !ids.length ? 'unknown' : ids.length===1 && !outside ? 'single' : 'shared';}
+  function groupIdentity(ids, outside=false) {
+    const known=owned(ids);
+    if (!known.length) return `<span class="muted">商品待识别</span>`;
+    if (known.length===1 && !outside) return label(known[0]);
+    const series=[...new Set(known.map(id=>products.get(id).family))];
+    const title=series.length===1 && !outside ? families.get(series[0]).name : '多系列商品';
+    const specs=known.map(id=>products.get(id).spec).slice(0,2).join(' / ');
+    return `<div class="identity"><span class="stack">${known.slice(0,2).map(photo).join('')}</span><span><strong>${html(title)}</strong><small>共享 · ${html(specs)}${known.length>2?' 等':''}${outside?' ＋其他商品':''}</small></span></div>`;
+  }
+  function currentIds(){
+    if (!state.product) return null;
+    if (products.has(state.product)) return new Set([state.product]);
+    return new Set(catalog.products.filter(p=>p.family===state.product).map(p=>p.id));
+  }
+  function selectProduct(id) {
+    if (id && !products.has(id) && !families.has(id)) return;
+    state.product=id; state.returnTo=null; state.terms.campaign=''; state.terms.scope=''; state.terms.page=state.campaigns.page=1;
+    picked.clear(); expanded.clear(); if ($('picker').open) $('picker').close(); render();
+  }
+  function catalogSearch(id) {
+    const p=products.get(id), f=families.get(id);
+    return norm(p ? [p.id,p.family,p.spec,p.localName,description(id),...(p.skus||[])].join(' ') : [f.id,f.name,f.detail].join(' '));
+  }
+  function pickerContent() {
+    const q=norm($('pickQuery').value);
+    const shown=catalog.products.filter(p=>!q || catalogSearch(p.id).includes(q) || catalogSearch(p.family).includes(q));
+    const parents=catalog.families.filter(f=>!q || shown.some(p=>p.family===f.id));
+    if (!parents.some(f=>f.id===state.pickerFamily)) state.pickerFamily=parents[0]?.id || '';
+    $('families').innerHTML=`<button data-select="" class="${!state.product&&!q?'active':''}">全部商品</button>`+parents.map(f=>`<button data-family="${html(f.id)}" class="${state.pickerFamily===f.id?'active':''}">${label(f.id)}</button>`).join('');
+    const family=families.get(state.pickerFamily);
+    const choices=q?shown:shown.filter(p=>p.family===state.pickerFamily);
+    $('variants').innerHTML=(q?`<h3>搜索结果 · ${choices.length} 款</h3>`:family?`<h3>${html(family.name)}</h3><button class="${state.product===family.id?'active':''}" data-select="${html(family.id)}">查看本系列全部款式</button>`:'')+choices.map(p=>`<button class="${state.product===p.id?'active':''}" data-select="${html(p.id)}">${label(p.id)}</button>`).join('')+(!choices.length?'<p class="empty">没有匹配的商品</p>':'');
+  }
+  function openPicker() {
+    state.pickerFamily=products.get(state.product)?.family || (families.has(state.product)?state.product:catalog.families[0].id);
+    $('pickQuery').value=''; pickerContent(); $('picker').showModal(); $('pickQuery').focus();
+  }
+  function changePage(page) {
+    if (!['terms','campaigns'].includes(page)) return;
+    state.page=page; state.more=false; state.returnTo=null; location.hash=page; render();
+  }
+  function renderContext() {
+    const chosenFamily=products.get(state.product)?.family || state.product;
+    $('series').innerHTML=catalog.families.slice(0,3).map(f=>`<button data-select="${html(f.id)}" aria-pressed="${chosenFamily===f.id}">${photo(f.id)}<span><strong>${html(f.name)}</strong><small>${html(f.detail)} · ${catalog.products.filter(p=>p.family===f.id).length} 款</small></span></button>`).join('');
+    $('choose').textContent=state.product?'切换商品 ▾':'全部商品 ▾';
+    $('context').hidden=!state.product;
+    if (state.product) $('context').innerHTML=`<div class="chosen">${label(state.product)}</div>${products.has(state.product)?'<button data-drawer="'+html(state.product)+'">商品与核心词</button>':''}<button class="link" data-select="">查看全部商品</button>`;
+    document.querySelectorAll('[data-page]').forEach(b=>b.setAttribute('aria-current',b.dataset.page===state.page?'page':'false'));
+    $('modeText').textContent=isLiveSample?'交互评审 · 真实报表样本':'交互评审 · 示例指标';
+    const businessDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    $('period').textContent='美西今天 '+businessDay+'　|　'+data.period;
+    $('note').textContent=isLiveSample?'报表按所示美西业务日取数。此页复核和核心词编辑仅在本次演示中生效。':'商品首图与中文名称取自试点 Listing。金额、商家编码和查词响应为交互示例。';
+  }
+  function options(items,selected,first) {
+    return `<option value="">${html(first)}</option>`+Object.entries(items).map(([k,v])=>`<option value="${html(k)}" ${selected===k?'selected':''}>${html(v)}</option>`).join('');
+  }
+  const types = {SP:'SP 商品推广',SB:'SB 品牌推广',SBV:'SBV 品牌视频',SD:'SD 展示推广'};
+  function renderFilters(){
+    const f=state[state.page], terms=state.page==='terms';
+    $('title').textContent=terms?'搜索词清洗观察池':'广告活动明细';
+    $('listTitle').textContent=terms?'客户搜索词':'广告活动';
+    $('query').placeholder=terms?'搜索客户搜索词':'搜索活动名、活动或广告组编号';
+    if ($('query').value!==f.q) $('query').value=f.q;
+    $('quick').innerHTML=terms?options(termRules,f.quick,'全部建议'):options(types,f.quick,'全部广告类型');
+    $('more').setAttribute('aria-expanded',String(state.more)); $('adv').hidden=!state.more;
+    const fields=terms?[['match','匹配方式',matchTypes],['scope','商品归属',ownersText],['review','复核状态',{open:'待复核',done:'已复核'}],['heat','词热度',{checked:'有周报',missing:'待补全'}]]:[['status','活动状态',statuses],['scope','商品归属',ownersText]];
+    $('adv').innerHTML=fields.map(([key,title,values])=>`<label>${title}<select data-filter="${key}">${options(values,f[key],'全部')}</select></label>`).join('');
+    const chipInfo={q:f.q,quick:(terms?termRules:types)[f.quick],campaign:campaignMap.get(f.campaign)?.name,...Object.fromEntries(fields.map(([key,,dict])=>[key,dict[f[key]]]))};
+    $('chips').innerHTML=Object.entries(chipInfo).filter(([,v])=>v).map(([key,val])=>`<button data-remove="${key}" aria-label="移除${html(val)}">${html(val)} ×</button>`).join('');
+    $('reset').hidden=!Object.values(chipInfo).some(Boolean);
+    $('batch').hidden=!terms; $('batch').disabled=state.activeBatch;
+  }
+  function rule(t) {return t.orders===0 && t.clicks>=30?'negative':t.orders>0?'scale':'watch';}
+  function termHeat(t) {return lookups.get(t.word) || (data.heat[t.word]?.aba!=null?{state:'done',value:data.heat[t.word]}:{state:'idle'});}
+  function visibleTerms(){
+    const f=state.terms, active=currentIds(), isChild=products.has(state.product);
+    return data.terms.filter(t=>{
+      const kind=ownerKind(t.owners,t.outside), related=t.owners.some(id=>active?.has(id));
+      if (active && (!related || (isChild && kind==='shared' && f.scope!=='shared'))) return false;
+      return (!f.q || norm(t.word).includes(norm(f.q))) && (!f.campaign || t.campaign===f.campaign) &&
+        (!f.quick || f.quick===rule(t)) && (!f.match || f.match===t.match) && (!f.scope || f.scope===kind) &&
+        (!f.review || (f.review==='done')===marks.has(t.id)) && (!f.heat || (f.heat==='checked')===(termHeat(t).state==='done'));
+    }).sort((a,b)=>b.cost-a.cost||a.word.localeCompare(b.word));
+  }
+  function pageSlice(rows,f){
+    const pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE)); f.page=Math.max(1,Math.min(pages,f.page));
+    $('count').textContent=`${rows.length} 条`;
+    $('pager').innerHTML=rows.length>PAGE_SIZE?`<button data-move="-1" ${f.page===1?'disabled':''}>上一页</button>第 ${f.page} / ${pages} 页<button data-move="1" ${f.page===pages?'disabled':''}>下一页</button>`:'';
+    $('empty').hidden=rows.length>0;
+    if (!rows.length) $('empty').innerHTML=`${state.page==='terms'?'当前商品和筛选下暂无搜索词':'当前商品和筛选下暂无广告活动'} <button class="link" data-reset>清空筛选</button>`;
+    return rows.slice((f.page-1)*PAGE_SIZE,f.page*PAGE_SIZE);
+  }
 
 function renderTerms(){
-  buildPicker('termPicker', state.st.product, val => { state.st.product = val; renderTerms(); });
-  $('stMatch').value = state.st.match; $('stRule').value = state.st.rule; $('stQuery').value = state.st.q;
-
-  // 筛选回显 Chips
-  const chips = [];
-  if(state.st.product !== 'ALL') chips.push(['商品：'+state.st.product, ()=>{state.st.product='ALL';renderTerms();}]);
-  if(state.st.scope !== 'ALL') chips.push(['归属：'+state.st.scope, ()=>{state.st.scope='ALL';renderTerms();}]);
-  if(state.st.match !== 'ALL') chips.push(['匹配：'+state.st.match, ()=>{state.st.match='ALL';renderTerms();}]);
-  if(state.st.rule !== 'ALL') chips.push(['规则：'+state.st.rule, ()=>{state.st.rule='ALL';renderTerms();}]);
-  if(state.st.q.trim()) chips.push(['关键词：'+state.st.q.trim(), ()=>{state.st.q='';renderTerms();}]);
-  $('termChips').innerHTML = chips.length
-    ? '<span style="color:#64748b">已选条件：</span>' + chips.map((c,i)=>`<span class="chip">${textForHtml(c[0])}<button onclick="window._rmT[${i}]()">×</button></span>`).join('')
-      + ' <button class="link-btn" style="margin-left:6px" onclick="resetTermFilters()">清空全部</button>'
-    : '<span style="color:#94a3b8">当前展示全部试点商品</span>';
-  window._rmT = chips.map(c => c[1]);
-
-  // 四态计数 Tab
-  const base = filteredTerms(true);
-  const scopes = [
-    ['ALL','全部归属'], ['CHILD_EXACT','精准子体'], ['PARENT_SHARED','同父共享'],
-    ['CROSS_PARENT_SHARED','跨父共享'], ['UNATTRIBUTED','待归属']
-  ];
-  $('termScopeTabs').innerHTML = scopes.map(([k,n]) => {
-    const cnt = k==='ALL' ? base.length : base.filter(x=>x.scope===k).length;
-    return `<button class="scope-tab ${state.st.scope===k?'active':''}" onclick="state.st.scope='${k}';renderTerms()">${n} (${cnt})</button>`;
-  }).join('');
-
-  // 子体层同父共享引导
-  const selProd = PRODUCTS.find(x => x.id === state.st.product);
-  const hint = $('termSharedHint');
-  if(selProd && selProd.type === 'CHILD'){
-    const shared = TERMS.filter(t => t.scope === 'PARENT_SHARED' && t.parent === selProd.parent);
-    if(shared.length){
-      hint.classList.remove('hidden');
-      hint.innerHTML = `<span>当前变体 <strong>${selProd.id}</strong> 参与了 <strong>${shared.length}</strong> 个同父共享广告组（为防重复计费，未计入单子体合计）。</span>
-        <button class="link-btn" onclick="enterFrom('parent','${selProd.parent}')">切至父体层查看共享词 →</button>`;
-    } else hint.classList.add('hidden');
-  } else hint.classList.add('hidden');
-
-  const rows = filteredTerms(false);
-  $('termEmpty').classList.toggle('hidden', rows.length > 0);
-  $('termTbody').innerHTML = rows.map(t => {
-    const attrHtml = t.scope==='CHILD_EXACT' ? `<strong>${t.child}</strong><span class="subtxt">父体 ${t.parent} · 精准子体</span>`
-      : t.scope==='PARENT_SHARED' ? `<span class="tag t-indigo">同父共享 (${t.sharedCount}变体)</span><span class="subtxt">父体 ${t.parent}</span>`
-      : t.scope==='CROSS_PARENT_SHARED' ? `<span class="tag t-amber">跨父共享</span><span class="subtxt">${t.parents.join(' / ')}</span>`
-      : `<span class="tag t-slate">待归属</span><span class="subtxt">活动：${t.campName}</span>`;
-    const ruleMap = {WASTE:['高点击无单','t-rose'], PROTECTED:['ABA大词防误杀','t-indigo'], ACCIDENTAL:['偶然出单 · B2B','t-amber'], SCALE:['高转化扩词','t-emerald']};
-    const [rTxt, rCls] = ruleMap[t.rule];
-    let xyHtml = `<span class="subtxt">未查词</span>`;
-    if(t.xy.state==='loading') xyHtml = `<span class="tag t-indigo">处理中…</span>`;
-    else if(t.xy.state==='done') xyHtml = `<strong class="num">#${t.xy.aba.toLocaleString()}</strong> / <span class="num">${t.xy.vol.toLocaleString()}</span><span class="subtxt">${t.xy.time}</span>`;
-    else if(t.xy.state==='empty') xyHtml = `<span class="tag t-slate">无数据</span><span class="subtxt">${t.xy.time}</span>`;
-    else if(t.xy.state==='error') xyHtml = `<span class="tag t-rose">失败：${t.xy.msg}</span> <button class="link-btn" onclick="lookupOne('${t.id}')">重试</button>`;
-    const rankHtml = t.rank ? `${t.rank.org} / ${t.rank.sp}<span class="subtxt">闭合日 ${t.rank.date}</span>` : `<span class="subtxt">${t.child?'当前子体暂无该日排名':'需先指定子体'}</span>`;
-    const hl = state.hlChild && t.child === state.hlChild ? 'hl' : '';
-    return `<tr class="${hl}">
-      <td><input type="checkbox" class="st-chk" value="${t.id}"></td>
-      <td><strong>${t.kw}</strong><span class="subtxt">${t.match}</span></td>
-      <td>${attrHtml}</td>
-      <td class="r num">${t.clicks}</td>
-      <td class="r num">${fmtMoney(t.spend)}</td>
-      <td class="r num"><strong>${t.orders}</strong> 单 / ${t.units} 件</td>
-      <td class="r num">${t.acos==null?'—':t.acos+'%'}</td>
-      <td><span class="tag ${rCls}">${rTxt}</span></td>
-      <td>${xyHtml}</td>
-      <td>${rankHtml}</td>
-      <td>
-        <button class="btn sm" ${t.xy.state==='loading'?'disabled':''} onclick="lookupOne('${t.id}')">${t.xy.state==='error'?'重试':t.xy.state==='loading'?'查询中…':'查热度'}</button>
-        ${t.child ? `<button class="btn sm" onclick="openKwDrawer('${t.child}')">核心词</button>` : ''}
-      </td>
-    </tr>`;
-  }).join('');
-}
-
-function toggleAllTerms(v){ document.querySelectorAll('.st-chk').forEach(c=>c.checked=v); }
-function resetTermFilters(){ state.st={product:'ALL',scope:'ALL',match:'ALL',rule:'ALL',q:''}; state.from=null; renderAll(); }
-
-function lookupOne(id, cb){
-  const t = TERMS.find(x => x.id === id);
-  if(!t || t.xy.state==='loading') return;
-  const previous = t.xy;
-  t.xy = {state:'loading'};
-  renderTerms();
-  setTimeout(() => {
-    if(id === 'T2') t.xy = {state:'done', aba:142000, vol:920, time:'直调 12-07 15:10'};
-    else if(id === 'T3') t.xy = {state:'done', aba:31200, vol:6400, time:'缓存 12-06 08:10'};
-    else if(id === 'T4') t.xy = {state:'empty', time:'直调 12-07 15:10'};
-    else if(id === 'T6') t.xy = {state:'done', aba:89400, vol:1350, time:'重试成功 12-07 15:11'};
-    else t.xy = {state:'done', aba:previous.aba||24800, vol:previous.vol||11200, time:'缓存命中 12-06 08:10'};
-    renderTerms();
-    if(cb) cb(t);
-  }, 450);
-}
-
-function batchLookup(){
-  const selected = new Set([...document.querySelectorAll('.st-chk:checked')].map(input => input.value));
-  const targets = filteredTerms(false).filter(t => !['done','loading'].includes(t.xy.state)
-    && (!selected.size || selected.has(t.id)));
-  if(!targets.length) return toast('当前筛选范围内暂无待查词');
-  const bar = $('termBatchProg');
-  $('btnBatchLookup').disabled = true;
-  bar.classList.remove('hidden');
-  let done = 0, cache = 0, live = 0, empty = 0;
-  const update = () => {
-    const pct = Math.round(done / targets.length * 100);
-    bar.innerHTML = `<span>批量查词进度：<strong>${done} / ${targets.length}</strong>（缓存 ${cache} · 直调 ${live} · 无数据 ${empty}）</span>
-      <span><span class="bar"><i style="width:${pct}%"></i></span> ${pct}%</span>`;
-  };
-  update();
-  targets.forEach(t => lookupOne(t.id, res => {
-    done++;
-    if(res.xy.state==='empty') empty++;
-    else if(res.xy.time.includes('缓存')) cache++;
-    else live++;
-    update();
-    if(done === targets.length) { $('btnBatchLookup').disabled = false; toast('批量查热度完成'); }
-  }));
-}
-
-// ==================== 页面 2：广告活动 2 层双粒度渲染 ====================
-function renderCampaigns(){
-  buildPicker('campPicker', state.camp.product, val => { state.camp.product = val; renderCampaigns(); });
-  $('cpType').value = state.camp.type; $('cpState').value = state.camp.status; $('cpQuery').value = state.camp.q;
-  $('campModeProd').classList.toggle('active', state.camp.mode === 'product');
-  $('campModeBrand').classList.toggle('active', state.camp.mode === 'brand');
-  $('campProdWrap').classList.toggle('hidden', state.camp.mode !== 'product');
-  $('campBrandWrap').classList.toggle('hidden', state.camp.mode !== 'brand');
-
-  const chips = [];
-  if(state.camp.mode === 'product' && state.camp.product !== 'ALL') chips.push(['商品：'+state.camp.product, ()=>{state.camp.product='ALL';renderCampaigns();}]);
-  if(state.camp.mode === 'product' && state.camp.type !== 'ALL') chips.push(['类型：'+state.camp.type, ()=>{state.camp.type='ALL';renderCampaigns();}]);
-  if(state.camp.status !== 'ALL') chips.push(['状态：'+state.camp.status, ()=>{state.camp.status='ALL';renderCampaigns();}]);
-  if(state.camp.q.trim()) chips.push(['活动：'+state.camp.q.trim(), ()=>{state.camp.q='';renderCampaigns();}]);
-  $('campChips').innerHTML = chips.length
-    ? '<span style="color:#64748b">已选条件：</span>' + chips.map((c,i)=>`<span class="chip">${textForHtml(c[0])}<button onclick="window._rmC[${i}]()">×</button></span>`).join('')
-      + ' <button class="link-btn" style="margin-left:6px" onclick="resetCampFilters()">清空全部</button>'
-    : '<span style="color:#94a3b8">可按商品、活动名称或状态筛选</span>';
-  window._rmC = chips.map(c => c[1]);
-
-  const brandMode = state.camp.mode === 'brand';
-  $('campPicker').classList.toggle('hidden',brandMode);
-  $('cpType').classList.toggle('hidden',brandMode);
-  if(brandMode){
-    const query = state.camp.q.trim().toLowerCase();
-    const shown = BRAND_CAMPS.filter(item => (state.camp.status === 'ALL' || item.status === state.camp.status)
-      && (!query || (item.name + ' ' + item.cid).toLowerCase().includes(query)));
-    $('campEmpty').classList.toggle('hidden', shown.length > 0);
-    $('brandTbody').innerHTML = shown.map(b => `<tr>
-      <td><strong>${b.name}</strong><span class="subtxt">${b.cid}</span></td>
-      <td><span class="tag ${b.format.includes('缺')?'t-amber':'t-indigo'}">${b.format}</span></td>
-      <td><span class="tag t-emerald">${b.status}</span></td>
-      <td class="r num">${fmtMoney(b.budget)}</td>
-      <td class="r num">${fmtMoney(b.spend)}</td>
-      <td class="r num">${fmtMoney(b.sales)}</td>
-      <td class="r num"><strong>${b.orders}</strong> 单 / ${b.units} 件</td>
-      <td class="r num">${fmtRatio(b.spend,b.sales,true)} / ${fmtRatio(b.sales,b.spend,false)}</td>
-    </tr>`).join('');
-    return;
+    const rows=visibleTerms(), current=state.product;
+    $('summary').hidden=true;
+    const tips=[];
+    if (state.returnTo) tips.push(`<button class="link" data-back>← 返回广告活动</button> ${html(campaignMap.get(state.terms.campaign)?.name || '')}`);
+    const shared=products.has(current) && data.terms.some(t=>t.owners.includes(current)&&ownerKind(t.owners,t.outside)==='shared');
+    if (shared && !state.terms.scope) tips.push(`<span>此款参与了共享广告组。 <button class="link" data-shared>查看参与的共享词</button></span>`);
+    $('refer').hidden=!tips.length; $('refer').innerHTML=tips.join(' ');
+    $('head').innerHTML=`<tr><th><input type="checkbox" id="checkPage" aria-label="勾选本页搜索词"></th><th>推广商品</th><th>客户搜索词</th><th class="num">点击 / 花费</th><th class="num">订单 / 件数</th><th>运营建议</th><th>ABA / 周搜索量</th><th>操作</th></tr>`;
+    const page=pageSlice(rows,state.terms);
+    $('body').innerHTML=page.map(t=>{
+      const h=termHeat(t), k=rule(t), rk=t.owners.length===1 && !t.outside ? data.ranks[t.owners[0]+'|'+t.word] : null;
+      let text=`<button class="rowbtn" data-lookup="${html(t.id)}">查词</button>`;
+      if(h.state==='loading') text='<span class="busy load" role="status">查询中</span>';
+      if(h.state==='done') text=`<span>#${quantity(h.value.aba)} / ${quantity(h.value.volume)}</span><small>${html(h.value.week || '留存周报')}</small>`;
+      if(h.state==='empty') text=`<span class="muted">${isLiveSample?'暂无周报快照':'暂无周报'}</span>`;
+      if(h.state==='error') text=`<span class="muted">暂未取到</span> <button class="link" data-lookup="${html(t.id)}">重试</button>`;
+      return `<tr><td><input type="checkbox" data-pick="${html(t.id)}" aria-label="选择 ${html(t.word)}" ${picked.has(t.id)?'checked':''}></td><td class="productCol">${groupIdentity(t.owners,t.outside)}</td><td class="word"><strong>${html(t.word)}</strong><small>${html(matchTypes[t.match]||'未提供')}${marks.has(t.id)?' · 已复核':''}</small></td><td class="num">${quantity(t.clicks)}<small>${money(t.cost)}</small></td><td class="num">${quantity(t.orders)} 单 / ${quantity(t.units)} 件</td><td>${tag(termRules[k],k==='negative'?'red':k==='scale'?'green':'')}</td><td>${text}${rk?`<small>自然 ${quantity(rk.organic)} · 广告 ${quantity(rk.ad)}</small>`:''}</td><td><button class="link" data-term="${html(t.id)}">明细</button></td></tr>`;
+    }).join('');
+    const check=$('checkPage'); check.checked=page.length>0&&page.every(t=>picked.has(t.id));
+    check.indeterminate=page.some(t=>picked.has(t.id))&&!check.checked;
+    $('batch').textContent=`批量查词${picked.size?' ('+picked.size+')':''}`;
+  }
+  function relatedIds(c) {
+    return [...new Set([...(c.related||[]),...c.groups.flatMap(g=>[...Object.keys(g.parts),...(g.related||[])])])];
+  }
+  function campaignView(c,active){
+    const whole=relatedIds(c);
+    if(!active) return {c,owners:whole,groups:c.groups,metrics:c.totals,include:true,whole:true};
+    if (!whole.some(id=>active.has(id))) return null;
+    const groups=c.groups.filter(g=>[...Object.keys(g.parts),...(g.related||[])].some(id=>active.has(id)));
+    const slices=groups.flatMap(g=>Object.entries(g.parts).filter(([id])=>active.has(id)).map(([,v])=>v));
+    if (!slices.length) return {c,owners:whole,groups,metrics:c.totals,include:false,whole:true};
+    return {c,owners:whole,groups,metrics:addMetrics(slices),include:true,whole:false};
+  }
+  function visibleAds(){
+    const f=state.campaigns, active=currentIds();
+    return data.campaigns.map(c=>campaignView(c,active)).filter(Boolean).filter(row=>{
+      const c=row.c;const ownership=ownerKind(row.owners,c.outside);
+      return (!f.quick||f.quick===c.type)&&(!f.status||f.status===c.status)&&(!f.scope||f.scope===ownership)&&(!f.q||norm([c.name,c.id,c.sourceId||'',...c.groups.flatMap(g=>[g.name,g.id])].join(' ')).includes(norm(f.q)));
+    }).sort((a,b)=>(b.metrics.cost??-1)-(a.metrics.cost??-1)||a.c.name.localeCompare(b.c.name));
+  }
+  function metricCells(m){
+    return `<td class="num">${money(m.cost)}</td><td class="num">${money(m.sales)}</td><td class="num">${quantity(m.orders)} / ${quantity(m.units)}</td><td class="num">${ratio(m.cost,m.sales)}<small>ROAS ${ratio(m.sales,m.cost,1)}</small></td>`;
+  }
+  function renderCampaigns(){
+    const rows=visibleAds(), active=currentIds(), counted=rows.filter(row=>row.include);
+    const sum=addMetrics(counted.map(row=>row.metrics));
+    $('summary').hidden=false;
+    $('summary').innerHTML=`<span>${state.product?'所选商品花费':'当前筛选活动花费'}<strong>${money(sum.cost)}</strong></span><span>归因销售额<strong>${money(sum.sales)}</strong></span><span>订单 / 件数<strong>${quantity(sum.orders)} / ${quantity(sum.units)}</strong></span>${rows.length>counted.length?`<small class="sub">${rows.length-counted.length} 个活动仅提供整活动金额，未计入所选商品</small>`:''}`;
+    $('refer').hidden=true; $('refer').textContent='';
+    $('head').innerHTML='<tr><th>广告活动 / 广告组</th><th>推广商品</th><th>类型 / 状态</th><th class="num">广告花费</th><th class="num">归因销售额</th><th class="num">订单 / 件数</th><th class="num">ACOS / ROAS</th><th>操作</th></tr>';
+    $('body').innerHTML=pageSlice(rows,state.campaigns).map(row=>{
+      const {c,owners,metrics,include}=row, open=expanded.has(c.id);
+      const ids=active&&include?owners.filter(id=>active.has(id)):owners;
+      const desc=!include?'仅有整活动金额':c.outside||owners.length>1?(active?'仅计所选商品明细':'共享活动 · 金额计一次'):'';
+      const terms=data.terms.some(t=>t.campaign===c.id);
+      const title=`<div class="adTitle"><button data-expand="${html(c.id)}" aria-label="${open?'收起':'展开'} ${html(c.name)}" aria-expanded="${open}">${open?'▾':'▸'}</button><span><strong>${html(c.name)}</strong>${desc?`<small>${html(desc)}</small>`:''}</span></div>`;
+      let out=`<tr><td class="word">${title}</td><td class="productCol">${groupIdentity(ids,!active&&c.outside)}${!owners.length?'<small>来源未提供推广商品</small>':''}</td><td>${tag(c.type,c.type.startsWith('SB')?'gold':'blue')}<small>${html(statuses[c.status]||statuses.unknown)}</small></td>${metricCells(metrics)}<td>${terms?`<button class="link" data-campterms="${html(c.id)}">看搜索词</button>`:''}</td></tr>`;
+      if(open){
+        out+=`<tr class="group"><td colspan="8"><span class="sub">活动日预算 ${money(c.budget)}${c.budget!=null?' · 活动级设置快照':''} ${row.groups.length?'':' · 暂无广告组明细'}</span></td></tr>`;
+        for(const g of row.groups){
+          const members=[...new Set([...Object.keys(g.parts),...(g.related||[])])];
+          const shown=active&&include?members.filter(id=>active.has(id)):members;
+          const stats=active&&include?addMetrics(shown.map(id=>g.parts[id]).filter(Boolean)):g.totals;
+          out+=`<tr class="group"><td><div class="adTitle">${html(g.name)}</div></td><td>${groupIdentity(shown,!active&&g.outside)}</td><td><small>广告组</small></td>${metricCells(stats)}<td></td></tr>`;
+        }
+      }
+      return out;
+    }).join('');
+  }
+  function showTerm(id){
+    const t=termMap.get(id); if(!t) return;
+    state.activeTerm=id;
+    const single=t.owners.length===1&&!t.outside&&products.has(t.owners[0])?t.owners[0]:'';
+    const rk=single?data.ranks[single+'|'+t.word]:null;
+    $('dtBody').innerHTML=`${groupIdentity(t.owners,t.outside)}<h3 style="margin:14px 0">${html(t.word)}</h3><p>${html(matchTypes[t.match]||'未提供')} · ${html(campaignMap.get(t.campaign)?.name||'活动名称未提供')}</p><p class="note">点击 ${quantity(t.clicks)} · 花费 ${money(t.cost)} · ${quantity(t.orders)} 单 / ${quantity(t.units)} 件 · ACOS ${ratio(t.cost,t.sales)}</p><p>${rk?`自然位 ${quantity(rk.organic)} · 广告位 ${quantity(rk.ad)}<small class="sub">　观察日 ${html(rk.day)}</small>`:single?'此款与该词暂无排名快照':'选择具体款式后可查看它的自然位与广告位'}</p><div class="actions" style="margin-top:14px"><button data-mark="${html(id)}">${marks.has(id)?'撤销复核':'标记已复核'}</button>${single?`<button class="strong" data-drawer="${html(single)}">管理此款核心词</button>`:''}</div>`;
+    if(!$('detail').open) $('detail').showModal();
+  }
+  function drawKeywords(){
+    const p=products.get(state.drawer); if(!p)return;
+    const candidates=[...new Set(data.terms.filter(t=>t.owners.length===1&&!t.outside&&t.owners[0]===p.id).sort((a,b)=>b.orders-a.orders||b.clicks-a.clicks).map(t=>t.word))].slice(0,5);
+    $('drawBody').innerHTML=`${label(p.id)}<details><summary>查看商品编号</summary><div>ASIN ${html(p.id)}</div><div>父 ASIN ${html(p.family)}</div>${p.skus?.length?`<div>MSKU ${p.skus.map(html).join(' / ')}</div>`:''}</details><h3>已选核心词 · ${state.draft.length} / 5</h3><ul class="kwlist">${state.draft.map((k,i)=>`<li>${html(k)} <button data-delkw="${i}">移除</button></li>`).join('')||'<li class="muted">还没有核心词，可手填或从下方挑选。</li>'}</ul><form class="kwBox" id="addForm"><input id="manual" maxlength="150" placeholder="输入要监控的核心词" aria-label="输入核心词"><button type="submit">添加</button></form><h3>此款的搜索词候选</h3><div class="kwlist">${candidates.map((kw,i)=>`<li>${html(kw)} <button data-addkw="${i}" ${state.draft.includes(kw)?'disabled':''}>${state.draft.includes(kw)?'已选':'加入'}</button></li>`).join('')||'<p class="muted">暂无直接关联此款的候选词。</p>'}</div><div class="actions"><button class="strong" data-savekw>确认保存</button><button data-rank>查看已存排名</button></div><p class="message" id="kwMsg" role="status"></p><div id="rankText" class="note"></div>`;
+    $('drawBody')._candidates=candidates;
+  }
+  function showDrawer(id){
+    if(!products.has(id))return;
+    if($('detail').open) $('detail').close();
+    state.drawer=id; state.draft=[...(core[id]||[])]; drawKeywords();
+    if(!$('drawer').open)$('drawer').showModal();
+  }
+  function addKeyword(word){
+    word=norm(word).replace(/\s+/g,' ');
+    if(!word||word.length>150||state.draft.includes(word)||state.draft.length>=5){
+      $('kwMsg').textContent=!word?'请输入一个核心词':state.draft.includes(word)?'该词已在列表中':'每款最多保存 5 个词，每词最长 150 字符'; return;
+    }
+    state.draft.push(word); drawKeywords(); $('kwMsg').textContent='已加入待保存列表';
+  }
+  function showRanks(){
+    const words=core[state.drawer] || [];
+    $('rankText').innerHTML=words.length?words.map(w=>{const r=data.ranks[state.drawer+'|'+w];return `<p>${html(w)} · ${r?`${html(r.day)}　自然 ${quantity(r.organic)} / 广告 ${quantity(r.ad)}`:'暂无该商品与词的排名快照'}</p>`;}).join(''):'先添加并保存该款核心词';
+  }
+  function lookup(id){
+    const t=termMap.get(id);if(!t)return Promise.resolve();
+    const prev=lookups.get(t.word);if(prev?.state==='loading')return prev.promise;
+    const promise=new Promise(resolve=>setTimeout(()=>{
+      const value=data.heat[t.word];
+      if(isLiveSample) lookups.set(t.word,value&&value.aba!=null?{state:'done',value}:{state:'empty'});
+      else if(value?.aba!=null) lookups.set(t.word,{state:'done',value});
+      else if(t.id==='w4'&&!prev) lookups.set(t.word,{state:'error'});
+      else if(t.id==='w8') lookups.set(t.word,{state:'empty'});
+      else lookups.set(t.word,{state:'done',value:{aba:142000,volume:2400,week:'示例周报'}});
+      render();resolve();
+    },isLiveSample?200:440));
+    lookups.set(t.word,{state:'loading',promise}); render();return promise;
+  }
+  async function batchLookup(){
+    if(state.activeBatch)return;
+    const candidates=visibleTerms().filter(t=>(!picked.size||picked.has(t.id))&&termHeat(t).state!=='done');
+    const rows=[...new Map(candidates.map(t=>[t.word,t])).values()];
+    $('progress').hidden=false;
+    if(!rows.length){$('progress').textContent='所选搜索词已补全，或当前筛选下没有待查词。';return;}
+    state.activeBatch=true; let count=0;
+    for(const t of rows){$('progress').textContent=`查询中 ${count} / ${rows.length}`;await lookup(t.id);count++;}
+    const hit=rows.filter(t=>termHeat(t).state==='done').length, failed=rows.filter(t=>termHeat(t).state==='error').length;
+    $('progress').textContent=`已处理 ${count} 个词 · 有周报 ${hit} · 暂无 ${count-hit-failed} · 可重试 ${failed}`;
+    state.activeBatch=false;render();
   }
 
-  const pSel = PRODUCTS.find(x => x.id === state.camp.product);
-  const q = state.camp.q.trim().toLowerCase();
-  const rows = [];
-  CAMPAIGNS.forEach(c => {
-    if(pSel && pSel.type==='PARENT' && c.parent !== pSel.id) return;
-    if(pSel && pSel.type==='CHILD' && c.child !== pSel.id) return;
-    const sub = c.items.filter(it => (state.camp.type==='ALL' || it.type===state.camp.type)
-      && (state.camp.status==='ALL' || it.status===state.camp.status)
-      && (!q || (it.cname+it.cid+it.group).toLowerCase().includes(q)));
-    if(sub.length) {
-      const total = field => sub.reduce((sum, item) => sum + item[field], 0);
-      rows.push({...c, items:sub, spend:total('spend'), sales:total('sales'), orders:total('orders'), units:total('units')});
-    }
+function resetFilters(){
+    state[state.page]=filters();state.returnTo=null;picked.clear();expanded.clear();$('progress').hidden=true;render();
+  }
+  function render(){
+    renderContext();renderFilters();if(state.page==='terms') renderTerms();else {renderCampaigns();$('progress').hidden=true;}
+  }
+  function openTermsForCampaign(id){
+    const c=campaignMap.get(id);if(!c)return;
+    state.returnTo={product:state.product,campaigns:{...state.campaigns},expanded:new Set(expanded),priorTerms:{...state.terms}};
+    state.page='terms';state.more=false; state.terms={...filters(),campaign:id};picked.clear();location.hash='terms';render();
+  }
+  function returnToAds(){
+    const prev=state.returnTo;if(!prev)return;
+    state.product=prev.product;state.campaigns=prev.campaigns;state.terms=prev.priorTerms;expanded.clear();prev.expanded.forEach(id=>expanded.add(id));
+    state.returnTo=null;state.page='campaigns';state.more=false;location.hash='campaigns';render();
+  }
+  $('choose').addEventListener('click',openPicker);
+  $('pickQuery').addEventListener('input',pickerContent);
+  $('query').addEventListener('input',e=>{state[state.page].q=e.target.value;state[state.page].page=1;picked.clear();render();});
+  $('quick').addEventListener('change',e=>{state[state.page].quick=e.target.value;state[state.page].page=1;picked.clear();render();});
+  $('more').addEventListener('click',()=>{state.more=!state.more;renderFilters();});
+  $('reset').addEventListener('click',resetFilters);
+  $('batch').addEventListener('click',batchLookup);
+  document.addEventListener('change',e=>{
+    const el=e.target,f=state[state.page];
+    if(el.dataset.filter){f[el.dataset.filter]=el.value;f.page=1;picked.clear();render();return;}
+    if(el.dataset.pick){if(el.checked)picked.add(el.dataset.pick);else picked.delete(el.dataset.pick);renderTerms();return;}
+    if(el.id==='checkPage'){const page=visibleTerms().slice((f.page-1)*PAGE_SIZE,f.page*PAGE_SIZE);page.forEach(t=>el.checked?picked.add(t.id):picked.delete(t.id));renderTerms();}
   });
-
-  $('campEmpty').classList.toggle('hidden', rows.length > 0);
-  $('campTbody').innerHTML = rows.map(c => {
-    const exp = state.camp.expanded.has(c.child);
-    const hl = state.hlChild === c.child ? 'hl' : '';
-    const l1 = `<tr class="l1 ${hl}">
-      <td><button class="btn sm" onclick="toggleCamp('${c.child}')">${exp?'▾':'▸'}</button>
-        <strong style="margin-left:4px">${c.child}</strong> · ${c.name}
-        <span class="subtxt">父体 ${c.parent} ｜ MSKU ${c.msku} ｜ 下挂 ${c.items.length} 个活动/组</span></td>
-      <td><span class="tag t-slate">商品汇总 (L1)</span></td>
-      <td class="r num" title="共享活动预算不在商品行累加">—</td>
-      <td class="r num"><strong>${fmtMoney(c.spend)}</strong></td>
-      <td class="r num">${fmtMoney(c.sales)}</td>
-      <td class="r num"><strong>${c.orders}</strong> 单 / ${c.units} 件</td>
-      <td class="r num">${fmtRatio(c.spend,c.sales,true)}</td>
-      <td class="r num">${fmtRatio(c.sales,c.spend,false)}</td>
-      <td><button class="btn sm" onclick="openProductTerms('${c.child}')">看搜索词</button></td>
-    </tr>`;
-    const l2 = exp ? c.items.map(it => `<tr class="l2">
-      <td style="padding-left:34px"><strong>${it.cname}</strong> <span class="tag ${it.shared?'t-amber':'t-emerald'}">${it.shared?'共享活动':'独享'}</span>
-        <span class="subtxt">${it.cid} ｜ 广告组：${it.group}</span></td>
-      <td>${it.type} · ${it.status==='ENABLED'?'启用中':'已暂停'}</td>
-      <td class="r num"><strong>${fmtMoney(it.budget)}</strong><span class="subtxt">${it.shared?'活动级(共享) · 活动总花 '+fmtMoney(it.campTotal):'活动级(独享)'}</span></td>
-      <td class="r num">${fmtMoney(it.spend)}</td>
-      <td class="r num">${fmtMoney(it.sales)}</td>
-      <td class="r num">${it.orders} 单 / ${it.units} 件</td>
-      <td class="r num">${fmtRatio(it.spend,it.sales,true)}</td>
-      <td class="r num">${fmtRatio(it.sales,it.spend,false)}</td>
-      <td><span class="subtxt">商品级业绩</span></td>
-    </tr>`).join('') : '';
-    return l1 + l2;
-  }).join('');
-}
-function toggleCamp(child){ state.camp.expanded.has(child) ? state.camp.expanded.delete(child) : state.camp.expanded.add(child); renderCampaigns(); }
-function resetCampFilters(){ state.camp={...state.camp, product:'ALL', type:'ALL', status:'ALL', q:''}; state.from=null; renderAll(); }
-
-// ==================== 单品核心词抽屉闭环 ====================
-function openKwDrawer(childId){
-  state.drawer.child = childId;
-  state.drawer.draft = [...(CORE_KWS[childId] || [])];
-  $('drTitle').textContent = `单品核心词管理 · ${childId}`;
-  $('drRefreshStatus').textContent = '等待人工点击刷新（仅针对已保存核心词）';
-  $('drawerOverlay').classList.add('open');
-  $('kwDrawer').classList.add('open');
-  renderDrawer();
-}
-function closeKwDrawer(){ $('drawerOverlay').classList.remove('open'); $('kwDrawer').classList.remove('open'); }
-
-function renderDrawer(){
-  const list = state.drawer.draft;
-  $('drCount').textContent = list.length;
-  $('drBoundList').innerHTML = list.length
-    ? list.map((kw,i) => `<span class="kw-chip">${textForHtml(kw)}<button style="border:0;background:none;color:#1d4ed8" onclick="state.drawer.draft.splice(${i},1);renderDrawer()">×</button></span>`).join('')
-    : '<span class="subtxt">暂无绑定核心词，请手填或从下方候选加入</span>';
-  const cands = TERMS.filter(t => t.scope === 'CHILD_EXACT' && t.child === state.drawer.child);
-  $('drCandidates').innerHTML = cands.map(t => {
-    const added = list.includes(t.kw);
-    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #f1f5f9">
-      <div><strong>${t.kw}</strong><span class="subtxt">点击 ${t.clicks} · 订单 ${t.orders} / 件数 ${t.units} · ${t.match}</span></div>
-      <button class="btn sm" ${added?'disabled':''} onclick="addCandKw('${t.kw}')">${added?'已加入':'加入'}</button>
-    </div>`;
-  }).join('') || '<span class="subtxt">该子体暂无已归属的 CHILD_EXACT 搜索词候选</span>';
-}
-
-function addCandKw(kw){
-  if(state.drawer.draft.includes(kw)) return toast('该核心词已存在');
-  if(state.drawer.draft.length >= 5) return toast('单个子体最多绑定 5 个核心词');
-  state.drawer.draft.push(kw);
-  renderDrawer();
-}
-function addManualKw(){
-  const input = $('drManualInput'), kw = input.value.trim().toLowerCase();
-  if(!kw) return;
-  if(kw.length > 160) return toast('核心词最多 160 字符');
-  addCandKw(kw);
-  input.value = '';
-}
-function saveDrawerKw(){
-  const id = state.drawer.child;
-  CORE_KWS[id] = [...state.drawer.draft];
-  state.hlChild = id;
-  state.st.product = id;
-  state.camp.product = id;
-  closeKwDrawer();
-  renderAll();
-  toast(`已保存 ${id} 的 ${CORE_KWS[id].length} 个核心词（演示保存）并定位至该子体`);
-}
-function refreshDrawerRank(){
-  const id = state.drawer.child, saved = CORE_KWS[id] || [];
-  if(!saved.length) return toast('请先确认保存核心词后再刷新排名');
-  const btn = $('btnDrRefresh'); btn.disabled = true;
-  $('drRefreshStatus').textContent = '请求中… 正在按美西闭合日 2026-12-06 查询西柚排名';
-  setTimeout(() => {
-    btn.disabled = false;
-    $('drRefreshStatus').textContent = `已更新排名 · 美西 2026-12-06 · ${saved.length}/${saved.length} 个核心词（缓存命中 1 · 直调 ${Math.max(0,saved.length-1)}）`;
-    toast('单品核心词排名已刷新');
-  }, 500);
-}
-
-function renderAll(){ renderBreadcrumb(); renderTerms(); renderCampaigns(); }
-renderAll();
-</script>
-</body>
-</html>
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    const d=b.dataset,f=state[state.page];
+    if(d.close) {$(d.close).close();return;}
+    if(d.page) {changePage(d.page);return;}
+    if('select' in d){selectProduct(d.select);return;}
+    if(d.family){state.pickerFamily=d.family;$('pickQuery').value='';pickerContent();return;}
+    if(d.remove){f[d.remove]='';f.page=1;picked.clear();render();return;}
+    if('reset' in d){resetFilters();return;}
+    if(d.move){f.page+=Number(d.move);render();return;}
+    if(d.expand){expanded.has(d.expand)?expanded.delete(d.expand):expanded.add(d.expand);renderCampaigns();return;}
+    if(d.campterms){openTermsForCampaign(d.campterms);return;}
+    if('back' in d){returnToAds();return;}
+    if('shared' in d){state.terms.scope='shared';state.terms.page=1;render();return;}
+    if(d.term){showTerm(d.term);return;}
+    if(d.lookup){lookup(d.lookup);return;}
+    if(d.mark){marks.has(d.mark)?marks.delete(d.mark):marks.add(d.mark);showTerm(d.mark);renderTerms();return;}
+    if(d.drawer){showDrawer(d.drawer);return;}
+    if('delkw' in d){state.draft.splice(Number(d.delkw),1);drawKeywords();return;}
+    if('addkw' in d){addKeyword($('drawBody')._candidates[Number(d.addkw)]);return;}
+    if('savekw' in d){core[state.drawer]=[...state.draft];$('kwMsg').textContent=`本次评审已保存 ${state.draft.length} 个核心词`;return;}
+    if('rank' in d){showRanks();return;}
+  });
+  document.addEventListener('submit',e=>{if(e.target.id==='addForm'){e.preventDefault();addKeyword($('manual').value);}});
+  window.addEventListener('hashchange',()=>{const page=location.hash==='#campaigns'?'campaigns':'terms';if(page!==state.page)changePage(page);});
+  render();
+</script></body></html>

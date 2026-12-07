@@ -1,4 +1,5 @@
 """Serve the original V5 workspace with the authenticated data adapter."""
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parent
 PROTOTYPE = ROOT.parent / "prototype" / "index.html"
 SCRIPT = ROOT / "static" / "v5-workbench.js"
 VENDOR = SCRIPT.with_name("v5-vendor")
+ADS_REVIEW = ROOT / "docs" / "prototypes" / "ads-workbench.html"
+ADS_REVIEW_DATA = Path("/var/lib/ruiyi-pilot/design-review/ads.json")
 router = APIRouter()
 
 
@@ -33,6 +36,21 @@ def workbench():
 @router.get("/v5-workbench.js", include_in_schema=False)
 def workbench_script():
     return FileResponse(SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/workbench/review/ads", response_class=HTMLResponse, include_in_schema=False)
+def ads_review():
+    page = ADS_REVIEW.read_text(encoding="utf-8")
+    if ADS_REVIEW_DATA.is_file():
+        sample = json.loads(ADS_REVIEW_DATA.read_text(encoding="utf-8"))
+        for section in ("productCatalog", "reviewData"):
+            marker = f'<script id="{section}" type="application/json">'
+            start = page.index(marker) + len(marker)
+            end = page.index("</script>", start)
+            data = json.dumps(sample[section], ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            data = data.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
+            page = page[:start] + data + page[end:]
+    return HTMLResponse(page, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/v5-assets/{asset}", include_in_schema=False)
