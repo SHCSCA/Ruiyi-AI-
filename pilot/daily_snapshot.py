@@ -139,8 +139,8 @@ def scoped_report(store_id, parent_asin, category):
 
 @router.get("/api/v1/daily/snapshot")
 def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", category: SearchCategory = "ALL",
-                   compare_base: Literal["t2", "avg7"] = "t2", metric_mode: MODE = "orders"):
-    status, _, scoped, context, report = scoped_report(store_id, parent_asin, category)
+                   compare_base: Literal["t2", "avg7"] = "t2", metric_mode: MODE = "orders", paired: bool = False):
+    status, matrix, scoped, context, report = scoped_report(store_id, parent_asin, category)
     if "store_id" in context:
         context["compare_base"] = compare_base
     if report is None:
@@ -156,7 +156,18 @@ def daily_snapshot(store_id: str | None = None, parent_asin: str = "ALL", catego
     first = day - timedelta(days=length)
     dates = [first + timedelta(days=offset) for offset in range(length)]
     current = totals(report, day, children)
-    data = snapshot_metrics(current, [totals(report, baseline, children) for baseline in dates], metric_mode)
+    baselines = [totals(report, baseline, children) for baseline in dates]
+    data = snapshot_metrics(current, baselines, metric_mode, paired=paired)
+    if paired and getattr(matrix, "lingxing_sid", None):
+        import parent_sales
+        ids = {p.parent_asin for p, _ in scoped}
+        basis = parent_sales.sales_by_parent(matrix, ids, first, day)
+        parent_fields = {"sales": "total_sales", "orders": "total_orders", "units": "total_units"}
+        def sales_parts(d, parts):
+            values = parent_sales.day_totals(basis, d) if basis else {}
+            return {**parts, **{k: values.get(k) for k in parent_fields.values()}}
+        actual = snapshot_metrics(sales_parts(day, current), [sales_parts(d, part) for d, part in zip(dates, baselines)], paired=True)
+        data = [full if row["metric"] in parent_fields else row for row, full in zip(data, actual)]
     exported = daily_csv(report, day, scoped, context)
     return matrix_response(
         "ready", **context, report_date=str(day), expected_date=str(expected_day), lag_days=(expected_day-day).days,

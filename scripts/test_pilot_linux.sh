@@ -13,7 +13,7 @@ fi
 export PATH="$pg:$PATH" PYTHONDONTWRITEBYTECODE=1
 cd -- "$repo"
 
-for page in prototype/index.html pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview,daily,campaigns,ask,login}.html; do
+for page in prototype/index.html pilot/docs/prototypes/{ads-workbench,v5-phase1-closure-prototype}.html pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview,daily,campaigns,ask,login}.html; do
   "$python" scripts/check_prototype.py "$page"
 done
 node --check pilot/static/overview-metrics.js
@@ -23,6 +23,8 @@ node --check pilot/static/matrix-columns.js
 node --check pilot/static/pilot-workspace.js
 node --check pilot/static/v5-workbench.js
 node --check pilot/static/product-operations.js
+node --check pilot/static/v5-shell.js
+bash -n deploy/sync-workbench.sh
 "$python" - <<'PY'
 from pathlib import Path
 
@@ -79,4 +81,5 @@ export RUIYI_XIYOU_REDIS_URL="unix://$work/redis.sock"
 export RUIYI_WAREHOUSE_INTEGRATION_DSN="host=$work port=55468 user=ruiyi_ci dbname=ruiyi_warehouse_ci_test"
 export RUIYI_AUDIT_INTEGRATION_DSN="host=$work port=55468 user=ruiyi_ci dbname=ruiyi_audit_ci_test"
 unset XYDC_MCP_TOKEN LINGXING_MCP_KEY LINGXING_OPENAPI_APP_ID LINGXING_OPENAPI_APP_SECRET LINGXING_OPENAPI_SID
+unset RUIYI_AI_MODEL_PROVIDER RUIYI_AI_MODEL RUIYI_AI_BASE_URL RUIYI_DEEPSEEK_API_KEY DEEPSEEK_API_KEY RUIYI_OPENAI_API_KEY OPENAI_API_KEY
 "$python" -m unittest discover -s pilot/tests -q

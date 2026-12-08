@@ -81,6 +81,7 @@
     const states = {pending_configuration:"活动取数配置待接入。",awaiting_data:"等待发布领星广告活动证据。",data_unavailable:"广告活动证据暂不可读。",
       store_unavailable:"该店铺暂无已发布的活动证据。",range_unavailable:"日期超出当前已发布区间。"};
     const statuses = {enabled:"启用",paused:"暂停",archived:"已归档"};
+    const currencyNumber = new Intl.NumberFormat("en-US",{minimumFractionDigits:2, maximumFractionDigits:2});
     const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
     const timestamp = new Intl.DateTimeFormat("zh-CN",{timeZone:"America/Los_Angeles",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
     let request;
@@ -98,7 +99,7 @@
       return element;
     }
     function usd(amount) {
-      return amount === null ? "—" : `USD ${number.format(Number(amount))}`;
+      return amount === null ? "—" : `USD ${currencyNumber.format(Number(amount))}`;
     }
     function stamp(value) { return `美西 ${timestamp.format(new Date(value))}`; }
     function totalCell(host, item, field, days) {

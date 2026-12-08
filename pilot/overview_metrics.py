@@ -264,7 +264,7 @@ def summary_cards(store_id: str | None = None, date_preset: DATE_PRESET | None =
 @router.get("/api/v1/overview/trend")
 def trend(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
           start_date: str | None = None, end_date: str | None = None, category: SearchCategory = "ALL",
-          metric_mode: MODE = "orders", compare_mode: Literal["metric", "time"] = "metric", metrics: str = "sales,spend,acos"):
+          metric_mode: MODE = "orders", compare_mode: Literal["metric", "time"] = "metric", metrics: str = "sales,spend,acos", paired: bool = False):
     names = list(dict.fromkeys(name.strip() for name in metrics.split(",")))
     if not names or any(name not in METRICS for name in names) or (compare_mode == "metric" and len(names) > 4):
         raise ValueError("请选择有效的趋势指标，指标对比最多四项")
@@ -280,7 +280,7 @@ def trend(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
                                series={key: {"current": [day[key] for day in daily],
                                              "previous": [day[key] for day in comparison]} for key in keys})
 
-    return calculated(series, store_id, date_preset, start_date, end_date, category, metric_mode)
+    return calculated(series, store_id, date_preset, start_date, end_date, category, metric_mode, paired=paired)
 
 
 def category_period(window, rates, basis=None):

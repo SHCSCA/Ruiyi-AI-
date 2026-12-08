@@ -28,5 +28,71 @@ const ProductOperations = (() => {
     if(!['ready','OK','PARTIAL','NO_DATA','EMPTY'].includes(response.status)) throw Error(reason[response.status]||'西柚未返回可用结果，可重试');
     return response;
   }
-  return {save,ranks,heat:id=>action('term-heat',id),review:(id,reviewed)=>action('term-review',id,{reviewed})};
+  function changeCategory(category) {
+    const url=new URL(location.href);
+    url.searchParams.set('category',category || 'ALL');
+    url.hash='';
+    location.assign(url);
+  }
+  function mountShell() {
+    const query=new URLSearchParams(location.search), category=query.get('category') || 'ALL';
+    const windows=V5Shell.windows(config.earliest,config.today,config.closed);
+    const selected=V5Shell.preset(windows,config.start,config.end,query.get('preset'));
+    const line=document.querySelector('.dateLine');
+    line.classList.add('liveDates');
+    const group=document.createElement('div');
+    group.className='lx-seg-group';group.id='lxDatePresets';
+    const form=document.createElement('form');form.className='dateSelection';form.hidden=true;
+    form.innerHTML='<label>起始 <input name="start_date" type="date" required></label><label>截止 <input name="end_date" type="date" required></label><button class="rowbtn">应用</button>';
+    form.elements.start_date.value=config.start;form.elements.end_date.value=config.end;
+    for(const input of form.querySelectorAll('input')) input.max=config.today;
+    function apply(key,start,end) {
+      const url=new URL(location.href);
+      for(const [k,v] of Object.entries({preset:key,start_date:start,end_date:end,category})) url.searchParams.set(k,v);
+      location.assign(url);
+    }
+    function custom(){form.hidden=!form.hidden;if(!form.hidden)form.elements.start_date.focus();}
+    for(const [key,label] of Object.entries(V5Shell.labels)){
+      const b=document.createElement('button');b.type='button';b.dataset.preset=key;b.textContent=label;
+      b.className='lx-seg-btn'+(key===selected?' active':'');b.setAttribute('aria-pressed',String(key===selected));
+      b.onclick=()=>key==='custom'?custom():apply(key,...windows[key]);group.append(b);
+    }
+    form.onsubmit=event=>{event.preventDefault();const start=form.elements.start_date.value,end=form.elements.end_date.value;
+      if(start>end || (Date.parse(end)-Date.parse(start))/86400000>=365){form.elements.end_date.setCustomValidity('请选择先后有序且最多 365 天的区间');form.reportValidity();return;}
+      apply('custom',start,end);};
+    form.oninput=()=>form.elements.end_date.setCustomValidity('');
+    const range=line.querySelector('.calendarChip');const picker=document.createElement('button');
+    picker.className='calendarChip';picker.type='button';picker.onclick=custom;range.replaceWith(picker);picker.append(...range.childNodes);
+    line.prepend(group);document.getElementById('today').hidden=true;
+    const tag=document.createElement('span');tag.className='closedTag';tag.textContent='美西今天 '+config.today+' · 已结数据截至 '+(config.closed||'—');
+    const note=document.createElement('span');note.className='spanNote';note.textContent='当前跨度：'+((Date.parse(config.end)-Date.parse(config.start))/86400000+1)+' 天';
+    line.append(tag,note,form);
+    for(const a of document.querySelectorAll('a[href*="/workbench?"]')){
+      const url=new URL(a.getAttribute('href'),location.origin);
+      for(const [k,v] of Object.entries({...dates,preset:selected,category}))url.searchParams.set(k,v);
+      a.href=url.pathname+url.search;
+    }
+    const ask=document.querySelector('.askLink'),identity=document.createElement('span');
+    identity.className='identity';ask.before(identity);
+    const foot=document.querySelector('.sideFoot');
+    foot.innerHTML='<div><span class="sourceLight" id="productLingxing"></span><span>PST 时区</span></div><div><span class="cacheLight" id="productXiyou"></span><span>24h 缓存</span></div><span id="sidebarLastSync">最近校准：—</span><button type="button">退出登录</button>';
+    foot.querySelector('button').onclick=async()=>{await request('/api/v1/auth/logout','POST');location.assign('/login');};
+    function badge(target){const b=document.createElement('small');b.className='navBadge';b.textContent='—';target.append(b);return b;}
+    const pending=badge(document.querySelector('.sideLink[data-directory]')),audit=badge(document.querySelector('.sideLink[href*="view=sync"]'));
+    const status=document.getElementById('modeText');status.textContent='同步：—';
+    request('/api/v1/auth/me').then(({data})=>{const user=data.user;identity.textContent=user.user_id+' · '+({admin:'管理员',operator:'运营',viewer:'只读'}[user.role]||user.role);}).catch(e=>{identity.textContent=e.message;});
+    request('/api/v1/sync/status').then(data=>{
+      const latest=data.annual?.latest_sync || data.lingxing?.tasks?.find(task=>task.status==='complete')?.finished_at;
+      status.dataset.snapshot=String(Boolean(latest));status.textContent='同步：'+V5Shell.time(latest)+' 美西';
+      document.getElementById('sidebarLastSync').textContent='最近校准：'+V5Shell.time(latest)+' 美西';
+      document.getElementById('productLingxing').textContent=latest?'● 领星 OpenAPI 已接入':'领星取数待核验';
+      document.getElementById('productXiyou').textContent=data.xiyou?.status==='ready'?'● 西柚 MCP 已挂载':'西柚缓存待就绪';
+      const checks=data.audit?.latest?.checks;if(checks?.length && checks.every(c=>c.accuracy_pct!=null))audit.textContent=Math.min(...checks.map(c=>c.accuracy_pct))+'%';
+    }).catch(()=>{status.textContent='同步状态暂不可用';});
+    request('/api/v1/overview/action-center?'+new URLSearchParams({...dates,category,store_id:'GOTONOVO-US'})).then(data=>{
+      const n=data.items?.find(i=>i.type==='PENDING_SEARCH_TERMS')?.evidence.pending_count ?? (data.coverage?.search_terms?.status==='ready'?0:null);
+      if(n!=null)pending.textContent=n.toLocaleString('en-US');
+    }).catch(()=>{pending.title='当前区间暂无待办统计';});
+  }
+  return {mountShell,changeCategory,save,ranks,heat:id=>action('term-heat',id),review:(id,reviewed)=>action('term-review',id,{reviewed})};
 })();

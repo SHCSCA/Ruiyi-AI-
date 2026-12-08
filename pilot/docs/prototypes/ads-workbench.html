@@ -304,6 +304,15 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
 }
 @media (prefers-reduced-motion: reduce) { .busy::before { animation: none; } }
 .dateSelection {display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--sub);font-size:12px}.dateSelection input{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px 6px;background:white}.dateLine:has(.dateSelection){flex-wrap:wrap;height:auto;min-height:42px}
+.lx-seg-group { display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid #cbd5e1; background: #fff; }
+.lx-seg-btn {
+  padding: 5px 10px; font-size: 12px; color: #475569; border: 0; border-right: 1px solid #e2e8f0;
+  background: #fff; white-space: nowrap; transition: .12s ease;
+}
+.lx-seg-btn:last-child { border-right: none; }
+.lx-seg-btn:hover { color: #1d4ed8; background: #f8fafc; }
+.lx-seg-btn.active { color: #2563eb; background: #eff6ff; font-weight: 600; box-shadow: inset 0 0 0 1px #3b82f6; position: relative; z-index: 1; }
+.dateLine.liveDates {justify-content:flex-start;flex-wrap:wrap;gap:8px}.liveDates .spanNote{margin-left:auto}.liveDates .closedTag{border:1px solid #f43f5e;color:#be123c;padding:5px 10px;border-radius:6px}.liveDates form[hidden]{display:none}.sideFoot .sourceLight{color:#34d399}.sideFoot .cacheLight{color:#fbbf24}.sideFoot button{border:0;background:none;text-align:left;color:#cbd5e1;padding:0;font-size:11px}.topLine .identity{margin-left:auto;color:#64748b;font-size:11px}.topLine .identity+.askLink{margin-left:0}
 </style></head><body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><defs>
   <symbol id="icon-overview" viewBox="0 0 24 24"><path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></symbol>
@@ -403,7 +412,7 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
   const html = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const money = value => value == null ? '—' : '$' + Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   const quantity = value => value == null ? '—' : Number(value).toLocaleString('en-US');
-  const ratio = (a,b,factor=100) => a == null || b == null || b <= 0 ? '—' : (a/b*factor).toFixed(factor===100?1:2) + (factor===100?'%':'×');
+  const ratio = (a,b,factor=100) => a == null || b == null || b <= 0 ? '—' : (a/b*factor).toFixed(2) + (factor===100?'%':'×');
   const norm = s => (s || '').trim().toLowerCase();
   const tag = (text,color='') => `<span class="tag ${color}">${html(text)}</span>`;
   const emptyMetrics = () => ({cost:0,sales:0,orders:0,units:0});
@@ -593,13 +602,13 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
     $('directory').hidden = inProduct;
     $('productDetail').hidden = !inProduct;
     $('crumbTrail').hidden = !inProduct;
-    $('catalogCategory').hidden = inProduct;
-    $('detailCategory').hidden = !inProduct;
+    $('catalogCategory').hidden = inProduct && !isProduction;
+    $('detailCategory').hidden = !inProduct || isProduction;
     const productName = inProduct ? description(state.product) : '商品列表';
     document.title = productName+' · 锐一 AI 广告工作台';
     $('crumbProduct').textContent = inProduct ? productName : '';
-    $('modeText').textContent = isProduction ? '领星已发布报表' : isLiveSample ? '真实报表样本' : '示例报表';
-    $('modeText').dataset.snapshot = String(isLiveSample || isProduction);
+    if (!isProduction) $('modeText').textContent = isLiveSample ? '真实报表样本' : '示例报表';
+    if (!isProduction) $('modeText').dataset.snapshot = String(isLiveSample);
     const businessDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     $('today').textContent = '美西今天 '+businessDay;
     $('period').textContent = data.period;
@@ -904,6 +913,7 @@ function resetFilters(){
     directory.query=e.target.value; directory.page=1; directory.collapsed.clear(); renderDirectory();
   });
   $('catalogCategory').addEventListener('change',e=>{
+    if(isProduction){ProductOperations.changeCategory(e.target.value);return;}
     directory.category=e.target.value; directory.page=1; directory.collapsed.clear(); renderDirectory();
   });
   $('catalogSize').addEventListener('change',e=>{
@@ -967,20 +977,7 @@ function resetFilters(){
   document.addEventListener('submit',e=>{if(e.target.id==='addForm'){e.preventDefault();addKeyword($('manual').value);}});
   window.addEventListener('popstate',readRoute);
   if(isProduction){
-    const dateLine=document.querySelector('.dateLine');
-    const form=document.createElement('form');
-    form.className='dateSelection';
-    form.innerHTML=`<label>起始 <input type="date" name="start_date" value="${html(data.start)}" min="${html(data.earliest)}" max="${html(data.today)}" required></label><label>截止 <input type="date" name="end_date" value="${html(data.end)}" max="${html(data.today)}" required></label><button class="rowbtn">应用</button>`;
-    form.onsubmit=e=>{
-      e.preventDefault();
-      if(form.start_date.value>form.end_date.value){form.end_date.setCustomValidity('截止日期须晚于或等于起始日期');form.reportValidity();return;}
-      const url=new URL(location.href);url.searchParams.set('start_date',form.start_date.value);url.searchParams.set('end_date',form.end_date.value);location.assign(url);
-    };
-    form.oninput=()=>form.end_date.setCustomValidity('');
-    dateLine.prepend(form);$('period').parentElement.hidden=true;
-    for(const a of document.querySelectorAll('a[href*="/workbench?"]')){
-      const url=new URL(a.href);url.searchParams.set('start_date',data.start);url.searchParams.set('end_date',data.end);a.href=url.pathname+url.search;
-    }
+    ProductOperations.mountShell();
     const selectedCategory=new URLSearchParams(location.search).get('category');
     if(Object.hasOwn(categoryTitles,selectedCategory)) {directory.category=selectedCategory;$('catalogCategory').value=selectedCategory;}
   }

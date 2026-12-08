@@ -27,7 +27,8 @@
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
     for (const entry of entries) draw(entry.target, chartInfo.get(entry.target));
   }) : null;
-  const number = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:4});
+  const currencyNumber = new Intl.NumberFormat("en-US",{minimumFractionDigits:2, maximumFractionDigits:2});
+    const number = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:4});
   const compact = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:1,notation:"compact"});
 
   function add(parent, tag, text, className) {
@@ -57,8 +58,8 @@
     if (percent.has(key)) return `${value}%`;
     if (key === "roas") return `${value} 倍`;
     if (key === "volume") return number.format(value);
-    if (currency === "USD") return Number(value) < 0 ? `-$${number.format(-Number(value))}` : `$${number.format(Number(value))}`;
-    return `${currency} ${number.format(Number(value))}`;
+    if (currency === "USD") return Number(value) < 0 ? `-$${currencyNumber.format(-Number(value))}` : `$${currencyNumber.format(Number(value))}`;
+    return `${currency} ${currencyNumber.format(Number(value))}`;
   }
 
   function metricLabel(key, data) {
@@ -344,7 +345,7 @@
 
   function todayValue(field, value, currency) {
     if (value === null) return "—";
-    return hourMoney.has(field) ? `${currency} ${number.format(Number(value))}` : number.format(value);
+    return hourMoney.has(field) ? `${currency} ${currencyNumber.format(Number(value))}` : number.format(value);
   }
 
   function renderToday(data) {

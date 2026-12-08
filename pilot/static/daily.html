@@ -167,6 +167,7 @@
   <script>
     const $ = id => document.getElementById(id);
     const linked = new URLSearchParams(location.search);
+    const currencyNumber = new Intl.NumberFormat("en-US",{minimumFractionDigits:2, maximumFractionDigits:2});
     const number = new Intl.NumberFormat("zh-CN",{maximumFractionDigits:4});
     const weekday = new Intl.DateTimeFormat("zh-CN",{weekday:"short",timeZone:"UTC"});
     const labels = {sales:"总销售额",orders:"总订单",units:"总销量件数",spend:"广告花费",natural_order_share:"自然单占比",cpc:"广告 CPC",cvr:"广告 CVR",
@@ -238,8 +239,8 @@
       if (kind === "percent") return `${value}%`;
       if (kind === "multiple") return `${value} 倍`;
       if (kind === "count") return number.format(Number(value));
-      if (currency === "USD") return `${Number(value) < 0 ? "-$" : "$"}${number.format(Math.abs(Number(value)))}`;
-      return `${currency} ${number.format(Number(value))}`;
+      if (currency === "USD") return `${Number(value) < 0 ? "-$" : "$"}${currencyNumber.format(Math.abs(Number(value)))}`;
+      return `${currency} ${currencyNumber.format(Number(value))}`;
     }
 
     function render(data) {

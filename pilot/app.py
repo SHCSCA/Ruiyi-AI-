@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -33,13 +33,20 @@ from v5_workspace import router as v5_workspace_router
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "sample.csv"
 MAX_BYTES = 5 * 1024 * 1024
+
+
+def reject_client_model_keys(request: Request):
+    if any("apikey" in name.lower().replace("_", "").replace("-", "") for name in request.query_params):
+        raise HTTPException(422, "模型密钥仅可由服务端配置。")
+
+
 app = FastAPI(title="锐一 · 单店广告日报", docs_url=None, redoc_url=None, openapi_url=None)
 app.middleware("http")(authentication)
 app.include_router(search_terms_router)
 app.include_router(sync_status_router)
 app.include_router(asin_matrix_router)
 app.include_router(backfill_router)
-app.include_router(business_rules_router)
+app.include_router(business_rules_router, dependencies=[Depends(reject_client_model_keys)])
 app.include_router(campaign_router)
 app.include_router(overview_router)
 app.include_router(overview_metrics_router)
@@ -49,7 +56,7 @@ app.include_router(daily_anomalies_router)
 app.include_router(daily_inspection_router)
 app.include_router(daily_morning_brief_router)
 app.include_router(daily_period_logs_router)
-app.include_router(ai_mcp_router)
+app.include_router(ai_mcp_router, dependencies=[Depends(reject_client_model_keys)])
 app.include_router(pilot_scope_router)
 app.include_router(pilot_auth_router)
 app.include_router(matrix_preferences_router)
@@ -79,6 +86,9 @@ async def validation_error(request, exc):
 async def request_error(request, exc):
     if request.url.path in (LOGIN, TOKEN):
         return auth_response(422, "请检查用户名和密码格式。")
+    if request.url.path.rstrip("/") in ("/api/v1/rules", "/api/v1/ai/mcp-chat", "/api/v1/ai/mcp-chat/capabilities"):
+        # FastAPI normally includes rejected input in the validation response.
+        return JSONResponse(status_code=422, content={"detail": "输入字段或取值无效，请检查配置与查询条件。"})
     return await request_validation_exception_handler(request, exc)
 
 

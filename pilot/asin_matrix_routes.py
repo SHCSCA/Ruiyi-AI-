@@ -94,7 +94,7 @@ def edit_categories(body: CategoryChange, request: Request, store_id: str):
     return matrix_response("saved", parent_asins=list(dict.fromkeys(body.parent_asins)), category=body.category)
 
 
-def scoped_matrix(store_id, start_date, end_date):
+def scoped_matrix(store_id, start_date, end_date, *, current_risk=False):
     if (start_date is None) != (end_date is None):
         raise ValueError("开始和结束日期需同时提供")
     requested = None if start_date is None else (parse_day(start_date, "开始日期"), parse_day(end_date, "结束日期"))
@@ -107,7 +107,7 @@ def scoped_matrix(store_id, start_date, end_date):
         return "store_unavailable", None
     window = matrix.sales_start_date, matrix.sales_end_date
     if requested is not None and (requested != window or getattr(matrix, "_inventory_history", None)):
-        selected = matrix_for_window(matrix, *requested) if isinstance(matrix, PublishedMatrix) else None
+        selected = matrix_for_window(matrix, *requested, current_risk=current_risk) if isinstance(matrix, PublishedMatrix) else None
         if selected is None:
             return "range_unavailable", matrix
         matrix = selected

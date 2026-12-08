@@ -1,6 +1,9 @@
 """Verify that saved pilot rules drive matrix, search review and CSV export."""
 import json
 import os
+import secrets
+import sqlite3
+from contextlib import closing
 import unittest
 from copy import deepcopy
 from pathlib import Path
@@ -13,6 +16,7 @@ from app import app
 from asin_matrix import Advertising, build
 from asin_matrix_routes import ENV_FILE
 from asin_profiles import PROFILE_DB_ENV
+from business_rules import SCHEMA, SELECT
 from lingxing_profit_audit import SETTLEMENT_COMPONENTS
 
 RULES = "/api/v1/rules"
@@ -76,6 +80,65 @@ class BusinessRulesTest(unittest.TestCase):
         self.bundle.write_text(self.matrix.model_copy(update={"store_id": "OTHER"}).model_dump_json(), encoding="utf-8")
         self.assertEqual(self.client.get(RULES).json()["revision"], 0)
         self.assertEqual(self.client.get(RULES, params=params).json()["status"], "store_unavailable")
+
+    def test_legacy_json_defaults_without_writing_and_preserves_new_preference_on_old_put(self):
+        legacy = self.client.get(RULES).json()["rules"]
+        del legacy["ai_model_config"]
+        legacy["search_term_rules"]["click_waste"] = 48
+        stored = json.dumps(legacy)
+        timestamp = "2026-12-01T01:00:00+00:00"
+        with closing(sqlite3.connect(self.settings)) as db, db:
+            db.execute(SCHEMA)
+            db.execute("INSERT INTO cfg_business_rules VALUES (?, 'US', ?, 7, ?)", (self.store, stored, timestamp))
+        params = {"store_id": self.store}
+        first = self.client.get(RULES, params=params).json()
+        self.assertEqual((first["revision"], first["updated_at"]), (7, timestamp))
+        self.assertEqual(first["rules"], {**legacy, "ai_model_config": {"provider": "deepseek"}})
+        with closing(sqlite3.connect(self.settings)) as db:
+            self.assertEqual(db.execute(SELECT, (self.store,)).fetchone(), (stored, 7, timestamp))
+
+        migrated = self.client.put(RULES, params=params, headers={"If-Match": '"7"'}, json=legacy).json()
+        self.assertEqual((migrated["revision"], migrated["rules"]["ai_model_config"]), (8, {"provider": "deepseek"}))
+        with closing(sqlite3.connect(self.settings)) as db:
+            self.assertEqual(json.loads(db.execute(SELECT, (self.store,)).fetchone()[0])["ai_model_config"], {"provider": "deepseek"})
+        values = first["rules"]
+        for version, name in [(8, "openai"), (9, "rules")]:
+            values["ai_model_config"]["provider"] = name
+            saved = self.client.put(RULES, params=params, headers={"If-Match": f'"{version}"'}, json=values)
+            self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertEqual(saved.json()["ai_runtime"]["model_provider"], name)
+            self.assertEqual(self.client.get(RULES).json(), saved.json())
+        legacy["inventory_dos_alerts"]["warn_days"] += 1
+        self.assertEqual(self.client.put(RULES, params=params, headers={"If-Match": '"7"'}, json=legacy).status_code, 412)
+        latest = self.client.put(RULES, params=params, headers={"If-Match": '"10"'}, json=legacy).json()
+        self.assertEqual((latest["rules"]["ai_model_config"], latest["revision"]), ({"provider": "rules"}, 11))
+        with closing(sqlite3.connect(self.settings)) as db:
+            self.assertEqual(json.loads(db.execute(SELECT, (self.store,)).fetchone()[0]), latest["rules"])
+
+    def test_secrets_and_invalid_providers_are_rejected_without_echo_or_mutation(self):
+        canary = secrets.token_hex(24)
+        params = {"store_id": self.store}
+        values = self.client.get(RULES).json()["rules"]
+        os.environ["DEEPSEEK_API_KEY"] = canary
+        for group in [None, {"provider": canary}, {"provider": "deepseek", "api_key": canary},
+                      {"provider": "deepseek", "base_url": canary}]:
+            result = self.client.put(RULES, params=params, json={**values, "ai_model_config": group})
+            self.assertEqual(result.status_code, 422)
+            self.assertNotIn(canary, result.text)
+        result = self.client.put(RULES, params=params, json={**values, "RUIYI_DEEPSEEK_API_KEY": canary})
+        self.assertEqual(result.status_code, 422)
+        self.assertNotIn(canary, result.text)
+        result = self.client.get(RULES, params={"api_key": canary})
+        self.assertEqual(result.status_code, 422)
+        self.assertNotIn(canary, result.text)
+        self.assertFalse(self.settings.exists())
+        result = self.client.put(RULES, params=params, json=values)
+        self.assertTrue(result.json()["ai_runtime"]["provider_key_configured"])
+        self.assertNotIn(canary, result.text)
+        with closing(sqlite3.connect(self.settings)) as db:
+            stored, revision, _ = db.execute(SELECT, (self.store,)).fetchone()
+            self.assertEqual((json.loads(stored)["ai_model_config"], revision), ({"provider": "deepseek"}, 1))
+            self.assertNotIn(canary, stored)
 
     def test_rule_revision_applies_to_matrix_enrichment_and_export(self):
         client, child, family_url = self.client, evidence.CHILD, evidence.URL

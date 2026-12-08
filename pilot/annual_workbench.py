@@ -89,20 +89,27 @@ def parent_basis(matrix, parent_ids, first, last):
     return {"parents": selected, "days": days, "listing_as_of": scope["observed_at"]}
 
 
-def intraday(matrix, parents, day):
-    version = source(matrix.store_id, getattr(matrix, "lingxing_sid", None))
-    if not version:
-        return None
+def latest_observation(version):
     bundle = metadata(version)
     observation = bundle["today"]
     current_path = Path(os.environ.get("RUIYI_TODAY_OBSERVATION", str(version[0].with_name("today-observation.json"))))
     if current_path.is_file():
         fresh = json.loads(current_path.read_text(encoding="utf-8"))
         if (fresh["mapping_sha256"] == bundle["scope"]["listing_fingerprint"] and
-                fresh["store_id"] == matrix.store_id and str(fresh["sid"]) == str(matrix.lingxing_sid) and
-                fresh["kind"] == "intraday_provisional" and fresh["start_date"] == fresh["end_date"] == str(day)
+                fresh["store_id"] == bundle["scope"]["store_id"] and str(fresh["sid"]) == str(bundle["scope"]["sid"]) and
+                fresh["kind"] == "intraday_provisional" and fresh["start_date"] == fresh["end_date"]
+                and sorted(r["child_asin"] for r in fresh["records"]) == sorted(bundle["scope"]["current_parents"])
                 and datetime.fromisoformat(fresh["queried_at"]) > datetime.fromisoformat(observation["queried_at"])):
             observation = fresh
+    return observation
+
+
+def intraday(matrix, parents, day):
+    version = source(matrix.store_id, getattr(matrix, "lingxing_sid", None))
+    if not version:
+        return None
+    bundle = metadata(version)
+    observation = latest_observation(version)
     if observation["start_date"] != str(day):
         return None
     selected = {child for child, parent in bundle["scope"]["current_parents"].items() if parent in parents}

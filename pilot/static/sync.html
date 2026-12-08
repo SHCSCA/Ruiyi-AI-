@@ -227,7 +227,7 @@
         capture_history:"最近采集结果",journal_unavailable:"采集日志暂不可读"})[value.status] || "读取失败";
       $("lingxing-state").dataset.state = value.status === "capture_history" ? "ready" : "warning";
       const connection = value.connection;
-      const connectionLabel = {reachable:`已收到 HTTP ${connection?.http_status}`,connect_timeout:"连接超时",
+      const connectionLabel = {archived_receipt:"已收到采集回执",reachable:`已收到 HTTP ${connection?.http_status}`,connect_timeout:"连接超时",
         network_error:"网络请求失败",not_checked:"尚未检查",record_unavailable:"记录暂不可读"};
       const checked = connection?.checked_at ? ` · ${time.format(new Date(connection.checked_at))}（美西）` : "";
       $("lingxing-connection").textContent = `最近 HTTPS 检查 · ${connectionLabel[connection?.status] || "状态待更新"}${checked}`;
@@ -244,7 +244,7 @@
       $("lingxing-tasks").hidden = !value.tasks.length;
       for (const task of value.tasks) {
         const row = addText(rows,"tr","");
-        addText(row,"th",jobNames[task.kind]).scope = "row";
+        addText(row,"th",task.kind==="annual_index"?"年度数仓发布":jobNames[task.kind]).scope = "row";
         const interval = !task.start_date || !task.end_date ? "—" : task.start_date === task.end_date ?
           task.start_date : `${task.start_date} 至 ${task.end_date}`;
         addText(row,"td",interval);
@@ -514,8 +514,17 @@
         $("sync-store").textContent = data.continuity?.store_id || data.audit?.latest?.store_id || "待发布";
         showXiyou(data.xiyou);
         showLingxing(data.lingxing,data.warehouse);
-        showAudit(data.audit);
-        showContinuity(data.continuity);
+        if (data.annual) {
+          const a=data.annual;
+          for (const id of ['audit-7','audit-30','audit-table','continuity-table']) $(id).hidden=true;
+          $('audit-window').textContent=a.checks.map(c=>c.name+' '+c.matched+'/'+c.compared+'（'+c.accuracy_pct+'%）').join(' · ')+' · 差异 '+a.discrepancies+' 项';
+          $('continuity-state').textContent='年度已结报表';
+          $('continuity-window').textContent=a.start_date+' 至 '+a.end_date+' · '+a.loaded_days+' 天';
+          $('sync-snapshots').textContent='库存快照 '+a.last_snapshot_date;
+        } else {
+          showAudit(data.audit);
+          showContinuity(data.continuity);
+        }
       } catch {
         $("xiyou-state").textContent = "读取失败";
         $("xiyou-state").dataset.state = "";

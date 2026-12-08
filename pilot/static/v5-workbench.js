@@ -175,7 +175,7 @@ const PilotV5 = (() => {
       orange: ['bg-orange-50/40 border-orange-200', 'bg-orange-100 text-orange-800']
     }[tone];
     const summary = inventory || e.fba_available != null
-      ? `FBA 可售 ${fmtQuantity(e.fba_available)} 件 · 在途 ${fmtQuantity(e.fba_inbound)} 件 · DOS ${fmtQuantity(e.dos_days)} 天`
+      ? `FBA 可售 ${fmtQuantity(e.fba_available)} 件 · 在途 ${fmtQuantity(e.fba_inbound)} 件 · DOS ${fmtQuantity(e.dos_days)} 天 · 库存快照 ${e.snapshot_date ?? '—'}`
       : item.type === 'PENDING_SEARCH_TERMS' ? `${fmtQuantity(e.pending_count)} 条待复核 · ${fmtQuantity(e.aba_pending_count)} 条待 ABA 核验`
       : e.acos_pct != null ? `ACOS ${percent(e.acos_pct)} · 目标 ${percent(e.target_acos)}`
       : e.spend != null ? `广告花费 ${fmtMoney(e.spend)}` : `自然订单占比 ${percent(e.natural_order_share_pct)}`;
@@ -322,7 +322,7 @@ const PilotV5 = (() => {
 
   function matrixPeriod() {
     if (!hasCoverage() || (matrixWindow === state.dateStart + state.dateEnd && matrix?.status !== 'ready')) return '暂无数据';
-    return `${state.dateStart} - ${state.dateEnd}`;
+    return `${state.dateStart} - ${state.dateEnd}` + (matrix?.inventory_date ? ` · 库存快照 ${matrix.inventory_date}` : '');
   }
 
   function advertised(row) {
@@ -386,7 +386,7 @@ const PilotV5 = (() => {
 
   function openProducts(asin='',tab='terms',core=false) {
     const dest = new URL('/workbench/products',location.origin);
-    dest.search = new URLSearchParams({...selectedDates(),category:state.globalCategory||'ALL',...(core?{core:'1'}:{})});
+    dest.search = new URLSearchParams({...selectedDates(),category:state.globalCategory||'ALL',preset:state.datePreset,...(core?{core:'1'}:{})});
     if(asin) dest.hash='product/'+encodeURIComponent(asin)+'/'+tab;
     location.assign(dest);
   }
@@ -922,9 +922,9 @@ const PilotV5 = (() => {
       return location.assign(url(`${api}/daily/export`, {...dailyParams(), report_date: dailySnapshot.end_date,
         revision: dailySnapshot.export_revision}));
     }
-    csv('经营汇总.csv', ['美西区间', '父体销售额', '父体总订单', '父体总件数', '试点自然订单占比%', '广告花费',
-      '广告点击', 'CPC', '广告订单', '广告件数', 'CVR%', 'ACOS%', 'ROAS', '试点TACOS%'], dailyRows.map(row =>
-      [row.label, row.sales, row.totalOrders, row.units, row.orgShare, row.spend, row.clicks, row.cpc, row.adOrders, row.adUnits, row.cvr, row.acos, row.roas, row.tacos]));
+    const granularity=state.dailyGranularity;
+    location.assign(url(`${api}/daily/period-logs`,{...dailyParams(),...selectedDates(),paired:true,
+      granularity,limit:granularity==='day' ? state.days : granularity==='week' ? 54 : 13,export:'csv'}));
   }
 
   function profileControls(data) {
@@ -1088,8 +1088,34 @@ const PilotV5 = (() => {
     ['ruleTargetAcosMature', 'profit_targets', 'mature_target_acos', 'targetAcosMature']
   ];
 
+  let modelStatusRequest = 0;
+
+  function paintModelStatus(runtime) {
+    const names = {deepseek: 'DeepSeek', openai: 'OpenAI', rules: '只读规则'};
+    text('mcpProviderHeader', [names[runtime.model_provider], runtime.model].filter(Boolean).join(' · '));
+    text('mcpProviderHint', runtime.provider_note);
+  }
+
+  async function loadModelStatus() {
+    const version = ++modelStatusRequest;
+    try {
+      const result = await request(`${api}/ai/mcp-chat/capabilities`, store ? storeParams() : {});
+      if (version === modelStatusRequest) paintModelStatus(result.data);
+    } catch {
+      if (version !== modelStatusRequest) return;
+      text('mcpProviderHeader', '模型状态暂不可读');
+      text('mcpProviderHint', '可重新打开问数查看状态');
+    }
+  }
+
   function paintRules(data) {
     savedRules = data;
+    const runtime = data.ai_runtime;
+    $('ruleAIProvider').value = data.rules.ai_model_config.provider;
+    $('ruleAIProvider').disabled = role !== 'admin' || !data.editable;
+    text('ruleAIProviderNote', [runtime.provider_overridden ? '服务端已覆盖店铺首选' : '', runtime.provider_note, runtime.model].filter(Boolean).join(' · '));
+    ++modelStatusRequest;
+    paintModelStatus(runtime);
     for (const [id, group, key, name] of ruleFields) {
       const value = data.rules?.[group]?.[key];
       $(id).value = value ?? '';
@@ -1107,6 +1133,7 @@ const PilotV5 = (() => {
   async function saveRules() {
     if (role !== 'admin' || !savedRules?.editable) return showToast('保存规则需要管理员权限');
     const body = structuredClone(savedRules.rules);
+    body.ai_model_config.provider = $('ruleAIProvider').value;
     for (const [id, group, key] of ruleFields) {
       if (!$(id).disabled) body[group][key] = num($(id).value || null);
     }
@@ -1165,8 +1192,8 @@ const PilotV5 = (() => {
     const completed = data.lingxing?.tasks?.find(task => task.status === 'complete');
     text('sidebarLingxingStatus', data.lingxing?.connection?.status === 'ok' || completed ? '领星 OpenAPI 已接入' : '领星取数状态待核验');
     text('sidebarXiyouStatus', xiyou.status === 'ready' ? '西柚 MCP 已挂载' : '西柚缓存待就绪');
-    text('headerLastSync', `同步：${pacificTime(completed?.finished_at)} 美西`);
-    text('sidebarLastSync', `最近校准：${pacificTime(completed?.finished_at)} 美西`);
+    text('headerLastSync', `同步：${V5Shell.time(data.annual?.latest_sync || completed?.finished_at)} 美西`);
+    text('sidebarLastSync', `最近校准：${V5Shell.time(data.annual?.latest_sync || completed?.finished_at)} 美西`);
     text('syncScheduleText', '领星数据通过白名单中转采集。年度已结报表和当日销售快照分别发布，自动回刷待验证。');
     text('syncSnapshotText', `已发布 ${fmtQuantity(warehouse.snapshot_days)} 天快照，最近业务日 ${warehouse.last_snapshot_date ?? '—'}。`);
     text('syncStoreText', `当前激活：${store.store_id} · 美国站单店试点`);
@@ -1180,8 +1207,14 @@ const PilotV5 = (() => {
     const complete = accuracies.length && accuracies.every(value => value != null);
     text('navAuditBadge', complete ? `${Number(Math.min(...accuracies).toFixed(1))}%` : '—');
     if (complete) $('navAuditBadge').title = `30 天对账最低准确率 · ${audit.end_date} 美西`;
+    if (data.annual) {
+      const a = data.annual;
+      text('syncScheduleText', `年度已结 ${a.start_date} 至 ${a.end_date}，共 ${a.loaded_days} 天。发布 ${V5Shell.time(a.published_at)} 美西，当日观察 ${V5Shell.time(a.observation_at)} 美西。`);
+      text('syncSnapshotText', `库存快照 ${a.last_snapshot_date}。年度销售对账：${a.checks.map(c => c.name+' '+c.matched+'/'+c.compared).join(' · ')}，差异 ${a.discrepancies} 项。`);
+      $('navAuditBadge').title = '年度领星原始回执 · '+a.start_date+' 至 '+a.end_date;
+    }
     const tasks = data.lingxing?.tasks ?? [];
-    const kindNames = {daily_backfill: '领星每日回刷', closed_day_probe: '已结束业务日采集', first_week: '首周真实报表核验'};
+    const kindNames = {annual_index:'年度数仓原子发布',daily_backfill: '领星每日回刷', closed_day_probe: '已结束业务日采集', first_week: '首周真实报表核验'};
     const labels = {complete: '成功', partial: '部分完成', failed: '失败', running: '执行中', pending_configuration: '待配置'};
     $('syncLogBody').innerHTML = tasks.map(task => `<tr>
       <td class="py-3 px-4 font-semibold text-slate-800">${esc(kindNames[task.kind] ?? task.kind)}</td>
@@ -1229,6 +1262,7 @@ const PilotV5 = (() => {
   async function ask(question, chosen = {}) {
     const query = question.trim();
     if (!query || !store) return;
+    const modelVersion = ++modelStatusRequest;
     chatBubble(query, 'bg-slate-800 text-white rounded-xl p-3 ml-8');
     const answer = chatBubble('正在读取已发布数据…', 'bg-white border border-slate-200 rounded-xl p-3 text-slate-700 leading-relaxed whitespace-pre-wrap');
     const scopedAsins = query.toUpperCase().match(/\b[A-Z0-9]{10}\b/g) ?? [];
@@ -1251,8 +1285,9 @@ const PilotV5 = (() => {
       }
       const result = await request(`${api}/ai/mcp-chat`, {}, {method: 'POST', body: {...storeParams(), query:shortcut || query, context}});
       const data = result.data;
+      if (modelVersion === modelStatusRequest) paintModelStatus(data);
       const traces = (data.traces ?? []).map(item => `${item.source === 'lingxing' ? '领星' : '西柚'} · ${item.tool} · ${item.status}`);
-      answer.textContent = [data.answer_markdown, traces.length ? `取数依据\n${traces.join('\n')}` : ''].filter(Boolean).join('\n\n');
+      answer.textContent = [data.answer_markdown, data.provider_note, traces.length ? `取数依据\n${traces.join('\n')}` : ''].filter(Boolean).join('\n\n');
     } catch (error) { answer.textContent = error.message; }
   }
 
@@ -1292,7 +1327,7 @@ const PilotV5 = (() => {
     text('syncStoreText', '等待读取试点店铺');
     text('actionCenterDescription', '按已发布的 FBA 库存、广告与搜索词数据巡检');
     const input=document.querySelector('#mcpInput, #mcpQueryInput, input[placeholder*="自然语言"]');
-    if(input) input.placeholder='问销售、广告、库存或关键词（按业务规则查数）';
+    if(input) input.placeholder='问销售、广告、库存或关键词';
     text('categoryContributionDescription', '销售额按领星完整父体汇总，广告花费与 TACOS 按试点子体计算');
     text('campaignBudgetHeading', '区间末日预算消耗');
     text('pilotDataWindow', `美西今天 ${pilotToday} · 已结数据截至 ${pilotClosed || '待同步'}`);
@@ -1344,11 +1379,11 @@ const PilotV5 = (() => {
     const start = query.get('start_date');
     const end = query.get('end_date');
     if (/^\d{4}-\d{2}-\d{2}$/.test(start ?? '') && /^\d{4}-\d{2}-\d{2}$/.test(end ?? '') && start <= end) {
-      state.datePreset = 'custom';
+      state.datePreset = V5Shell.preset(V5Shell.windows(pilotStart,pilotToday,pilotClosed),start,end,query.get('preset'));
       state.dateStart = start;
       state.dateEnd = end;
       state.days = Math.round((new Date(end) - new Date(start)) / 86400000) + 1;
-      document.querySelectorAll('#lxDatePresets button').forEach(button => button.classList.toggle('active', button.dataset.preset === 'custom'));
+      document.querySelectorAll('#lxDatePresets button').forEach(button => button.classList.toggle('active', button.dataset.preset === state.datePreset));
       updateDateDisplayUI();
     }
     if (['searchterms','search-terms','campaigns'].includes(view)) {
@@ -1362,19 +1397,7 @@ const PilotV5 = (() => {
   }
 
   function setupDates() {
-    const monthStart = `${pilotToday.slice(0, 7)}-01`;
-    const previousMonthEnd = offsetDate(monthStart, -1);
-    const closed = pilotClosed || offsetDate(pilotToday,-1);
-    const windows = {
-      annual: [pilotStart, pilotToday],
-      today: [pilotToday, pilotToday],
-      yesterday: [offsetDate(pilotToday, -1), offsetDate(pilotToday, -1)],
-      '7d': [offsetDate(closed, -6), closed],
-      '30d': [offsetDate(closed, -29), closed],
-      this_month: [monthStart, pilotToday],
-      last_month: [`${previousMonthEnd.slice(0, 7)}-01`, previousMonthEnd],
-      this_year: [`${pilotToday.slice(0, 4)}-01-01`, pilotToday]
-    };
+    const windows = V5Shell.windows(pilotStart, pilotToday, pilotClosed);
     for (const [key, [start, end]] of Object.entries(windows)) {
       DATE_PRESETS[key] = {...DATE_PRESETS[key], start, end, days: Math.round((new Date(end) - new Date(start)) / 86400000) + 1,
         scale: 1, realtime: false};
@@ -1422,7 +1445,7 @@ const PilotV5 = (() => {
 
   return {start, openProducts, hasCoverage, addThumbnail, rowLinks, loadActive, loadOverview, loadDaily, copyBrief, parents, matrixPeriod, saveColumns,
     loadTerms, enrichTerms, markTerms, exportTerms, loadCampaigns, exportMatrix, exportDaily,
-    openDetail, refreshRanks, saveProfile, saveRules, backfill, ask};
+    openDetail, refreshRanks, saveProfile, saveRules, backfill, ask, loadModelStatus};
 })();
 
 PilotV5.start();

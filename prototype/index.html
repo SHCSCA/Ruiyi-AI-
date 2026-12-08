@@ -829,6 +829,16 @@
               </div>
             </div>
 
+            <div data-pilot-only class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+              <div class="flex items-center justify-between gap-3">
+                <label for="ruleAIProvider" class="text-xs font-bold text-slate-800">AI 模型供应方</label>
+                <select id="ruleAIProvider" disabled class="px-2 py-1 rounded border border-slate-300 bg-white text-xs">
+                  <option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="rules">只读规则</option>
+                </select>
+              </div>
+              <p id="ruleAIProviderNote" class="text-[11.5px] text-slate-500" role="status">正在读取生效配置…</p>
+            </div>
+
             <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
               <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">4. 利润底线与生命周期目标</h3>
               <p class="text-[11.5px] text-slate-500">用于高亮贡献利润率跌破底线的父体。</p>
@@ -1044,6 +1054,7 @@
         <div class="font-bold text-sm flex items-center gap-1.5">
           <span class="text-teal-400">✦</span> AI 双核问数 <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">领星 + 西柚</span>
         </div>
+        <div data-pilot-only id="mcpProviderHeader" class="text-[11px] text-slate-300 mt-1" role="status">正在读取模型配置…</div>
         <div class="text-[11px] text-slate-400 mt-0.5">内部财务库存 (lingxing-mcp) × 外部词库坑位 (xydc-mcp)</div>
       </div>
       <button onclick="toggleMcp(false)" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
@@ -1058,7 +1069,7 @@
     <div class="p-3 bg-white border-t border-slate-200 space-y-1.5">
       <div class="text-[11px] text-slate-400 flex items-center justify-between">
         <span>快捷诊断场景：</span>
-        <span class="text-[10px] text-orange-600 font-medium">支持双 MCP 路由拼接</span>
+        <span id="mcpProviderHint" class="text-[10px] text-orange-600 font-medium">支持双 MCP 路由拼接</span>
       </div>
       <button class="mcp-quick w-full text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-orange-50/60 border border-slate-200 hover:border-orange-300 text-xs text-slate-700 transition" data-q="浴缸瀑布龙头核心词点35次没出单，西柚看要不要否定？">1. [双核] 浴缸龙头词点35次无单，西柚看要不要否定？</button>
       <button class="mcp-quick w-full text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-orange-50/60 border border-slate-200 hover:border-orange-300 text-xs text-slate-700 transition" data-q="反查花洒核心竞品词库，对比我们近30天词表找出漏投词？">2. [双核] 反查花洒竞品出单词，对比找出漏投机会词？</button>
@@ -1482,8 +1493,7 @@
 
     function fmtMoney(v) {
       if (v == null) return '—';
-      const sign = v < 0 ? '-' : '';
-      return sign + '$' + Math.abs(Math.round(v)).toLocaleString('en-US');
+      return formatSales(v);
     }
 
     function roasValue(adSales, spend) {
@@ -1496,13 +1506,14 @@
       if (!m) return val;
       if (metricKey === 'sales') return formatSales(val);
       if (m.unit === 'money') return fmtMoney(val);
-      if (m.unit === 'pct') return val.toFixed(1) + '%';
+      if (m.unit === 'pct') return val.toFixed(2) + '%';
       if (m.unit === 'ratio') return val === null ? '—' : `${val.toFixed(2)} 倍`;
       return Math.round(val).toLocaleString('en-US');
     }
 
     function fmtFixed(value, digits, suffix = '', prefix = '') {
-      return value == null ? '—' : prefix + Number(value).toFixed(digits) + suffix;
+      if (prefix === '$') return formatSales(value);
+      return value == null ? '—' : prefix + Number(value).toFixed(suffix === '%' ? 2 : digits) + suffix;
     }
 
     function formatSales(value) {
@@ -2652,6 +2663,7 @@
 
     // ================= FUSION POINT 3: DUAL MCP ASSISTANT =================
     function toggleMcp(open) {
+      if (open && pilotMode) PilotV5.loadModelStatus();
       document.getElementById('mcpOverlay').classList.toggle('hidden', !open);
       document.getElementById('mcpDrawer').classList.toggle('translate-x-full', !open);
     }

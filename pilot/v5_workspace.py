@@ -48,13 +48,18 @@ def workbench():
     </style>\n</head>''', 1)
     page = page.replace('https://cdn.tailwindcss.com', '/v5-assets/tailwind-3.4.17.js', 1)
     page = page.replace('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js', '/v5-assets/chart-4.4.1.js', 1)
-    page = page.replace('</body>', '<script src="/v5-workbench.js"></script>\n</body>', 1)
+    page = page.replace('</body>', '<script src="/v5-shell.js"></script><script src="/v5-workbench.js"></script>\n</body>', 1)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/v5-workbench.js", include_in_schema=False)
 def workbench_script():
     return FileResponse(SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/v5-shell.js", include_in_schema=False)
+def shell_script():
+    return FileResponse(SCRIPT.with_name("v5-shell.js"), media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/product-operations.js", include_in_schema=False)

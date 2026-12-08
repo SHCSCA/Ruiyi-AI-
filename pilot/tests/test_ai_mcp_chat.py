@@ -1,5 +1,7 @@
 """Exercise private question routing and evidence boundaries with published fixtures."""
+import json
 import os
+import secrets
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -7,7 +9,7 @@ from unittest.mock import patch
 
 import test_business_rules as fixture
 from ai_mcp_routes import API
-from asin_matrix import Advertising
+from asin_matrix import Advertising, settlement_display_enabled
 from assemble_reconciliation import PACIFIC
 from overview_evidence import DATA_ENV, DailyFact, OverviewEvidence
 from search_terms import FIELDS, import_terms, replace_lingxing_days
@@ -91,6 +93,116 @@ class AskTest(unittest.TestCase):
         evidence = result["traces"][0]["evidence"]
         self.assertNotIn("gross_profit", evidence["covered_child_days"])
         self.assertNotIn("settlement_status", evidence)
+
+    def test_default_deepseek_without_key_uses_evidence_and_keeps_settlement_closed(self):
+        self.assertFalse(settlement_display_enabled())
+        caps = self.client.get(API + "/capabilities").json()["data"]
+        self.assertEqual((caps["model_provider"], caps["model"], caps["provider_key_configured"],
+                          caps["provider_status"], caps["routing"]), ("deepseek", "deepseek-flash", False, "missing_key", "rules"))
+        self.assertIn("未配置", caps["provider_note"])
+        self.assertFalse(self.client.get(fixture.RULES).json()["settlement_available"])
+        with patch("ai_model_provider.HTTPSConnection") as outbound:
+            for query, expected in [("你好", "ready"), ("总订单", "ready"), ("库存", "input_required"),
+                                    ("与经营无关的问题", "unsupported_query")]:
+                result = self.post(query, **self.dates())
+                self.assertEqual((result["status"], result["model_provider"], result["routing"]),
+                                 (expected, "deepseek", "rules"))
+                self.assertFalse(result["provider_key_configured"])
+                self.assertNotIn("毛利润", result["answer_markdown"])
+                self.assertNotIn("gross_profit", json.dumps(result["traces"]))
+            outbound.assert_not_called()
+
+    def test_store_preference_environment_override_and_rules_only(self):
+        canary = secrets.token_hex(24)
+        values = self.client.get(fixture.RULES).json()["rules"]
+        values["ai_model_config"]["provider"] = "openai"
+        saved = self.client.put(fixture.RULES, params={"store_id": self.store}, json=values).json()
+        self.assertEqual(saved["ai_runtime"]["model_provider"], "openai")
+        caps = self.client.get(API + "/capabilities").json()["data"]
+        self.assertEqual((caps["model_provider"], caps["routing"]), ("openai", "rules"))
+        with patch.dict(os.environ, {"RUIYI_AI_MODEL_PROVIDER": "rules", "DEEPSEEK_API_KEY": canary,
+                                     "OPENAI_API_KEY": canary}), patch("ai_model_provider.HTTPSConnection") as outbound:
+            result = self.post("汇报最近情况")
+            self.assertEqual((result["model_provider"], result["model"], result["routing"]), ("rules", None, "rules"))
+            self.assertTrue(result["provider_overridden"])
+            self.assertFalse(result["provider_key_configured"])
+            self.assertEqual(self.client.get(fixture.RULES).json()["rules"]["ai_model_config"]["provider"], "openai")
+            outbound.assert_not_called()
+        for invalid in [{"RUIYI_AI_MODEL_PROVIDER": canary},
+                        {"RUIYI_AI_BASE_URL": "https://user:" + canary + "@example.invalid"},
+                        {"RUIYI_AI_MODEL": canary, "OPENAI_API_KEY": canary}]:
+            with patch.dict(os.environ, invalid), patch("ai_model_provider.HTTPSConnection") as outbound:
+                result = self.post("Please check performance")
+                self.assertEqual((result["routing"], result["provider_status"]), ("rules", "invalid_config"))
+                self.assertNotIn(canary, json.dumps(result))
+                outbound.assert_not_called()
+        for response in [self.client.post(API, json={"query": "你好", "api_key": canary}),
+                         self.client.get(API + "/capabilities", params={"DEEPSEEK_API_KEY": canary})]:
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn(canary, response.text)
+
+    def test_keyed_provider_only_selects_a_read_only_intent_and_never_supplies_values(self):
+        canary = secrets.token_hex(24)
+        env = {"RUIYI_AI_MODEL_PROVIDER": "deepseek", "RUIYI_AI_MODEL": "test-router",
+               "RUIYI_AI_BASE_URL": "https://model.example.invalid/v1", "RUIYI_DEEPSEEK_API_KEY": canary}
+        with patch.dict(os.environ, env), patch("ai_model_provider.HTTPSConnection") as transport:
+            connection = transport.return_value
+            remote = connection.getresponse.return_value
+            remote.status = 200
+
+            def respond(content):
+                remote.read.return_value = json.dumps({"choices": [{"message": {"content": json.dumps(content)}}]}).encode()
+
+            caps = self.client.get(API + "/capabilities").json()["data"]
+            self.assertEqual((caps["model"], caps["routing"], caps["provider_key_configured"]), ("test-router", "rules_then_model", True))
+            baseline = self.post("店铺汇总", **self.dates())
+            self.assertEqual(baseline["routing"], "rules")
+            transport.assert_not_called()
+            question = "How are we doing?"
+            respond({"intent": "query_store_summary"})
+            result = self.post(question, **self.dates())
+            self.assertEqual(result["routing"], "model_intent")
+            self.assertEqual((result["answer_markdown"], result["traces"]), (baseline["answer_markdown"], baseline["traces"]))
+            method, path = connection.request.call_args.args
+            sent = json.loads(connection.request.call_args.kwargs["body"])
+            self.assertEqual((method, path, sent["model"], sent["messages"][-1]["content"]),
+                             ("POST", "/v1/chat/completions", "test-router", question))
+            for private in (canary, self.store, self.child.child_asin):
+                self.assertNotIn(private, json.dumps(sent))
+            self.assertNotIn(canary, json.dumps(result))
+
+            for bad in [{"intent": "query_store_summary", "answer": canary}, {"intent": "update_campaign"},
+                        {"intent": ["query_store_summary"]}, None]:
+                respond(bad)
+                fallback = self.post(question)
+                self.assertEqual((fallback["routing"], fallback["status"], fallback["traces"]),
+                                 ("rules", "unsupported_query", []))
+                self.assertNotIn(canary, json.dumps(fallback))
+            remote.status = 302
+            self.assertEqual(self.post(question)["routing"], "rules")
+            connection.getresponse.side_effect = TimeoutError(canary)
+            failed = self.post(question)
+            self.assertEqual((failed["routing"], failed["provider_status"]), ("rules", "model_unavailable"))
+            self.assertNotIn(canary, json.dumps(failed))
+            self.assertEqual(self.post("库存", **self.dates())["status"], "input_required")
+
+    def test_workbench_and_standalone_pages_expose_provider_without_a_key_input(self):
+        workbench = self.client.get("/workbench").text
+        adapter = self.client.get("/v5-workbench.js").text
+        standalone = self.client.get("/rules").text
+        ask_page = self.client.get("/ask").text
+        for field in ("ruleAIProvider", "ruleAIProviderNote", "mcpProviderHeader", "mcpProviderHint"):
+            self.assertIn(f'id="{field}"', workbench)
+            self.assertIn(f"'{field}'", adapter)
+        self.assertIn('<option value="deepseek">DeepSeek</option>', workbench)
+        self.assertIn("PilotV5.loadModelStatus()", workbench)
+        self.assertIn("body.ai_model_config.provider", adapter)
+        self.assertIn("ai_model_config", standalone)
+        self.assertIn('["deepseek","DeepSeek"]', standalone)
+        self.assertIn("showProvider(result.data)", ask_page)
+        self.assertIn("provider-status", ask_page)
+        for page in (workbench, standalone, adapter, ask_page):
+            self.assertNotIn("DEEPSEEK_API_KEY", page)
 
     def test_chain_reads_lingxing_then_xiyou_at_explicit_snapshot_dates(self):
         baseline = self.day - timedelta(days=7)

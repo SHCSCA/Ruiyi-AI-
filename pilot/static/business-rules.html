@@ -31,8 +31,8 @@
     .fields>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(62px,96px);align-items:center;gap:6px 9px}
     .fields .wide{grid-template-columns:minmax(0,1fr)}
     label{display:block;font-weight:650;font-size:12px}
-    input,textarea,button{font:inherit;min-height:30px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;color:inherit;background:white}
-    input,textarea{width:100%;min-width:0}
+    input,textarea,select,button{font:inherit;min-height:30px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;color:inherit;background:white}
+    input,textarea,select{width:100%;min-width:0}
     input[type="number"]{text-align:right;font-variant-numeric:tabular-nums}
     #aba_protect{border-color:#fdba74}
     textarea{resize:vertical}
@@ -70,6 +70,7 @@
     const $ = id => document.getElementById(id);
     const api = "/api/v1/rules";
     const groups = [
+      {key:"ai_model_config",title:"AI 模型供应方",note:"正在读取生效配置…",fields:[["provider","店铺首选供应方","provider"]]},
       {key:"category_return_rates",title:"品类退货预提率",note:"按百分数填写。留空表示该品类默认值待配置。",
         fields:[["shower","花洒（%）","optional",0,100],["faucet","水龙头（%）","optional",0,100],["tub","浴缸龙头（%）","optional",0,100]]},
       {key:"search_term_rules",title:"搜索词清洗与西柚大词保护",note:"负面词根按完整词匹配。高点击无单的词用西柚 ABA 排名校验。",
@@ -100,16 +101,19 @@
       const section = add($("fields"), "section", undefined, "rule-group");
       section.dataset.ruleGroup = group.key;
       add(section, "h3", group.title);
-      add(section, "p", group.note, "meta");
+      const note = add(section, "p", group.note, "meta");
+      if (group.key === "ai_model_config") note.id = "ai-runtime";
       const slots = add(section, "div", undefined, "fields");
       inputs[group.key] = {};
       for (const [key,label,kind,min,max] of group.fields) {
         const slot = add(slots, "div", undefined, kind === "roots" ? "wide" : undefined);
         add(slot, "label", label).htmlFor = key;
-        const input = add(slot, kind === "roots" ? "textarea" : "input");
+        const input = add(slot, kind === "provider" ? "select" : kind === "roots" ? "textarea" : "input");
         input.id = key;
         inputs[group.key][key] = input;
-        if (kind === "roots") {
+        if (kind === "provider") {
+          for (const [value,name] of [["deepseek","DeepSeek"],["openai","OpenAI"],["rules","只读规则"]]) input.add(new Option(name,value));
+        } else if (kind === "roots") {
           input.rows = 3;
           input.placeholder = "用逗号或空格分隔";
           input.maxLength = 8100;
@@ -138,6 +142,8 @@
 
     function show(data) {
       active = data;
+      const runtime = data.ai_runtime;
+      $("ai-runtime").textContent = [runtime.provider_overridden ? "服务端已覆盖店铺首选" : "", runtime.provider_note, runtime.model].filter(Boolean).join(" · ");
       const profitAvailable = data.settlement_available === true;
       document.querySelector('[data-rule-group="category_return_rates"]').hidden = !profitAvailable;
       $("min_margin").parentElement.hidden = !profitAvailable;

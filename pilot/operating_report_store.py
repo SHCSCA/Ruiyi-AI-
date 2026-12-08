@@ -44,10 +44,13 @@ def period_advertising(facts, dates, children):
     return advertising_metrics(amounts) if any(value is not None for value in amounts.values()) else None
 
 
-def matrix_for_window(matrix, first, last):
+def matrix_for_window(matrix, first, last, *, current_risk=False):
     facts = matrix.published_overview.facts
     has_history = bool(matrix._inventory_history)
-    candidates = [snap for snap in matrix._inventory_history if snap.inventory_date <= last]
+    # Current closed-period reporting and operational alerts use the same verified stock cut.
+    # Historical matrices can only use inventory observed by the selected date.
+    current_stock = current_risk or last >= max(facts, default=last + timedelta(days=1))
+    candidates = [snap for snap in matrix._inventory_history if current_stock or snap.inventory_date <= last]
     if candidates:
         snapshot = max(candidates, key=lambda item: item.inventory_date)
         categories = {p.parent_asin:p.category for p in matrix.parents}
@@ -58,8 +61,8 @@ def matrix_for_window(matrix, first, last):
         return None
     parents = []
     unavailable_stock = ({"fba_available": None, "fba_inbound": None, "dos_days": None}
-                         if has_history and matrix.inventory_date > last or
-                            not has_history and (matrix.inventory_date - last) > timedelta(days=1) else {})
+                         if not current_stock and (has_history and matrix.inventory_date > last or
+                            not has_history and (matrix.inventory_date - last) > timedelta(days=1)) else {})
     profit = {"settlement_gross_profit": None, "profit_ready": False}
     for parent in matrix.parents:
         children = [child.model_copy(update={**profit, **unavailable_stock, "settlement_breakdown": None,

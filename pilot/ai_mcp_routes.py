@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 import sqlite3
 import re
@@ -12,6 +13,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from ai_model_provider import effective_provider, request_intent
+from business_rules import AIModelConfig, current_rules
 from asin_matrix import category_code, ratio, settlement_display_enabled
 import annual_workbench as annual
 import parent_sales
@@ -191,6 +194,7 @@ def store_summary(matrix, window, *, pilot=False, category="ALL"):
         lines.append("毛利润按领星结算日汇总原始 grossProfit。")
         settlement_evidence["settlement_status"] = report.settlement_status
     item = trace("lingxing", tool, "published_daily_report", status, args, expected_child_days=total,
+                 totals={field: str(value) if value is not None else None for field, value in values.items()},
                  covered_child_days={field: known for field, (_, known) in fields.items()},
                  last_sync=report.last_sync.isoformat() if report.last_sync else None, **settlement_evidence)
     if basis:
@@ -342,33 +346,45 @@ def page():
     return FileResponse(PAGE, headers={"Cache-Control": "no-store"})
 
 
+def model_for_store(matrix):
+    preference = current_rules(matrix.store_id, matrix.category_return_rates).values.ai_model_config if matrix else AIModelConfig()
+    return effective_provider(preference)
+
+
 @router.get(API + "/capabilities")
-def capabilities():
-    status, matrix = scoped_matrix(None, None, None)
+def capabilities(store_id: Store | None = None):
+    status, matrix = scoped_matrix(store_id, None, None)
     scope = None if matrix is None else {
         "store_id": matrix.store_id, **Window(matrix.sales_start_date, matrix.sales_end_date).args(),
         "families": [{"parent_asin": parent.parent_asin,
                       "children": [{"child_asin": child.child_asin, "keywords": child.rank_keywords}
                                    for child in parent.children]} for parent in matrix.parents],
     }
-    return response(status, scope=scope, timezone=PACIFIC.key, intents=INTENT_FIELDS, routing="rules")
+    return response(status, scope=scope, timezone=PACIFIC.key, intents=INTENT_FIELDS, **model_for_store(matrix).metadata())
 
 
 @router.post(API)
 def ask(body: Question, request: Request):
     require_same_origin(request)
+    status, matrix = scoped_matrix(body.store_id, None, None)
+    provider = model_for_store(matrix)
+    reply = partial(response, **provider.metadata("rules"))
     context = body.context
     message = body.query.strip().strip("。！!").casefold()
     if not context.intent and message in {"你好","您好","hi","hello"}:
-        return response("ready", "你好。可以问“所选区间的销售额、订单数和件数”，也可以输入商品 ASIN 查库存、输入具体词查搜索表现。", routing="rules")
+        return reply("ready", "你好。可以问“所选区间的销售额、订单数和件数”，也可以输入商品 ASIN 查库存、输入具体词查搜索表现。")
     shortcuts = {"1":"query_store_summary","2":"query_store_summary","3":"query_store_summary","4":"query_store_summary"}
     intent = context.intent or shortcuts.get(message) or classify(body.query)
+    if intent is None and matrix is not None and status == "ready" and provider.state == "configured":
+        intent = request_intent(provider, body.query, INTENT_PHRASES)
+        reply = partial(response, **(provider.metadata("model_intent") if intent else
+                                    provider.metadata("rules", "model_unavailable")))
     if intent is None:
-        return response("unsupported_query", "可以查询店铺汇总、父体广告归因、自然单与库存、搜索词表现、ABA 或子体排名。")
+        return reply("unsupported_query", "可以查询店铺汇总、父体广告归因、自然单与库存、搜索词表现、ABA 或子体排名。")
     if intent in UNAVAILABLE:
         source = "lingxing" if intent == "diff_existing_keywords" else "xiyou"
         item = trace(source, intent, "unavailable", "contract_unavailable", {})
-        return response("contract_unavailable", UNAVAILABLE[intent], intent=intent, traces=[item])
+        return reply("contract_unavailable", UNAVAILABLE[intent], intent=intent, traces=[item])
     required = INTENT_FIELDS[intent]
     asins = re.findall(r"(?<![A-Za-z0-9])([A-Z0-9]{10})(?![A-Za-z0-9])", body.query.upper())
     for field in ("child_asin","parent_asin"):
@@ -383,10 +399,9 @@ def ask(body: Question, request: Request):
     missing = [field for field in required if getattr(context, field) is None]
     if missing:
         labels = {"child_asin":"款式的子 ASIN", "parent_asin":"商品的父 ASIN", "keyword":"要查询的具体搜索词（可用引号括起来）"}
-        return response("input_required", "请补充"+"、".join(labels[f] for f in missing)+"。", intent=intent, required_fields=missing)
-    status, matrix = scoped_matrix(body.store_id, None, None)
+        return reply("input_required", "请补充"+"、".join(labels[f] for f in missing)+"。", intent=intent, required_fields=missing)
     if matrix is None:
-        return response(status, intent=intent)
+        return reply(status, intent=intent)
     published = getattr(matrix, "published_overview", None)
     default = published.available_window if published else (matrix.sales_start_date, matrix.sales_end_date)
     window = Window(context.date_start or default[0], context.date_end or default[1])
@@ -400,18 +415,18 @@ def ask(body: Question, request: Request):
             today_note = (f"美西 {today} 当日暂估，截至 {observation['collected_at'][11:16]}："
                 f"完整父体销售额 {s['total_sales']} USD，{s['total_orders']} 单、{s['total_units']} 件。")
         if window.start == today:
-            return response("ready" if observation else "awaiting_evidence", today_note or "今天尚无该指标的已核验观察。",
+            return reply("ready" if observation else "awaiting_evidence", today_note or "今天尚无该指标的已核验观察。",
                 intent=intent, traces=[trace("lingxing",intent,"intraday_product_performance","ready",window.args())] if observation else [])
         window = Window(window.start, today-timedelta(days=1))
         today_note = today_note or "今日数据尚未闭合。"
 
     parent, child = selected_family(matrix, context.child_asin) if context.child_asin else (None, None)
     if context.child_asin and (child is None or context.parent_asin not in (None, parent.parent_asin)):
-        return response("invalid_scope", "该子体不在所选试点父体范围。", intent=intent)
+        return reply("invalid_scope", "该子体不在所选试点父体范围。", intent=intent)
     if context.parent_asin and parent is None:
         parent = next((candidate for candidate in matrix.parents if candidate.parent_asin == context.parent_asin), None)
         if parent is None:
-            return response("invalid_scope", "该父体不在已发布的试点范围。", intent=intent)
+            return reply("invalid_scope", "该父体不在已发布的试点范围。", intent=intent)
     keyword = context.keyword.lower() if context.keyword else None
     if intent in ("query_store_summary","query_pilot_summary"):
         result = store_summary(matrix, window, pilot=intent=="query_pilot_summary", category=context.category)
@@ -434,4 +449,4 @@ def ask(body: Question, request: Request):
                                   "搜索词处置需结合投放目标和同一词的报表、排名证据。"))
             result = status, combined, [*term_traces, *aba_traces]
     status, answer, traces = result
-    return response(status, "\n".join(filter(None,(answer,today_note))) or None, intent=intent, traces=traces, window=window.args(), timezone=PACIFIC.key)
+    return reply(status, "\n".join(filter(None,(answer,today_note))) or None, intent=intent, traces=traces, window=window.args(), timezone=PACIFIC.key)

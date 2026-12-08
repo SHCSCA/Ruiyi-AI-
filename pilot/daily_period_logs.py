@@ -1,10 +1,13 @@
 """Group closed Pacific business dates into ledger periods for the pilot."""
+import csv
+import io
 from calendar import monthrange
 from datetime import date, timedelta
 from hashlib import sha256
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
+from fastapi.responses import Response
 
 from asin_matrix import settlement_display_enabled
 from asin_matrix_routes import matrix_response
@@ -94,7 +97,7 @@ def period_cards(report, dates, scoped, context, compare_base, mode, *, paired=F
 def period_logs(store_id: str | None = None, granularity: Granularity = "day", parent_asin: str = "ALL",
                 category: SearchCategory = "ALL", limit: Annotated[int | None, Query(ge=1, le=366)] = None,
                 metric_mode: MODE = "orders", start_date: str | None = None, end_date: str | None = None,
-                compare_base: Literal["t2", "avg7"] | None = None, paired: bool = False):
+                compare_base: Literal["t2", "avg7"] | None = None, paired: bool = False, export: Literal["csv"] | None = None):
     count = DEFAULT_LIMITS[granularity] if limit is None else limit
     if count > MAX_LIMITS[granularity]:
         raise ValueError(f"该时间粒度最多可查询 {MAX_LIMITS[granularity]} 期")
@@ -146,6 +149,18 @@ def period_logs(store_id: str | None = None, granularity: Granularity = "day", p
         items.append(period_record(report, children, selected_first, last, cutoff, settlement, metric_mode, paired=paired, basis=basis))
         anchor = first - timedelta(days=1)
     status = "ready" if any(row["observed_days"] for row in items) else "awaiting_daily_evidence"
+    if export == "csv":
+        columns = {"start_date":"起始美西日", "end_date":"截止美西日", "sales":"销售额", "orders":"订单",
+                   "units":"件数", "spend":"广告花费", "ad_clicks":"广告点击", "ad_orders":"广告订单",
+                   "ad_units":"广告件数", "acos":"ACOS%", "roas":"ROAS", "tacos":"试点TACOS%",
+                   "cpc":"CPC", "cvr":"CVR%", "natural_order_share":"试点自然单占比%"}
+        stream = io.StringIO(newline="")
+        writer = csv.writer(stream)
+        writer.writerow(columns.values())
+        for row in items:
+            writer.writerow(row.get(field) for field in columns)
+        return Response(stream.getvalue().encode("utf-8-sig"), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="operations-summary.csv"', "Cache-Control":"no-store"})
     if compare_base is not None and items:
         context["selected_period"] = period_cards(report, items[0], scoped, context, compare_base, metric_mode, paired=paired, basis=basis)
         if basis:

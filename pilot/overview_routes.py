@@ -146,7 +146,7 @@ def action_order(item):
 @router.get("/api/v1/overview/action-center")
 def action_center(store_id: str | None = None, start_date: str | None = None, end_date: str | None = None,
                   category: SearchCategory = "ALL"):
-    status, matrix = scoped_matrix(store_id, start_date, end_date)
+    status, matrix = scoped_matrix(store_id, start_date, end_date, current_risk=True)
     if status != "ready":
         return matrix_response(status, items=[], **available_window(matrix))
     start, end = closed_period(matrix.sales_start_date.isoformat(), matrix.sales_end_date.isoformat())

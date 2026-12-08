@@ -64,6 +64,7 @@
   <header><nav aria-label="试点导航"><strong>锐一控股</strong><a href="/overview">运营总览</a><a href="/daily">运营日报</a><a href="/asin-matrix">父子体核验</a><a href="/search-terms">搜索词清洗</a></nav></header>
   <main>
     <h1>双核问数</h1>
+    <p class="scope" id="provider-status" role="status">正在读取模型供应方…</p>
     <p class="scope" id="scope" role="status">正在读取试点范围…</p>
     <div class="grid">
       <section class="panel question-panel" aria-labelledby="question-heading">
@@ -162,11 +163,16 @@
       else byId("keyword").placeholder = "输入报表中的完整关键词";
     }
 
+    function showProvider(data) {
+      byId("provider-status").textContent = [data.provider_note, data.model].filter(Boolean).join(" · ");
+    }
+
     async function loadScope() {
       try {
         const http = await fetch(api + "/capabilities", {cache:"no-store"});
         if (!http.ok) throw new Error("scope");
         const result = await http.json();
+        showProvider(result.data);
         scope = result.data.scope;
         if (!scope) {
           byId("scope").textContent = result.message + "。业务日期采用美西时间。";
@@ -182,6 +188,7 @@
         for (const [id,param] of [["start","date_start"],["end","date_end"]]) byId(id).value = params.get(param) || "";
       } catch {
         byId("scope").textContent = "试点范围暂时无法读取。";
+        byId("provider-status").textContent = "模型状态暂不可读。";
       } finally {
         syncFields();
       }
@@ -195,6 +202,7 @@
     }
 
     function render(result) {
+      showProvider(result.data);
       const {answer_markdown, traces, required_fields} = result.data;
       byId("result-status").textContent = result.message;
       const answer = byId("answer");

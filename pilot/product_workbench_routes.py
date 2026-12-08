@@ -111,7 +111,7 @@ def directory(start_date: date | None = None, end_date: date | None = None):
     # operations script and calls the authenticated API.
     page = page.replace("script-src 'unsafe-inline';", "script-src 'self' 'unsafe-inline'; connect-src 'self';", 1)
     pos = page.index("<script>", page.index('<script id="reviewData"'))
-    page = page[:pos] + '<script src="/product-operations.js"></script>\n' + page[pos:]
+    page = page[:pos] + '<script src="/v5-shell.js"></script><script src="/product-operations.js"></script>\n' + page[pos:]
     return HTMLResponse(page, headers=HEADERS)
 
 

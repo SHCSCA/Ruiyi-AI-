@@ -16,7 +16,7 @@
 | 矩阵行 → 搜索词 | 按美西业务日、店铺、可核验的广告账号、活动及广告组关联整组推广商品。唯一子体可以直接归属。多个子体都属于同一试点父体时只在父体汇总。跨父共享、证据不足、已识别试点外商品有独立入口。归属按日判定后再合计。勾选、复核标记与导出沿用当前筛选。 |
 | 矩阵行 → 广告 | SP、SD 从父体展开到子体、活动和组。父体花费为各子体推广花费之和。ACOS 为同区间总花费除以总广告销售额，ROAS 为其倒数，分母为零时留空。支持 ASIN、MSKU、活动名或编号、组编号、广告类型和状态筛选，组合及投放方式取实际设置字段。 |
 | 品牌广告与归属缺口 | SB 整体活动和已识别 SBV 创意分别查看。显示实际覆盖天数与创意缺口。日预算来自活动观测或明确标注的配置快照，仅在活动行展示。多个商品共用预算时标出共享范围。 |
-| 单品档案 | 管理员与运营可以保存变体角色，刷新已绑定核心词的坑位。页面反馈缓存、缺词、停售或上游失败。采购与头程、佣金、履约费与结算毛利待接入领星 MSKU 利润报表后启用。 |
+| 单品档案 | 管理员与运营可以保存变体角色，刷新已绑定核心词的坑位。页面反馈缓存、缺词、停售或上游失败。采购与头程、佣金、履约费与结算毛利仅保留底层结构。 |
 
 PostgreSQL 保留日级推广商品关系和当日原包摘要。SQLite 保存父体分类、单品档案和搜索词复核标记。历史推广关系可从同一已验收入仓的本机领星日包恢复。新增闭合日随现有本机采集链路入仓。历史原包缺失的字段在筛选器中提示暂无来源数据。
 
@@ -35,7 +35,7 @@ PostgreSQL 保留日级推广商品关系和当日原包摘要。SQLite 保存�
 | ABA 和核心词排名 | `get_keyword_info`、`get_asin_keywords_daily`、`get_asin_keyword_rank_trends` | 按需从缓存或西柚取数，排名按已绑定的子体和核心词保存快照 | 搜索词清洗、单品档案和早会简报。关键词 ABA、自然位和广告位。 |
 | 今日小时数据 | `performanceTrendByHour`、`spTargetHourData` | 运营总览请求后由本机领取，结果在 Redis 缓存最多 5 分钟 | 运营总览「今日」。试点子体 ASIN360 暂定销售和已核验 SP 活动的小时样本。 |
 
-日回刷、失败重试与快照关联以[美西每日自动回刷](#美西每日自动回刷)为准。领星结算利润留作[后续扩展](#结算利润成本和退货率扩展)。
+日回刷、失败重试与快照关联以[美西每日自动回刷](#美西每日自动回刷)为准。领星结算利润按当前节奏保持关闭。 [底层预留口径](#结算利润成本和退货率扩展)。
 
 ## 本机或测试机启动
 
@@ -351,7 +351,7 @@ python reconcile_30d.py --scope "$PILOT_SCOPE" --baseline "$PILOT_BASELINE_CSV" 
 
 ### 首次真实接入检查
 
-本期验收覆盖 FBA 库存与 DOS、广告回刷与归因对账、领星搜索词复核及西柚关键词。结算利润列入后续扩展。
+本期验收覆盖 FBA 库存与 DOS、广告回刷与归因对账、领星搜索词复核及西柚关键词。结算利润只保留底层结构。
 #### 通过白名单本机采集并更新测试服
 
 在已加入领星白名单的 Windows 本机运行采集命令。程序通过固定主机指纹的 SSH 读取测试服现有应用配置，凭据只在本次采集进程的内存中使用。领星 HTTPS 请求由本机发出，采集包通过同一 SSH 登录交给测试服。
@@ -404,7 +404,7 @@ python publish_operating_reports.py --scope "$PILOT_SCOPE" \
   --baseline "$PILOT_BASELINE_CSV"
 ```
 
-首周验收使用了独立 Listing、库存快照或 SB/SBV 分摊时，发布沿用同样的 `--listing-capture`、`--stock-capture` 和 `--brand-allocation`。订单数、销量件数和广告订单数分别读取对应领星字段。库存可售和 DOS 按实际证据展示并标明对应日期。可选利润参数用于后续发布领星结算证据。
+首周验收使用了独立 Listing、库存快照或 SB/SBV 分摊时，发布沿用同样的 `--listing-capture`、`--stock-capture` 和 `--brand-allocation`。订单数、销量件数和广告订单数分别读取对应领星字段。库存可售和 DOS 按实际证据展示并标明对应日期。当前发布命令使用库存与广告证据。
 
 父子体、运营总览和日报共用首批核验版本。重复发布相同证据复用原版本，按期末选取最新版本。同一期末的后续核验可发布修订。数仓还没有通过核验的版本时，服务继续读取已有的私有报表文件。
 
@@ -431,17 +431,7 @@ python lingxing_inventory_audit.py --scope "$PILOT_SCOPE" --captures "$PILOT_CAP
 
 ## 结算利润、成本和退货率扩展
 
-利润模块默认关闭。对账通过并发布结算证据后，可设置 `RUIYI_ENABLE_SETTLEMENT_PROFIT=1`，开放看板及日报 CSV 的结算字段。
-
-启用时先开通领星 MSKU 结算利润报表读取权限，再核对实际启用的利润公式、费用分摊及报表时间。复用试点范围文件及同店铺的 Listing 证据，按父子体和卖家 MSKU 查询领星新版结算利润报表。默认取期末及之前共 90 个美西结算日，拆为三个 30 天闭区间。可用 `--days 1` 先做单日验证。默认筛选已发放交易，领星基准使用含预结算时，可显式指定 `--order-status DisbursedAndPreSettled`。父体按细分类目汇总时，在范围文件加入 `parent_categories`，例如 `{"B0PARENT01":"花洒","B0PARENT02":"水龙头","B0PARENT03":"浴缸龙头"}`。
-
-```bash
-python lingxing_profit_audit.py --scope scope.json \
-  --listing-capture /var/lib/ruiyi-pilot/evidence/captures/lingxing-sources-2026-11-29.json \
-  --output /var/lib/ruiyi-pilot/evidence/profit-settlement-90d.json
-```
-
-单独采集库存时，通过 `--stock-capture` 指向同店铺证据。私有结果记录采购与头程均价、费用、退款、退货件数、销量和领星返回的毛利润与利润率。汇总按试点子体和已指定的类目生成。覆盖不足的指标留空，`profit_ready` 与阻断原因逐子体记录。测试或程序成功退出仅代表取证完成，正式指标还需与同交易状态、同日期范围及币种的领星报表核对。 [领星新版 MSKU 利润报表接口](https://apidoc.lingxing.com/new/api-docs/Finance/bdMSKU/) · [成本与退货计算说明](metrics.md#结算成本与90天实际退货)
+按现有节奏结算利润不会开启（仅保留底层预留结构）。采集任务不拉取领星结算报表，看板、日报及问数遵循既有的默认关闭门禁。采购与头程成本、佣金、FBA 履约费及结算毛利润只保留字段和算法说明。 [结算成本与口径](metrics.md#结算成本与90天实际退货)
 
 ## 查看父子体广告和 FBA 库存
 
@@ -453,7 +443,7 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
   --ads-receipt "$PILOT_OBSERVED_RECEIPT" --output "$PILOT_EVIDENCE_DIR/asin-matrix.json"
 ```
 
-库存、结算和广告核验可独立导入。广告 CSV 使用 `assemble_reconciliation.py --include-receipt` 所得的实际明细和对应取数凭据，两个文件需同时传入。SP/SD 商品报表的直接成交销售额用 `same_sales`，有 SB/SBV 分摊的业务日可在分摊 CSV 中补入领星已核实的 `direct_ad_sales` 列。旧日包缺直接成交时，归因 ACOS 仍可计算，直接 ACOS 标记待核验。
+库存与广告核验可独立导入。广告 CSV 使用 `assemble_reconciliation.py --include-receipt` 所得的实际明细和对应取数凭据，两个文件需同时传入。SP/SD 商品报表的直接成交销售额用 `same_sales`，有 SB/SBV 分摊的业务日可在分摊 CSV 中补入领星已核实的 `direct_ad_sales` 列。旧日包缺直接成交时，归因 ACOS 仍可计算，直接 ACOS 标记待核验。
 
 生成的精简文件以 `0640` 权限发布至私有目录 `/var/lib/ruiyi-pilot/asin-matrix/current.json`，组为 `ruiyi-pilot`。用 `deploy/ruiyi-pilot-asin-matrix.conf` 配置试点服务的 `RUIYI_ASIN_MATRIX_FILE`。`GET /api/v1/ads/parent-matrix` 读取已发布的数据，支持 `store_id`、同一已发布销量窗口的 `start_date` 和 `end_date`、`category`、`search` 与 `sort_by=dos_asc|profit_desc|spend_desc|acos_desc`。按子体搜索仍保留父体及其全部子体的汇总范围。
 
@@ -463,7 +453,7 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 `POST /api/v1/asins/{child_asin}/refresh-ranks` 提交当前 `store_id`，可同时提供同一已发布窗口的 `start_date` 和 `end_date`。按钮一次查询当前子体最近已发布的闭合美西业务日，最多 5 个已绑定核心词。有效缓存可以在 24 小时内复用，停售子体暂停主动刷新。服务端用 `get_asin_keywords_daily` 单页获取最多 20 条，按词精确匹配后才保存。一次直查预留一份项目日配额，按西柚规则最多 1 Credit。余额达到日熔断阈值、查询失败或本次缺词时，页面保留可用快照。轮换后的服务端令牌就绪后可启用主动刷新。 [西柚 MCP 计费](https://platform.xydc.com/docs/billing)
 
-未来启用结算利润时，用 `lingxing_profit_audit.py` 采集并核对领星账单，再用 `asin_matrix.py --profit` 发布。单品明细通过 `profit_waterfall` 返回领星结算构成。旧版核验报告仍可显示原有毛利润，分项会显示待核验。平台收入、支出、成本、税费和毛利润在口径齐全时以瀑布展示。结算广告费按领星利润报表原值展示在费用分项中，销量窗口的归因广告花费仍在广告区单独显示。 [领星结算利润构成与公式](metrics.md#单品结算利润构成)
+底层保留单品结算构成及费用分摊说明。本期单品明细展示已取证的销售、广告、FBA 和关键词。 [预留的结算字段映射](metrics.md#单品结算利润构成)
 
 ### 父子体自定义列
 
@@ -477,13 +467,11 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 `PATCH /api/v1/asins/{child_asin}/profile` 必填查询参数 `store_id`，可同时提交页面所用的 `start_date` 和 `end_date`。只提交需要修改的 JSON 字段。角色使用 `DRIVER`、`HARVESTER`、`NEW_TEST` 或 `NORMAL`，默认常规。两个比率用最多两位小数的百分数填写，例 `6.50` 表示 6.5%。用 `null` 清除对应覆盖并恢复可用的店铺规则。范围文件可通过 `lifecycle_stages` 按子 ASIN 指定 `NEW`、`GROWTH`、`MATURE` 或 `CLEARANCE`，旧版摘要沿用 V5 的 `MATURE` 默认值。
 
-保存后即时更新子体档案提示和父体预计退货预提。预计退货预提属于经营测算。试点的正式利润看领星结算结果。 [退货预提及目标 ACOS](metrics.md#退货预提与目标-acos)
+保存后即时更新子体档案与广告目标。退货预提和结算字段仅保留底层口径。 [退货预提及目标 ACOS](metrics.md#退货预提与目标-acos)
 
 ### 店铺规则设置
 
-在私有试点的 `/rules` 维护三类卫浴预提率、搜索词规则、库存预警线、结算毛利率底线和成熟期目标 ACOS。规则需对应已发布的美国站试点店铺，同单品档案保存在私有 SQLite 库。首次保存前，从摘要中的 `category_return_rates` 读取可用初始值，其他阈值沿用 V5 示例。首次保存后以店铺持久化规则为准，发布新报表时继续沿用。品类预提率可留空，使用已确认的值配置。
-
-当前试点页面按搜索词与西柚大词保护、FBA 可售天数预警和成熟期目标 ACOS 分组。管理员在页首保存，读取广告、库存和关键词结果时会应用已保存的版本。启用结算证据后可在同一规则页维护预提率和结算毛利率底线。
+私有试点的规则中心按店铺保存搜索词保护、FBA 库存预警线、成熟期目标 ACOS 和 AI 模型供应方。管理员修改后保存到单品档案使用的私有 SQLite 库。首次保存前沿用现有店铺默认值，后续发布报表沿用已保存的规则版本。底层保留品类预提率和毛利率字段。
 
 `GET /api/v1/rules` 读取当前店铺规则，返回完整 `rules` 和版本 `revision`。`PUT /api/v1/rules?store_id=...` 提交该完整对象。页面保存时附带 `If-Match` 版本，例如 `"0"`。版本已被其他窗口修改时返回 HTTP 412，重新读取后可核对并提交。规则应用于父子体的预警、搜索词列表、补充 ABA 后的分类及当前否词 CSV。 [运营规则口径](metrics.md#运营阈值与预警)
 
@@ -507,19 +495,19 @@ python asin_matrix.py --scope "$PILOT_SCOPE" --inventory "$PILOT_INVENTORY_AUDIT
 
 ### 运营总览指标卡和趋势
 
-总览日明细从同店铺、同父子体范围的领星日包、广告对账 CSV 和结算核验报告生成。准备当前及前期的日报证据后，可为每个不重叠的 30 天广告窗口重复传入 `--ads CSV RECEIPT`。历史窗口和当前范围应使用相同的试点父子体映射。有广告凭据的日期，业务日包的指纹需与该凭据相同。
+总览日明细从同店铺、同父子体范围的领星日包与广告对账 CSV 生成。准备当前及前期的日报证据后，可为每个不重叠的 30 天广告窗口重复传入 `--ads CSV RECEIPT`。历史窗口和当前范围应使用相同的试点父子体映射。有广告凭据的日期，业务日包的指纹需与该凭据相同。
 
 ```bash
 python overview_evidence.py --scope "$PILOT_SCOPE" \
   --ads "$PILOT_OBSERVED_CSV" "$PILOT_OBSERVED_RECEIPT" --captures "$PILOT_CAPTURE_DIR" \
-  --profit "$PILOT_SETTLEMENT_AUDIT" --output "$PILOT_EVIDENCE_DIR/overview.json"
+  --output "$PILOT_EVIDENCE_DIR/overview.json"
 ```
 
 发布到私有目录 `/var/lib/ruiyi-pilot/overview/current.json` 时使用 `0640` 权限和 `ruiyi-pilot` 组。用 `deploy/ruiyi-pilot-overview.conf` 配置 `RUIYI_OVERVIEW_FILE`。该文件与父子体摘要的店铺、当前区间和父子体映射须一致。可以只发布已核验的部分来源，页面保留缺项状态。
 
 `GET /api/v1/overview/summary-cards` 和 `GET /api/v1/overview/trend` 支持 `store_id`、`date_preset`、`start_date`、`end_date`、`category` 和 `metric_mode=orders|units`。未明确选择期间时显示当前已发布窗口。近 7 天、30 天以已发布期末日为锚点。昨日、本月、上月和今年按当前美西日计算。今日小时趋势使用 `/api/v1/overview/today`。自定义日期最长 366 天。趋势可选择最多四个指标各自显示，或者用同一刻度比较一个指标的本期与前期。逐日数据表保留日期和原值。
 
-品类贡献表与指标卡使用同一时间区间，横向比较花洒、水龙头和浴缸龙头。点击品类可核对当前发布区间的父子体。`GET /api/v1/overview/category-contribution` 支持 `store_id`、`date_preset`、`start_date` 和 `end_date`，包含试点销售额、三类指标和待归类子体的覆盖。使用新版 `overview_evidence.py` 从结算核验报告生成毛利率分母。旧证据可继续显示原有金额，毛利率标为待取证。 [品类经营贡献口径](metrics.md#品类经营贡献)
+品类贡献表与指标卡使用同一时间区间，横向比较花洒、水龙头和浴缸龙头。点击品类可核对当前发布区间的父子体。`GET /api/v1/overview/category-contribution` 支持 `store_id`、`date_preset`、`start_date` 和 `end_date`，包含试点销售额、三类指标和待归类子体的覆盖。品类表按已核验的销售额、广告花费及 TACOS 汇总。 [品类经营贡献口径](metrics.md#品类经营贡献)
 
 ### 运营日报快照
 
@@ -535,7 +523,7 @@ python overview_evidence.py --scope "$PILOT_SCOPE" \
 
 昨日异动 `GET /api/v1/daily/anomalies` 跟随店铺、品类和父体筛选，固定用美西昨日及其前一日。接口返回可判定子体数、实际库存快照日、已触发异动的证据及 `drawer_id`。`ready` 表示所选子体的三个指标均可判定，`partial` 表示有证据的部分已核验，`awaiting_daily_evidence` 表示当前没有可判定数据。每项异动可打开单品详情并复制领星与西柚诊断提问。提问按需人工提交，页面加载读取已发布的证据。 [异动判定公式](metrics.md#昨日重点异动)
 
-经营流水 `GET /api/v1/daily/period-logs` 支持同样的店铺、品类和父体筛选。`granularity=day|week|month` 分别默认 14 天、6 周和 6 个月。`limit` 可分别指定 1–366 天、1–52 周或 1–12 个月。以美西昨日为截止倒序排列，保留无证据的周期和每项指标的 `covered_days`。ROAS 按周期合计归因广告销售额 ÷ 合计广告花费，以倍数显示。`period_to_date` 标记进行中的自然周或自然月，`provisional` 标记有近三日广告数据。`profit_basis` 返回领星结算字段、已核验结算区间和交易状态。 [经营流水口径](metrics.md#日周月经营流水)
+经营流水 `GET /api/v1/daily/period-logs` 支持同样的店铺、品类和父体筛选。`granularity=day|week|month` 分别默认 14 天、6 周和 6 个月。`limit` 可分别指定 1–366 天、1–52 周或 1–12 个月。以美西昨日为截止倒序排列，保留无证据的周期和每项指标的 `covered_days`。ROAS 按周期合计归因广告销售额 ÷ 合计广告花费，以倍数显示。`period_to_date` 标记进行中的自然周或自然月，`provisional` 标记有近三日广告数据。底层的 `profit_basis` 仅作预留。 [经营流水口径](metrics.md#日周月经营流水)
 
 `GET /api/v1/daily/morning-brief` 跟随店铺、品类和父体，返回纯文本字段 `brief_text`。按下「一键复制早会简报」可直接写入剪贴板，也可以展开预览。浏览器未授予复制权限时，会选中文本供手动复制。部分证据可用时生成有缺项说明的简报，没有可用证据时保持待数据。早会读取西柚本地已核验快照。 [早会简报口径](metrics.md#早会简报)
 
@@ -574,7 +562,7 @@ python warehouse.py load --captures /var/lib/ruiyi-pilot/backfill-runs/<任务ID
 
 回刷提交数仓后，按已入仓日期更新搜索词工作台。搜索词的业务行、空日包回执、运营标记和手工上传记录分别保存。重复运行按原业务键更新，已有标记继续生效。与手工记录冲突的日包会停止搜索词发布，并在同步监控标出失败阶段。原日包和数仓记录可用于重试。
 
-手工导入既有 30 天核验日包时，可在 `warehouse.py load` 增加 `--search-workbench <搜索词数据库>` 同步搜索词。定时工作进程读取与试点网页一致的 `RUIYI_SEARCH_TERM_DB`。活动页和搜索词页的默认区间跟随已入仓活动窗口。父子体、总览和结算毛利润继续使用各自核验后的数据。
+手工导入既有 30 天核验日包时，可在 `warehouse.py load` 增加 `--search-workbench <搜索词数据库>` 同步搜索词。定时工作进程读取与试点网页一致的 `RUIYI_SEARCH_TERM_DB`。活动页和搜索词页的默认区间跟随已入仓活动窗口。父子体与总览继续使用各自核验后的数据。
 
 ### 美西每日自动回刷
 
@@ -614,9 +602,22 @@ python campaign_evidence.py --scope /var/lib/ruiyi-pilot/evidence/pilot-scope.js
 
 点页首「AI 双核问数」打开右侧面板，或直接访问 `/ask`。日报异动可带入对应子体和业务日，父体矩阵的「诊断」可带入父 ASIN 与已发布区间。试点支持店铺汇总、父体广告归因、自然单与库存排查、搜索词表现、搜索词与 ABA 联合核对、关键词 ABA 和绑定子体核心词排名。证据使用美西已结束业务日，日期留空时查询当前已发布范围。
 
-`POST /api/v1/ai/mcp-chat` 接收 `query`、可选 `store_id`、可选 `session_id` 和 `context`。后者支持成对的 `date_start`、`date_end` 及 `intent`、`parent_asin`、`child_asin`、`keyword`。自然语言通过固定规则识别，结构化条件由页面填写。服务使用同源私有入口。问答无历史记录，每次返回 `request_id`、`status`、`answer_markdown` 和 `traces`。调用轨迹列出来源、逻辑工具名、实际证据类型、范围、覆盖状态和缓存命中。查询范围可通过 `GET /api/v1/ai/mcp-chat/capabilities` 读取。
+`POST /api/v1/ai/mcp-chat` 接收 `query`、可选 `store_id`、可选 `session_id` 和 `context`。后者支持成对的 `date_start`、`date_end` 及 `intent`、`parent_asin`、`child_asin`、`keyword`。先匹配明确选择、快捷入口与本地规则，结构化条件由页面填写。服务使用同源私有入口。问答无历史记录，每次返回 `request_id`、`status`、`answer_markdown` 和 `traces`。调用轨迹列出来源、逻辑工具名、实际证据类型、范围、覆盖状态和缓存命中。查询范围可通过 `GET /api/v1/ai/mcp-chat/capabilities` 读取。
 
-当前读取已发布的领星报表、西柚快照以及既有关键词缓存。三类账户均可发起只读问数。后续待接入模型意图识别、授权后的实时只读工具、领星投放词去重和西柚 ASIN 流量反查。 [算法和证据口径](metrics.md#双核问数口径)
+当前读取已发布的领星报表、西柚快照以及既有关键词缓存。三类账户均可发起只读问数。后续规划包括授权后的实时只读工具、领星投放词去重和西柚 ASIN 流量反查。 [算法和证据口径](metrics.md#双核问数口径)
+
+### AI 模型供应方配置
+
+已支持配置模型供应方，当前暂定为 DeepSeek。规则中心保存店铺偏好 `rules.ai_model_config.provider`，可选 `deepseek`、`openai`、`rules`。旧规则缺少该组时读取为 `deepseek`，读取保留原版本和时间戳。旧客户端保存其他规则时沿用该店已保存的供应方。保存继续受 `If-Match` 版本检查保护。
+
+| 服务端配置 | 生效顺序与用途 |
+| --- | --- |
+| `RUIYI_AI_MODEL_PROVIDER` | 显式设置时覆盖店铺偏好，再回退到默认 `deepseek`。选择 `rules` 时只走规则。 |
+| `RUIYI_AI_MODEL` | 可覆盖预设模型名。DeepSeek 默认 `deepseek-flash`，OpenAI 默认 `gpt-4.1-mini`。 |
+| `RUIYI_AI_BASE_URL` | 可覆盖所选供应方的 HTTPS 基址，须支持 `/chat/completions`。默认分别为 `https://api.deepseek.com` 和 `https://api.openai.com/v1`。 |
+| 服务端密钥 | DeepSeek 依次读取 `RUIYI_DEEPSEEK_API_KEY`、`DEEPSEEK_API_KEY`。OpenAI 依次读取 `RUIYI_OPENAI_API_KEY`、`OPENAI_API_KEY`。密钥由服务端环境注入。规则表及前端只处理供应方枚举。 |
+
+规则 GET/PUT 的 `ai_runtime` 与问数能力/回答的 `data` 均返回生效的 `model_provider`、`model`、`provider_key_configured`、`provider_overridden`、`provider_status`、`provider_note`、`routing`。密钥存在仅表示已注入。能力页的 `rules_then_model` 表示可对未识别问题尝试模型。每次回答的 `rules` 或 `model_intent` 记录实际路径。缺密钥、配置无效或外部查询失败，回到现有的只读规则处理。模型只收到问题及可选查询类型。模型返回一个查询类型后，服务端独立校验店铺、商品、日期，再从领星或西柚证据生成金额、排名和覆盖说明。
 
 ## 测试
 

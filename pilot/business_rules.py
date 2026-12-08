@@ -4,7 +4,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -71,11 +71,16 @@ class ProfitTargets(RuleGroup):
     mature_target_acos: TargetACOS
 
 
+class AIModelConfig(RuleGroup):
+    provider: Literal["deepseek", "openai", "rules"] = "deepseek"
+
+
 class BusinessRules(RuleGroup):
     category_return_rates: CategoryReturnRates
     search_term_rules: SearchTermRules
     inventory_dos_alerts: InventoryAlerts
     profit_targets: ProfitTargets
+    ai_model_config: AIModelConfig = Field(default_factory=AIModelConfig)
 
 
 @dataclass(frozen=True)
@@ -126,6 +131,13 @@ def save_rules(path, store_id, values, expected_revision):
             revision = original[1] if original else 0
             if expected_revision is not None and expected_revision != revision:
                 raise RulesConflict("规则已有新版本")
+            # An older client can still save its fields without resetting this store's provider.
+            if original and "ai_model_config" not in values.model_fields_set:
+                try:
+                    saved = BusinessRules.model_validate_json(original[0])
+                except ValueError as exc:
+                    raise StorageError("运营规则暂不可读") from exc
+                values = values.model_copy(update={"ai_model_config": saved.ai_model_config})
             now = datetime.now(timezone.utc).isoformat()
             db.execute(
                 """INSERT INTO cfg_business_rules VALUES (?, 'US', ?, ?, ?)
