@@ -40,7 +40,9 @@ class ModelProvider:
         elif route == "rules" and self.state == "configured":
             note = "本次使用只读规则路由。"
         return {"model_provider": self.name, "model": self.model, "provider_key_configured": bool(self.key),
-                "provider_overridden": self.overridden, "routing": route, "provider_status": reason or self.state,
+                "provider_overridden": self.overridden, "routing": route,
+                "active_model": self.model if self.state == "configured" else "只读规则",
+                "used_model": self.model if route == "model_intent" else "只读规则" if routing else None, "provider_status": reason or self.state,
                 "provider_note": PROVIDERS[self.name][0] + " · " + note}
 
 
@@ -68,14 +70,8 @@ def effective_provider(preference: AIModelConfig):
     return ModelProvider(name, model if sane_model else None, base, key, bool(override), state)
 
 
-def request_intent(provider, query, intents):
-    """Return only an exact allowlisted label. No store data or model output enters the answer."""
-    if provider.state != "configured":
-        return None
-    instruction = ("只为经营问题选择一个只读查询，输出 JSON 对象，唯一字段 intent。无法匹配填 unknown。"
-                   "可选查询：" + "；".join(f"{intent}（{'、'.join(phrases)}）" for intent, phrases in intents))
-    payload = {"model": provider.model, "messages": [{"role": "system", "content": instruction},
-               {"role": "user", "content": query}], "response_format": {"type": "json_object"}, "max_tokens": 96}
+def completion(provider, payload):
+    """Read a bounded completion and return only normalized errors to callers."""
     if provider.name == "deepseek":
         payload["thinking"] = {"type": "disabled"}
     url = urlsplit(provider.base_url)
@@ -87,18 +83,42 @@ def request_intent(provider, query, intents):
                            headers={"Authorization": "Bearer " + provider.key, "Content-Type": "application/json"})
         response = connection.getresponse()
         if response.status != 200:
-            return None
+            return {401:"unauthorized", 403:"forbidden", 402:"billing_required", 404:"model_not_found",
+                    429:"rate_limited"}.get(response.status, "provider_error"), None
         raw = response.read(16385)
         if len(raw) > 16384:
-            return None
-        choice = json.loads(raw)["choices"][0]["message"]["content"]
-        result = json.loads(choice)
-        if (isinstance(result, dict) and set(result) == {"intent"} and isinstance(result["intent"], str)
-                and any(result["intent"] == intent for intent, _ in intents)):
-            return result["intent"]
-    except (OSError, HTTPException, ValueError, TypeError, KeyError, IndexError, RecursionError):
-        return None
+            return "invalid_response", None
+        content = json.loads(raw)["choices"][0]["message"]["content"]
+        return "connected", json.loads(content)
+    except (OSError, HTTPException):
+        return "connection_failed", None
+    except (ValueError, TypeError, KeyError, IndexError, RecursionError):
+        return "invalid_response", None
     finally:
         if connection is not None:
             connection.close()
+
+
+def test_connection(provider):
+    if provider.state != "configured":
+        return provider.state
+    payload = {"model": provider.model, "messages": [{"role": "system",
+        "content": 'Return only the JSON object {"check":"ok"}.'}],
+        "response_format": {"type": "json_object"}, "max_tokens": 32}
+    status, result = completion(provider, payload)
+    return "invalid_response" if status == "connected" and result != {"check":"ok"} else status
+
+
+def request_intent(provider, query, intents):
+    """Return only an exact allowlisted label. No store data or model output enters the answer."""
+    if provider.state != "configured":
+        return None
+    instruction = ("只为经营问题选择一个只读查询，输出 JSON 对象，唯一字段 intent。无法匹配填 unknown。"
+                   "可选查询：" + "；".join(f"{intent}（{'、'.join(phrases)}）" for intent, phrases in intents))
+    payload = {"model": provider.model, "messages": [{"role": "system", "content": instruction},
+               {"role": "user", "content": query}], "response_format": {"type": "json_object"}, "max_tokens": 96}
+    status, result = completion(provider, payload)
+    if (status == "connected" and isinstance(result, dict) and set(result) == {"intent"}
+            and isinstance(result["intent"], str) and any(result["intent"] == intent for intent, _ in intents)):
+        return result["intent"]
     return None

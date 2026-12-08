@@ -21,5 +21,13 @@ const V5Shell = (() => {
     if (!stamp) return '—';
     return new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(stamp)).replace(',','');
   }
-  return {labels,windows,preset,time};
+  const modelTestMessages={connected:'测试通过，模型已返回有效响应。',rules_only:'当前选择只读规则，无需连通测试。',
+    missing_key:'服务端尚未配置密钥。',invalid_config:'服务端模型名或接入地址无效。',unauthorized:'供应方拒绝密钥，请检查配置。',
+    forbidden:'密钥无权限调用此模型。',billing_required:'供应方余额或账单有问题。',model_not_found:'供应方找不到此模型。',
+    rate_limited:'供应方限流，请稍后再测。',connection_failed:'测试服连接供应方失败。',invalid_response:'模型返回格式异常。',
+    provider_error:'供应方请求失败。'};
+  function modelTestText(result) {
+    return [result.model, modelTestMessages[result.status] || '连通测试未完成。'].filter(Boolean).join(' · ');
+  }
+  return {labels,windows,preset,time,modelTestText};
 })();

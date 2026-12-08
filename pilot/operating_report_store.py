@@ -12,7 +12,7 @@ from core import total_if_complete
 from fba_snapshot import apply_inventory, latest_snapshot
 import gotonovo_demo
 from overview_evidence import OverviewEvidence
-from reconcile_30d import AD_CLICKS, DAILY, ScopeError
+from reconcile_30d import AD_CLICKS, DAILY, DIRECT_AD_SALES, ScopeError
 from warehouse import DSN_ENV, WarehouseUnavailable, connect, lock_store, store_identity, warehouse_inputs
 
 
@@ -38,7 +38,7 @@ class PublishedMatrix(Matrix):
 def period_advertising(facts, dates, children):
     rows = [facts[day].get(asin) for day in dates for asin in children]
     amounts = {}
-    for field in (*DAILY, AD_CLICKS):
+    for field in (*DAILY, AD_CLICKS, DIRECT_AD_SALES):
         values = (getattr(row, field, None) for row in rows)
         amounts[field] = total_if_complete(Decimal(value) if value is not None else None for value in values)
     return advertising_metrics(amounts) if any(value is not None for value in amounts.values()) else None
@@ -52,7 +52,7 @@ def matrix_for_window(matrix, first, last, *, current_risk=False):
     current_stock = current_risk or last >= max(facts, default=last + timedelta(days=1))
     candidates = [snap for snap in matrix._inventory_history if current_stock or snap.inventory_date <= last]
     if candidates:
-        snapshot = max(candidates, key=lambda item: item.inventory_date)
+        snapshot = max(reversed(candidates), key=lambda item: item.inventory_date)
         categories = {p.parent_asin:p.category for p in matrix.parents}
         matrix = snapshot.model_copy(update={"parents":[p.model_copy(update={"category":categories[p.parent_asin]})
                                                         for p in snapshot.parents]})
@@ -72,7 +72,8 @@ def matrix_for_window(matrix, first, last, *, current_risk=False):
             "missing_child_dos": sum(child.dos_days is None for child in children),
             "advertising": period_advertising(facts, days, [child.child_asin for child in children])}))
     return matrix.model_copy(update={"sales_start_date": first, "sales_end_date": last, "parents": parents,
-                                     "settlement": None, "advertising_basis": "lingxing_published_daily"})
+                                     "inventory_snapshot_missing": bool(unavailable_stock),
+                                  "settlement": None, "advertising_basis": "lingxing_published_daily"})
 
 
 def publish(dsn, spec, matrix, overview, source_sha256):

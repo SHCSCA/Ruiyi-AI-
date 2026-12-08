@@ -28,8 +28,9 @@ bash -n deploy/sync-workbench.sh
 "$python" - <<'PY'
 from pathlib import Path
 
-launcher = Path("deploy/run-ruiyi-lingxing-local.pyw")
-compile(launcher.read_bytes(), str(launcher), "exec")
+for path in ("deploy/run-ruiyi-lingxing-local.pyw", "deploy/configure-ai-model.py"):
+    launcher = Path(path)
+    compile(launcher.read_bytes(), str(launcher), "exec")
 PY
 bash -n deploy/install-pilot-xiyou-cache.sh
 

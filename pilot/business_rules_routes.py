@@ -4,8 +4,9 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 
-from ai_model_provider import effective_provider
+from ai_model_provider import effective_provider, test_connection
 from asin_matrix import settlement_display_enabled
 from asin_matrix_routes import matrix_response, require_same_origin, scoped_matrix
 from asin_profiles import profile_path
@@ -54,3 +55,16 @@ def put_rules(values: BusinessRules, request: Request, store_id: str):
     except RulesConflict:
         return matrix_response("version_conflict", status_code=412)
     return rules_response(matrix, state, True)
+
+
+@router.post("/api/v1/rules/model-test")
+async def probe_model(request: Request, store_id: str | None = None):
+    require_same_origin(request)
+    if await request.body():
+        raise HTTPException(400, "连通测试只读取服务器配置")
+    status, matrix = await run_in_threadpool(scoped_matrix, store_id, None, None)
+    if status != "ready":
+        return matrix_response(status, status_code=409)
+    rules = current_rules(matrix.store_id, matrix.category_return_rates).values
+    provider = effective_provider(rules.ai_model_config)
+    return matrix_response(await run_in_threadpool(test_connection, provider), **provider.metadata())

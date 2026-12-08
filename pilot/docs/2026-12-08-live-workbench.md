@@ -49,3 +49,11 @@ bash deploy/sync-workbench.sh annual "$NEW_VERIFIED_RECEIPTS" /var/lib/ruiyi-pil
 每日观察仅替换当日销售快照。年度滚动须先归档新的完整已结窗口、Listing、库存、广告报表和月度控制数。年度发布器校验清单哈希、闭合范围及销售零差对账后替换索引。并发发布使用同一文件锁。上游延迟或归属漂移时，页面继续显示最近成功发布的已结日期。任务调度由运维在固定出口配置。
 
 核验使用 `pilot/verify_lingxing_parity.py`。输入为独立销售统计、产品表现、库存回执和经认证的工作台 API。完整父体与运营子集分开核对，日报汇总 CSV 使用与页面相同的流水接口。验收记录见 [领星一致性报告](2026-12-08-lingxing-parity-report.md)。
+
+## 运营问题修正
+
+- **模型配置与连通性**。规则页管理员可执行「测试连通性」。请求用当前已保存的供应方设置，向配置的模型提交固定的测试消息。页面常驻显示当前生效模型，无可用模型时显示「只读规则」。问数回答另标本次使用的路由。服务端密钥不经过浏览器或规则接口。
+- **在 Linux 配置密钥**。将 `deploy/ruiyi-pilot-ai-model.conf` 安装到 `/etc/systemd/system/ruiyi-pilot.service.d/40-ai-model.conf`。执行 `sudo python3 deploy/configure-ai-model.py deepseek --model deepseek-flash`，按提示输入密钥。设置写入权限为 0600 的私有环境文件。执行 `sudo systemctl daemon-reload` 和 `sudo systemctl restart ruiyi-pilot.service`，再用规则页测试。省略模型参数时使用程序默认名。该入口支持 `deepseek`、`openai` 和 `rules`。如果已有服务端接入地址覆盖，由管理员检查原服务环境配置。
+- **广告组名称**。固定白名单出口执行 `bash deploy/sync-workbench.sh ad-groups "$ANNUAL_RECEIPTS" /var/lib/ruiyi-pilot/annual-evidence`，更新私有 `ad-group-names.json`。按类型、广告账号、活动和完整广告组 ID 关联。归档活动若未返回名称，显示「广告组名称未同步」，完整 ID 单列。当前商品看不到商品级分摊时，活动总额不计入商品汇总。
+- **子体 ACOS 与 TACOS**。更新年度索引后，直接归因销售额只采用花费逐日核齐的 SP/SD 商品广告报表 `same_sales`。有未覆盖的广告花费、无法分摊的品牌花费或缺直接归因字段时，该区间显示「缺直接归因」。TACOS 采用同一子体分子和分母。
+- **库存与坑位**。当前期显示最近核验库存快照。历史期间显示不晚于选定日期的最近可用快照；无历史快照、缺库存和缺近 30 天销量分别提示。查看已存坑位时，自然、广告位置显示各自最近观察日。刷新所选日时区分查询中、部分返回、没有排名和失败。

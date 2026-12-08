@@ -144,8 +144,30 @@ AGG = ",".join(f"CASE WHEN count({f})=count(*) THEN sum({f}) END" for f in FIELD
 
 
 @lru_cache(maxsize=12)
+@lru_cache(maxsize=4)
+def read_group_names(path, revision):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def group_names(version):
+    scope = metadata(version)["scope"]
+    path = Path(os.environ.get("RUIYI_AD_GROUP_NAMES", version[0].with_name("ad-group-names.json")))
+    try:
+        snapshot = read_group_names(path, path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    if (not isinstance(snapshot, dict) or snapshot.get("sid") != int(scope["sid"])
+            or not isinstance(snapshot.get("names"), dict)):
+        return {}
+    return snapshot["names"]
+
+
 def catalog_period(version, first, last):
     settings = metadata(version)["settings"]
+    names = group_names(version)
     terms, campaigns = [], {}
     with closing(connect(version)) as db:
         for key, word, owners, outside, match, campaign, group, *numbers in db.execute(f"""
@@ -173,7 +195,8 @@ def catalog_period(version, first, last):
                 owners = links[cid][group]
                 totals = {field: sum(v[field] for v in parts.values()) if all(v[field] is not None for v in parts.values()) else None
                           for field in FIELDS} if parts else dict.fromkeys(FIELDS)
-                children.append({"id": group, "name": "广告组 · " + group[-6:], "parts": parts, "totals": totals,
+                name = names.get(cid + "/" + group)
+                children.append({"id": group, "name": name if isinstance(name, str) else None, "parts": parts, "totals": totals,
                                  "outside": "*" in owners, "related": sorted(owners - {"*"})})
             campaigns[cid] = {"id": cid, "sourceId": native, "type": settings_row.get("format", code),
                 "name": settings_row.get("name") or ("活动 · " + native[-6:]),

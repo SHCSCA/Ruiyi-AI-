@@ -164,7 +164,7 @@
     }
 
     function showProvider(data) {
-      byId("provider-status").textContent = [data.provider_note, data.model].filter(Boolean).join(" · ");
+      byId("provider-status").textContent = [data.active_model && "当前模型 " + data.active_model, data.provider_note, data.used_model && "本次 " + data.used_model].filter(Boolean).join(" · ");
     }
 
     async function loadScope() {

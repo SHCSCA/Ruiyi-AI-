@@ -322,14 +322,14 @@ const PilotV5 = (() => {
 
   function matrixPeriod() {
     if (!hasCoverage() || (matrixWindow === state.dateStart + state.dateEnd && matrix?.status !== 'ready')) return '暂无数据';
-    return `${state.dateStart} - ${state.dateEnd}` + (matrix?.inventory_date ? ` · 库存快照 ${matrix.inventory_date}` : '');
+    return `${state.dateStart} - ${state.dateEnd}` + (matrix?.inventory_snapshot_missing ? ' · 所选日期没有历史库存快照' : matrix?.inventory_date ? ` · 库存快照 ${matrix.inventory_date}` : '');
   }
 
   function advertised(row) {
     const ad = row.advertising ?? {};
     return {totalSales: num(ad.total_sales), spend: num(ad.spend), adSales: num(ad.ad_sales), orders: num(ad.ad_orders),
       units: num(ad.ad_units), clicks: num(ad.ad_clicks), ctr: null, cpc: num(ad.cpc), cvr: num(ad.cvr_pct),
-      directAcos: num(ad.direct_acos_pct), parentAcos: num(ad.acos_pct), tacos: num(ad.tacos_pct),
+      directAcos: num(ad.direct_acos_pct), directSales: num(ad.direct_ad_sales), parentAcos: num(ad.acos_pct), tacos: num(ad.tacos_pct),
       fbaAvail: num(row.fba_available), fbaInbound: num(row.fba_inbound), breakEvenAcos: null, retReserve: null,
       postAdProfit: matrix?.settlement_available ? num(row.settlement_gross_profit) : null, postAdMargin: null};
   }
@@ -343,11 +343,13 @@ const PilotV5 = (() => {
         thumbnail: child.thumbnail_url,
         variant: child.inventory_detail?.listing_active === false ? '已停售' : '在售子体',
         role: variantRoles[child.variant_role] ?? '常规变体', color: '#94a3b8', dos: num(child.dos_days),
-        dosLabel: child.dos_state === 'no_sales' ? '无销量' : '待覆盖'}));
+        dosLabel: child.dos_state === 'no_sales' ? '无销量' : matrix.inventory_snapshot_missing ? '无历史快照'
+          : child.fba_available == null ? '缺可售库存'
+          : child.inventory_detail?.missing_sales_dates?.length ? '缺近30天销量' : '暂无 DOS'}));
       const targets = new Set(parent.children.map(child => num(child.effective_target_acos)).filter(value => value != null));
       return {...advertised(parent), id: parent.parent_asin, parentAsin: parent.parent_asin, category,
         thumbnail: parent.thumbnail_url, name: esc(categoryNames[category] ?? parent.category ?? parent.parent_asin),
-        stage, stageLabel: stages[stage] ?? '—',
+        stockMissing: matrix.inventory_snapshot_missing, stage, stageLabel: stages[stage] ?? '—',
         targetAcos: targets.size === 1 ? Array.from(targets)[0] : null, children, minDos: num(parent.dos_days),
         alerts: [parent.dos_alert === 'critical' || parent.dos_alert === 'warning' ? 'LOW_STOCK' : null,
           parent.over_target_acos ? 'OVER_ACOS' : null, parent.below_profit_floor ? 'LOW_MARGIN' : null].filter(Boolean)};
@@ -910,10 +912,10 @@ const PilotV5 = (() => {
       .filter(parent => state.alertFilter === 'ALL' || parent.alerts.includes(state.alertFilter))
       .flatMap(parent => parent.children.filter(child => [parent.parentAsin, child.asin, parent.name].some(value =>
         value.toLowerCase().includes(state.search.trim().toLowerCase()))).map(child =>
-        [parent.parentAsin, child.asin, child.variant, matrix?.inventory_date, child.fbaAvail, child.fbaInbound,
-          child.dos, child.spend, child.adSales, child.orders, child.units, child.directAcos, parent.parentAcos]));
+        [parent.parentAsin, child.asin, child.variant, (matrix?.inventory_snapshot_missing ? '' : matrix?.inventory_date), child.fbaAvail, child.fbaInbound,
+          child.dos, child.spend, child.adSales, child.orders, child.units, child.directAcos, child.tacos, parent.parentAcos]));
     csv('FBA库存与广告父子体.csv', ['父ASIN', '子ASIN', '在售状态', '库存快照', 'FBA可售', 'FBA在途', 'DOS', '广告花费',
-      '归因广告销售额', '广告订单', '广告销量', '子体直接ACOS%', '父体ACOS%'], rows);
+      '归因广告销售额', '广告订单', '广告销量', '子体直接ACOS%', '子体TACOS%', '父体ACOS%'], rows);
   }
 
   function exportDaily(details = false) {
@@ -948,11 +950,14 @@ const PilotV5 = (() => {
 
   function showRanks(data) {
     const ranks = data.xiyou_top5_ranks ?? {};
-    const displayRank = observation => observation?.rank == null ? '—' : fmtQuantity(observation.rank);
+    const displayRank = (observation, latest) => {
+      const found=observation?.rank != null ? observation : latest;
+      return found?.rank == null ? '—' : `${fmtQuantity(found.rank)}<small class="block text-slate-500">${esc(found.rank_date)}</small>`;
+    };
     renderDrawerKeywordRanks({topKeywords: (ranks.items ?? []).map(item => ({
-      kw: esc(item.keyword), aba: num(item.aba?.aba_rank), searchVol: num(item.aba?.weekly_search_volume), orgRank: displayRank(item.organic),
-      spRank: displayRank(item.advertising), delta: num(item.organic?.rank_delta_7d)
-    }))}, ranks.status === 'ready' ? '西柚 MCP · 已有关键词排名快照' : '等待已确认核心词和可用的西柚快照');
+      kw: esc(item.keyword), aba: num(item.aba?.aba_rank), searchVol: num(item.aba?.weekly_search_volume), orgRank: displayRank(item.organic,item.latest?.organic),
+      spRank: displayRank(item.advertising,item.latest?.advertising), delta: num(item.organic?.rank_delta_7d)
+    }))}, ranks.items?.some(item=>Object.keys(item.latest ?? {}).length) ? '西柚 MCP · 显示所选日或最近已存坑位' : '等待已确认核心词和可用的西柚快照');
     if (!ranks.items?.length) emptyTable('drawerKeywordRankBody', 4, '暂无已配置核心词');
     const reason = rankReason(ranks);
     $('btnRefreshRank').disabled = Boolean(reason);
@@ -1092,7 +1097,9 @@ const PilotV5 = (() => {
 
   function paintModelStatus(runtime) {
     const names = {deepseek: 'DeepSeek', openai: 'OpenAI', rules: '只读规则'};
-    text('mcpProviderHeader', [names[runtime.model_provider], runtime.model].filter(Boolean).join(' · '));
+    const active=runtime.active_model || names[runtime.model_provider];
+    text('activeModelBadge', '当前模型：'+active);
+    text('mcpProviderHeader', '当前模型：'+active);
     text('mcpProviderHint', runtime.provider_note);
   }
 
@@ -1104,6 +1111,7 @@ const PilotV5 = (() => {
     } catch {
       if (version !== modelStatusRequest) return;
       text('mcpProviderHeader', '模型状态暂不可读');
+      text('activeModelBadge', '模型状态暂不可读');
       text('mcpProviderHint', '可重新打开问数查看状态');
     }
   }
@@ -1111,6 +1119,7 @@ const PilotV5 = (() => {
   function paintRules(data) {
     savedRules = data;
     const runtime = data.ai_runtime;
+    $('ruleModelTest').disabled = role !== 'admin';
     $('ruleAIProvider').value = data.rules.ai_model_config.provider;
     $('ruleAIProvider').disabled = role !== 'admin' || !data.editable;
     text('ruleAIProviderNote', [runtime.provider_overridden ? '服务端已覆盖店铺首选' : '', runtime.provider_note, runtime.model].filter(Boolean).join(' · '));
@@ -1123,6 +1132,17 @@ const PilotV5 = (() => {
         (group === 'category_return_rates' || key === 'min_margin'));
       if (value != null) rules[name] = Number(value);
     }
+  }
+
+  async function testModel() {
+    const button=$('ruleModelTest');
+    button.disabled=true;
+    text('ruleModelTestResult','正在测试…');
+    try {
+      const result=await request(`${api}/rules/model-test`,storeParams(),{method:'POST'});
+      text('ruleModelTestResult',V5Shell.modelTestText(result));paintModelStatus(result);
+    } catch(error){text('ruleModelTestResult',error.message);}
+    finally {button.disabled=role!=='admin';}
   }
 
   async function loadRules() {
@@ -1287,7 +1307,7 @@ const PilotV5 = (() => {
       const data = result.data;
       if (modelVersion === modelStatusRequest) paintModelStatus(data);
       const traces = (data.traces ?? []).map(item => `${item.source === 'lingxing' ? '领星' : '西柚'} · ${item.tool} · ${item.status}`);
-      answer.textContent = [data.answer_markdown, data.provider_note, traces.length ? `取数依据\n${traces.join('\n')}` : ''].filter(Boolean).join('\n\n');
+      answer.textContent = [data.answer_markdown, data.used_model ? "本次使用：" + data.used_model : "", data.provider_note, traces.length ? `取数依据\n${traces.join('\n')}` : ''].filter(Boolean).join('\n\n');
     } catch (error) { answer.textContent = error.message; }
   }
 
@@ -1426,7 +1446,9 @@ const PilotV5 = (() => {
         profileSave.disabled = role === 'viewer';
         profileSave.textContent = '保存单品参数';
       }
+      $('ruleModelTest').onclick=testModel;
       selectInitialView();
+      loadModelStatus();
       document.documentElement.setAttribute('data-pilot-ready', '');
       if (state.activeTab !== 'sync') loadSync();
       const first = matrix?.parents?.[0];

@@ -71,6 +71,39 @@ def daily_sources(bundle, day, sid, names):
     return sources
 
 
+def direct_sales_by_child(sources, pilot):
+    """Sum SP/SD same-SKU attribution without assigning shared brand sales."""
+    by_child = defaultdict(lambda: defaultdict(list))
+    for kind in ("sp", "sd"):
+        for row in sources[kind + "_products"]:
+            if row.get("asin") in pilot:
+                by_child[row["asin"]][kind].append((row.get("cost"), row.get("same_sales")))
+    return by_child
+
+
+def verified_direct_sales(row, parts):
+    expected = row.get("spend")
+    if expected is None:
+        return None
+    total = Decimal(0)
+    covered_spend = Decimal(0)
+    for kind in ("sp", "sd"):
+        source = parts.get(kind, ())
+        expected_spend = row.get("ads_" + kind + "_cost")
+        if expected_spend is None or any(cost in (None, "") or sales in (None, "") for cost, sales in source):
+            return None
+        cost = sum((Decimal(str(value)) for value, _ in source), Decimal(0))
+        if cost != Decimal(str(expected_spend)):
+            return None
+        total += sum((Decimal(str(sales)) for _, sales in source), Decimal(0))
+        covered_spend += cost
+    if covered_spend != Decimal(str(expected)) or any(
+        row.get(key) is None or Decimal(str(row[key])) != 0 for key in ("shared_ads_sb_cost", "shared_ads_sbv_cost")
+    ):
+        return None
+    return total
+
+
 def index_ads(db, root, scope, day, creative_map):
     filename = day + ".json.gz"
     pilot = scope["operating_parents"].keys()
@@ -115,6 +148,7 @@ def index_ads(db, root, scope, day, creative_map):
     db.executemany("INSERT INTO terms VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", terms)
     db.executemany("INSERT INTO links VALUES(?,?,?,?)", links)
     db.executemany("INSERT INTO activity VALUES(?,?,?,?,?,?,?)", activities)
+    return direct_sales_by_child(sources, pilot)
 
 
 def publish(root, target):
@@ -172,6 +206,7 @@ def publish(root, target):
             for day in days:
                 stamp = str(day)
                 records = read(root / "daily" / (stamp + ".json.gz"))["records"]
+                direct = index_ads(db, root, scope, stamp, creatives)
                 parents = defaultdict(lambda: defaultdict(int))
                 facts = {}
                 for row in records:
@@ -180,11 +215,11 @@ def publish(root, target):
                         parents[scope["current_parents"][asin]][field] += Decimal(str(row[field]))
                     if asin in scope["operating_parents"]:
                         values = {k: row.get(k) for k in ("total_sales","total_orders","total_units","spend","ad_sales","ad_orders","ad_units","ad_clicks")}
+                        values["direct_ad_sales"] = verified_direct_sales(row, direct.get(asin, {}))
                         natural = row.get("natural_orders_derived")
                         values["natural_orders"] = natural if natural is not None and natural >= 0 else None
                         facts[asin] = values
                 db.execute("INSERT INTO daily VALUES(?,?,?)", (stamp, encoded(facts), encoded(parents)))
-                index_ads(db, root, scope, stamp, creatives)
             db.executescript(INDEXES)
         os.chmod(output, 0o640)
         os.replace(output, target)

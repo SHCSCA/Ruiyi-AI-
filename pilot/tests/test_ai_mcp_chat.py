@@ -94,6 +94,29 @@ class AskTest(unittest.TestCase):
         self.assertNotIn("gross_profit", evidence["covered_child_days"])
         self.assertNotIn("settlement_status", evidence)
 
+    def test_model_connection_has_no_business_data_and_does_not_leak_keys(self):
+        route = "/api/v1/rules/model-test"
+        params = {"store_id": self.store}
+        self.assertEqual(self.client.post(route, params=params).json()["status"], "missing_key")
+        canary = secrets.token_hex(24)
+        with patch.dict(os.environ, {"RUIYI_DEEPSEEK_API_KEY": canary}), patch("ai_model_provider.HTTPSConnection") as outbound:
+            conn = outbound.return_value
+            remote = conn.getresponse.return_value
+            remote.status = 200
+            remote.read.return_value = json.dumps({"choices":[{"message":{"content":'{"check":"ok"}'}}]}).encode()
+            result = self.client.post(route, params=params)
+            self.assertEqual(result.json()["status"], "connected")
+            self.assertEqual(result.json()["active_model"], "deepseek-flash")
+            body = conn.request.call_args.kwargs["body"].decode()
+            for private in (self.store, self.child.child_asin, canary):
+                self.assertNotIn(private, body)
+                self.assertNotIn(private, result.text)
+            rejected = self.client.post(route, params=params, json={"key":canary})
+            self.assertEqual(rejected.status_code, 400)
+            self.assertNotIn(canary, rejected.text)
+            remote.status = 401
+            self.assertEqual(self.client.post(route, params=params).json()["status"], "unauthorized")
+
     def test_default_deepseek_without_key_uses_evidence_and_keeps_settlement_closed(self):
         self.assertFalse(settlement_display_enabled())
         caps = self.client.get(API + "/capabilities").json()["data"]

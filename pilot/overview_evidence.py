@@ -29,6 +29,7 @@ class DailyFact(BaseModel):
     total_sales: Amount | None = None
     spend: Amount | None = None
     ad_sales: Amount | None = None
+    direct_ad_sales: Amount | None = None
     total_orders: Quantity | None = None
     total_units: Quantity | None = None
     natural_orders: Quantity | None = None

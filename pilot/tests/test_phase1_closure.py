@@ -1,5 +1,10 @@
 import unittest
 from decimal import Decimal
+from contextlib import closing
+from datetime import date
+import sqlite3
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -36,3 +41,37 @@ class ClosureTests(unittest.TestCase):
         shell=(Path(__file__).parents[1]/"static"/"v5-shell.js").read_text(encoding="utf-8")
         for key in ('yesterday','this_month','last_month','annual','custom'):
             self.assertIn(key,shell)
+
+    def test_direct_sales_requires_product_spend_and_same_sku_attribution(self):
+        from publish_annual_workbench import verified_direct_sales
+        row = dict(spend="10.00", ads_sp_cost="8", ads_sd_cost="2", shared_ads_sb_cost="0", shared_ads_sbv_cost="0")
+        parts = {"sp": [("8.00", "19.43")], "sd": [(2, "2.59")]}
+        self.assertEqual(verified_direct_sales(row, parts), Decimal("22.02"))
+        self.assertIsNone(verified_direct_sales(dict(row, shared_ads_sb_cost="1"), parts))
+        self.assertIsNone(verified_direct_sales(row, {"sp": [("8", "19.43")]}))
+        self.assertIsNone(verified_direct_sales(row, dict(parts, sd=[(2, None)])))
+        self.assertIsNone(verified_direct_sales(row, dict(parts, sd=[(8, "2.59")])))
+
+    def test_rank_latest_independent_of_selected_range_and_by_rank_type(self):
+        from xiyou_rank_history import latest_rank_records, SCHEMA
+        with TemporaryDirectory() as root:
+            path = Path(root) / "ranks.sqlite"
+            with closing(sqlite3.connect(path)) as db, db:
+                db.executescript(SCHEMA)
+                for kind, day, rank in (("organic","2026-12-02",81),("organic","2026-12-03",75),
+                                        ("advertising","2026-12-02",19),("advertising","2026-12-08",2)):
+                    db.execute("INSERT INTO rank_snapshots VALUES(?,?,?,?,?,?,?,?,?)",
+                               ("US","B0F2YYR78B","faucet",kind,day,day,rank,"p1",1))
+            result = latest_rank_records(path, "B0F2YYR78B", ["faucet"], date(2026,12,7))
+        self.assertEqual(result["faucet"]["organic"], {"rank_date":"2026-12-03","rank":75})
+        self.assertEqual(result["faucet"]["advertising"], {"rank_date":"2026-12-02","rank":19})
+
+    def test_ad_group_name_retains_full_identity(self):
+        from collect_ad_group_names import collect
+        api = SimpleNamespace(authenticate=lambda:"mock",
+                              ad_settings_rows=lambda token,path,sid:[
+                                  {"profile_id":65722,"campaign_id":99111,"ad_group_id":83849849585,
+                                   "name":"真实广告组"}])
+        result = collect(api, 6508)
+        self.assertEqual(result["names"]["SB/65722/99111/83849849585"], "真实广告组")
+        self.assertEqual(len(result["names"]),3)

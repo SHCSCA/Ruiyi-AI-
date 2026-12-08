@@ -66,6 +66,7 @@
   </main>
   <script src="/pilot-workspace.js"></script>
   <script src="/pilot-session.js"></script>
+  <script src="/v5-shell.js"></script>
   <script>
     const $ = id => document.getElementById(id);
     const api = "/api/v1/rules";
@@ -102,7 +103,14 @@
       section.dataset.ruleGroup = group.key;
       add(section, "h3", group.title);
       const note = add(section, "p", group.note, "meta");
-      if (group.key === "ai_model_config") note.id = "ai-runtime";
+      if (group.key === "ai_model_config") {
+        note.id = "ai-runtime";
+        add(section,"p","密钥由服务器管理员配置。测试使用已保存的配置。","meta");
+        const button=add(section,"button","测试连通性","v5-button");button.type="button";button.id="model-test";
+        button.disabled=true;button.onclick=testModel;
+        add(section,"p","","meta").id="model-test-result";
+        $("model-test-result").setAttribute("role","status");
+      }
       const slots = add(section, "div", undefined, "fields");
       inputs[group.key] = {};
       for (const [key,label,kind,min,max] of group.fields) {
@@ -138,12 +146,13 @@
       $("reload").disabled = waiting;
       $("fields").disabled = waiting || !active?.editable || !canEdit;
       $("save").disabled = $("fields").disabled;
+      $("model-test").disabled = waiting || !active || !canEdit;
     }
 
     function show(data) {
       active = data;
       const runtime = data.ai_runtime;
-      $("ai-runtime").textContent = [runtime.provider_overridden ? "服务端已覆盖店铺首选" : "", runtime.provider_note, runtime.model].filter(Boolean).join(" · ");
+      $("ai-runtime").textContent = [runtime.provider_overridden ? "服务端已覆盖店铺首选" : "", runtime.provider_note, runtime.model, "当前模型 " + runtime.active_model].filter(Boolean).join(" · ");
       const profitAvailable = data.settlement_available === true;
       document.querySelector('[data-rule-group="category_return_rates"]').hidden = !profitAvailable;
       $("min_margin").parentElement.hidden = !profitAvailable;
@@ -158,6 +167,18 @@
         }
       }
       $("rules").hidden = false;
+    }
+
+    async function testModel() {
+      const out=$("model-test-result");
+      busy(true);out.textContent="正在测试…";
+      try {
+        const query=new URLSearchParams({store_id:active.store_id});
+        const res=await fetch("/api/v1/rules/model-test?"+query,{method:"POST"});
+        if(!res.ok) throw Error("连通测试请求失败");
+        out.textContent=V5Shell.modelTestText(await res.json());
+      } catch(error){out.textContent=error.message;}
+      finally {busy(false);}
     }
 
     async function load() {

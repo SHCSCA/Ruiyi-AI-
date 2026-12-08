@@ -7,7 +7,9 @@ const ProductOperations = (() => {
   const rankScope = new URLSearchParams({...Object.fromEntries(scope), start_date:end, end_date:end});
   const reason = { listing_inactive:'该款已停售', keywords_pending:'请先添加并保存核心词',
     range_unavailable:'所选日尚无闭合报表', PENDING_CONFIGURATION:'西柚连接尚未配置',
-    history_unavailable:'坑位历史暂不可读', profile_storage_pending:'单品档案存储尚未就绪' };
+    history_unavailable:'坑位历史暂不可读', HISTORY_UNAVAILABLE:'坑位历史暂不可读',
+    QUOTA_EXCEEDED:'已达到西柚查询额度', UPSTREAM_UNAVAILABLE:'西柚暂不可用，请稍后重试',
+    CACHE_BACKEND_UNAVAILABLE:'西柚缓存暂不可用，请稍后重试', profile_storage_pending:'单品档案存储尚未就绪' };
   async function request(path, method='GET', body) {
     const res = await fetch(path, {method, credentials:'same-origin', cache:'no-store',
       headers:body?{'Content-Type':'application/json'}:{}, body:body?JSON.stringify(body):undefined});
@@ -74,6 +76,9 @@ const ProductOperations = (() => {
     }
     const ask=document.querySelector('.askLink'),identity=document.createElement('span');
     identity.className='identity';ask.before(identity);
+    const model=document.createElement('span');model.className='modelBadge';model.textContent='模型读取中…';identity.after(model);
+    request('/api/v1/ai/mcp-chat/capabilities').then(({data})=>{model.textContent='当前模型：'+data.active_model;model.title=data.provider_note;})
+      .catch(()=>{model.textContent='模型状态暂不可读';});
     const foot=document.querySelector('.sideFoot');
     foot.innerHTML='<div><span class="sourceLight" id="productLingxing"></span><span>PST 时区</span></div><div><span class="cacheLight" id="productXiyou"></span><span>24h 缓存</span></div><span id="sidebarLastSync">最近校准：—</span><button type="button">退出登录</button>';
     foot.querySelector('button').onclick=async()=>{await request('/api/v1/auth/logout','POST');location.assign('/login');};

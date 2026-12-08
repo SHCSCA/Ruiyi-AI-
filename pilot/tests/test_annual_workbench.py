@@ -45,6 +45,8 @@ class AnnualWorkbenchTest(unittest.TestCase):
         self.assertIsNone(annual.source("ANOTHER",6508))
 
     def test_shared_brand_and_search_terms_preserve_attribution(self):
+        (self.path.parent / "ad-group-names.json").write_text(
+            json.dumps({"sid":6508,"names":{"SB/a/c/g":"真实名称"}}),encoding="utf-8")
         version = annual.source()
         terms, campaigns = annual.catalog_period(version,str(self.day),str(self.day))
         self.assertEqual(terms[0]["cost"],.1)
@@ -52,6 +54,7 @@ class AnnualWorkbenchTest(unittest.TestCase):
         campaign, = campaigns
         self.assertEqual(campaign["totals"]["cost"],10.3)
         group, = campaign["groups"]
+        self.assertEqual(group["name"], "真实名称")
         self.assertEqual(group["parts"],{})
         self.assertEqual(group["related"],["child1","child2"])
         self.assertIsNone(annual.term_word(version,"k","2026-01-05","2026-01-06"))

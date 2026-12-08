@@ -260,6 +260,7 @@
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
+          <span id="activeModelBadge" data-pilot-only class="text-xs text-slate-600 whitespace-nowrap" aria-live="polite">模型读取中…</span>
           <span id="pilotIdentity" data-pilot-only class="text-xs text-slate-600"></span>
           <button id="openMcpBtn" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition">
             <span class="text-teal-400">✦</span> AI 双核问数 <span class="text-[10px] px-1.5 py-0.2 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">领星+西柚</span>
@@ -837,6 +838,9 @@
                 </select>
               </div>
               <p id="ruleAIProviderNote" class="text-[11.5px] text-slate-500" role="status">正在读取生效配置…</p>
+              <p class="text-xs text-slate-500">密钥由服务器管理员配置。测试使用已保存的配置。</p>
+              <button type="button" id="ruleModelTest" disabled class="self-start px-2 py-1 rounded border border-slate-300 bg-white text-xs">测试连通性</button>
+              <p id="ruleModelTestResult" class="text-xs text-slate-600" role="status"></p>
             </div>
 
             <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
@@ -2223,7 +2227,7 @@
             <div class="text-[10px] ${marginLow ? 'text-rose-500' : 'text-slate-400'}">净率 ${fmtFixed(p.postAdMargin, 1, '%')}</div>
           </td>
           <td data-col="dos" class="py-3 px-3 text-right whitespace-nowrap">
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${dosColor}">${p.minDos == null ? '待覆盖' : `最低 ${p.minDos} 天`}</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${dosColor}">${p.minDos == null ? (p.stockMissing ? '无历史快照' : '暂无 DOS') : `最低 ${p.minDos} 天`}</span>
             <div class="text-[10px] text-slate-400 mt-0.5">可售 ${fmtQuantity(p.fbaAvail)} / 在途 ${fmtQuantity(p.fbaInbound)}</div>
           </td>
           <td class="matrix-actions-cell">
@@ -2280,10 +2284,10 @@
               <td data-col="cpc" class="py-2.5 px-3 text-right text-slate-500">${fmtFixed(c.cpc, 2, '', '$')}</td>
               <td data-col="vol" class="py-2.5 px-3 text-right text-slate-700">${cVol}</td>
               <td data-col="cvr" class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(c.cvr, 1, '%')}</td>
-              <td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold ${c.directAcos > 45 ? 'text-amber-600' : 'text-emerald-600'}">${fmtFixed(c.directAcos, 1, '%')}</td>
+              <td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold ${c.directAcos > 45 ? 'text-amber-600' : 'text-emerald-600'}">${c.directAcos == null && pilotMode ? `<span class="text-slate-500" title="${c.directSales === 0 ? '同子体直接归因销售额为零' : '同子体直接归因销售额缺失或口径未核齐'}">${c.directSales === 0 ? '无归因销售' : '缺直接归因'}</span>` : fmtFixed(c.directAcos, 2, '%')}</td>
               <td data-col="parentAcos" class="py-2.5 px-3 text-right text-slate-400 text-[11px]">归入父体 (${fmtFixed(p.parentAcos, 1, '%')})</td>
               <td data-col="beAcos" class="py-2.5 px-3 text-right text-slate-500">${fmtFixed(c.breakEvenAcos, 1, '%')}</td>
-              <td data-col="tacos" class="py-2.5 px-3 text-right text-slate-400">-</td>
+              <td data-col="tacos" class="py-2.5 px-3 text-right text-slate-600">${pilotMode && c.tacos == null ? `<span title="TACOS = 子体广告花费 ÷ 同一子体总销售额">${c.totalSales === 0 ? '无销售' : '缺数据'}</span>` : fmtFixed(c.tacos, 2, '%')}</td>
               <td data-col="reserve" class="py-2.5 px-3 text-right text-slate-500">${c.retReserve == null ? '—' : '-' + fmtMoney(c.retReserve) + ` (${c.retRate}%)`}</td>
               <td data-col="profit" class="py-2.5 px-3 text-right font-medium text-slate-800">${fmtMoney(c.postAdProfit)}</td>
               <td data-col="dos" class="py-2.5 px-3 text-right">

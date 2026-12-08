@@ -4,7 +4,7 @@ set -euo pipefail
 umask 027
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 python=${RUIYI_PYTHON:-python3}
-mode=${1:?observe or annual}
+mode=${1:?observe, annual or ad-groups}
 receipts=${2:?verified annual receipt directory}
 destination=${3:?private publication directory}
 mkdir -p "$destination"
@@ -17,5 +17,8 @@ case "$mode" in
   annual)
     "$python" "$repo/pilot/publish_annual_workbench.py" "$receipts" "$destination/operations.sqlite"
     ;;
-  *) echo "使用 observe 或 annual" >&2; exit 2 ;;
+  ad-groups)
+    "$python" "$repo/pilot/collect_ad_group_names.py" "$destination/ad-group-names.json"
+    ;;
+  *) echo "使用 observe、annual 或 ad-groups" >&2; exit 2 ;;
 esac

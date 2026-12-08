@@ -119,6 +119,7 @@ class Matrix(BaseModel):
     sales_end_date: date
     inventory_date: date
     inventory_captured_to: AwareDatetime | None = None
+    inventory_snapshot_missing: bool = False
     settlement: SettlementWindow | None
     advertising_basis: Literal["lingxing_30d_observed", "lingxing_published_daily"] | None = None
     category_return_rates: dict[Category, ReturnRate] = Field(default_factory=dict)

@@ -321,6 +321,23 @@ def rank_records(path, bindings, end, baseline):
     return by_child
 
 
+def latest_rank_records(path, asin, words, cutoff):
+    if not path or not path.exists() or not words:
+        return {}
+    slots = ", ".join("?" for _ in words)
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute(f"""SELECT word, rank_type, snapshot_date, total_rank FROM (
+            SELECT lower(keyword) AS word, rank_type, snapshot_date, total_rank,
+                   ROW_NUMBER() OVER (PARTITION BY lower(keyword), rank_type ORDER BY snapshot_date DESC, observed_at DESC) AS recent
+            FROM rank_snapshots WHERE marketplace='US' AND child_asin=?
+              AND keyword COLLATE NOCASE IN ({slots}) AND snapshot_date <= ? AND total_rank IS NOT NULL
+        ) WHERE recent=1""", (asin, *words, cutoff.isoformat())).fetchall()
+    results = {}
+    for word, kind, day, rank in rows:
+        results.setdefault(word, {})[kind] = {"rank_date": day, "rank": rank}
+    return results
+
+
 def reports(path, asin, keywords, end):
     baseline = (end - timedelta(days=7)).isoformat()
     end = end.isoformat()

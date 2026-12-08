@@ -20,7 +20,7 @@ from rank_keyword_candidates import candidates_for
 from reconcile_30d import parse_day
 from search_terms_routes import fresh_evidence, reject_cross_site
 from warehouse import WarehouseUnavailable
-from xiyou_rank_history import refresh_configured, refresh_daily, reports, snapshot_path
+from xiyou_rank_history import latest_rank_records, refresh_configured, refresh_daily, reports, snapshot_path
 
 ENV_FILE = "RUIYI_ASIN_MATRIX_FILE"
 MAX_BYTES = 1024 * 1024
@@ -249,14 +249,16 @@ def top_ranks(store_id, asin, words, end_date):
     path = snapshot_path()
     try:
         trends = reports(path, asin, words, end_date)
+        latest = latest_rank_records(path, asin, words, datetime.now(PACIFIC).date() - timedelta(days=1))
         recorded = any(series["rank"] is not None or series["baseline_rank"] is not None
                        for by_kind in trends.values() for series in by_kind.values())
         status = "ready" if recorded else "awaiting_snapshots"
     except (OSError, sqlite3.Error):
         status = "history_unavailable"
         trends = reports(None, asin, words, end_date)
+        latest = {}
     cached_terms = fresh_evidence(store_id, [{"keyword": word} for word in words])
-    items = [{"keyword": word, **trends[word], "aba": cached_aba(cached_terms.get(word), end_date)} for word in words]
+    items = [{"keyword": word, **trends[word], "latest": latest.get(word.lower(), {}), "aba": cached_aba(cached_terms.get(word), end_date)} for word in words]
     available = status != "history_unavailable" and end_date < datetime.now(PACIFIC).date() and refresh_configured()
     return {"status": status, "items": items, "refresh_available": available}
 
