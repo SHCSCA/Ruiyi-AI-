@@ -56,6 +56,48 @@
       position: relative;
       z-index: 1;
     }
+    /* Product matrix actions share the V5 segmented control treatment. */
+    #subtab-matrix { --matrix-main-action-width: 128px; }
+    html[data-settlement-off] #subtab-matrix { --matrix-main-action-width: 96px; }
+    .matrix-actions-cell { width: 1%; padding: 8px 12px; text-align: left; white-space: nowrap; }
+    .matrix-row-actions {
+      display: inline-flex; align-items: stretch; vertical-align: middle; white-space: nowrap;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 7px;
+    }
+    .matrix-row-actions button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      min-height: 27px; padding: 0 9px; border: 0; background: transparent;
+      font-size: 12px; line-height: 1; font-weight: 500; color: #475569;
+    }
+    .matrix-row-actions button + button { border-left: 1px solid #e2e8f0; }
+    .matrix-row-actions button:first-child {
+      width: var(--matrix-main-action-width); border-radius: 6px 0 0 6px; font-weight: 600;
+      color: #0f766e; background: #f0fdfa;
+    }
+    .matrix-row-actions button:last-child { border-radius: 0 6px 6px 0; }
+    .matrix-row-actions button:only-child { width: auto; min-width: 64px; border-radius: 6px; }
+    .matrix-row-actions button:hover { background: #f1f5f9; color: #0f172a; }
+    .matrix-row-actions button:first-child:hover { background: #ccfbf1; color: #115e59; }
+    .matrix-disclosure {
+      display: inline-grid; flex: none; place-items: center; align-self: center;
+      height: 24px; width: 24px; color: #64748b; border-radius: 5px;
+    }
+    .matrix-disclosure:hover { background: #e2e8f0; color: #0f172a; }
+    .matrix-disclosure svg, .matrix-row-actions svg {
+      width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor;
+      stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .matrix-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+    .matrix-disclosure:focus-visible, .matrix-row-actions button:focus-visible {
+      position: relative; z-index: 1; outline: 2px solid #2563eb; outline-offset: 2px;
+    }
+    @media (max-width: 640px) {
+      #subtab-matrix .sticky-col { position: static; }
+    }
+    @media (pointer: coarse) {
+      .matrix-row-actions button, .matrix-disclosure { min-height: 36px; }
+      .matrix-disclosure { width: 30px; }
+    }
     /* Clickable Lingxing Metric Card */
     .lx-metric-card {
       position: relative;
@@ -591,7 +633,7 @@
                   <th data-col="reserve" class="py-2.5 px-3 text-right whitespace-nowrap">退货预提</th>
                   <th data-col="profit" class="py-2.5 px-3 text-right whitespace-nowrap">广告后贡献利润</th>
                   <th data-col="dos" class="py-2.5 px-3 text-right whitespace-nowrap">FBA 可售 / DOS</th>
-                  <th class="py-2.5 px-3 text-center whitespace-nowrap">操作</th>
+                  <th scope="col" class="matrix-actions-cell">操作</th>
                 </tr>
               </thead>
               <tbody id="parentMatrixBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
@@ -2142,7 +2184,9 @@
         tr.innerHTML = `
           <td class="py-3 px-4 sticky-col bg-white border-r border-slate-100">
             <div class="flex items-start gap-2">
-              <span class="mt-0.5 w-5 h-5 rounded border border-slate-300 bg-slate-50 flex items-center justify-center text-slate-600 font-bold shrink-0">${isOpen ? '−' : '+'}</span>
+              <button type="button" class="matrix-disclosure" aria-expanded="${isOpen}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+              </button>
               <div data-parent-identity>
                 <div class="font-bold text-slate-900 leading-snug">${p.name}</div>
                 <div class="text-[11px] text-slate-400 font-mono mt-0.5">Parent: ${p.parentAsin}</div>
@@ -2171,21 +2215,31 @@
             <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${dosColor}">${p.minDos == null ? '待覆盖' : `最低 ${p.minDos} 天`}</span>
             <div class="text-[10px] text-slate-400 mt-0.5">可售 ${fmtQuantity(p.fbaAvail)} / 在途 ${fmtQuantity(p.fbaInbound)}</div>
           </td>
-          <td class="py-3 px-3 text-center whitespace-nowrap">
-            <div class="inline-flex items-center gap-1.5">
-              <button onclick="event.stopPropagation(); askMcpDirect('分析父体 ${p.parentAsin} 的广告归因', '${p.parentAsin}')" class="px-2 py-1 rounded bg-slate-900 text-white hover:bg-slate-800 text-[10.5px] font-medium">✦ 诊断</button>
-              <span class="text-[11px] text-blue-600 font-semibold">${isOpen ? '收起' : '展开'}</span>
+          <td class="matrix-actions-cell">
+            <div class="matrix-row-actions" role="group" aria-label="父体操作">
+              <button type="button" data-diagnose>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg>诊断
+              </button>
             </div>
           </td>
         `;
+        const toggle = tr.querySelector('.matrix-disclosure');
+        toggle.id = 'matrix-toggle-' + p.id;
+        toggle.title = `${isOpen ? '收起' : '展开'} ${p.parentAsin} 的款式`;
+        toggle.setAttribute('aria-label', toggle.title);
+        tr.querySelector('[data-diagnose]').addEventListener('click', () => {
+          askMcpDirect(`分析父体 ${p.parentAsin} 的广告归因`, p.parentAsin);
+        });
         if (pilotMode) {
           PilotV5.addThumbnail(tr.querySelector('[data-parent-identity]'), p.thumbnail, p.parentAsin);
           PilotV5.rowLinks(tr, p.parentAsin);
         }
-        tr.addEventListener('click', () => {
-          if (state.expanded.has(p.id)) state.expanded.delete(p.id);
+        tr.addEventListener('click', event => {
+          if (event.target.closest('.matrix-row-actions')) return;
+          if (isOpen) state.expanded.delete(p.id);
           else state.expanded.add(p.id);
           renderParentMatrix();
+          if (toggle.contains(event.target)) document.getElementById(toggle.id)?.focus({preventScroll: true});
         });
         tbody.appendChild(tr);
 
@@ -2225,12 +2279,16 @@
                 <span class="${cDosClass}">${c.dos == null ? c.dosLabel ?? '待覆盖' : `${c.dos} 天`}</span>
                 <div class="text-[10px] text-slate-400">${fmtQuantity(c.fbaAvail)} / ${c.fbaInbound == null ? '—' : '+' + fmtQuantity(c.fbaInbound)}</div>
               </td>
-              <td class="py-2.5 px-3 text-center">
-                <button onclick="openAsinDrawer('${p.id}', '${c.asin}')" class="px-2.5 py-1 rounded bg-white border border-slate-300 hover:border-orange-400 hover:text-orange-700 text-[11px] font-semibold text-slate-700 shadow-sm">
-                  ${pilotMode && document.documentElement.hasAttribute('data-settlement-off') ? '坑位 / 调参' : '利润 / 坑位 / 调参'}
-                </button>
+              <td class="matrix-actions-cell">
+                <div class="matrix-row-actions" role="group" aria-label="款式操作">
+                  <button type="button" data-profile>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+                    ${pilotMode && document.documentElement.hasAttribute('data-settlement-off') ? '坑位 / 调参' : '利润 / 坑位 / 调参'}
+                  </button>
+                </div>
               </td>
             `;
+            cTr.querySelector('[data-profile]').addEventListener('click', () => openAsinDrawer(p.id, c.asin));
             if (pilotMode) {
               PilotV5.addThumbnail(cTr.querySelector('[data-child-identity]'), c.thumbnail, c.asin);
               PilotV5.rowLinks(cTr, p.parentAsin, c.asin);

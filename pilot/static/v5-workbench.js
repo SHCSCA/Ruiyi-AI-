@@ -379,9 +379,8 @@ const PilotV5 = (() => {
   }
 
   function rowLinks(tr, parent, child) {
-    const cell = tr.lastElementChild;
-    const links = document.createElement('div');
-    links.className = 'flex justify-center gap-2 mt-1 text-[11px] text-blue-700';
+    const actions = tr.querySelector('.matrix-row-actions') ?? tr.lastElementChild;
+    actions.setAttribute('aria-label', `${child ?? parent} 的操作`);
     for (const [view, label] of [['searchterms', '搜索词'], ['campaigns', '广告']]) {
       const link = document.createElement('button');
       link.type = 'button';
@@ -400,9 +399,8 @@ const PilotV5 = (() => {
         populateProducts(selector, child ? `c:${child}` : `p:${parent}`);
         switchTab('adsdata', view);
       };
-      links.append(link);
+      actions.append(link);
     }
-    cell.append(links);
   }
 
   function populateProducts(id, wanted) {
