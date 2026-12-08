@@ -25,7 +25,7 @@ def with_parent_metrics(parts, day, basis):
 
 Granularity = Literal["day", "week", "month"]
 DEFAULT_LIMITS = {"day": 14, "week": 6, "month": 6}
-MAX_LIMITS = {"day": 366, "week": 52, "month": 12}
+MAX_LIMITS = {"day": 366, "week": 54, "month": 13}
 router = APIRouter()
 
 

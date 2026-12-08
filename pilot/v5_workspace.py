@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from asin_matrix import category_code
 from asin_profiles import parent_categories, profile_path
-from gotonovo_demo import DEMO_START, DEMO_TODAY, PARENT_CATEGORIES, STORE_ID
+from gotonovo_demo import PARENT_CATEGORIES, STORE_ID
 
 
 ROOT = Path(__file__).resolve().parent
@@ -22,9 +22,15 @@ router = APIRouter()
 
 @router.get("/workbench", response_class=HTMLResponse)
 def workbench():
+    from annual_workbench import calendar_window
+    first, today, closed = calendar_window()
     page = PROTOTYPE.read_text(encoding="utf-8")
     page = page.replace('<html lang="zh-CN">',
-                        f'<html lang="zh-CN" data-pilot-live data-pilot-start="{DEMO_START}" data-pilot-today="{DEMO_TODAY}">', 1)
+                        f'<html lang="zh-CN" data-pilot-live data-pilot-start="{first}" data-pilot-today="{today}" data-pilot-closed="{closed or ''}">', 1)
+    page = page.replace('<button data-preset="custom"', '<button data-preset="annual" class="lx-seg-btn">近一年</button><button data-preset="custom"', 1)
+    start = page.index('<button data-subtab="searchterms"')
+    end = page.index('</button>', page.index('<button data-subtab="campaigns"', start)) + len('</button>')
+    page = page[:start] + '<button data-subtab="products" class="ads-subtab-btn px-3.5 py-1.5 text-xs text-slate-600">商品列表</button><span hidden id="subTabStBadge"></span>' + page[end:]
     page = page.replace('</head>', '''<style>
       html:not([data-pilot-ready]) body { visibility: hidden; }
       html[data-pilot-empty-range] :is(#tab-overview, #tab-daily, #tab-adsdata) { display: none; }
@@ -38,6 +44,11 @@ def workbench():
 @router.get("/v5-workbench.js", include_in_schema=False)
 def workbench_script():
     return FileResponse(SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/product-operations.js", include_in_schema=False)
+def product_operations_script():
+    return FileResponse(SCRIPT.with_name("product-operations.js"), media_type="text/javascript", headers={"Cache-Control":"no-store"})
 
 
 def render_ads_review(sample=None, categories=None):

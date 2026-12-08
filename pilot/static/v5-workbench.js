@@ -16,7 +16,7 @@ const PilotV5 = (() => {
   const variantRoles = {DRIVER: '引流变体', HARVESTER: '收割变体', NEW_TEST: '新品测试', NORMAL: '常规变体'};
   const metricApi = key => ({adSales:'ad_sales',volume:'orders'})[key] ?? key;
   const ongoing = new Map();
-  const {pilotStart, pilotToday} = document.documentElement.dataset;
+  const {pilotStart, pilotToday, pilotClosed} = document.documentElement.dataset;
   let store;
   let role;
   let matrix;
@@ -289,6 +289,12 @@ const PilotV5 = (() => {
     const paint = summary => {
       drawChart(summary.cards ?? [], summary, coverageNotes(summary, summary.cards ?? []));
       paintSalesBasis('overviewSalesBasis', summary);
+      if(summary.today_observation || summary.realtime_pending){
+        const live=summary.today_observation, note=document.createElement('p');
+        note.className='py-1 text-xs text-amber-800';
+        note.textContent=live?`美西 ${live.report_date} 当日暂估 · 截至 ${live.collected_at.slice(11,16)} · 销售额 ${fmtMoney(num(live.sales.total_sales))} · ${fmtQuantity(live.sales.total_orders)} 单 / ${fmtQuantity(live.sales.total_units)} 件${summary.window_days>1?' · 区间汇总仅含已结束日':''}`:'今日尚无领星销售快照';
+        $('overviewSalesBasis').append(note);
+      }
       if (summary.last_sync_pst) text('headerLastSync', `同步：${summary.last_sync_pst.slice(11, 16)} 美西`);
     };
     if (overviewKey === key && overviewSnapshot && !refresh) return paint(overviewSnapshot);
@@ -378,6 +384,13 @@ const PilotV5 = (() => {
     });
   }
 
+  function openProducts(asin='',tab='terms',core=false) {
+    const dest = new URL('/workbench/products',location.origin);
+    dest.search = new URLSearchParams({...selectedDates(),category:state.globalCategory||'ALL',...(core?{core:'1'}:{})});
+    if(asin) dest.hash='product/'+encodeURIComponent(asin)+'/'+tab;
+    location.assign(dest);
+  }
+
   function rowLinks(tr, parent, child) {
     const actions = tr.querySelector('.matrix-row-actions') ?? tr.lastElementChild;
     actions.setAttribute('aria-label', `${child ?? parent} 的操作`);
@@ -387,17 +400,7 @@ const PilotV5 = (() => {
       link.textContent = label;
       link.onclick = event => {
         event.stopPropagation();
-        const selector = view === 'campaigns' ? 'campaignProduct' : 'termProduct';
-        if (view === 'searchterms') $('termPending').checked = false;
-        if (view === 'campaigns') {
-          $('campaignView').value = 'product';
-          state.campType = 'ALL';
-          $('campTypeFilter').value = 'ALL';
-          for (const id of ['campaignSku','campaignSearch','campaignPortfolio','campaignTargeting']) $(id).value = '';
-          $('campaignState').value = 'ALL';
-        }
-        populateProducts(selector, child ? `c:${child}` : `p:${parent}`);
-        switchTab('adsdata', view);
+        openProducts(child || parent, view === 'campaigns' ? 'campaigns' : 'terms');
       };
       actions.append(link);
     }
@@ -536,7 +539,7 @@ const PilotV5 = (() => {
     const scope = dailyParams();
     const granularity = state.dailyGranularity;
     const params = {...scope, ...selectedDates(), paired: true, granularity, compare_base: state.dailyCompare,
-      ...(granularity === 'day' ? {limit: state.days} : {})};
+      limit: granularity === 'day' ? state.days : granularity === 'week' ? Math.min(54,Math.ceil(state.days / 7)+1) : Math.min(13,Math.ceil(state.days / 28)+1)};
     return readView('daily', params, signal => Promise.all([
       request(`${api}/daily/period-logs`, params, {signal}),
       request(`${api}/daily/anomalies`, {...scope, report_date: params.end_date}, {signal})
@@ -974,6 +977,13 @@ const PilotV5 = (() => {
       note.textContent = '本期未接结算 · 后续可接领星 MSKU 利润报表';
       $('waterfallList').append(note);
     }
+    let manage=$('manageCoreKeywords');
+    if(!manage){
+      manage=document.createElement('button');manage.id='manageCoreKeywords';manage.className='text-xs font-semibold text-teal-700 hover:underline';manage.textContent='维护此款核心词';
+      $('editRole').closest('section, .bg-slate-50, .bg-white')?.append(manage);
+      if(!manage.isConnected) $('waterfallList').after(manage);
+    }
+    manage.onclick=()=>openProducts(item.child_asin,'terms',true);
     profileControls(data);
     $('editTargetAcos').value = item.target_acos ?? '';
     $('editTargetAcos').placeholder = item.effective_target_acos ?? '';
@@ -1230,10 +1240,16 @@ const PilotV5 = (() => {
       answer.textContent = '所选日期暂无数据';
       return;
     }
-    const context = {date_start: range.start_date, date_end: range.end_date,
+    const context = {date_start: range.start_date, date_end: range.end_date, category: state.globalCategory || 'ALL',
       parent_asin: parent?.parent_asin, child_asin: child?.child_asin, ...chosen};
     try {
-      const result = await request(`${api}/ai/mcp-chat`, {}, {method: 'POST', body: {...storeParams(), query, context}});
+      const shortcut=/^[1-4]$/.test(query) ? document.querySelectorAll('.mcp-quick')[Number(query)-1]?.dataset.q : null;
+      if(shortcut) {
+        const asin=shortcut.match(/\b[A-Z0-9]{10}\b/)?.[0];
+        if(asin && shortcut.includes('父体')) context.parent_asin=asin;
+        else if(asin) context.child_asin=asin;
+      }
+      const result = await request(`${api}/ai/mcp-chat`, {}, {method: 'POST', body: {...storeParams(), query:shortcut || query, context}});
       const data = result.data;
       const traces = (data.traces ?? []).map(item => `${item.source === 'lingxing' ? '领星' : '西柚'} · ${item.tool} · ${item.status}`);
       answer.textContent = [data.answer_markdown, traces.length ? `取数依据\n${traces.join('\n')}` : ''].filter(Boolean).join('\n\n');
@@ -1275,9 +1291,11 @@ const PilotV5 = (() => {
     text('syncSnapshotText', '等待库存快照状态');
     text('syncStoreText', '等待读取试点店铺');
     text('actionCenterDescription', '按已发布的 FBA 库存、广告与搜索词数据巡检');
+    const input=document.querySelector('#mcpInput, #mcpQueryInput, input[placeholder*="自然语言"]');
+    if(input) input.placeholder='问销售、广告、库存或关键词（按业务规则查数）';
     text('categoryContributionDescription', '销售额按领星完整父体汇总，广告花费与 TACOS 按试点子体计算');
     text('campaignBudgetHeading', '区间末日预算消耗');
-    text('pilotDataWindow', `演示数据 ${pilotStart} 至 ${pilotToday} 美西`);
+    text('pilotDataWindow', `美西今天 ${pilotToday} · 已结数据截至 ${pilotClosed || '待同步'}`);
     $('pilotDataWindow').classList.remove('hidden');
     $('globalCategoryFilter').add(new Option('待分类','unclassified'));
     document.documentElement.setAttribute('data-settlement-off','');
@@ -1333,6 +1351,10 @@ const PilotV5 = (() => {
       document.querySelectorAll('#lxDatePresets button').forEach(button => button.classList.toggle('active', button.dataset.preset === 'custom'));
       updateDateDisplayUI();
     }
+    if (['searchterms','search-terms','campaigns'].includes(view)) {
+      const product = query.get('child_asin') || query.get('parent_asin') || '';
+      openProducts(product,view==='campaigns'?'campaigns':'terms'); return;
+    }
     switchTab(...active);
     if (query.get('view') === 'ask' || query.get('panel') === '1') toggleMcp(true);
     const childAsin = query.get('detail');
@@ -1342,12 +1364,13 @@ const PilotV5 = (() => {
   function setupDates() {
     const monthStart = `${pilotToday.slice(0, 7)}-01`;
     const previousMonthEnd = offsetDate(monthStart, -1);
+    const closed = pilotClosed || offsetDate(pilotToday,-1);
     const windows = {
-      demo: [pilotStart, pilotToday],
+      annual: [pilotStart, pilotToday],
       today: [pilotToday, pilotToday],
       yesterday: [offsetDate(pilotToday, -1), offsetDate(pilotToday, -1)],
-      '7d': [offsetDate(pilotToday, -6), pilotToday],
-      '30d': [offsetDate(pilotToday, -29), pilotToday],
+      '7d': [offsetDate(closed, -6), closed],
+      '30d': [offsetDate(closed, -29), closed],
       this_month: [monthStart, pilotToday],
       last_month: [`${previousMonthEnd.slice(0, 7)}-01`, previousMonthEnd],
       this_year: [`${pilotToday.slice(0, 4)}-01-01`, pilotToday]
@@ -1356,8 +1379,7 @@ const PilotV5 = (() => {
       DATE_PRESETS[key] = {...DATE_PRESETS[key], start, end, days: Math.round((new Date(end) - new Date(start)) / 86400000) + 1,
         scale: 1, realtime: false};
     }
-    applyDatePreset('demo', false);
-    document.querySelector('#lxDatePresets [data-preset="custom"]').classList.add('active');
+    applyDatePreset('30d', false);
   }
 
   async function start() {
@@ -1398,7 +1420,7 @@ const PilotV5 = (() => {
     finally { document.documentElement.setAttribute('data-pilot-ready', ''); }
   }
 
-  return {start, hasCoverage, addThumbnail, rowLinks, loadActive, loadOverview, loadDaily, copyBrief, parents, matrixPeriod, saveColumns,
+  return {start, openProducts, hasCoverage, addThumbnail, rowLinks, loadActive, loadOverview, loadDaily, copyBrief, parents, matrixPeriod, saveColumns,
     loadTerms, enrichTerms, markTerms, exportTerms, loadCampaigns, exportMatrix, exportDaily,
     openDetail, refreshRanks, saveProfile, saveRules, backfill, ask};
 })();

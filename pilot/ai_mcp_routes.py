@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 import sqlite3
+import re
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -11,7 +12,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from asin_matrix import ratio, settlement_display_enabled
+from asin_matrix import category_code, ratio, settlement_display_enabled
+import annual_workbench as annual
+import parent_sales
 from asin_matrix_routes import cached_aba, require_same_origin, scoped_matrix, selected_family
 from assemble_reconciliation import PACIFIC
 from core import MONEY_SCALE, StorageError
@@ -29,12 +32,12 @@ Store = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za
 Intent = Literal[
     "query_store_summary", "get_parent_attribution", "check_fba_dos_and_organic", "get_search_term_metrics",
     "diff_existing_keywords", "query_keyword_aba_rank", "get_asin_keyword_ranks", "reverse_asin_traffic_keywords",
-    "review_search_term",
+    "review_search_term", "query_pilot_summary",
 ]
 UNAVAILABLE = {"diff_existing_keywords": "领星当前缺少可核验的投放关键词清单。",
                "reverse_asin_traffic_keywords": "西柚当前缺少可核验的 ASIN 流量反查接口。"}
 INTENT_FIELDS = {
-    "query_store_summary": (), "get_parent_attribution": ("parent_asin",),
+    "query_store_summary": (), "query_pilot_summary": (), "get_parent_attribution": ("parent_asin",),
     "check_fba_dos_and_organic": ("child_asin",), "get_search_term_metrics": ("keyword",),
     "query_keyword_aba_rank": ("keyword",), "get_asin_keyword_ranks": ("child_asin",),
     "review_search_term": ("keyword",),
@@ -48,7 +51,8 @@ INTENT_PHRASES = (
     ("query_keyword_aba_rank", ("aba", "搜索量")),
     ("get_asin_keyword_ranks", ("排名", "坑位")),
     ("get_search_term_metrics", ("搜索词", "搜索字词")),
-    ("query_store_summary", ("总览", "店铺汇总", "销售额", "毛利润", "tacos", "acos")),
+    ("query_pilot_summary", ("运营子集", "运营子体汇总", "14个子体", "14 个子体")),
+    ("query_store_summary", ("总订单", "订单数", "总件数", "总销量", "销售汇总", "总览", "店铺汇总", "销售额", "毛利润", "tacos", "acos")),
 )
 STATUS_TEXT = {
     "ready": "已找到所需证据", "partial": "部分证据可用", "input_required": "需要补充查询条件",
@@ -64,6 +68,7 @@ class Context(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     intent: Intent | None = None
+    category: Literal["ALL","shower","faucet","tub","unclassified"] = "ALL"
     date_start: date | None = None
     date_end: date | None = None
     parent_asin: ASIN | None = None
@@ -76,7 +81,7 @@ class Context(BaseModel):
             raise ValueError("查询须同时提供开始和结束日期")
         if self.date_end is not None and (
                 not timedelta() <= self.date_end - self.date_start < timedelta(days=366)
-                or self.date_start < date(2000, 1, 1) or self.date_end >= datetime.now(PACIFIC).date()):
+                or self.date_start < date(2000, 1, 1) or self.date_end > datetime.now(PACIFIC).date()):
             raise ValueError("请选择顺序正确、最多 366 天的已结束美西业务日")
         return self
 
@@ -137,8 +142,8 @@ def coverage(values):
     return total_if_complete(values), sum(value is not None for value in values)
 
 
-def store_summary(matrix, window):
-    tool = "query_store_summary"
+def store_summary(matrix, window, *, pilot=False, category="ALL"):
+    tool = "query_pilot_summary" if pilot else "query_store_summary"
     args = {"store_id": matrix.store_id, **window.args()}
     status, report = load_evidence(matrix)
     if report is None:
@@ -148,7 +153,11 @@ def store_summary(matrix, window):
     include_settlement = settlement_display_enabled()
     if include_settlement:
         labels["gross_profit"] = ("领星结算毛利润", " USD")
-    children = tuple(report.parent_by_child)
+    parents = {p.parent_asin for p in matrix.parents if category == "ALL" or category_code(p.category) == category}
+    children = tuple(asin for asin, parent in report.parent_by_child.items() if parent in parents)
+    labels["total_units"] = ("总件数", " 件")
+    if not children:
+        return "awaiting_evidence", "所选品类没有已发布商品。", []
     rows = [report.facts.get(day, {}).get(child) for day in window for child in children]
     fields = {field: coverage(Decimal(value) if (value := getattr(row, field, None)) is not None else None
                               for row in rows) for field in labels}
@@ -156,14 +165,27 @@ def store_summary(matrix, window):
     values = {field: value for field, (value, _) in fields.items()}
     status = "ready" if all(value is not None for value in values.values()) else (
         "partial" if any(known for _, known in fields.values()) else "awaiting_evidence")
+    pilot_sales = values["total_sales"]
     lines = [f"已发布试点子体汇总，美西 {window.start} 至 {window.end}。"]
+    basis = parent_sales.sales_by_parent(matrix, parents, window.start, window.end) if not pilot else None
+    if not pilot and getattr(matrix, "lingxing_sid", None):
+        daily = [parent_sales.day_totals(basis, day) if basis else {} for day in window]
+        for name in parent_sales.SALES.values():
+            values[name], known = coverage(record.get(name) for record in daily)
+            fields[name] = values[name], known
+        lines = [f"完整父体销售 · 美西 {window.start} 至 {window.end} · USD。广告与 TACOS 取同一运营子集。"]
+        for name in parent_sales.SALES.values():
+            label, suffix = labels.pop(name)
+            lines.append(f"- {label} {amount(values[name], suffix)}（{fields[name][1]}/{window.days} 个业务日）")
+        if any(values[name] is None for name in parent_sales.SALES.values()):
+            status = "partial"
     lines.extend(f"- {label} {amount(values[field], suffix)}（覆盖 {fields[field][1]}/{total} 个子体日）"
                  for field, (label, suffix) in labels.items())
     spend = values["spend"]
     acos = ratio(spend, values["ad_sales"]) if spend is not None else None
-    tacos = ratio(spend, values["total_sales"]) if spend is not None else None
+    tacos = ratio(spend, pilot_sales) if spend is not None else None
     lines += [f"- ACOS {amount(acos, '%')}，TACOS {amount(tacos, '%')}",
-              "ACOS＝区间广告花费 ÷ 区间广告归因销售额，TACOS＝区间广告花费 ÷ 区间销售额。分母为零或缺数据时留空。"]
+              "ACOS＝运营子体广告花费 ÷ 同范围广告归因销售额，TACOS＝运营子体广告花费 ÷ 同范围销售额。分母为零或缺数据时留空。"]
     settlement_evidence = {}
     if include_settlement:
         lines.append("毛利润按领星结算日汇总原始 grossProfit。")
@@ -171,6 +193,9 @@ def store_summary(matrix, window):
     item = trace("lingxing", tool, "published_daily_report", status, args, expected_child_days=total,
                  covered_child_days={field: known for field, (_, known) in fields.items()},
                  last_sync=report.last_sync.isoformat() if report.last_sync else None, **settlement_evidence)
+    if basis:
+        item["basis"] = "listing_parent_sales_and_pilot_ads"
+        item["evidence"].update(listing_as_of=basis["listing_as_of"], parent_count=len(parents), operating_children=len(children))
     return status, "\n".join(lines), [item]
 
 
@@ -258,6 +283,18 @@ def organic_diagnosis(matrix, child, window, keyword):
 
 def search_metrics(matrix, window, keyword):
     args = {"store_id": matrix.store_id, "term": keyword, **window.args()}
+    version = annual.source(matrix.store_id, getattr(matrix, "lingxing_sid", None))
+    if version:
+        scope = annual.metadata(version)["scope"]
+        if scope["range_start"] <= str(window.start) <= str(window.end) <= scope["closed_through"]:
+            from contextlib import closing
+            with closing(annual.connect(version)) as db:
+                count, clicks, spend, orders, sales = db.execute("""SELECT count(*),sum(clicks),sum(cost),sum(orders),sum(sales)
+                    FROM terms WHERE word=? AND day BETWEEN ? AND ?""", (keyword,str(window.start),str(window.end))).fetchone()
+            detail = (f"{clicks} 次点击，{orders} 个广告订单，花费 {Decimal(spend)/annual.SCALE:.2f} USD，归因销售额 {Decimal(sales)/annual.SCALE:.2f} USD。"
+                      if count and None not in (clicks,spend,orders,sales) else "所选日期没有该词的完整推广商品数据。")
+            return "ready", f"领星运营子体关联搜索词 {escaped(keyword)}，美西 {window.start} 至 {window.end}。"+detail, [
+                trace("lingxing","get_search_term_metrics","same_day_promoted_products","ready",args)]
     try:
         rows, _, closed = review_window(db_path(), matrix.store_id, str(window.start), str(window.end),
                                          "ALL", lingxing_keyword=keyword)
@@ -321,7 +358,11 @@ def capabilities():
 def ask(body: Question, request: Request):
     require_same_origin(request)
     context = body.context
-    intent = context.intent or classify(body.query)
+    message = body.query.strip().strip("。！!").casefold()
+    if not context.intent and message in {"你好","您好","hi","hello"}:
+        return response("ready", "你好。可以问“所选区间的销售额、订单数和件数”，也可以输入商品 ASIN 查库存、输入具体词查搜索表现。", routing="rules")
+    shortcuts = {"1":"query_store_summary","2":"query_store_summary","3":"query_store_summary","4":"query_store_summary"}
+    intent = context.intent or shortcuts.get(message) or classify(body.query)
     if intent is None:
         return response("unsupported_query", "可以查询店铺汇总、父体广告归因、自然单与库存、搜索词表现、ABA 或子体排名。")
     if intent in UNAVAILABLE:
@@ -329,14 +370,41 @@ def ask(body: Question, request: Request):
         item = trace(source, intent, "unavailable", "contract_unavailable", {})
         return response("contract_unavailable", UNAVAILABLE[intent], intent=intent, traces=[item])
     required = INTENT_FIELDS[intent]
-    if any(getattr(context, field) is None for field in required):
-        return response("input_required", intent=intent, required_fields=list(required))
+    asins = re.findall(r"(?<![A-Za-z0-9])([A-Z0-9]{10})(?![A-Za-z0-9])", body.query.upper())
+    for field in ("child_asin","parent_asin"):
+        if field in required and not getattr(context, field) and len(asins)==1:
+            setattr(context,field,asins[0])
+    if "keyword" in required and not context.keyword:
+        match = re.search(r'["“「]([^"”」]{1,160})["”」]', body.query)
+        if not match:
+            match = re.search(r'([a-zA-Z][a-zA-Z0-9-]*(?: [a-zA-Z0-9-]+)+)', body.query)
+        if match:
+            context.keyword = match.group(1).strip()
+    missing = [field for field in required if getattr(context, field) is None]
+    if missing:
+        labels = {"child_asin":"款式的子 ASIN", "parent_asin":"商品的父 ASIN", "keyword":"要查询的具体搜索词（可用引号括起来）"}
+        return response("input_required", "请补充"+"、".join(labels[f] for f in missing)+"。", intent=intent, required_fields=missing)
     status, matrix = scoped_matrix(body.store_id, None, None)
     if matrix is None:
         return response(status, intent=intent)
-    window = Window(context.date_start or matrix.sales_start_date, context.date_end or matrix.sales_end_date)
-    if window.end >= datetime.now(PACIFIC).date():
-        return response("range_unavailable", "只能查询已结束的美西业务日。", intent=intent)
+    published = getattr(matrix, "published_overview", None)
+    default = published.available_window if published else (matrix.sales_start_date, matrix.sales_end_date)
+    window = Window(context.date_start or default[0], context.date_end or default[1])
+    today = datetime.now(PACIFIC).date()
+    today_note = ""
+    if window.end == today:
+        parents = {p.parent_asin for p in matrix.parents if context.category == "ALL" or category_code(p.category) == context.category}
+        observation = annual.intraday(matrix, parents, today) if intent == "query_store_summary" else None
+        if observation:
+            s = observation["sales"]
+            today_note = (f"美西 {today} 当日暂估，截至 {observation['collected_at'][11:16]}："
+                f"完整父体销售额 {s['total_sales']} USD，{s['total_orders']} 单、{s['total_units']} 件。")
+        if window.start == today:
+            return response("ready" if observation else "awaiting_evidence", today_note or "今天尚无该指标的已核验观察。",
+                intent=intent, traces=[trace("lingxing",intent,"intraday_product_performance","ready",window.args())] if observation else [])
+        window = Window(window.start, today-timedelta(days=1))
+        today_note = today_note or "今日数据尚未闭合。"
+
     parent, child = selected_family(matrix, context.child_asin) if context.child_asin else (None, None)
     if context.child_asin and (child is None or context.parent_asin not in (None, parent.parent_asin)):
         return response("invalid_scope", "该子体不在所选试点父体范围。", intent=intent)
@@ -345,8 +413,8 @@ def ask(body: Question, request: Request):
         if parent is None:
             return response("invalid_scope", "该父体不在已发布的试点范围。", intent=intent)
     keyword = context.keyword.lower() if context.keyword else None
-    if intent == "query_store_summary":
-        result = store_summary(matrix, window)
+    if intent in ("query_store_summary","query_pilot_summary"):
+        result = store_summary(matrix, window, pilot=intent=="query_pilot_summary", category=context.category)
     elif intent == "get_parent_attribution":
         result = parent_attribution(matrix, parent, window)
     elif intent == "check_fba_dos_and_organic":
@@ -366,4 +434,4 @@ def ask(body: Question, request: Request):
                                   "搜索词处置需结合投放目标和同一词的报表、排名证据。"))
             result = status, combined, [*term_traces, *aba_traces]
     status, answer, traces = result
-    return response(status, answer, intent=intent, traces=traces, window=window.args(), timezone=PACIFIC.key)
+    return response(status, "\n".join(filter(None,(answer,today_note))) or None, intent=intent, traces=traces, window=window.args(), timezone=PACIFIC.key)

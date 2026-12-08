@@ -2814,6 +2814,7 @@
     }
 
     function switchTab(tabId, subTabId = null) {
+      if (pilotMode && tabId === 'adsdata' && !subTabId) return PilotV5.openProducts();
       state.activeTab = tabId;
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
       const panel = document.getElementById('tab-' + tabId);
@@ -2833,6 +2834,7 @@
     }
 
     function switchAdsSubTab(subId) {
+      if (pilotMode && subId !== 'matrix') return PilotV5.openProducts();
       state.adsSubTab = subId;
       document.querySelectorAll('.ads-subpanel').forEach(el => el.classList.add('hidden'));
       const target = document.getElementById('subtab-' + subId);

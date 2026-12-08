@@ -20,6 +20,7 @@ class PublishedMatrix(Matrix):
     _overview: OverviewEvidence = PrivateAttr()
     _publication_sha256: str = PrivateAttr()
     _lingxing_sid: int = PrivateAttr()
+    _inventory_history: list = PrivateAttr(default_factory=list)
 
     @property
     def published_overview(self):
@@ -45,12 +46,20 @@ def period_advertising(facts, dates, children):
 
 def matrix_for_window(matrix, first, last):
     facts = matrix.published_overview.facts
+    has_history = bool(matrix._inventory_history)
+    candidates = [snap for snap in matrix._inventory_history if snap.inventory_date <= last]
+    if candidates:
+        snapshot = max(candidates, key=lambda item: item.inventory_date)
+        categories = {p.parent_asin:p.category for p in matrix.parents}
+        matrix = snapshot.model_copy(update={"parents":[p.model_copy(update={"category":categories[p.parent_asin]})
+                                                        for p in snapshot.parents]})
     days = [day for day in facts if first <= day <= last]
     if len(days) != (last - first).days + 1:
         return None
     parents = []
     unavailable_stock = ({"fba_available": None, "fba_inbound": None, "dos_days": None}
-                         if (matrix.inventory_date - last) > timedelta(days=1) else {})
+                         if has_history and matrix.inventory_date > last or
+                            not has_history and (matrix.inventory_date - last) > timedelta(days=1) else {})
     profit = {"settlement_gross_profit": None, "profit_ready": False}
     for parent in matrix.parents:
         children = [child.model_copy(update={**profit, **unavailable_stock, "settlement_breakdown": None,
@@ -143,6 +152,16 @@ def published_matrix(env):
         matrix._overview = OverviewEvidence.model_validate(overview)
         matrix._publication_sha256 = row[2]
         matrix._lingxing_sid = row[3]
-        return apply_inventory(matrix, inventory, matrix.published_overview.facts) if inventory else matrix
+        from annual_workbench import attach, latest_inventory
+        matrix._overview = attach(matrix, matrix._overview)
+        if inventory:
+            matrix = apply_inventory(matrix, inventory, matrix._overview.facts)
+        annual_stock = latest_inventory(matrix)
+        if annual_stock:
+            older = matrix
+            matrix = apply_inventory(matrix, annual_stock, matrix._overview.facts)
+            if matrix is not older:
+                matrix._inventory_history = [older, matrix.model_copy()]
+        return matrix
     except (psycopg.Error, KeyError, OSError, TypeError, ValueError) as exc:
         raise WarehouseUnavailable("已发布的运营报表暂不可读") from exc

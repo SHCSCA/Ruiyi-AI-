@@ -150,8 +150,19 @@ def selected_window(store_id, preset, start, end, category, mode):
         "is_realtime": False, "realtime_pending": pending_today, "requested_end_date": str(requested_end),
         "last_sync_pst": None, **available_window(matrix),
     }
-    if first == last == today:
-        return None, matrix_response("awaiting_realtime", **context)
+    if pending_today:
+        from annual_workbench import intraday
+        parents = {p.parent_asin for p in matrix.parents if category == "ALL" or category_code(p.category) == category}
+        observation = intraday(matrix, parents, today)
+        context["today_observation"] = observation
+        if first == today:
+            if observation:
+                values = observation["sales"]
+                keys = {"orders": "total_orders", "units": "total_units", "sales": "total_sales"}
+                cards = [{"metric": k, "value": values[f], "observed_days": int(values[f] is not None)} for k,f in keys.items()]
+                return None, matrix_response("intraday_provisional", **context, window_days=1, cards=cards,
+                    labels=[str(today)], series={k: {"current": [values[f]], "previous": [None]} for k,f in keys.items()})
+            return None, matrix_response("awaiting_realtime", **context)
     status, report = load_evidence(matrix)
     if report is None:
         return None, matrix_response(status, **context)

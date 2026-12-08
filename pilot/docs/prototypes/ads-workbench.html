@@ -303,6 +303,7 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
   .crumbs { min-width: 0; max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .busy::before { animation: none; } }
+.dateSelection {display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--sub);font-size:12px}.dateSelection input{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px 6px;background:white}.dateLine:has(.dateSelection){flex-wrap:wrap;height:auto;min-height:42px}
 </style></head><body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><defs>
   <symbol id="icon-overview" viewBox="0 0 24 24"><path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></symbol>
@@ -386,15 +387,16 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
   const families = new Map(catalog.families.map(item => [item.id, item]));
   const owned = owners => [...new Set(owners)].filter(id => products.has(id));
   const isLiveSample = data.mode === 'snapshot';
+  const isProduction = data.mode === 'live';
   const termMap = new Map(data.terms.map(item => [item.id, item]));
   const campaignMap = new Map(data.campaigns.map(item => [item.id, item]));
   const core = Object.assign(Object.create(null), data.core);
-  const lookups = new Map(), marks = new Set(), picked = new Set(), expanded = new Set();
+  const lookups = new Map(), marks = new Set(data.marks || []), picked = new Set(), expanded = new Set();
   const filters = () => ({q:'', quick:'', scope:'', status:'', match:'', heat:'', campaign:'', review:'', page:1});
   const state = {page:'products', product:'', terms:filters(), campaigns:filters(),
     more:false, returnTo:null, drawer:null, draft:[], activeTerm:null, activeBatch:false};
   const PAGE_SIZE = 12;
-  const termRules = {negative:'高点击无单', scale:'有转化', watch:'观察中'};
+  const termRules = isProduction ? {negative:'浪费待核',protected:'核心词保护',accidental:'偶然出单',scale:'高转化',watch:'观察中',unknown:'指标待覆盖'} : {negative:'高点击无单', scale:'有转化', watch:'观察中'};
   const matchTypes = {EXACT:'精准', PHRASE:'词组', BROAD:'广泛', AUTO:'自动', UNKNOWN:'未提供'};
   const statuses = {enabled:'投放中', paused:'已暂停', archived:'已归档', unknown:'状态未提供'};
   const ownersText = {single:'单款', shared:'多款共享', unknown:'商品待识别'};
@@ -492,8 +494,8 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
       <th scope="row">${link('terms',`${photo(id)}<span><strong>${html(title)}</strong><small>${html(brief)}</small></span>`,'catalogName','查看商品')}</th>
       <td class="categoryCol">${child?'':html(categoryTitles[family.category] || '待分类')}</td>
       <td class="variantsCol">${variants}</td>
-      <td class="num" data-label="搜索词条目">${link('terms',quantity(counts.terms),'link metricLink','查看搜索词')}</td>
-      <td class="num" data-label="相关广告">${link('campaigns',quantity(counts.campaigns),'link metricLink','查看相关广告')}</td>
+      <td class="num" data-label="搜索词条目">${link('terms',quantity(isProduction && !data.complete ? null : counts.terms),'link metricLink','查看搜索词')}</td>
+      <td class="num" data-label="相关广告">${link('campaigns',quantity(isProduction && !data.complete ? null : counts.campaigns),'link metricLink','查看相关广告')}</td>
       <td class="catalogAction">${link('terms','查看商品 →','enterProduct','进入商品详情')}</td></tr>`;
   }
 
@@ -596,12 +598,12 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
     const productName = inProduct ? description(state.product) : '商品列表';
     document.title = productName+' · 锐一 AI 广告工作台';
     $('crumbProduct').textContent = inProduct ? productName : '';
-    $('modeText').textContent = isLiveSample ? '真实报表样本' : '示例报表';
-    $('modeText').dataset.snapshot = String(isLiveSample);
+    $('modeText').textContent = isProduction ? '领星已发布报表' : isLiveSample ? '真实报表样本' : '示例报表';
+    $('modeText').dataset.snapshot = String(isLiveSample || isProduction);
     const businessDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     $('today').textContent = '美西今天 '+businessDay;
     $('period').textContent = data.period;
-    $('note').textContent = isLiveSample
+    $('note').textContent = isProduction ? data.coverage : isLiveSample
       ? (inProduct ? '复核和核心词编辑仅在本次评审生效。' : '搜索词与广告活动数按报表日的推广商品归属统计。')
       : '商品首图与中文名称取自试点 Listing。报表指标为交互示例。';
     if (!inProduct) return;
@@ -631,7 +633,7 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
     $('reset').hidden=!Object.values(chipInfo).some(Boolean);
     $('batch').hidden=!terms; $('batch').disabled=state.activeBatch;
   }
-  function rule(t) {return t.orders===0 && t.clicks>=30?'negative':t.orders>0?'scale':'watch';}
+  function rule(t) {if(isProduction)return ({WASTE:'negative',PROTECTED:'protected',ACCIDENTAL:'accidental',SCALE:'scale',NORMAL:'watch'})[t.rule]||'unknown';return t.orders===0 && t.clicks>=30?'negative':t.orders>0?'scale':'watch';}
   function termHeat(t) {return lookups.get(t.word) || (data.heat[t.word]?.aba!=null?{state:'done',value:data.heat[t.word]}:{state:'idle'});}
   function visibleTerms(){
     const f=state.terms, active=currentIds(), isChild=products.has(state.product);
@@ -666,9 +668,9 @@ function renderTerms(){
       const h=termHeat(t), k=rule(t), rk=t.owners.length===1 && !t.outside ? data.ranks[t.owners[0]+'|'+t.word] : null;
       let text=`<button class="rowbtn" data-lookup="${html(t.id)}">查词</button>`;
       if(h.state==='loading') text='<span class="busy load" role="status">查询中</span>';
-      if(h.state==='done') text=`<span>#${quantity(h.value.aba)} / ${quantity(h.value.volume)}</span><small>${html(h.value.week || '留存周报')}</small>`;
-      if(h.state==='empty') text=`<span class="muted">${isLiveSample?'暂无周报快照':'暂无周报'}</span>`;
-      if(h.state==='error') text=`<span class="muted">暂未取到</span> <button class="link" data-lookup="${html(t.id)}">重试</button>`;
+      if(h.state==='done') text=`<span>#${quantity(h.value.aba)} / ${quantity(h.value.volume)}</span><small>${html(h.value.week || '留存周报')}${isProduction?(h.value.cache_hit?' · 缓存':' · 西柚'):''}</small>`;
+      if(h.state==='empty') text=`<span class="muted">${isProduction?'所选日期暂无周报':isLiveSample?'暂无周报快照':'暂无周报'}</span>`;
+      if(h.state==='error') text=`<span class="muted">${html(h.message || '暂未取到')}</span> <button class="link" data-lookup="${html(t.id)}">重试</button>`;
       return `<tr><td><input type="checkbox" data-pick="${html(t.id)}" aria-label="选择 ${html(t.word)}" ${picked.has(t.id)?'checked':''}></td><td class="productCol">${groupIdentity(t.owners,t.outside)}</td><td class="word"><strong>${html(t.word)}</strong><small>${html(matchTypes[t.match]||'未提供')}${marks.has(t.id)?' · 已复核':''}</small></td><td class="num">${quantity(t.clicks)}<small>${money(t.cost)}</small></td><td class="num">${quantity(t.orders)} 单 / ${quantity(t.units)} 件</td><td>${tag(termRules[k],k==='negative'?'red':k==='scale'?'green':'')}</td><td>${text}${rk?`<small>自然 ${quantity(rk.organic)} · 广告 ${quantity(rk.ad)}</small>`:''}</td><td><button class="link" data-term="${html(t.id)}">明细</button></td></tr>`;
     }).join('');
     const check=$('checkPage'); check.checked=page.length>0&&page.every(t=>picked.has(t.id));
@@ -747,7 +749,7 @@ function renderTerms(){
         <details><summary>查看商品编号</summary><div>ASIN ${html(p.id)}</div><div>父 ASIN ${html(p.family)}</div>${p.skus?.length?`<div>MSKU ${p.skus.map(html).join(' / ')}</div>`:''}</details>
       </section>
       <section class="drawerCard rankCard">
-        <div class="drawerCardHead"><h3>核心词坑位监控</h3><button class="rowbtn" data-rank>查看已存排名</button></div>
+        <div class="drawerCardHead"><h3>核心词坑位监控</h3><div><button class="rowbtn" data-rank>查看已存排名</button>${isProduction?'<button class="rowbtn" data-refresh-rank>刷新坑位</button>':''}</div></div>
         <div id="rankText" class="note" aria-live="polite"></div>
       </section>
       <section class="drawerCard">
@@ -773,6 +775,43 @@ function renderTerms(){
     }
     state.draft.push(word); drawKeywords(); $('kwMsg').textContent='已加入待保存列表';
   }
+  async function liveRanks(button, refresh) {
+    const id=state.drawer, output=$('rankText'); button.disabled=true;
+    output.textContent=refresh?'正在向西柚查询坑位…':'正在读取已存排名…';
+    try {
+      const result=await ProductOperations.ranks(id,refresh);
+      const items=result.xiyou_top5_ranks?.items || [];
+      for(const row of items) {
+        const day=row.organic.rank_date;
+        if(row.organic.rank!=null || row.advertising.rank!=null)
+          data.ranks[id+'|'+row.keyword]={organic:row.organic.rank,ad:row.advertising.rank,day};
+      }
+      if(state.drawer===id && output.isConnected){
+        output.textContent=items.length?items.map(row=>row.keyword+' · '+row.organic.rank_date+' · 自然 '+quantity(row.organic.rank)+' / 广告 '+quantity(row.advertising.rank)).join('　｜　'):'请先保存本款核心词';
+        if(items.length && items.every(row=>row.organic.rank==null && row.advertising.rank==null)) output.textContent+=' · 此观察日暂无坑位记录';
+        render();
+      }
+    } catch(error) {output.textContent=error.message;} finally {button.disabled=false;}
+  }
+  async function saveKeywords(button) {
+    const id=state.drawer, words=[...state.draft], feedback=$('kwMsg');
+    button.disabled=true;feedback.textContent='正在保存…';
+    try {
+      const response=await ProductOperations.save(id,words);
+      if(response.status!=='saved') throw Error('保存未完成，请重试');
+      core[id]=response.profile.rank_keywords;
+      feedback.textContent='已保存 '+core[id].length+' 个核心词';
+    } catch(error) {feedback.textContent=error.message;} finally {button.disabled=false;}
+  }
+  async function saveReview(button,id) {
+    button.disabled=true;button.textContent='正在保存…';
+    try {
+      const result=await ProductOperations.review(id,!marks.has(id));
+      if(result.reviewed) marks.add(id);else marks.delete(id);
+      if(state.activeTerm===id && $('detail').open) showTerm(id);
+      renderTerms();
+    } catch(error) {button.textContent=error.message+' · 重试';button.disabled=false;}
+  }
   function showRanks(){
     const words=core[state.drawer] || [];
     $('rankText').innerHTML=words.length?words.map(w=>{const r=data.ranks[state.drawer+'|'+w];return `<p>${html(w)} · ${r?`${html(r.day)}　自然 ${quantity(r.organic)} / 广告 ${quantity(r.ad)}`:'暂无该商品与词的排名快照'}</p>`;}).join(''):'先添加并保存该款核心词';
@@ -780,6 +819,12 @@ function renderTerms(){
   function lookup(id){
     const t=termMap.get(id);if(!t)return Promise.resolve();
     const prev=lookups.get(t.word);if(prev?.state==='loading')return prev.promise;
+    if(isProduction) {
+      const promise=ProductOperations.heat(t.id).then(result=>{
+        lookups.set(t.word,result.status==='ready'?{state:'done',value:result}:{state:'empty',week:result.week});
+      }).catch(error=>lookups.set(t.word,{state:'error',message:error.message})).finally(render);
+      lookups.set(t.word,{state:'loading',promise}); render(); return promise;
+    }
     const promise=new Promise(resolve=>setTimeout(()=>{
       const value=data.heat[t.word];
       if(isLiveSample) lookups.set(t.word,value&&value.aba!=null?{state:'done',value}:{state:'empty'});
@@ -795,6 +840,8 @@ function renderTerms(){
     if(state.activeBatch)return;
     const candidates=visibleTerms().filter(t=>(!picked.size||picked.has(t.id))&&termHeat(t).state!=='done');
     const rows=[...new Map(candidates.map(t=>[t.word,t])).values()];
+    if(isProduction && !picked.size && rows.length>20){$('progress').hidden=false;$('progress').textContent='请勾选要查询的搜索词，每批最多 20 个。';return;}
+    if(isProduction && rows.length>20){$('progress').hidden=false;$('progress').textContent='每批最多 20 个词，请减少勾选。';return;}
     $('progress').hidden=false;
     if(!rows.length){$('progress').textContent='所选搜索词已补全，或当前筛选下没有待查词。';return;}
     state.activeBatch=true; let count=0;
@@ -910,14 +957,33 @@ function resetFilters(){
     if('shared' in d){state.terms.scope='shared';state.terms.page=1;render();return;}
     if(d.term){showTerm(d.term);return;}
     if(d.lookup){lookup(d.lookup);return;}
-    if(d.mark){marks.has(d.mark)?marks.delete(d.mark):marks.add(d.mark);showTerm(d.mark);renderTerms();return;}
+    if(d.mark){if(isProduction){saveReview(b,d.mark);return;}marks.has(d.mark)?marks.delete(d.mark):marks.add(d.mark);showTerm(d.mark);renderTerms();return;}
     if(d.drawer){showDrawer(d.drawer);return;}
     if('delkw' in d){state.draft.splice(Number(d.delkw),1);drawKeywords();return;}
     if('addkw' in d){addKeyword($('drawBody')._candidates[Number(d.addkw)]);return;}
-    if('savekw' in d){core[state.drawer]=[...state.draft];$('kwMsg').textContent=`本次评审已保存 ${state.draft.length} 个核心词`;return;}
-    if('rank' in d){showRanks();return;}
+    if('savekw' in d){if(isProduction){saveKeywords(b);return;}core[state.drawer]=[...state.draft];$('kwMsg').textContent=`本次评审已保存 ${state.draft.length} 个核心词`;return;}
+    if('rank' in d || 'refreshRank' in d){if(isProduction) liveRanks(b,'refreshRank' in d);else showRanks();return;}
   });
   document.addEventListener('submit',e=>{if(e.target.id==='addForm'){e.preventDefault();addKeyword($('manual').value);}});
   window.addEventListener('popstate',readRoute);
+  if(isProduction){
+    const dateLine=document.querySelector('.dateLine');
+    const form=document.createElement('form');
+    form.className='dateSelection';
+    form.innerHTML=`<label>起始 <input type="date" name="start_date" value="${html(data.start)}" min="${html(data.earliest)}" max="${html(data.today)}" required></label><label>截止 <input type="date" name="end_date" value="${html(data.end)}" max="${html(data.today)}" required></label><button class="rowbtn">应用</button>`;
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(form.start_date.value>form.end_date.value){form.end_date.setCustomValidity('截止日期须晚于或等于起始日期');form.reportValidity();return;}
+      const url=new URL(location.href);url.searchParams.set('start_date',form.start_date.value);url.searchParams.set('end_date',form.end_date.value);location.assign(url);
+    };
+    form.oninput=()=>form.end_date.setCustomValidity('');
+    dateLine.prepend(form);$('period').parentElement.hidden=true;
+    for(const a of document.querySelectorAll('a[href*="/workbench?"]')){
+      const url=new URL(a.href);url.searchParams.set('start_date',data.start);url.searchParams.set('end_date',data.end);a.href=url.pathname+url.search;
+    }
+    const selectedCategory=new URLSearchParams(location.search).get('category');
+    if(Object.hasOwn(categoryTitles,selectedCategory)) {directory.category=selectedCategory;$('catalogCategory').value=selectedCategory;}
+  }
   readRoute();
+  if(isProduction && products.has(state.product) && new URLSearchParams(location.search).get('core')==='1') showDrawer(state.product);
 </script></body></html>

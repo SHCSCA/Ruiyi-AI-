@@ -106,7 +106,7 @@ def scoped_matrix(store_id, start_date, end_date):
     if store_id is not None and store_id.strip().upper() != matrix.store_id.upper():
         return "store_unavailable", None
     window = matrix.sales_start_date, matrix.sales_end_date
-    if requested is not None and requested != window:
+    if requested is not None and (requested != window or getattr(matrix, "_inventory_history", None)):
         selected = matrix_for_window(matrix, *requested) if isinstance(matrix, PublishedMatrix) else None
         if selected is None:
             return "range_unavailable", matrix

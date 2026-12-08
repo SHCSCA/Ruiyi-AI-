@@ -83,27 +83,41 @@ def asin_actions(matrix, category, scope, rules):
 
 def search_action(scope, category, days, rules, matrix):
     published = bool(getattr(matrix, "lingxing_sid", None))
-    try:
-        rows, observed, verified = search_terms.review_window(
-            db_path(), scope["store_id"], scope["start_date"], scope["end_date"], "ALL", coverage_only=published)
-    except StorageError:
-        return None, {"status": "unavailable", "window_days": days, "observed_days": None, "verified_days": None}
-    coverage = {"status": "ready" if len(verified) == days else "partial" if observed else "awaiting_data",
-                "window_days": days, "observed_days": len(observed), "verified_days": len(verified)}
-    if not observed:
-        return None, coverage
-    if published:
-        rows = search_rows(scope["store_id"], scope["start_date"], scope["end_date"], category, matrix=matrix, owned_only=True)
+    from annual_workbench import source, metadata, catalog_period
+    version = source(matrix.store_id, getattr(matrix,"lingxing_sid",None))
+    annual_scope = metadata(version)["scope"] if version else {}
+    if annual_scope and annual_scope["range_start"] <= scope["start_date"] <= scope["end_date"] <= annual_scope["closed_through"]:
+        from product_workbench_routes import classified_terms, review_keys
+        from datetime import date
+        raw, _ = catalog_period(version,scope["start_date"],scope["end_date"])
+        children = {c.child_asin for p in matrix.parents for c in p.children if category=="ALL" or category_code(p.category)==category}
+        marked = set(review_keys())
+        rows = [r for r in raw if r["id"] not in marked and any(c in children for c in r["owners"])]
+        classified, _ = classified_terms(rows, matrix.store_id,date.fromisoformat(scope["end_date"]),rules.search_term_rules.classifier())
+        pending = [dict(r,rule_category=r["rule"]) for r in classified if r["rule"] in {"WASTE","PROTECTED","ACCIDENTAL","SCALE"}]
+        coverage = {"status":"ready","window_days":days,"observed_days":days,"verified_days":days}
     else:
-        rows = parent_classified_rows(rows, matrix, category)
-    unmarked = [row for row in rows if row["ops_status"] == "UNMARKED"]
-    evidence = fresh_evidence(scope["store_id"], unmarked)
-    classifier = rules.search_term_rules.classifier()
-    pending = []
-    for row in unmarked:
-        result = search_terms.classify(row, evidence.get(row["keyword"]), classifier)
-        if search_terms.pending_review(result):
-            pending.append(result)
+        try:
+            rows, observed, verified = search_terms.review_window(
+                db_path(), scope["store_id"], scope["start_date"], scope["end_date"], "ALL", coverage_only=published)
+        except StorageError:
+            return None, {"status": "unavailable", "window_days": days, "observed_days": None, "verified_days": None}
+        coverage = {"status": "ready" if len(verified) == days else "partial" if observed else "awaiting_data",
+                    "window_days": days, "observed_days": len(observed), "verified_days": len(verified)}
+        if not observed:
+            return None, coverage
+        if published:
+            rows = search_rows(scope["store_id"], scope["start_date"], scope["end_date"], category, matrix=matrix, owned_only=True)
+        else:
+            rows = parent_classified_rows(rows, matrix, category)
+        unmarked = [row for row in rows if row["ops_status"] == "UNMARKED"]
+        evidence = fresh_evidence(scope["store_id"], unmarked)
+        classifier = rules.search_term_rules.classifier()
+        pending = []
+        for row in unmarked:
+            result = search_terms.classify(row, evidence.get(row["keyword"]), classifier)
+            if search_terms.pending_review(result):
+                pending.append(result)
     if not pending:
         return None, coverage
     counts = {name: sum(row["rule_category"] == name for row in pending) for name in search_terms.RULES if name != "NORMAL"}

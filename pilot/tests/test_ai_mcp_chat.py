@@ -34,7 +34,7 @@ class AskTest(unittest.TestCase):
         self.rank_path = self.bundle.with_name("ranks.sqlite3")
         os.environ.update({DATA_ENV: str(self.overview_path), RANK_DB_ENV: str(self.rank_path)})
         mapping = {child.child_asin: parent.parent_asin for parent in self.matrix.parents for child in parent.children}
-        row = DailyFact(total_sales="80.50", total_orders=4, spend="10.0000", ad_sales="30.0000",
+        row = DailyFact(total_sales="80.50", total_orders=4, total_units=5, spend="10.0000", ad_sales="30.0000",
                         gross_profit="-0.1234", natural_orders=2)
         self.overview = OverviewEvidence(
             purpose="lingxing_overview_daily", store_id=self.store, sales_start_date=self.matrix.sales_start_date,
@@ -147,8 +147,11 @@ class AskTest(unittest.TestCase):
         self.assertEqual(self.client.post(API, json=body, headers={"origin": "https://elsewhere.test"}).status_code, 403)
         invalid = {"query": "库存", "context": {"intent": "get_asin_keyword_ranks", "tool_args": {"sid": 7}}}
         self.assertEqual(self.client.post(API, json=invalid).status_code, 422)
-        today = datetime.now(PACIFIC).date().isoformat()
-        bad_dates = {"query": "店铺汇总", "context": {"date_start": today, "date_end": today}}
+        today = datetime.now(PACIFIC).date()
+        intraday = {"query": "店铺汇总", "context": {"date_start": str(today), "date_end": str(today)}}
+        self.assertEqual(self.client.post(API, json=intraday).json()["data"]["status"], "awaiting_evidence")
+        future = str(today + timedelta(days=1))
+        bad_dates = {"query": "店铺汇总", "context": {"date_start": future, "date_end": future}}
         self.assertEqual(self.client.post(API, json=bad_dates).status_code, 422)
         self.assertEqual(self.client.post(API, json={**body, "store_id": "OTHER"}).json()["data"]["status"],
                          "store_unavailable")

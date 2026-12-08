@@ -22,6 +22,7 @@ node --check pilot/static/pilot-session.js
 node --check pilot/static/matrix-columns.js
 node --check pilot/static/pilot-workspace.js
 node --check pilot/static/v5-workbench.js
+node --check pilot/static/product-operations.js
 "$python" - <<'PY'
 from pathlib import Path
 

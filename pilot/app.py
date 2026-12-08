@@ -53,7 +53,9 @@ app.include_router(ai_mcp_router)
 app.include_router(pilot_scope_router)
 app.include_router(pilot_auth_router)
 app.include_router(matrix_preferences_router)
+from product_workbench_routes import router as product_workbench_router
 app.include_router(v5_workspace_router)
+app.include_router(product_workbench_router)
 
 
 def database():

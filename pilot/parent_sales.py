@@ -85,13 +85,17 @@ def sales_by_parent(matrix, parent_ids, start, end):
     """Use only days with the current published source revision. Missing days stay unknown."""
     from warehouse import DSN_ENV, connect
 
+    from annual_workbench import parent_basis
+    annual = parent_basis(matrix, parent_ids, start, end)
+    if annual and (end <= max(annual["days"], default=start) or not os.environ.get(DSN_ENV)):
+        return annual
     if not getattr(matrix, "lingxing_sid", None) or not os.environ.get(DSN_ENV):
-        return None
+        return annual
     with connect(os.environ[DSN_ENV]) as db:
         membership = db.execute("SELECT observed_at,parents FROM public.dwd_sales_listing WHERE store_id=%s",
                                 (matrix.store_id,)).fetchone()
         if not membership:
-            return None
+            return annual
         stamp, owners = membership
         selected = set(parent_ids)
         children = {parent: set() for parent in selected}
@@ -109,6 +113,11 @@ def sales_by_parent(matrix, parent_ids, start, end):
                 parent: {field: sum((Decimal(facts.get(child, {}).get(field, 0)) for child in members), Decimal(0))
                          for field in SALES.values()}
                 for parent, members in children.items() if members and parent not in ambiguous}
+    if annual:
+        # A different membership version must be reconciled before mixing date ranges.
+        if annual["parents"] != children or ambiguous:
+            return annual
+        result.update(annual["days"])
     return {"listing_as_of": stamp.astimezone(PACIFIC).isoformat(), "parents": children, "days": result}
 
 
