@@ -292,7 +292,7 @@ const PilotV5 = (() => {
       if(summary.today_observation || summary.realtime_pending){
         const live=summary.today_observation, note=document.createElement('p');
         note.className='py-1 text-xs text-amber-800';
-        note.textContent=live?`美西 ${live.report_date} 当日暂估 · 截至 ${live.collected_at.slice(11,16)} · 销售额 ${fmtMoney(num(live.sales.total_sales))} · ${fmtQuantity(live.sales.total_orders)} 单 / ${fmtQuantity(live.sales.total_units)} 件${summary.window_days>1?' · 区间汇总仅含已结束日':''}`:'今日尚无领星销售快照';
+        note.textContent=live?`美西 ${live.report_date} 当日暂估 · 截至 ${live.collected_at.slice(11,16)} · 销售额 ${formatSales(live.sales.total_sales)} · ${fmtQuantity(live.sales.total_orders)} 单 / ${fmtQuantity(live.sales.total_units)} 件${summary.window_days>1?' · 区间汇总仅含已结束日':''}`:'今日尚无领星销售快照';
         $('overviewSalesBasis').append(note);
       }
       if (summary.last_sync_pst) text('headerLastSync', `同步：${summary.last_sync_pst.slice(11, 16)} 美西`);
