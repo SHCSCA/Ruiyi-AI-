@@ -283,7 +283,9 @@ class DailySnapshotTest(unittest.TestCase):
         self.assertEqual([row["covered_days"][k] for k in ("cpc","cvr","acos","settlement_profit")],[1,1,0,0])
         self.assertIsNone(data["profit_basis"]["order_status"])
         self.assertEqual(self.client.get(PERIODS,params={**self.params,"category":"faucet"}).json()["status"],"scope_empty")
-        self.assertEqual(self.client.get(PERIODS,params={**self.params,"granularity":"month","limit":13}).status_code,422)
+        month_params = {**self.params, "granularity": "month"}
+        self.assertEqual(self.client.get(PERIODS, params={**month_params, "limit": 13}).status_code, 200)
+        self.assertEqual(self.client.get(PERIODS, params={**month_params, "limit": 14}).status_code, 422)
         self.assertEqual(self.client.get(PERIODS,params={**self.params,"limit":0}).status_code,422)
         self.assertEqual(self.client.get(PERIODS,params={**self.params,"granularity":"quarter"}).status_code,422)
 
