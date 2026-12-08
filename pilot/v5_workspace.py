@@ -28,6 +28,17 @@ def workbench():
     page = page.replace('<html lang="zh-CN">',
                         f'<html lang="zh-CN" data-pilot-live data-pilot-start="{first}" data-pilot-today="{today}" data-pilot-closed="{closed or ''}">', 1)
     page = page.replace('<button data-preset="custom"', '<button data-preset="annual" class="lx-seg-btn">近一年</button><button data-preset="custom"', 1)
+    live_labels = {
+        "领星 + 西柚双 MCP 融合版": "领星 OpenAPI + 西柚",
+        "内部财务库存 (lingxing-mcp) × 外部词库坑位 (xydc-mcp)": "领星已发布报表 · 西柚词库与坑位快照",
+        "支持双 MCP 路由拼接": "按问题匹配已接入的查询",
+        "ABA / 月搜": "ABA / 周搜索量",
+        "ABA 排名 / 月搜索量": "ABA 排名 / 周搜索量",
+        "月搜索量与自然/广告坑位": "周搜索量与自然/广告坑位",
+        "fmtQuantity(item.searchVol) + '/月'": "fmtQuantity(item.searchVol) + '/周'",
+    }
+    for original, live in live_labels.items():
+        page = page.replace(original, live)
     start = page.index('<button data-subtab="searchterms"')
     end = page.index('</button>', page.index('<button data-subtab="campaigns"', start)) + len('</button>')
     page = page[:start] + '<button data-subtab="products" class="ads-subtab-btn px-3.5 py-1.5 text-xs text-slate-600">商品列表</button><span hidden id="subTabStBadge"></span>' + page[end:]

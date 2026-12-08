@@ -950,7 +950,7 @@ const PilotV5 = (() => {
     const ranks = data.xiyou_top5_ranks ?? {};
     const displayRank = observation => observation?.rank == null ? '—' : fmtQuantity(observation.rank);
     renderDrawerKeywordRanks({topKeywords: (ranks.items ?? []).map(item => ({
-      kw: esc(item.keyword), aba: num(item.aba?.aba_rank), searchVol: null, orgRank: displayRank(item.organic),
+      kw: esc(item.keyword), aba: num(item.aba?.aba_rank), searchVol: num(item.aba?.weekly_search_volume), orgRank: displayRank(item.organic),
       spRank: displayRank(item.advertising), delta: num(item.organic?.rank_delta_7d)
     }))}, ranks.status === 'ready' ? '西柚 MCP · 已有关键词排名快照' : '等待已确认核心词和可用的西柚快照');
     if (!ranks.items?.length) emptyTable('drawerKeywordRankBody', 4, '暂无已配置核心词');
@@ -1167,7 +1167,7 @@ const PilotV5 = (() => {
     text('sidebarXiyouStatus', xiyou.status === 'ready' ? '西柚 MCP 已挂载' : '西柚缓存待就绪');
     text('headerLastSync', `同步：${pacificTime(completed?.finished_at)} 美西`);
     text('sidebarLastSync', `最近校准：${pacificTime(completed?.finished_at)} 美西`);
-    text('syncScheduleText', '白名单本机按美西计划时间采集，测试服接收近 14 天归因回刷与每日快照。');
+    text('syncScheduleText', '领星数据通过白名单中转采集。年度已结报表和当日销售快照分别发布，自动回刷待验证。');
     text('syncSnapshotText', `已发布 ${fmtQuantity(warehouse.snapshot_days)} 天快照，最近业务日 ${warehouse.last_snapshot_date ?? '—'}。`);
     text('syncStoreText', `当前激活：${store.store_id} · 美国站单店试点`);
     text('syncXyTotal', fmtQuantity(xiyou.total_queries));
