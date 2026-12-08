@@ -83,13 +83,13 @@ def asin_actions(matrix, category, scope, rules):
 
 def search_action(scope, category, days, rules, matrix):
     published = bool(getattr(matrix, "lingxing_sid", None))
-    from annual_workbench import source, metadata, catalog_period
+    from annual_workbench import source, metadata, period_terms
     version = source(matrix.store_id, getattr(matrix,"lingxing_sid",None))
     annual_scope = metadata(version)["scope"] if version else {}
     if annual_scope and annual_scope["range_start"] <= scope["start_date"] <= scope["end_date"] <= annual_scope["closed_through"]:
         from product_workbench_routes import classified_terms, review_keys
         from datetime import date
-        raw, _ = catalog_period(version,scope["start_date"],scope["end_date"])
+        raw = period_terms(version,scope["start_date"],scope["end_date"])
         children = {c.child_asin for p in matrix.parents for c in p.children if category=="ALL" or category_code(p.category)==category}
         marked = set(review_keys())
         rows = [r for r in raw if r["id"] not in marked and any(c in children for c in r["owners"])]

@@ -2,13 +2,15 @@
 import json
 import os
 import secrets
+import sqlite3
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
 import test_business_rules as fixture
-from ai_mcp_routes import API
+from ai_mcp_routes import API, child_ranks
 from asin_matrix import Advertising, settlement_display_enabled
 from assemble_reconciliation import PACIFIC
 from overview_evidence import DATA_ENV, DailyFact, OverviewEvidence
@@ -164,50 +166,121 @@ class AskTest(unittest.TestCase):
             self.assertEqual(response.status_code, 422)
             self.assertNotIn(canary, response.text)
 
-    def test_keyed_provider_only_selects_a_read_only_intent_and_never_supplies_values(self):
+    def test_model_first_routes_simple_requests_and_validates_tool_plans(self):
         canary = secrets.token_hex(24)
-        env = {"RUIYI_AI_MODEL_PROVIDER": "deepseek", "RUIYI_AI_MODEL": "test-router",
-               "RUIYI_AI_BASE_URL": "https://model.example.invalid/v1", "RUIYI_DEEPSEEK_API_KEY": canary}
-        with patch.dict(os.environ, env), patch("ai_model_provider.HTTPSConnection") as transport:
+        env = {"RUIYI_AI_MODEL_PROVIDER":"deepseek", "RUIYI_AI_MODEL":"test-router",
+               "RUIYI_AI_BASE_URL":"https://model.example.invalid/v1", "RUIYI_DEEPSEEK_API_KEY":canary}
+        with patch.dict(os.environ,env), patch("ai_model_provider.HTTPSConnection") as transport:
             connection = transport.return_value
             remote = connection.getresponse.return_value
             remote.status = 200
 
             def respond(content):
-                remote.read.return_value = json.dumps({"choices": [{"message": {"content": json.dumps(content)}}]}).encode()
+                remote.read.return_value = json.dumps({"choices":[{"message":{"content":json.dumps(content)}}]}).encode()
 
             caps = self.client.get(API + "/capabilities").json()["data"]
-            self.assertEqual((caps["model"], caps["routing"], caps["provider_key_configured"]), ("test-router", "rules_then_model", True))
+            self.assertEqual((caps["model"],caps["routing"],caps["provider_key_configured"]),
+                             ("test-router","model_then_rules_or_tools",True))
+            respond({"route":"rules","intents":["query_store_summary"]})
             baseline = self.post("店铺汇总", **self.dates())
-            self.assertEqual(baseline["routing"], "rules")
-            transport.assert_not_called()
+            self.assertEqual((baseline["routing"],baseline["used_model"]),("model_rules","test-router"))
+            transport.assert_called_once()
+            self.assertIn("本次由只读规则回复",baseline["provider_note"])
+            respond({"route":"rules","intents":[]})
+            self.assertEqual(self.post("你好")["routing"],"model_rules")
+            self.assertEqual(transport.call_count,2)
+            self.assertEqual(self.post("查询当前汇总", intent="query_store_summary", **self.dates())["routing"],"rules")
+            self.assertEqual(transport.call_count,2)
             question = "How are we doing?"
-            respond({"intent": "query_store_summary"})
+            respond({"route":"tools","intents":["query_store_summary"]})
             result = self.post(question, **self.dates())
-            self.assertEqual(result["routing"], "model_intent")
-            self.assertEqual((result["answer_markdown"], result["traces"]), (baseline["answer_markdown"], baseline["traces"]))
-            method, path = connection.request.call_args.args
+            self.assertEqual(result["routing"], "model_tools")
+            self.assertEqual((result["answer_markdown"],result["traces"]),(baseline["answer_markdown"],baseline["traces"]))
+            method,path = connection.request.call_args.args
             sent = json.loads(connection.request.call_args.kwargs["body"])
-            self.assertEqual((method, path, sent["model"], sent["messages"][-1]["content"]),
-                             ("POST", "/v1/chat/completions", "test-router", question))
-            for private in (canary, self.store, self.child.child_asin):
-                self.assertNotIn(private, json.dumps(sent))
-            self.assertNotIn(canary, json.dumps(result))
-
-            for bad in [{"intent": "query_store_summary", "answer": canary}, {"intent": "update_campaign"},
-                        {"intent": ["query_store_summary"]}, None]:
+            self.assertEqual((method,path,sent["model"],sent["messages"][-1]["content"]),
+                             ("POST","/v1/chat/completions","test-router",question))
+            for private in (canary,self.store,self.child.child_asin):
+                self.assertNotIn(private,json.dumps(sent))
+                self.assertNotIn(private,json.dumps(result["provider_note"]))
+            respond({"route":"unsupported","intents":[]})
+            self.assertEqual(self.post("修改广告竞价")["routing"],"model_unsupported")
+            for bad in (
+                {"route":"tools","intents":["query_store_summary"],"answer":canary},
+                {"route":"tools","intents":["update_campaign"]},
+                {"route":"tools","intents":[["query_store_summary"]]},
+                {"route":"rules","intents":["query_store_summary","get_parent_attribution"]},
+                None,
+            ):
                 respond(bad)
                 fallback = self.post(question)
-                self.assertEqual((fallback["routing"], fallback["status"], fallback["traces"]),
-                                 ("rules", "unsupported_query", []))
-                self.assertNotIn(canary, json.dumps(fallback))
-            remote.status = 302
-            self.assertEqual(self.post(question)["routing"], "rules")
-            connection.getresponse.side_effect = TimeoutError(canary)
-            failed = self.post(question)
-            self.assertEqual((failed["routing"], failed["provider_status"]), ("rules", "model_unavailable"))
-            self.assertNotIn(canary, json.dumps(failed))
-            self.assertEqual(self.post("库存", **self.dates())["status"], "input_required")
+                self.assertEqual((fallback["routing"],fallback["status"],fallback["traces"]),("rules","unsupported_query",[]))
+                self.assertNotIn(canary,json.dumps(fallback))
+            remote.status=302
+            self.assertEqual(self.post(question)["routing"],"rules")
+            connection.getresponse.side_effect=TimeoutError(canary)
+            failed=self.post("店铺汇总", **self.dates())
+            self.assertEqual((failed["routing"],failed["provider_status"],failed["status"]),("rules","model_unavailable","ready"))
+            self.assertNotIn(canary,json.dumps(failed))
+
+    def test_model_plan_fetches_ranks_and_exact_child_keyword_orders(self):
+        from ai_model_provider import ReadPlan
+        import annual_workbench as annual
+        db_path=self.bundle.with_name("annual.sqlite")
+        stamp=str(self.day)
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("CREATE TABLE terms(word TEXT, day TEXT, owners TEXT, outside INTEGER, orders INTEGER)")
+            db.executemany("INSERT INTO terms VALUES(?,?,?,?,?)",[
+                ("shower hose",stamp,json.dumps([CHILD]),0,4),
+                ("shower hose",stamp,json.dumps([CHILD,"B000000001"]),0,99),
+                ("shower hose",stamp,json.dumps([CHILD]),1,60),
+                ("shower hose",stamp,json.dumps(["B000000001"]),0,41),
+                ("another word",stamp,json.dumps([CHILD]),0,19)])
+        baseline=self.day-timedelta(days=7)
+        write_snapshots(self.rank_path,CHILD,"shower hose",
+                        {(self.day,"organic"):(19,"or",9),(baseline,"organic"):(10,"or",5)},datetime.now(timezone.utc))
+        scope={"range_start":stamp,"closed_through":stamp}
+        order=("get_asin_keyword_ranks","get_asin_keyword_orders")
+        query=f"看看 {CHILD} 最新的关键词排名以及出单表现"
+        with (patch.dict(os.environ,{"RUIYI_DEEPSEEK_API_KEY":"test-credential"}),
+              patch.object(annual,"source",return_value=(db_path,)),
+              patch.object(annual,"metadata",return_value={"scope":scope}),
+              patch("ai_mcp_routes.request_plan",return_value=ReadPlan("tools",order)) as plan):
+            response=self.post(query,**self.dates())
+            plan.assert_called_once()
+            self.assertEqual((response["routing"],response["intents"]),("model_tools",list(order)))
+            self.assertEqual([row["source"] for row in response["traces"]],["xiyou","lingxing"])
+            self.assertIn("自然位 10 → 19",response["answer_markdown"])
+            self.assertIn("shower hose：4 单",response["answer_markdown"])
+            self.assertNotIn("99 单",response["answer_markdown"])
+            plan.return_value=ReadPlan("rules",("get_asin_keyword_ranks",))
+            incomplete=self.post(query,**self.dates())
+            self.assertEqual((incomplete["routing"],incomplete["intents"]),("model_tools",list(order)))
+            missing=self.post("看看关键词排名以及出单表现",**self.dates())
+            self.assertEqual(missing["required_fields"],["child_asin"])
+            self.assertEqual(missing["status"],"input_required")
+            plan.return_value=None
+            fallback=self.post(query,**self.dates())
+            self.assertEqual(fallback["intents"],list(order))
+            self.assertEqual(fallback["provider_status"],"model_unavailable")
+
+    def test_model_rank_query_uses_only_existing_read_only_mcp_adapter_for_gaps(self):
+        seen=datetime.now(timezone.utc)
+
+        def fetch(asin, words, day):
+            self.assertEqual((asin,words,day),(CHILD,["shower hose"],self.day))
+            write_snapshots(self.rank_path,asin,words[0],{(day,"organic"):(19,"or",9)},seen)
+            return {"status":"OK","live_calls":1}
+
+        with patch("ai_mcp_routes.refresh_daily",side_effect=fetch) as refresh:
+            child_ranks(self.child,self.day,None)
+            refresh.assert_not_called()
+            _,text,traces=child_ranks(self.child,self.day,None,fetch_live=True)
+            refresh.assert_called_once()
+            self.assertIn("待覆盖 → 19",text)
+            self.assertEqual(traces[0]["evidence"]["upstream_tool"],"get_asin_keywords_daily")
+            child_ranks(self.child,self.day,None,fetch_live=True)
+            refresh.assert_called_once()
 
     def test_workbench_and_standalone_pages_expose_provider_without_a_key_input(self):
         workbench = self.client.get("/workbench").text

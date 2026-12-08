@@ -1,7 +1,9 @@
 """Serve the approved product directory and its authenticated operating actions."""
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from functools import lru_cache
+import json
 import sqlite3
 
 from fastapi import APIRouter, HTTPException, Request
@@ -23,8 +25,8 @@ HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosn
 MARKS = "CREATE TABLE IF NOT EXISTS workbench_term_reviews(store TEXT,term TEXT,PRIMARY KEY(store,term)) WITHOUT ROWID"
 
 
-def period(start, end):
-    earliest, today, closed = annual.calendar_window()
+def period(start, end, calendar=None):
+    earliest, today, closed = calendar or annual.calendar_window()
     if start is None and end is None:
         last = min(closed or today - timedelta(days=1), today - timedelta(days=1))
         return max(earliest, last - timedelta(days=29)), last
@@ -61,58 +63,94 @@ def review_keys():
         return [r[0] for r in db.execute("SELECT term FROM workbench_term_reviews WHERE store=?", (STORE_ID,))]
 
 
-@router.get("/workbench/products", response_class=HTMLResponse)
-def directory(start_date: date | None = None, end_date: date | None = None):
-    first, last = period(start_date, end_date)
-    earliest, today, closed = annual.calendar_window()
-    status, matrix = scoped_matrix(STORE_ID, None, None)
-    version = annual.source(STORE_ID, getattr(matrix, "lingxing_sid", None))
-    catalog = {"families": [], "products": [], "images": []}
-    core, terms, campaigns, marks = {}, [], [], []
-    heat, ranks = {}, {}
-    complete = False
-    coverage = "年度数据尚未发布"
-    if status == "ready" and version:
-        bundle = annual.metadata(version)
-        catalog = bundle["catalog"]
-        core = {child.child_asin: child.rank_keywords for parent in matrix.parents for child in parent.children}
-        marks = review_keys()
-        observed_day = min(last, closed)
-        date_key, baseline = str(observed_day), str(observed_day - timedelta(days=7))
-        for asin, records in rank_records(snapshot_path(),core,date_key,baseline).items():
-            for word in core[asin]:
-                values = trend(records, word, date_key, baseline)
-                natural, ad = values["organic"]["rank"], values["advertising"]["rank"]
-                if natural is not None or ad is not None:
-                    ranks[asin+"|"+word] = {"organic":natural,"ad":ad,"day":date_key}
-        start = date.fromisoformat(bundle["scope"]["range_start"])
-        if start <= first <= closed and last <= today and (last <= closed or last == today == closed + timedelta(days=1)):
-            effective = min(closed, last)
-            complete = True
-            terms, campaigns = annual.catalog_period(version, str(first), str(effective))
-            rules = current_rules(STORE_ID, matrix.category_return_rates).values.search_term_rules.classifier()
-            terms, saved_weeks = classified_terms(terms, STORE_ID, effective, rules)
-            for word, entry in saved_weeks.items():
-                info = cached_aba(entry,effective)
-                if info:
-                    heat[word] = {"aba":info["aba_rank"], "volume":info["weekly_search_volume"], "cache_hit":True,
-                                  "week":f'{info["aba_week_start"]} 至 {info["aba_week_end"]}'}
-            coverage = f"推广商品与搜索词按日关联，数据截至 {effective}。品牌归属及日预算参考 {bundle['settings_as_of'][:10]} 的设置快照。"
-            if last > effective:
-                coverage += " 当日广告尚未闭合。"
-        else:
-            coverage = "所选区间暂无完整广告报表。"
-    data = {"mode": "live", "period": f"{first} 至 {last}", "start": str(first), "end": str(last),
-            "earliest": str(earliest), "today": str(today), "closed": str(closed) if closed else None,
-            "coverage": coverage, "complete": complete, "terms": terms, "campaigns": campaigns,
-            "heat": heat, "ranks": ranks, "core": core, "marks": marks}
-    page = render_ads_review({"productCatalog": catalog, "reviewData": data}, parent_categories(profile_path(), STORE_ID))
+def catalog_window(start_date, end_date):
+    version = annual.source()
+    calendar = annual.published_calendar(version)
+    first, last = period(start_date, end_date, calendar)
+    earliest, today, closed = calendar
+    bundle = annual.metadata(version) if version else None
+    effective = min(last, closed) if closed else None
+    complete = bool(bundle and effective and str(first) >= bundle["scope"]["range_start"] and first <= effective
+                    and (last <= closed or last == today == closed + timedelta(days=1)))
+    if complete:
+        coverage = f"推广商品与搜索词按日关联，数据截至 {effective}。品牌归属及日预算参考 {bundle['settings_as_of'][:10]} 的设置快照。"
+        if last > effective:
+            coverage += " 当日广告尚未闭合。"
+    else:
+        coverage = "所选区间暂无完整广告报表。" if version else "年度数据尚未发布"
+    window = {"period": f"{first} 至 {last}", "start": str(first), "end": str(last),
+              "earliest": str(earliest), "today": str(today), "closed": str(closed) if closed else None,
+              "coverage": coverage, "complete": complete, "revision": f"{version[1]}-{version[2]}-{version[3]}" if version else None}
+    return version, window, effective
+
+
+@lru_cache(maxsize=4)
+def directory_template(version, categories):
+    catalog = annual.metadata(version)["catalog"] if version else {"families": [], "products": [], "images": []}
+    page = render_ads_review({"productCatalog": catalog, "reviewData": {}}, dict(categories))
     # The review copy works offline. Only the live directory loads the same-origin
     # operations script and calls the authenticated API.
     page = page.replace("script-src 'unsafe-inline';", "script-src 'self' 'unsafe-inline'; connect-src 'self';", 1)
     pos = page.index("<script>", page.index('<script id="reviewData"'))
     page = page[:pos] + '<script src="/v5-shell.js"></script><script src="/product-operations.js"></script>\n' + page[pos:]
-    return HTMLResponse(page, headers=HEADERS)
+    marker = '<script id="reviewData" type="application/json">'
+    offset = page.index(marker) + len(marker)
+    return page[:offset], page[page.index("</script>", offset):]
+
+
+@router.get("/workbench/products", response_class=HTMLResponse)
+def directory(start_date: date | None = None, end_date: date | None = None):
+    version, window, _ = catalog_window(start_date, end_date)
+    manual = parent_categories(profile_path(), STORE_ID)
+    before, after = directory_template(version, tuple(sorted(manual.items())))
+    data = {**window, "mode": "live", "deferred": True, "server_time": datetime.now(timezone.utc).isoformat(),
+            "terms": [], "campaigns": [], "heat": {}, "ranks": {}, "core": {}, "marks": []}
+    payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+    return HTMLResponse(before + payload + after, headers=HEADERS)
+
+
+@router.get("/api/v1/products/counts")
+def counts(start_date: date, end_date: date):
+    version, window, effective = catalog_window(start_date, end_date)
+    result = annual.directory_counts(version, window["start"], str(effective)) if window["complete"] else {}
+    return {"counts": result, "complete": window["complete"], "revision": window["revision"]}
+
+
+@router.get("/api/v1/products/{asin}/activity")
+def product_activity(asin: str, start_date: date, end_date: date):
+    version, window, effective = catalog_window(start_date, end_date)
+    status, matrix = scoped_matrix(STORE_ID, None, None)
+    if status != "ready" or not version or annual.source(matrix.store_id, getattr(matrix, "lingxing_sid", None)) != version:
+        raise HTTPException(503, "商品数据暂不可用")
+    catalog = annual.metadata(version)["catalog"]
+    members = {p["id"] for p in catalog["products"] if asin in (p["id"], p["family"])}
+    core = {c.child_asin: c.rank_keywords for p in matrix.parents for c in p.children if c.child_asin in members}
+    if not members or members != core.keys():
+        raise HTTPException(404, "当前试点中没有这个商品")
+    terms, campaigns, heat, ranks = [], [], {}, {}
+    if window["complete"]:
+        raw, ads = annual.catalog_period(version, window["start"], str(effective))
+        rows = [r for r in raw if not members.isdisjoint(r["owners"])]
+        rules = current_rules(STORE_ID, matrix.category_return_rates).values.search_term_rules.classifier()
+        terms, saved_weeks = classified_terms(rows, STORE_ID, effective, rules)
+        for word, entry in saved_weeks.items():
+            info = cached_aba(entry, effective)
+            if info:
+                heat[word] = {"aba": info["aba_rank"], "volume": info["weekly_search_volume"], "cache_hit": True,
+                              "week": f'{info["aba_week_start"]} 至 {info["aba_week_end"]}'}
+        campaigns = [c for c in ads if any(not members.isdisjoint(g["parts"]) or not members.isdisjoint(g["related"])
+                                           for g in c["groups"])]
+    if effective:
+        day, baseline = str(effective), str(effective - timedelta(days=7))
+        for child, records in rank_records(snapshot_path(), core, day, baseline).items():
+            for word in core[child]:
+                values = trend(records, word, day, baseline)
+                natural, ad = values["organic"]["rank"], values["advertising"]["rank"]
+                if natural is not None or ad is not None:
+                    ranks[child + "|" + word] = {"organic": natural, "ad": ad, "day": day}
+    marked = set(review_keys())
+    return {**window, "terms": terms, "campaigns": campaigns, "core": core, "heat": heat, "ranks": ranks,
+            "marks": [r["id"] for r in terms if r["id"] in marked]}
 
 
 class TermAction(BaseModel):

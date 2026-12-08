@@ -50,6 +50,22 @@ class BusinessRulesTest(unittest.TestCase):
         self.client = self.enterContext(TestClient(app))
         self.enterContext(patch.dict(os.environ, self.env, clear=True))
 
+    def test_rules_and_store_selector_follow_manual_parent_categories(self):
+        from asin_profiles import CategoryChange, save_categories
+        def categories():
+            rules = self.client.get(RULES).json()
+            store = self.client.get("/api/v1/stores").json()["data"]["stores"][0]
+            self.assertEqual(rules["active_categories"], store["categories"])
+            self.assertFalse(rules["settlement_available"])
+            return rules["active_categories"]
+        from asin_matrix import active_categories
+        self.assertEqual(categories(), active_categories(self.matrix))
+        ids = [p.parent_asin for p in self.matrix.parents]
+        save_categories(self.settings, self.store, CategoryChange(parent_asins=ids, category="faucet"))
+        self.assertEqual(categories(), ["faucet"])
+        save_categories(self.settings, self.store, CategoryChange(parent_asins=ids, category="tub"))
+        self.assertEqual(categories(), ["tub"])
+
     def test_rules_are_atomic_validate_full_payload_and_reject_stale_saves(self):
         self.assertEqual(self.client.get("/rules").status_code, 200)
         initial = self.client.get(RULES)

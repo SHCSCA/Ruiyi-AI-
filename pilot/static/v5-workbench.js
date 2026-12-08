@@ -114,6 +114,21 @@ const PilotV5 = (() => {
     return value == null ? '—' : `${value >= 0 ? '+' : ''}${percent(value)}`;
   }
 
+  let chartLoading;
+  function prepareChart() {
+    if (typeof Chart === 'function' || chartLoading) return;
+    chartLoading = document.createElement('script');
+    chartLoading.src = '/v5-assets/chart-4.4.1.js';
+    chartLoading.onload = () => {
+      if (overviewSnapshot && state.activeTab === 'overview') loadOverview();
+    };
+    chartLoading.onerror = () => {
+      chartLoading.remove(); chartLoading = null;
+      showToast('趋势图加载失败，重新打开总览可重试');
+    };
+    document.head.append(chartLoading);
+  }
+
   function drawChart(cards, trend, coverage = {}) {
     const byMetric = new Map(cards.map(card => [card.metric, card]));
     const summary = Object.fromEntries(LX_METRICS.map(({key}) => {
@@ -281,9 +296,11 @@ const PilotV5 = (() => {
   }
 
   let overviewSnapshot;
-  let overviewKey;
+  let overviewKey, overviewAt = 0;
+  const overviewPanels = new Set();
   function loadOverview(refresh = false) {
     if (!store || !hasCoverage()) return;
+    prepareChart();
     const params = {...scopeParams(), ...selectedDates(), paired: true};
     const key = JSON.stringify(params);
     const paint = summary => {
@@ -292,12 +309,12 @@ const PilotV5 = (() => {
       if(summary.today_observation || summary.realtime_pending){
         const live=summary.today_observation, note=document.createElement('p');
         note.className='py-1 text-xs text-amber-800';
-        note.textContent=live?`美西 ${live.report_date} 当日暂估 · 截至 ${live.collected_at.slice(11,16)} · 销售额 ${formatSales(live.sales.total_sales)} · ${fmtQuantity(live.sales.total_orders)} 单 / ${fmtQuantity(live.sales.total_units)} 件${summary.window_days>1?' · 区间汇总仅含已结束日':''}`:'今日尚无领星销售快照';
+        note.textContent=live?`美西 ${live.report_date} 当日暂估 · 截至 ${V5Shell.time(live.collected_at)} 美西 · 销售额 ${formatSales(live.sales.total_sales)} · ${fmtQuantity(live.sales.total_orders)} 单 / ${fmtQuantity(live.sales.total_units)} 件${summary.window_days>1?' · 区间汇总仅含已结束日':''}`:'今日尚无领星销售快照';
         $('overviewSalesBasis').append(note);
       }
-      if (summary.last_sync_pst) text('headerLastSync', `同步：${summary.last_sync_pst.slice(11, 16)} 美西`);
     };
     if (overviewKey === key && overviewSnapshot && !refresh) return paint(overviewSnapshot);
+    overviewPanels.clear();
     if (overviewKey !== key) {
       overviewSnapshot = null;
       $('lxMetricCardsGrid').replaceChildren();
@@ -311,11 +328,12 @@ const PilotV5 = (() => {
     const get = (path, query, signal) => request(`${api}/overview/${path}`, query, {signal});
     const primary = readView('overview', params, signal => get('summary-cards', params, signal), summary => {
       overviewSnapshot = summary;
+      overviewAt = Date.now();
       paint(summary);
     }, () => { overviewSnapshot = null; drawChart([], {}); $('overviewSalesBasis').replaceChildren(); });
-    readView('category', params, signal => get('category-contribution', params, signal), renderCategory,
+    readView('category', params, signal => get('category-contribution', params, signal), data => { renderCategory(data); overviewPanels.add('category'); },
       () => notice('categoryContributionBody', '品类数据暂未读到'));
-    readView('actions', params, signal => get('action-center', params, signal), data => renderActions('actionCenterList', data),
+    readView('actions', params, signal => get('action-center', params, signal), data => { renderActions('actionCenterList', data); overviewPanels.add('actions'); },
       () => notice('actionCenterList', '经营待办暂未读到'));
     return primary;
   }
@@ -478,6 +496,8 @@ const PilotV5 = (() => {
       await request(`${api}/ads/parent-categories`, storeParams(), {method:'PATCH', body:{parent_asins:ids,category}});
       matrixWindow = null;
       await loadMatrix(true);
+      if (matrix?.status === 'ready') setCategoryScope([...new Set(parents(true).map(p=>p.category))]);
+      overviewKey = null;
       $('categoryDialog').close();
       showToast(`已更新 ${ids.length} 个父体的分类`);
       if (state.activeTab !== 'adsdata' || state.adsSubTab !== 'matrix') await loadActive();
@@ -1117,8 +1137,29 @@ const PilotV5 = (() => {
     }
   }
 
+  function setCategoryScope(codes) {
+    const available = codes.filter(code => Object.hasOwn(categoryNames, code));
+    const select = $('globalCategoryFilter');
+    select.replaceChildren(new Option('全部卫浴品类','ALL'), ...available.map(code => new Option(categoryNames[code], code)));
+    if (!available.includes(state.globalCategory)) state.globalCategory = 'ALL';
+    select.value = state.globalCategory;
+  }
+
   function paintRules(data) {
+    if (data.status !== 'ready') throw Error('店铺规则暂未读到，请重试');
     savedRules = data;
+    setCategoryScope(data.active_categories);
+    const hasSettlement = data.settlement_available;
+    text('ruleCategoryTitle', hasSettlement ? '卫浴品类预提退货率 (%)' : '当前店铺商品品类');
+    text('ruleCategoryNote', hasSettlement ? '按当前父体品类设置退货预提率。' : '按父商品归类，款式继承父体品类。');
+    $('ruleReserveRates').hidden = !hasSettlement;
+    $('ruleCategoryList').replaceChildren(...data.active_categories.map(code => {
+      const label = document.createElement('span');
+      label.className = 'rounded border border-slate-200 bg-white px-2 py-1 text-xs';
+      label.textContent = categoryNames[code] ?? '待分类';
+      return label;
+    }));
+    if (!data.active_categories.length) text('ruleCategoryList', '暂无已归类商品');
     const runtime = data.ai_runtime;
     $('ruleModelTest').disabled = role !== 'admin';
     $('ruleAIProvider').value = data.rules.ai_model_config.provider;
@@ -1130,7 +1171,13 @@ const PilotV5 = (() => {
     for (const [id, group, key, name] of ruleFields) {
       const value = data.rules?.[group]?.[key];
       $(id).value = value ?? '';
-      $(id).disabled = role !== 'admin' || !data.editable || (!data.settlement_available &&
+      const inactive = group === 'category_return_rates' && !data.active_categories.includes(key);
+      if (group === 'category_return_rates') {
+        const row = $(id).parentElement.parentElement;
+        row.hidden = inactive;
+        row.querySelector('label').textContent = categoryNames[key];
+      }
+      $(id).disabled = inactive || role !== 'admin' || !data.editable || (!data.settlement_available &&
         (group === 'category_return_rates' || key === 'min_margin'));
       if (value != null) rules[name] = Number(value);
     }
@@ -1168,6 +1215,7 @@ const PilotV5 = (() => {
         method: 'PUT', headers: {'If-Match': `"${savedRules.revision}"`}, body
       });
       paintRules(data);
+      overviewKey = null;
       showToast('已保存运营规则');
     } catch (error) { showToast(error.message); }
   }
@@ -1218,8 +1266,9 @@ const PilotV5 = (() => {
     const completed = data.lingxing?.tasks?.find(task => task.status === 'complete');
     text('sidebarLingxingStatus', data.lingxing?.connection?.status === 'ok' || completed ? '领星 OpenAPI 已接入' : '领星取数状态待核验');
     text('sidebarXiyouStatus', xiyou.status === 'ready' ? '西柚 MCP 已挂载' : '西柚缓存待就绪');
-    text('headerLastSync', `同步：${V5Shell.time(data.annual?.latest_sync || completed?.finished_at)} 美西`);
-    text('sidebarLastSync', `最近校准：${V5Shell.time(data.annual?.latest_sync || completed?.finished_at)} 美西`);
+    V5Shell.syncClock(data.server_time);
+    text('headerLastSync', `上次采集 ${V5Shell.time(data.annual?.latest_sync || completed?.finished_at)} 美西`);
+    text('sidebarLastSync', `上次数据采集 ${V5Shell.time(data.annual?.latest_sync || completed?.finished_at)} 美西`);
     text('syncScheduleText', '领星数据通过白名单中转采集。年度已结报表和当日销售快照分别发布，自动回刷待验证。');
     text('syncSnapshotText', `已发布 ${fmtQuantity(warehouse.snapshot_days)} 天快照，最近业务日 ${warehouse.last_snapshot_date ?? '—'}。`);
     text('syncStoreText', `当前激活：${store.store_id} · 美国站单店试点`);
@@ -1313,7 +1362,7 @@ const PilotV5 = (() => {
       const data = result.data;
       if (modelVersion === modelStatusRequest) paintModelStatus(data);
       const traces = (data.traces ?? []).map(item => `${item.source === 'lingxing' ? '领星' : '西柚'} · ${item.tool} · ${item.status}`);
-      answer.textContent = [data.answer_markdown, data.used_model ? "本次使用：" + data.used_model : "", data.provider_note, traces.length ? `取数依据\n${traces.join('\n')}` : ''].filter(Boolean).join('\n\n');
+      answer.textContent = [data.answer_markdown, data.used_model ? (data.routing?.startsWith("model_") ? "本次意图分析：" : "本次使用：") + data.used_model : "", data.provider_note, traces.length ? `取数依据\n${traces.join('\n')}` : ''].filter(Boolean).join('\n\n');
     } catch (error) { answer.textContent = error.message; }
   }
 
@@ -1329,7 +1378,7 @@ const PilotV5 = (() => {
       if (state.editingTarget) closeAsinDrawer();
       if (showEmpty) return;
     }
-    if (state.activeTab === 'overview') return loadOverview(true);
+    if (state.activeTab === 'overview') return loadOverview(Date.now() - overviewAt >= 30000 || overviewPanels.size < 2);
     if (state.activeTab === 'daily') return loadDaily();
     if (state.activeTab === 'rules') return loadRules().catch(error => showToast(error.message));
     if (state.activeTab === 'sync') return loadSync();
@@ -1358,13 +1407,10 @@ const PilotV5 = (() => {
     text('campaignBudgetHeading', '区间末日预算消耗');
     text('pilotDataWindow', `美西今天 ${pilotToday} · 已结数据截至 ${pilotClosed || '待同步'}`);
     $('pilotDataWindow').classList.remove('hidden');
-    $('globalCategoryFilter').add(new Option('待分类','unclassified'));
+    setCategoryScope([]);
     document.documentElement.setAttribute('data-settlement-off','');
     setupProductFilters();
-    for (const [value, name] of Object.entries(categoryNames)) {
-      const option = Array.from($('globalCategoryFilter').options).find(item => item.value === value);
-      option.textContent = name;
-    }
+    V5Shell.syncClock(document.documentElement.dataset.serverTime);
     $('dailyParentFilter').replaceChildren(new Option('全部父体汇总', 'ALL'));
     $('parentMatrixBody').replaceChildren();
     $('stTableBody').replaceChildren();
@@ -1392,7 +1438,7 @@ const PilotV5 = (() => {
     const view = query.get('view');
     const active = Object.hasOwn(views, view) ? views[view] : views.overview;
     const category = query.get('category');
-    if (Object.hasOwn(categoryNames, category)) {
+    if (Array.from($('globalCategoryFilter').options).some(option => option.value === category)) {
       state.globalCategory = category;
       $('globalCategoryFilter').value = category;
     }
@@ -1434,10 +1480,12 @@ const PilotV5 = (() => {
   async function start() {
     prepareShell();
     setupDates();
+    document.documentElement.setAttribute('data-pilot-shell-ready', '');
     try {
       const [scope, identity] = await Promise.all([request(`${api}/stores`), request(`${api}/auth/me`)]);
       store = scope.data.stores[0];
       if (!store) throw new Error('暂无已发布的试点店铺');
+      setCategoryScope(store.categories || []);
       role = identity.data.user?.role;
       text('pilotIdentity', `${identity.data.user?.user_id ?? '未登录'} · ${{viewer:'只读',operator:'运营',admin:'管理员'}[role] ?? '本地预览'}`);
       const activeOption = $('storeSelector').options[0];
@@ -1472,8 +1520,12 @@ const PilotV5 = (() => {
         button.dataset.q = examples[index];
         button.textContent = `${index + 1}. ${examples[index]}`;
       });
-    } catch (error) { notice('actionCenterList', error.message); }
-    finally { document.documentElement.setAttribute('data-pilot-ready', ''); }
+    } catch (error) {
+      const note=$('pilotBootStatus');
+      note.textContent=error.message+' ';
+      const retry=document.createElement('button'); retry.className='underline'; retry.textContent='重新加载';
+      retry.onclick=()=>location.reload(); note.append(retry);
+    }
   }
 
   return {start, openProducts, hasCoverage, addThumbnail, rowLinks, loadActive, loadOverview, loadDaily, copyBrief, parents, matrixPeriod, saveColumns,

@@ -1,9 +1,11 @@
 """Serve the original V5 workspace with the authenticated data adapter."""
+from datetime import datetime, timezone
+from hashlib import sha256
 import json
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
 from asin_matrix import category_code
@@ -15,6 +17,8 @@ ROOT = Path(__file__).resolve().parent
 PROTOTYPE = ROOT.parent / "prototype" / "index.html"
 SCRIPT = ROOT / "static" / "v5-workbench.js"
 VENDOR = SCRIPT.with_name("v5-vendor")
+WORKBENCH_CSS = VENDOR / "workbench.css"
+CSS_VERSION = sha256(WORKBENCH_CSS.read_bytes()).hexdigest()[:16]
 ADS_REVIEW = ROOT / "docs" / "prototypes" / "ads-workbench.html"
 ADS_REVIEW_DATA = Path("/var/lib/ruiyi-pilot/design-review/ads.json")
 router = APIRouter()
@@ -26,7 +30,7 @@ def workbench():
     first, today, closed = calendar_window()
     page = PROTOTYPE.read_text(encoding="utf-8")
     page = page.replace('<html lang="zh-CN">',
-                        f'<html lang="zh-CN" data-pilot-live data-pilot-start="{first}" data-pilot-today="{today}" data-pilot-closed="{closed or ''}">', 1)
+                        f'<html lang="zh-CN" data-pilot-live data-server-time="{datetime.now(timezone.utc).isoformat()}" data-pilot-start="{first}" data-pilot-today="{today}" data-pilot-closed="{closed or ''}">', 1)
     page = page.replace('<button data-preset="custom"', '<button data-preset="annual" class="lx-seg-btn">近一年</button><button data-preset="custom"', 1)
     live_labels = {
         "领星 + 西柚双 MCP 融合版": "领星 OpenAPI + 西柚",
@@ -43,28 +47,41 @@ def workbench():
     end = page.index('</button>', page.index('<button data-subtab="campaigns"', start)) + len('</button>')
     page = page[:start] + '<button data-subtab="products" class="ads-subtab-btn px-3.5 py-1.5 text-xs text-slate-600">商品列表</button><span hidden id="subTabStBadge"></span>' + page[end:]
     page = page.replace('</head>', '''<style>
-      html:not([data-pilot-ready]) body { visibility: hidden; }
+      html:not([data-pilot-shell-ready]) body { visibility: hidden; }
+      html:not([data-pilot-ready]) main > :not(#pilotBootStatus), html[data-pilot-ready] #pilotBootStatus,
+      #ruleReserveRates[hidden], #ruleReserveRates [hidden] { display: none !important; }
       html[data-pilot-empty-range] :is(#tab-overview, #tab-daily, #tab-adsdata) { display: none; }
     </style>\n</head>''', 1)
-    page = page.replace('https://cdn.tailwindcss.com', '/v5-assets/tailwind-3.4.17.js', 1)
-    page = page.replace('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js', '/v5-assets/chart-4.4.1.js', 1)
+    page = page.replace('<script src="https://cdn.tailwindcss.com"></script>',
+                        f'<link rel="stylesheet" href="/v5-assets/workbench-{CSS_VERSION}.css">', 1)
+    page = page.replace('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>', '', 1)
+    page = '\n'.join(line for line in page.split('\n') if 'href="https://fonts.googleapis.com' not in line)
+    page = page.replace('<div id="pilotEmptyRange"', '<div id="pilotBootStatus" role="status" class="text-sm text-slate-600">正在读取店铺数据…</div><div id="pilotEmptyRange"', 1)
     page = page.replace('</body>', '<script src="/v5-shell.js"></script><script src="/v5-workbench.js"></script>\n</body>', 1)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
+def static_script(path, request):
+    response = FileResponse(path, stat_result=path.stat(), media_type="text/javascript",
+                            headers={"Cache-Control": "private, no-cache"})
+    if response.headers["etag"] in request.headers.get("if-none-match", "").split(", "):
+        return Response(status_code=304, headers={"ETag": response.headers["etag"], "Cache-Control": "private, no-cache"})
+    return response
+
+
 @router.get("/v5-workbench.js", include_in_schema=False)
-def workbench_script():
-    return FileResponse(SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-store"})
+def workbench_script(request: Request):
+    return static_script(SCRIPT, request)
 
 
 @router.get("/v5-shell.js", include_in_schema=False)
-def shell_script():
-    return FileResponse(SCRIPT.with_name("v5-shell.js"), media_type="text/javascript", headers={"Cache-Control": "no-store"})
+def shell_script(request: Request):
+    return static_script(SCRIPT.with_name("v5-shell.js"), request)
 
 
 @router.get("/product-operations.js", include_in_schema=False)
-def product_operations_script():
-    return FileResponse(SCRIPT.with_name("product-operations.js"), media_type="text/javascript", headers={"Cache-Control":"no-store"})
+def product_operations_script(request: Request):
+    return static_script(SCRIPT.with_name("product-operations.js"), request)
 
 
 def render_ads_review(sample=None, categories=None):
@@ -92,7 +109,14 @@ def ads_review():
     return HTMLResponse(page, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
+@router.get("/v5-assets/workbench-{version}.css", include_in_schema=False)
+def workbench_styles(version: str):
+    if version != CSS_VERSION:
+        return Response(status_code=404)
+    return FileResponse(WORKBENCH_CSS, media_type="text/css", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
 @router.get("/v5-assets/{asset}", include_in_schema=False)
 def vendor_script(asset: Literal["tailwind-3.4.17.js", "chart-4.4.1.js"]):
     return FileResponse(VENDOR / asset, media_type="text/javascript",
-                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})

@@ -1,8 +1,10 @@
 """Store verified ASIN and operating reports and read subsequent published days."""
+from collections import OrderedDict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import hashlib
 import json
+from threading import Lock
 
 from pydantic import PrivateAttr
 
@@ -21,6 +23,7 @@ class PublishedMatrix(Matrix):
     _publication_sha256: str = PrivateAttr()
     _lingxing_sid: int = PrivateAttr()
     _inventory_history: list = PrivateAttr(default_factory=list)
+    _overview_responses: OrderedDict = PrivateAttr(default_factory=OrderedDict)
 
     @property
     def published_overview(self):
@@ -110,7 +113,54 @@ def publish(dsn, spec, matrix, overview, source_sha256):
     return {"status":"published" if inserted else "already_published", "active":sha == current, "sha256":sha}
 
 
+def read_publication(db, publication_id, identity, spec):
+    row = db.execute("""SELECT p.matrix,p.overview,p.sha256,r.facts,r.synced,r.brand_pending_days
+        FROM public.dwd_operating_report_publication p LEFT JOIN LATERAL (
+          SELECT jsonb_object_agg(d.report_date::text,d.facts) AS facts,
+            max(greatest(d.ad_captured_to,d.sales_captured_to,d.performance_captured_to)) AS synced,
+            array_agg(d.report_date) FILTER (WHERE d.brand_pending) AS brand_pending_days
+          FROM public.dwd_operating_day d WHERE d.store_id=p.store_id AND d.report_date > p.end_date
+        ) r ON true WHERE p.id=%s""", (publication_id,)).fetchone()
+    inventory = latest_snapshot(db, identity)
+    matrix = PublishedMatrix.model_validate(row[0])
+    categories = dict(spec.get("parent_categories", {}))
+    if identity[:2] == (gotonovo_demo.STORE_ID, gotonovo_demo.SID):
+        categories = {**gotonovo_demo.PARENT_CATEGORIES, **categories}
+    matrix.parents = [parent.model_copy(update={"category": categories.get(parent.parent_asin, parent.category)})
+                      for parent in matrix.parents]
+    overview = row[1]
+    if any(date.fromisoformat(day) > matrix.sales_end_date for day in overview["facts"]):
+        raise ScopeError("首批运营日事实晚于已核验区间")
+    rolling_facts, rolling_sync, brand_pending_days = row[3:]
+    if rolling_facts:
+        baseline_sync = overview.get("last_sync")
+        synced = max(datetime.fromisoformat(baseline_sync),rolling_sync) if baseline_sync else rolling_sync
+        overview = {**overview,"facts":{**overview["facts"],**rolling_facts},"last_sync":synced,
+                    "brand_pending_days":brand_pending_days or []}
+    matrix._overview = OverviewEvidence.model_validate(overview)
+    matrix._publication_sha256 = row[2]
+    matrix._lingxing_sid = identity[1]
+    from annual_workbench import attach, latest_inventory
+    matrix._overview = attach(matrix, matrix._overview)
+    if inventory:
+        matrix = apply_inventory(matrix, inventory, matrix._overview.facts)
+    annual_stock = latest_inventory(matrix)
+    if annual_stock:
+        older = matrix
+        matrix = apply_inventory(matrix, annual_stock, matrix._overview.facts)
+        if matrix is not older:
+            matrix._inventory_history = [older, matrix.model_copy()]
+    return matrix
+
+
+_publication_lock = Lock()
+_cached_publication = None
+
+
 def published_matrix(env):
+    global _cached_publication
+    from annual_workbench import index_version
+
     dsn = env.get(DSN_ENV)
     inputs = warehouse_inputs(env)
     if not dsn or not inputs:
@@ -123,49 +173,27 @@ def published_matrix(env):
         spec = read_json(inputs[0])
         identity = store_identity(spec)
         with connect(dsn) as db:
-            row = db.execute("""WITH latest AS (
-                SELECT p.*,s.sid FROM public.dwd_operating_report_publication p
-                JOIN public.dwd_store_scope s USING (store_id)
-                WHERE s.store_id=%s AND s.sid=%s AND s.scope_sha256=%s
-                ORDER BY p.end_date DESC,p.id DESC LIMIT 1
-              ) SELECT p.matrix,p.overview,p.sha256,p.sid,r.facts,r.synced,r.brand_pending_days
-              FROM latest p LEFT JOIN LATERAL (
-                SELECT jsonb_object_agg(d.report_date::text,d.facts) AS facts,
-                  max(greatest(d.ad_captured_to,d.sales_captured_to,d.performance_captured_to)) AS synced,
-                  array_agg(d.report_date) FILTER (WHERE d.brand_pending) AS brand_pending_days
-                FROM public.dwd_operating_day d WHERE d.store_id=p.store_id AND d.report_date > p.end_date
-              ) r ON true""", identity).fetchone()
-            inventory = latest_snapshot(db, identity) if row is not None else None
-        if row is None:
-            return None
-        matrix = PublishedMatrix.model_validate(row[0])
-        categories = dict(spec.get("parent_categories", {}))
-        if identity[:2] == (gotonovo_demo.STORE_ID, gotonovo_demo.SID):
-            categories = {**gotonovo_demo.PARENT_CATEGORIES, **categories}
-        matrix.parents = [parent.model_copy(update={"category": categories.get(parent.parent_asin, parent.category)})
-                          for parent in matrix.parents]
-        overview = row[1]
-        if any(date.fromisoformat(day) > matrix.sales_end_date for day in overview["facts"]):
-            raise ScopeError("首批运营日事实晚于已核验区间")
-        rolling_facts, rolling_sync, brand_pending_days = row[4:]
-        if rolling_facts:
-            baseline_sync = overview.get("last_sync")
-            synced = max(datetime.fromisoformat(baseline_sync),rolling_sync) if baseline_sync else rolling_sync
-            overview = {**overview,"facts":{**overview["facts"],**rolling_facts},"last_sync":synced,
-                        "brand_pending_days":brand_pending_days or []}
-        matrix._overview = OverviewEvidence.model_validate(overview)
-        matrix._publication_sha256 = row[2]
-        matrix._lingxing_sid = row[3]
-        from annual_workbench import attach, latest_inventory
-        matrix._overview = attach(matrix, matrix._overview)
-        if inventory:
-            matrix = apply_inventory(matrix, inventory, matrix._overview.facts)
-        annual_stock = latest_inventory(matrix)
-        if annual_stock:
-            older = matrix
-            matrix = apply_inventory(matrix, annual_stock, matrix._overview.facts)
-            if matrix is not older:
-                matrix._inventory_history = [older, matrix.model_copy()]
-        return matrix
+            # Identify all source rows in one consistent snapshot. Replacements of older
+            # rolling days also change the revision, even when max(report_date) does not.
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            row = db.execute("""SELECT p.id, p.xmin::text,
+                    ARRAY(SELECT d.report_date::text || '/' || d.xmin::text FROM public.dwd_operating_day d
+                          WHERE d.store_id=p.store_id AND d.report_date>p.end_date ORDER BY d.report_date),
+                    (SELECT f.captured_to::text || '/' || f.xmin::text FROM public.dwd_fba_inventory_snapshot f
+                     WHERE f.store_id=s.store_id AND f.scope_sha256=s.scope_sha256 ORDER BY f.captured_to DESC LIMIT 1)
+                FROM public.dwd_operating_report_publication p JOIN public.dwd_store_scope s USING(store_id)
+                WHERE s.store_id=%s AND s.sid=%s AND s.scope_sha256=%s ORDER BY p.end_date DESC,p.id DESC LIMIT 1""",
+                identity).fetchone()
+            if row is None:
+                return None
+            version = index_version()
+            key = (dsn, identity, row, spec.get("parent_categories"), version)
+            with _publication_lock:
+                if _cached_publication is not None and _cached_publication[0] == key:
+                    return _cached_publication[1]
+                matrix = read_publication(db, row[0], identity, spec)
+                if version == index_version():
+                    _cached_publication = key, matrix
+                return matrix
     except (psycopg.Error, KeyError, OSError, TypeError, ValueError) as exc:
         raise WarehouseUnavailable("已发布的运营报表暂不可读") from exc

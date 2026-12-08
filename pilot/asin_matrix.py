@@ -136,6 +136,10 @@ def category_code(category):
     return code if code in CATEGORY_CODES.values() else "unclassified"
 
 
+def active_categories(matrix):
+    return sorted({category_code(parent.category) for parent in matrix.parents})
+
+
 def evidence(path):
     if path is None:
         return None, None

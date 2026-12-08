@@ -74,7 +74,7 @@
     const groups = [
       {key:"ai_model_config",title:"AI 模型供应方",note:"正在读取生效配置…",fields:[["provider","店铺首选供应方","provider"]]},
       {key:"category_return_rates",title:"品类退货预提率",note:"按百分数填写。留空表示该品类默认值待配置。",
-        fields:[["shower","花洒（%）","optional",0,100],["faucet","水龙头（%）","optional",0,100],["tub","浴缸龙头（%）","optional",0,100]]},
+        fields:[["shower","淋浴花洒（%）","optional",0,100],["faucet","面盆水龙头（%）","optional",0,100],["tub","浴缸龙头（%）","optional",0,100]]},
       {key:"search_term_rules",title:"搜索词清洗与西柚大词保护",note:"负面词根按完整词匹配。高点击无单的词用西柚 ABA 排名校验。",
         fields:[["click_waste","高点击无单（点击 ≥）","count",1],["aba_protect","ABA 排名保护线（≤）","count",1],
           ["accidental_orders_lt","偶然出单上限（低于）","count",1],["scale_acos_max","扩词 ACOS 上限（%）","percent",0,9999.99],
@@ -175,6 +175,11 @@
       for (const group of groups) {
         for (const [key] of group.fields) {
           const value = data.rules[group.key][key];
+          if (group.key === "category_return_rates") {
+            const visible = data.active_categories.includes(key);
+            inputs[group.key][key].parentElement.hidden = !visible;
+            inputs[group.key][key].disabled = !visible || !profitAvailable;
+          }
           inputs[group.key][key].value = Array.isArray(value) ? value.join(", ") : value ?? "";
         }
       }
@@ -223,10 +228,10 @@
         $("crit_days").focus();
         return;
       }
-      const values = {};
+      const values = structuredClone(active.rules);
       for (const group of groups) {
-        values[group.key] = {};
         for (const [key,,kind] of group.fields) {
+          if (inputs[group.key][key].disabled) continue;
           const raw = inputs[group.key][key].value;
           values[group.key][key] = kind === "roots" ? raw.split(/[,，\s]+/u).filter(Boolean) :
             kind === "count" ? Number(raw) : raw || null;

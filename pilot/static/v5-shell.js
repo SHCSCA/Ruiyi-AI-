@@ -17,9 +17,25 @@ const V5Shell = (() => {
     const matches=key=>windows[key]?.[0]===start && windows[key][1]===end;
     return preferred==='custom' || matches(preferred) ? preferred : Object.keys(windows).find(matches) || 'custom';
   }
+  const zone = 'America/Los_Angeles';
+  const captureFormat = new Intl.DateTimeFormat('en-US', {timeZone:zone, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+  const clockFormat = new Intl.DateTimeFormat('sv-SE', {timeZone:zone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
   function time(stamp) {
-    if (!stamp) return '—';
-    return new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(stamp)).replace(',','');
+    const value = Date.parse(stamp);
+    return Number.isFinite(value) ? captureFormat.format(value).replace(',', '') : '—';
+  }
+  let clockTimer;
+  function syncClock(stamp) {
+    const target = document.getElementById('sidebarPacificClock'), epoch = Date.parse(stamp);
+    if (!target || !Number.isFinite(epoch)) return;
+    const received = performance.now();
+    clearTimeout(clockTimer);
+    function tick() {
+      const now = epoch + performance.now() - received;
+      target.textContent = '美西时间 ' + clockFormat.format(now);
+      clockTimer = setTimeout(tick, 60000 - now % 60000);
+    }
+    tick();
   }
   const modelTestMessages={connected:'测试通过，模型已返回有效响应。',rules_only:'当前选择只读规则，无需连通测试。',
     missing_key:'服务端尚未配置密钥。',invalid_config:'服务端模型名或接入地址无效。',unauthorized:'供应方拒绝密钥，请检查配置。',
@@ -61,5 +77,5 @@ const V5Shell = (() => {
       input.placeholder=data.ai_runtime.provider_key_configured?'已配置 · 输入新密钥可替换':'粘贴 API Key';
     };
   }
-  return {labels,windows,preset,time,modelTestText,modelKeyControls};
+  return {labels,windows,preset,time,syncClock,modelTestText,modelKeyControls};
 })();

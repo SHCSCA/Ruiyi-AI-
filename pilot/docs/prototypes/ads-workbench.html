@@ -476,7 +476,53 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
     }
     return counts;
   }
-  const productCounts = makeCounts();
+  let productCounts = data.deferred ? new Map() : makeCounts();
+  let countState = data.deferred && data.complete ? 'idle' : 'ready';
+  let activityRequest, loadedProduct, activityError = '', activityStamp = 0;
+  let initialDrawer = data.deferred && new URLSearchParams(location.search).get('core') === '1';
+
+  async function loadCounts() {
+    countState = 'loading';
+    try {
+      const result = await ProductOperations.counts();
+      productCounts = new Map(Object.entries(result.counts));
+      countState = 'ready';
+    } catch {
+      countState = 'error';
+    }
+    if (!state.product) renderDirectory();
+  }
+
+  function loadActivity(id) {
+    if (!data.deferred || activityRequest?.id === id ||
+        (loadedProduct === id && Date.now() - activityStamp < 30000)) return;
+    activityRequest?.controller.abort();
+    const attempt = {id, controller:new AbortController()};
+    activityRequest = attempt;
+    activityError = '';
+    loadedProduct = null;
+    ProductOperations.activity(id, attempt.controller.signal).then(result => {
+      if (activityRequest !== attempt || state.product !== id) return;
+      for (const key of ['terms', 'campaigns', 'heat', 'ranks', 'coverage', 'complete']) data[key] = result[key];
+      Object.assign(core, result.core);
+      marks.clear();
+      for (const key of result.marks) marks.add(key);
+      termMap.clear(); campaignMap.clear();
+      for (const item of data.terms) termMap.set(item.id, item);
+      for (const item of data.campaigns) campaignMap.set(item.id, item);
+      loadedProduct = id;
+      activityStamp = Date.now();
+    }).catch(error => {
+      if (activityRequest === attempt && !attempt.controller.signal.aborted) activityError = error.message;
+    }).finally(() => {
+      if (activityRequest !== attempt) return;
+      activityRequest = null;
+      if (state.product !== id) return;
+      render();
+      if (initialDrawer && loadedProduct === id && products.has(id)) showDrawer(id);
+      initialDrawer = false;
+    });
+  }
 
   function directoryMatches() {
     const tokens = norm(directory.query).split(/\s+/).filter(Boolean);
@@ -504,8 +550,8 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
       <th scope="row">${link('terms',`${photo(id)}<span><strong>${html(title)}</strong><small>${html(brief)}</small></span>`,'catalogName','查看商品')}</th>
       <td class="categoryCol">${child?'':html(categoryTitles[family.category] || '待分类')}</td>
       <td class="variantsCol">${variants}</td>
-      <td class="num" data-label="搜索词条目">${link('terms',quantity(isProduction && !data.complete ? null : counts.terms),'link metricLink','查看搜索词')}</td>
-      <td class="num" data-label="相关广告">${link('campaigns',quantity(isProduction && !data.complete ? null : counts.campaigns),'link metricLink','查看相关广告')}</td>
+      <td class="num" data-label="搜索词条目">${link('terms',countState==='loading'?'…':quantity(isProduction && !data.complete ? null : counts?.terms),'link metricLink','查看搜索词')}</td>
+      <td class="num" data-label="相关广告">${link('campaigns',countState==='loading'?'…':quantity(isProduction && !data.complete ? null : counts?.campaigns),'link metricLink','查看相关广告')}</td>
       <td class="catalogAction">${link('terms','查看商品 →','enterProduct','进入商品详情')}</td></tr>`;
   }
 
@@ -521,6 +567,10 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
     }).join('');
     const styles = results.reduce((sum, row) => sum + row.matching.length, 0);
     $('catalogCount').textContent = `${results.length} 个商品 · ${styles} 款`;
+    if (countState==='error') {
+      const retry=document.createElement('button'); retry.className='link'; retry.textContent='条目数读取失败，重试';
+      retry.onclick=()=>{loadCounts();renderDirectory();}; $('catalogCount').append(' · ',retry);
+    }
     $('catalogPosition').textContent = `${results.length ? start+1 : 0}–${Math.min(start+directory.size,results.length)} / ${results.length}`;
     $('catalogPrev').disabled = directory.page === 1;
     $('catalogNext').disabled = directory.page === pages;
@@ -559,8 +609,10 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
       state.terms=filters(); state.campaigns=filters(); expanded.clear(); picked.clear();
       $('progress').hidden=true;
     }
+    if (state.product && state.product !== id) initialDrawer = false;
     if (!fromCampaign) state.returnTo=null;
     state.product=id; state.page=page==='campaigns'?'campaigns':'terms'; state.more=false;
+    loadActivity(id);
     const path = '#product/'+encodeURIComponent(id)+'/'+state.page;
     if (push && location.hash!==path) history.pushState({directory:history.state?.directory},'',path);
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
@@ -570,6 +622,7 @@ dialog::backdrop { background: rgb(15 23 42 / 42%); }
 
   function showDirectory(push=true) {
     if (push && state.product) history.pushState({directory:history.state?.directory},'','#products');
+    activityRequest?.controller.abort(); activityRequest=null;
     state.product=''; state.page='products'; state.returnTo=null;
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
     restoreDirectory();
@@ -877,8 +930,24 @@ function resetFilters(){
   }
   function render(){
     renderContext();
-    if (!state.product) { renderDirectory(); return; }
+    if (!state.product) { if(countState==='idle') loadCounts(); renderDirectory(); return; }
     renderFilters();
+    if (data.deferred && loadedProduct !== state.product) {
+      const drawer = $('context').querySelector('[data-drawer]');
+      if (drawer) drawer.disabled = true;
+      for (const id of ['body','head','pager','count','summary','refer','progress']) {
+        const el = $(id); if (el) el.replaceChildren();
+      }
+      $('summary').hidden = $('refer').hidden = $('progress').hidden = true;
+      $('batch').disabled = true;
+      const empty = $('empty'); empty.hidden = false;
+      empty.textContent = activityError || '正在读取该商品的搜索词与广告…';
+      if (activityError) {
+        const retry=document.createElement('button'); retry.className='link'; retry.textContent='重试';
+        retry.onclick=()=>{loadActivity(state.product);render();}; empty.append(' ',retry);
+      }
+      return;
+    }
     if (state.page==='terms') renderTerms(); else {renderCampaigns(); $('progress').hidden=true;}
   }
   function openTermsForCampaign(id){
@@ -991,8 +1060,8 @@ function resetFilters(){
   if(isProduction){
     ProductOperations.mountShell();
     const selectedCategory=new URLSearchParams(location.search).get('category');
-    if(Object.hasOwn(categoryTitles,selectedCategory)) {directory.category=selectedCategory;$('catalogCategory').value=selectedCategory;}
+    if(categoryOptions.includes(selectedCategory)) {directory.category=selectedCategory;$('catalogCategory').value=selectedCategory;}
   }
   readRoute();
-  if(isProduction && products.has(state.product) && new URLSearchParams(location.search).get('core')==='1') showDrawer(state.product);
+  if (!data.deferred && isProduction && products.has(state.product) && new URLSearchParams(location.search).get('core')==='1') showDrawer(state.product);
 </script></body></html>

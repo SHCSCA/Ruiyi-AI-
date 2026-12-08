@@ -27,23 +27,27 @@ class ModelProvider:
     state: str
 
     def metadata(self, routing=None, reason=None):
-        route = routing or ("rules_then_model" if self.state == "configured" else "rules")
+        route = routing or ("model_then_rules_or_tools" if self.state == "configured" else "rules")
         note = {
             "rules_only": "当前使用只读规则路由。",
             "missing_key": "未配置服务端密钥，使用只读规则路由。",
             "invalid_config": "服务端配置无效，使用只读规则路由。",
-            "configured": "优先使用只读规则，未识别的问题可由模型选择取证查询。",
+            "configured": "先由模型判断意图，再执行只读规则或取证查询。",
         }[self.state]
         if reason:
             note = "模型未返回可用的查询类型，已回退到只读规则。"
-        elif route == "model_intent":
-            note = "模型已选择查询类型，回答来自已核验的只读证据。"
+        elif route == "model_tools":
+            note = "模型已规划查询，后端按白名单读取领星或西柚证据。"
+        elif route == "model_rules":
+            note = "模型已分析意图，本次由只读规则回复。"
+        elif route == "model_unsupported":
+            note = "模型已分析意图，未找到可用的只读查询。"
         elif route == "rules" and self.state == "configured":
             note = "本次使用只读规则路由。"
         return {"model_provider": self.name, "model": self.model, "provider_key_configured": bool(self.key),
                 "provider_overridden": self.overridden, "routing": route,
                 "active_model": self.model if self.state == "configured" else "只读规则",
-                "used_model": self.model if route == "model_intent" else "只读规则" if routing else None, "provider_status": reason or self.state,
+                "used_model": self.model if route in {"model_tools","model_rules","model_unsupported"} else "只读规则" if routing else None, "provider_status": reason or self.state,
                 "provider_note": PROVIDERS[self.name][0] + " · " + note}
 
 
@@ -110,16 +114,39 @@ def test_connection(provider):
     return "invalid_response" if status == "connected" and result != {"check":"ok"} else status
 
 
-def request_intent(provider, query, intents):
-    """Return only an exact allowlisted label. No store data or model output enters the answer."""
+@dataclass(frozen=True)
+class ReadPlan:
+    route: str
+    intents: tuple[str, ...]
+
+
+def request_plan(provider, query, intents):
+    """Accept only allowed routes and tool names. No store records or reply content pass through the model."""
     if provider.state != "configured":
         return None
-    instruction = ("只为经营问题选择一个只读查询，输出 JSON 对象，唯一字段 intent。无法匹配填 unknown。"
-                   "可选查询：" + "；".join(f"{intent}（{'、'.join(phrases)}）" for intent, phrases in intents))
-    payload = {"model": provider.model, "messages": [{"role": "system", "content": instruction},
-               {"role": "user", "content": query}], "response_format": {"type": "json_object"}, "max_tokens": 96}
+    instruction = (
+        '分析问题并输出 JSON，只有 route 和 intents 两个字段。'
+        'route 可为 rules、tools、unsupported。intents 为 0 至 3 个工具名的数组。'
+        '问候用 {"route":"rules","intents":[]}。明确的单项常规查询用 rules 和一个工具。'
+        '自然语言、多项请求、跨来源核对用 tools，每项各选一条，按用户问题顺序。'
+        '同一商品的核心词排名和出单表现需分别选排名及子体关键词广告订单工具。'
+        '无法支持、要求写入数据或要求修改广告订单与库存用 unsupported 和空数组。'
+        '商品、日期、搜索词由后端按用户文本和界面范围解析。禁止输出查询参数、数值或结论。'
+        '白名单：' + "；".join(f"{intent}（{'、'.join(phrases)}）" for intent, phrases in intents)
+    )
+    safe_query = query.replace(provider.key, "[已隐藏密钥]") if provider.key in query else query
+    payload = {"model": provider.model, "messages": [{"role":"system","content":instruction},
+               {"role":"user","content":safe_query}], "response_format":{"type":"json_object"}, "max_tokens":192}
     status, result = completion(provider, payload)
-    if (status == "connected" and isinstance(result, dict) and set(result) == {"intent"}
-            and isinstance(result["intent"], str) and any(result["intent"] == intent for intent, _ in intents)):
-        return result["intent"]
-    return None
+    if status != "connected" or not isinstance(result, dict) or set(result) != {"route","intents"}:
+        return None
+    route, names = result["route"], result["intents"]
+    allowed = {intent for intent, _ in intents}
+    if (not isinstance(route,str) or route not in ("rules","tools","unsupported")
+            or not isinstance(names,list) or len(names) > 3
+            or any(not isinstance(name,str) or name not in allowed for name in names)
+            or len(set(names)) != len(names)):
+        return None
+    if (route == "tools" and not names) or (route == "unsupported" and names) or (route == "rules" and len(names) > 1):
+        return None
+    return ReadPlan(route, tuple(names))

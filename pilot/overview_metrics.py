@@ -2,11 +2,15 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+from functools import lru_cache
+import json
 import os
 from pathlib import Path
+from threading import Lock
 from typing import Literal
 
 from fastapi import APIRouter
+from fastapi.responses import Response
 
 from asin_matrix import Matrix, category_code, ratio, settlement_display_enabled
 from asin_matrix_routes import available_window, matrix_response, scoped_matrix
@@ -106,7 +110,12 @@ def reserve_rates(matrix, category):
 
 
 def day_facts(report, day, rates, mode):
-    rows = report.facts.get(day, {})
+    return row_facts(report.facts.get(day, {}), rates, mode)
+
+
+def row_facts(rows, rates, mode):
+    if not rows or not rates:
+        return dict.fromkeys((*ADDITIVE, "pilot_sales", "profit_income"))
     fields = {"volume": "total_orders" if mode == "orders" else "total_units", "sales": "total_sales",
               "units": "total_units",
               "spend": "spend", "ad_sales": "ad_sales", "profit": "gross_profit", "profit_income": "gross_profit_income"}
@@ -122,6 +131,23 @@ def day_facts(report, day, rates, mode):
     result["reserve"] = total_if_complete(reserves)
     result["pilot_sales"] = result["sales"]
     return result
+
+
+@lru_cache(maxsize=8192)
+def archived_day(version, day, rate_items, mode):
+    from annual_workbench import closed_facts
+    return row_facts(closed_facts(version)[day], dict(rate_items), mode)
+
+
+def metric_days(window, dates, rates, mode):
+    from annual_workbench import closed_facts, source
+    version = source(window.matrix.store_id, getattr(window.matrix, "lingxing_sid", None))
+    verified = closed_facts(version) if version else {}
+    items = tuple(sorted(rates.items()))
+    # Callers overlay full-Listing sales on these rows. Keep cached pilot totals immutable.
+    return [archived_day(version, day, items, mode).copy()
+            if day in verified and window.report.facts.get(day) is verified[day]
+            else day_facts(window.report, day, rates, mode) for day in dates]
 
 
 def metric_set(amounts):
@@ -180,15 +206,51 @@ def provisional_days(dates, records, today):
             if today - timedelta(days=3) <= day < today and record["spend"] is not None]
 
 
+_response_lock = Lock()
+
+
+def cached_overview(window, endpoint, rates, paired, build):
+    """Reuse only verified annual reads for one published warehouse revision."""
+    from annual_workbench import source, metadata
+    matrix = window.matrix
+    version = source(matrix.store_id, getattr(matrix, "lingxing_sid", None))
+    if not version or not isinstance(matrix, PublishedMatrix):
+        return build()
+    scope = metadata(version)["scope"]
+    if not (scope["range_start"] <= str(window.dates[-1]) <= scope["closed_through"]):
+        return build()
+    # The containing matrix changes when a publication, rolling day, FBA cut or annual file
+    # changes. Context includes today's separate sales observation and settlement visibility.
+    key = (endpoint, version, window.today, paired, tuple(sorted(rates.items())),
+           tuple((p.parent_asin, p.category) for p in matrix.parents), json.dumps(window.context, sort_keys=True))
+    cached = matrix._overview_responses
+    with _response_lock:
+        if key in cached:
+            cached.move_to_end(key)
+            return Response(cached[key], media_type="application/json", headers={"Cache-Control":"no-store"})
+    result = build()
+    with _response_lock:
+        cached[key] = result.body
+        if len(cached) > 16:
+            cached.popitem(last=False)
+    return result
+
+
 def calculated(query, store_id, preset, start, end, category, mode, *, paired=False):
     window, pending = selected_window(store_id, preset, start, end, category, mode)
     if pending is not None:
         return pending
+    rates = reserve_rates(window.matrix, category)
+    def build():
+        return calculate_window(query, window, rates, category, mode, paired)
+    return cached_overview(window, "summary", rates, paired, build) if query is summary else build()
+
+
+def calculate_window(query, window, rates, category, mode, paired):
     dates = window.dates
     prior = [day - timedelta(days=len(dates)) for day in dates]
-    rates = reserve_rates(window.matrix, category)
-    current = [day_facts(window.report, day, rates, mode) for day in dates]
-    previous = [day_facts(window.report, day, rates, mode) for day in prior]
+    current = metric_days(window, dates, rates, mode)
+    previous = metric_days(window, prior, rates, mode)
     context = {**window.context, "child_count": len(rates), "provisional_dates": provisional_days(dates, current, window.today)}
     if paired:
         parents = [p.parent_asin for p in window.matrix.parents if category == "ALL" or category_code(p.category) == category]
@@ -284,7 +346,7 @@ def trend(store_id: str | None = None, date_preset: DATE_PRESET | None = None,
 
 
 def category_period(window, rates, basis=None):
-    records = [day_facts(window.report, day, rates, "orders") for day in window.dates]
+    records = metric_days(window, window.dates, rates, "orders")
     if basis is not None:
         for day, record in zip(window.dates, records):
             record["sales"] = parent_sales.day_totals(basis, day)["total_sales"]
@@ -309,6 +371,10 @@ def category_contribution(store_id: str | None = None, date_preset: DATE_PRESET 
     if pending is not None:
         return pending
     rates = reserve_rates(window.matrix, "ALL")
+    return cached_overview(window, "categories", rates, paired, lambda: category_rows(window, rates, paired))
+
+
+def category_rows(window, rates, paired):
     groups = {category: {} for category in (*CATEGORIES, "unclassified")}
     for parent in window.matrix.parents:
         code = category_code(parent.category)

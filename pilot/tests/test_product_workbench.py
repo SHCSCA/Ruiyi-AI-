@@ -38,6 +38,38 @@ class ProductWorkbenchTest(unittest.TestCase):
         self.assertIn('<script src="/product-operations.js">', html)
         self.assertNotIn("connect-src 'self'", render_ads_review())
 
+    def test_directory_does_not_load_details_and_a_product_only_returns_its_own_rows(self):
+        import product_workbench_routes as routes
+        from unittest.mock import patch
+        catalog = {"families":[{"id":P1}],"products":[{"id":A,"family":P1},{"id":B,"family":P1}],"images":[]}
+        window = {"start":"2026-01-01","end":"2026-01-01","complete":True}
+        mat = matrix()
+        mat.store_id, mat.lingxing_sid, mat.category_return_rates = "GOTONOVO-US", 6508, {}
+        for parent in mat.parents:
+            for child in parent.children:
+                child.rank_keywords = []
+        def row(key, owners):
+            return {"id":key,"word":key,"owners":owners,"outside":False,"cost":1,"sales":0,"orders":0,"units":0,"clicks":2}
+        rows = [row("a",[A]), row("shared",[A,B]), row("b",[B])]
+        ads = [{"groups":[{"parts":{},"related":[child]}]} for child in (A, B)]
+        version = (Path("test-index"), 1, 2, 3)
+        with (patch.object(routes, "catalog_window", return_value=(version,window,date(2026,1,1))),
+              patch.object(routes.annual,"metadata",return_value={"catalog":catalog}),
+              patch.object(routes.annual,"source",return_value=version),
+              patch.object(routes,"scoped_matrix",return_value=("ready",mat)) as matrix_read,
+              patch.object(routes.annual,"catalog_period",return_value=(rows,ads)) as query,
+              patch.object(routes,"fresh_evidence",return_value={}), patch.object(routes,"review_keys",return_value=["a","b"]),
+              patch.object(routes,"rank_records",return_value={})):
+            shell = routes.directory().body.decode()
+            self.assertIn('"deferred": true', shell)
+            query.assert_not_called()
+            matrix_read.assert_not_called()
+            answer = routes.product_activity(A, date(2026,1,1), date(2026,1,1))
+            self.assertEqual([r["id"] for r in answer["terms"]], ["a","shared"])
+            self.assertEqual(answer["campaigns"], ads[:1])
+            self.assertEqual(answer["marks"], ["a"])
+            self.assertEqual(set(answer["core"]), {A})
+
     def test_category_batch_reset_and_write_permissions(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "profiles.sqlite3"

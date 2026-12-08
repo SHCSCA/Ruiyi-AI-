@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, JSONResponse
 
+from asin_matrix import active_categories
 from asin_matrix_routes import scoped_matrix
 from assemble_reconciliation import PACIFIC
 from operating_report_store import PublishedMatrix
@@ -63,7 +64,7 @@ def workspace_styles():
 def stores():
     status, matrix = scoped_matrix(None, None, None)
     today = datetime.now(PACIFIC).date()
-    items = [{"store_id": matrix.store_id, "marketplace": "US",
+    items = [{"store_id": matrix.store_id, "marketplace": "US", "categories": active_categories(matrix),
               **dates(matrix.sales_start_date, matrix.sales_end_date)}] if matrix else []
     if isinstance(matrix, PublishedMatrix):
         items[0]["operating_window"] = dates(*matrix.published_overview.available_window)

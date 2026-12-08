@@ -44,6 +44,22 @@ class AnnualWorkbenchTest(unittest.TestCase):
         self.assertIsNone(day_totals(basis,first)["total_orders"])
         self.assertIsNone(annual.source("ANOTHER",6508))
 
+    def test_directory_counts_keep_unique_and_shared_owners_at_the_correct_level(self):
+        from contextlib import closing
+        scope = {"store_id":"GOTONOVO-US","sid":6508,"operating_parents":{"a":"p","b":"p","c":"q"}}
+        day = str(self.day)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE meta SET value=? WHERE key='scope'", (json.dumps(scope),))
+            db.executemany("INSERT INTO terms VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+                (day, key, key, json.dumps(children), outside, "EXACT", "SP/a/c", "z", 0, 0, 0, 0, 0)
+                for key, children, outside in [("single",["a"],0),("single",["a"],0),("family",["a","b"],0),
+                                               ("cross",["b","c"],0),("mixed",["a"],1)]])
+            db.executemany("INSERT INTO links VALUES(?,?,?,?)", [
+                (day,"SB/a/c","g1",'["a","b"]'), (day,"SB/a/c","g2",'["b","c"]'), (day,"absent","g",'["a"]')])
+        result = annual.directory_counts(annual.source(), day, day)
+        self.assertEqual(result, {"p":{"terms":4,"campaigns":1},"q":{"terms":1,"campaigns":1},
+                                  "a":{"terms":1,"campaigns":1},"b":{"terms":0,"campaigns":1},"c":{"terms":0,"campaigns":1}})
+
     def test_shared_brand_and_search_terms_preserve_attribution(self):
         (self.path.parent / "ad-group-names.json").write_text(
             json.dumps({"sid":6508,"names":{"SB/a/c/g":"真实名称"}}),encoding="utf-8")
@@ -58,4 +74,10 @@ class AnnualWorkbenchTest(unittest.TestCase):
         self.assertEqual(group["parts"],{})
         self.assertEqual(group["related"],["child1","child2"])
         self.assertIsNone(annual.term_word(version,"k","2026-01-05","2026-01-06"))
+        import os
+        replacement = self.path.parent / "names-next.json"
+        replacement.write_text(json.dumps({"sid":6508,"names":{"SB/a/c/g":"更新名称"}}),encoding="utf-8")
+        os.replace(replacement, self.path.parent / "ad-group-names.json")
+        _, fresh = annual.catalog_period(version, str(self.day), str(self.day))
+        self.assertEqual(fresh[0]["groups"][0]["name"], "更新名称")
 

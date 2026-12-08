@@ -245,7 +245,9 @@ async def authentication(request, call_next):
         return results(403, "当前账户没有执行此操作的权限。")
     request.state.principal = account
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
+    static_asset = (path.startswith("/v5-assets/") or path in {"/v5-workbench.js", "/v5-shell.js", "/product-operations.js"})
+    if not (method in ("GET", "HEAD") and static_asset and response.status_code in (200, 304)):
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 

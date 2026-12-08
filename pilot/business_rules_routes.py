@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from ai_model_provider import effective_provider, test_connection
-from asin_matrix import settlement_display_enabled
+from asin_matrix import active_categories, settlement_display_enabled
 from asin_matrix_routes import matrix_response, require_same_origin, scoped_matrix
 from asin_profiles import profile_path
 from business_rules import BusinessRules, RulesConflict, current_rules, save_rules
@@ -25,7 +25,7 @@ def page():
 
 def rules_response(matrix, state, editable):
     return matrix_response("ready", store_id=matrix.store_id, marketplace="US", editable=editable,
-                           model_key_storage_ready=key_directory() is not None,
+                           active_categories=active_categories(matrix), model_key_storage_ready=key_directory() is not None,
                            settlement_available=settlement_display_enabled() and matrix.settlement is not None,
                            revision=state.revision, updated_at=state.updated_at, rules=state.values.model_dump(mode="json"),
                            ai_runtime=effective_provider(state.values.ai_model_config).metadata())

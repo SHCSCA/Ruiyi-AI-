@@ -10,13 +10,18 @@ const ProductOperations = (() => {
     history_unavailable:'坑位历史暂不可读', HISTORY_UNAVAILABLE:'坑位历史暂不可读',
     QUOTA_EXCEEDED:'已达到西柚查询额度', UPSTREAM_UNAVAILABLE:'西柚暂不可用，请稍后重试',
     CACHE_BACKEND_UNAVAILABLE:'西柚缓存暂不可用，请稍后重试', profile_storage_pending:'单品档案存储尚未就绪' };
-  async function request(path, method='GET', body) {
-    const res = await fetch(path, {method, credentials:'same-origin', cache:'no-store',
+  async function request(path, method='GET', body, signal) {
+    const res = await fetch(path, {method, signal, credentials:'same-origin', cache:'no-store',
       headers:body?{'Content-Type':'application/json'}:{}, body:body?JSON.stringify(body):undefined});
     if(res.status===401 || res.redirected) throw Error('登录已过期，请重新登录');
     if(res.status===403) throw Error('当前账号没有此操作权限');
     const result = await res.json();
     if(!res.ok) throw Error(typeof result.detail==='string'?result.detail:reason[result.status]||'操作未完成，请重试');
+    return result;
+  }
+  async function productData(path, signal) {
+    const result = await request('/api/v1/products/' + path + '?' + new URLSearchParams(dates), 'GET', undefined, signal);
+    if (result.revision !== config.revision) throw Error('商品数据已更新，请刷新页面');
     return result;
   }
   function action(path, term, extra={}) {
@@ -80,24 +85,29 @@ const ProductOperations = (() => {
     request('/api/v1/ai/mcp-chat/capabilities').then(({data})=>{model.textContent='当前模型：'+data.active_model;model.title=data.provider_note;})
       .catch(()=>{model.textContent='模型状态暂不可读';});
     const foot=document.querySelector('.sideFoot');
-    foot.innerHTML='<div><span class="sourceLight" id="productLingxing"></span><span>PST 时区</span></div><div><span class="cacheLight" id="productXiyou"></span><span>24h 缓存</span></div><span id="sidebarLastSync">最近校准：—</span><button type="button">退出登录</button>';
+    foot.innerHTML='<div><span class="sourceLight" id="productLingxing"></span><span>美西时区</span></div><div><span class="cacheLight" id="productXiyou"></span><span>24h 缓存</span></div><span id="sidebarPacificClock"></span><span id="sidebarLastSync">上次数据采集 —</span><button type="button">退出登录</button>';
+    V5Shell.syncClock(config.server_time);
     foot.querySelector('button').onclick=async()=>{await request('/api/v1/auth/logout','POST');location.assign('/login');};
     function badge(target){const b=document.createElement('small');b.className='navBadge';b.textContent='—';target.append(b);return b;}
     const pending=badge(document.querySelector('.sideLink[data-directory]')),audit=badge(document.querySelector('.sideLink[href*="view=sync"]'));
-    const status=document.getElementById('modeText');status.textContent='同步：—';
-    request('/api/v1/auth/me').then(({data})=>{const user=data.user;identity.textContent=user.user_id+' · '+({admin:'管理员',operator:'运营',viewer:'只读'}[user.role]||user.role);}).catch(e=>{identity.textContent=e.message;});
+    const status=document.getElementById('modeText');status.textContent='上次采集 —';
+    request('/api/v1/auth/me').then(({data})=>{const user=data.user;identity.textContent=user ? user.user_id+' · '+({admin:'管理员',operator:'运营',viewer:'只读'}[user.role]||user.role) : '本地预览';}).catch(e=>{identity.textContent=e.message;});
     request('/api/v1/sync/status').then(data=>{
       const latest=data.annual?.latest_sync || data.lingxing?.tasks?.find(task=>task.status==='complete')?.finished_at;
-      status.dataset.snapshot=String(Boolean(latest));status.textContent='同步：'+V5Shell.time(latest)+' 美西';
-      document.getElementById('sidebarLastSync').textContent='最近校准：'+V5Shell.time(latest)+' 美西';
+      status.dataset.snapshot=String(Boolean(latest));status.textContent='上次采集 '+V5Shell.time(latest)+' 美西';
+      V5Shell.syncClock(data.server_time);
+      document.getElementById('sidebarLastSync').textContent='上次数据采集 '+V5Shell.time(latest)+' 美西';
       document.getElementById('productLingxing').textContent=latest?'● 领星 OpenAPI 已接入':'领星取数待核验';
       document.getElementById('productXiyou').textContent=data.xiyou?.status==='ready'?'● 西柚 MCP 已挂载':'西柚缓存待就绪';
       const checks=data.audit?.latest?.checks;if(checks?.length && checks.every(c=>c.accuracy_pct!=null))audit.textContent=Math.min(...checks.map(c=>c.accuracy_pct))+'%';
     }).catch(()=>{status.textContent='同步状态暂不可用';});
-    request('/api/v1/overview/action-center?'+new URLSearchParams({...dates,category,store_id:'GOTONOVO-US'})).then(data=>{
+    const loadPending = () => request('/api/v1/overview/action-center?'+new URLSearchParams({...dates,category,store_id:'GOTONOVO-US'})).then(data=>{
       const n=data.items?.find(i=>i.type==='PENDING_SEARCH_TERMS')?.evidence.pending_count ?? (data.coverage?.search_terms?.status==='ready'?0:null);
       if(n!=null)pending.textContent=n.toLocaleString('en-US');
     }).catch(()=>{pending.title='当前区间暂无待办统计';});
+    if (window.requestIdleCallback) window.requestIdleCallback(loadPending,{timeout:1500});
+    else window.setTimeout(loadPending,0);
   }
-  return {mountShell,changeCategory,save,ranks,heat:id=>action('term-heat',id),review:(id,reviewed)=>action('term-review',id,{reviewed})};
+  return {mountShell, changeCategory, save, ranks, counts:()=>productData('counts'),
+    activity:(asin, signal)=>productData(encodeURIComponent(asin)+'/activity', signal),heat:id=>action('term-heat',id),review:(id,reviewed)=>action('term-review',id,{reviewed})};
 })();

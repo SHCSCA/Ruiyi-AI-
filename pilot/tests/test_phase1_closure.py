@@ -42,6 +42,28 @@ class ClosureTests(unittest.TestCase):
         for key in ('yesterday','this_month','last_month','annual','custom'):
             self.assertIn(key,shell)
 
+    def test_shell_clock_static_assets_and_private_data_have_separate_contracts(self):
+        from datetime import datetime
+        from fastapi.testclient import TestClient
+        from app import app
+        import sync_status
+        import v5_workspace
+        with TestClient(app) as client, patch.object(sync_status, "xiyou_status", return_value={"business_date":"2000-01-01"}):
+            response = client.get("/api/v1/sync/status")
+            data = response.json()
+            observed = datetime.fromisoformat(data["server_time"])
+            self.assertEqual(str(observed.astimezone(sync_status.PACIFIC).date()), data["business_date"])
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            shell = client.get("/workbench").text
+            self.assertNotIn('href="https://fonts.googleapis.com', shell)
+            self.assertNotIn('src="/v5-assets/tailwind', shell)
+            css = "/v5-assets/workbench-" + v5_workspace.CSS_VERSION + ".css"
+            self.assertIn(css, shell)
+            self.assertIn("immutable", client.get(css).headers["cache-control"])
+            asset = client.get("/v5-shell.js")
+            self.assertEqual(client.get("/v5-shell.js", headers={"If-None-Match":asset.headers["etag"]}).status_code, 304)
+            self.assertIn("sidebarPacificClock", shell)
+
     def test_direct_sales_requires_product_spend_and_same_sku_attribution(self):
         from publish_annual_workbench import verified_direct_sales
         row = dict(spend="10.00", ads_sp_cost="8", ads_sd_cost="2", shared_ads_sb_cost="0", shared_ads_sbv_cost="0")

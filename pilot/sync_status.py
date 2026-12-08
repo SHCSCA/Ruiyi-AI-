@@ -86,14 +86,15 @@ def page():
 @router.get("/api/v1/sync/status")
 def status():
     xiyou = xiyou_status()
-    day = xiyou.get("business_date") or datetime.now(PACIFIC).date().isoformat()
+    now = datetime.now(PACIFIC)
+    clock = {"timezone": PACIFIC.key, "business_date": now.date().isoformat(), "server_time": now.isoformat()}
     version = annual.source()
     if version:
         result = annual_status(version)
         task = {"kind": "annual_index", "status": "complete", "start_date": result["start_date"],
                 "end_date": result["end_date"], "finished_at": result["latest_sync"],
                 "completed_days": result["loaded_days"], "planned_days": result["loaded_days"]}
-        return JSONResponse({"timezone": PACIFIC.key, "business_date": day, "annual": result,
+        return JSONResponse({**clock, "annual": result,
                              "lingxing": {"status": "capture_history", "tasks": [task], "snapshot_days": 1,
                                           "connection": {"status": "archived_receipt", "checked_at": result["latest_sync"]}},
                              "warehouse": result, "audit": {"latest": result},
@@ -102,7 +103,6 @@ def status():
                              "backfill": backfill_status()}, headers={"Cache-Control": "no-store"})
     warehouse = warehouse_status(os.environ)
     lingxing = {**lingxing_status(), "snapshot_days": warehouse["snapshot_days"]}
-    return JSONResponse({"timezone": PACIFIC.key, "business_date": day,
-                         "lingxing": lingxing, "warehouse": warehouse, "audit": audit_status(os.environ),
+    return JSONResponse({**clock, "lingxing": lingxing, "warehouse": warehouse, "audit": audit_status(os.environ),
                          "continuity": continuity_status(os.environ), "backfill": backfill_status(),
                          "xiyou": xiyou}, headers={"Cache-Control": "no-store"})

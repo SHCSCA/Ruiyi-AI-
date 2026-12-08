@@ -602,9 +602,9 @@ python campaign_evidence.py --scope /var/lib/ruiyi-pilot/evidence/pilot-scope.js
 
 点页首「AI 双核问数」打开右侧面板，或直接访问 `/ask`。日报异动可带入对应子体和业务日，父体矩阵的「诊断」可带入父 ASIN 与已发布区间。试点支持店铺汇总、父体广告归因、自然单与库存排查、搜索词表现、搜索词与 ABA 联合核对、关键词 ABA 和绑定子体核心词排名。证据使用美西已结束业务日，日期留空时查询当前已发布范围。
 
-`POST /api/v1/ai/mcp-chat` 接收 `query`、可选 `store_id`、可选 `session_id` 和 `context`。后者支持成对的 `date_start`、`date_end` 及 `intent`、`parent_asin`、`child_asin`、`keyword`。先匹配明确选择、快捷入口与本地规则，结构化条件由页面填写。服务使用同源私有入口。问答无历史记录，每次返回 `request_id`、`status`、`answer_markdown` 和 `traces`。调用轨迹列出来源、逻辑工具名、实际证据类型、范围、覆盖状态和缓存命中。查询范围可通过 `GET /api/v1/ai/mcp-chat/capabilities` 读取。
+`POST /api/v1/ai/mcp-chat` 接收 `query`、可选 `store_id`、可选 `session_id` 和 `context`。后者支持成对的 `date_start`、`date_end` 及 `intent`、`parent_asin`、`child_asin`、`keyword`。自由输入在模型配置有效时先由模型判断意图。模型可选择单项规则回复、最多三项只读取证或提示超出范围。页面已指定查询类型的诊断快捷入口直接执行。模型不可用时回退到本地规则。结构化条件来自当前页面与用户问题。服务使用同源私有入口。问答无历史记录，每次返回 `request_id`、`status`、`answer_markdown` 和 `traces`。调用轨迹列出来源、逻辑工具名、实际证据类型、范围、覆盖状态和缓存命中。查询范围可通过 `GET /api/v1/ai/mcp-chat/capabilities` 读取。
 
-当前读取已发布的领星报表、西柚快照以及既有关键词缓存。三类账户均可发起只读问数。后续规划包括授权后的实时只读工具、领星投放词去重和西柚 ASIN 流量反查。 [算法和证据口径](metrics.md#双核问数口径)
+领星取证读取已发布报表。三类账户均可查已发布的西柚快照与关键词缓存。运营和管理员通过模型取证且所选日缺排名时，可以经已有 24 小时缓存补查西柚只读 MCP。领星投放词去重和西柚 ASIN 流量反查仍待来源验证。 [算法和证据口径](metrics.md#双核问数口径)
 
 ### AI 模型供应方配置
 
@@ -615,9 +615,9 @@ python campaign_evidence.py --scope /var/lib/ruiyi-pilot/evidence/pilot-scope.js
 | `RUIYI_AI_MODEL_PROVIDER` | 显式设置时覆盖店铺偏好，再回退到默认 `deepseek`。选择 `rules` 时只走规则。 |
 | `RUIYI_AI_MODEL` | 可覆盖预设模型名。DeepSeek 默认 `deepseek-flash`，OpenAI 默认 `gpt-4.1-mini`。 |
 | `RUIYI_AI_BASE_URL` | 可覆盖所选供应方的 HTTPS 基址，须支持 `/chat/completions`。默认分别为 `https://api.deepseek.com` 和 `https://api.openai.com/v1`。 |
-| 服务端密钥 | DeepSeek 依次读取 `RUIYI_DEEPSEEK_API_KEY`、`DEEPSEEK_API_KEY`。OpenAI 依次读取 `RUIYI_OPENAI_API_KEY`、`OPENAI_API_KEY`。密钥由服务端环境注入。规则表及前端只处理供应方枚举。 |
+| 服务端密钥 | 管理员在规则页保存的密钥进入私有凭据目录，优先于服务端环境。DeepSeek 的环境备选变量为 `RUIYI_DEEPSEEK_API_KEY`、`DEEPSEEK_API_KEY`。OpenAI 为 `RUIYI_OPENAI_API_KEY`、`OPENAI_API_KEY`。规则表与读取接口只返回配置状态。 |
 
-规则 GET/PUT 的 `ai_runtime` 与问数能力/回答的 `data` 均返回生效的 `model_provider`、`model`、`provider_key_configured`、`provider_overridden`、`provider_status`、`provider_note`、`routing`。密钥存在仅表示已注入。能力页的 `rules_then_model` 表示可对未识别问题尝试模型。每次回答的 `rules` 或 `model_intent` 记录实际路径。缺密钥、配置无效或外部查询失败，回到现有的只读规则处理。模型只收到问题及可选查询类型。模型返回一个查询类型后，服务端独立校验店铺、商品、日期，再从领星或西柚证据生成金额、排名和覆盖说明。
+规则 GET/PUT 的 `ai_runtime` 与问数能力/回答的 `data` 均返回生效的 `model_provider`、`model`、`provider_key_configured`、`provider_overridden`、`provider_status`、`provider_note`、`routing`。密钥存在仅表示已注入。能力页的 `model_then_rules_or_tools` 表示自由输入由模型先分析。回答使用 `model_rules`、`model_tools`、`model_unsupported` 或 `rules` 标明实际路径。缺密钥、配置无效或模型请求失败时回到本地只读规则。模型只收到提问和工具说明。后端独立校验店铺、商品和日期，再从领星或西柚证据生成金额、排名和覆盖说明。
 
 ## 测试
 

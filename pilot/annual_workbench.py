@@ -24,7 +24,7 @@ def index_version():
         stat = path.stat()
     except FileNotFoundError:
         return None
-    return path.resolve(), stat.st_mtime_ns, stat.st_size
+    return path.resolve(), stat.st_mtime_ns, stat.st_size, stat.st_ino
 
 
 def connect(version):
@@ -47,8 +47,11 @@ def source(store=STORE_ID, sid=SID):
 
 
 def calendar_window():
+    return published_calendar(source())
+
+
+def published_calendar(version):
     today = datetime.now(PACIFIC).date()
-    version = source()
     closed = date.fromisoformat(metadata(version)["scope"]["closed_through"]) if version else None
     return today - timedelta(days=364), today, closed
 
@@ -73,6 +76,13 @@ def attach(matrix, overview):
         "last_sync": max(filter(None, (overview.last_sync, datetime.fromisoformat(scope["observed_at"]))))})
 
 
+@lru_cache(maxsize=2)
+def parent_days(version):
+    with closing(connect(version)) as db:
+        return {date.fromisoformat(day): {p: {k: Decimal(str(v)) for k, v in row.items()}
+                for p, row in json.loads(payload).items()} for day, payload in db.execute("SELECT day,parents FROM daily")}
+
+
 def parent_basis(matrix, parent_ids, first, last):
     version = source(matrix.store_id, getattr(matrix, "lingxing_sid", None))
     if not version:
@@ -81,11 +91,8 @@ def parent_basis(matrix, parent_ids, first, last):
     if str(last) < scope["range_start"] or str(first) > scope["closed_through"]:
         return None
     selected = {p: {child for child, parent in scope["current_parents"].items() if parent == p} for p in parent_ids}
-    days = {}
-    with closing(connect(version)) as db:
-        for day, payload in db.execute("SELECT day,parents FROM daily WHERE day BETWEEN ? AND ?", (str(first), str(last))):
-            days[date.fromisoformat(day)] = {p: {k: Decimal(str(v)) for k, v in row.items()}
-                for p, row in json.loads(payload).items() if p in selected}
+    days = {day: {p: rows[p] for p in selected if p in rows}
+            for day, rows in parent_days(version).items() if first <= day <= last}
     return {"parents": selected, "days": days, "listing_as_of": scope["observed_at"]}
 
 
@@ -143,7 +150,6 @@ def metrics(row):
 AGG = ",".join(f"CASE WHEN count({f})=count(*) THEN sum({f}) END" for f in FIELDS)
 
 
-@lru_cache(maxsize=12)
 @lru_cache(maxsize=4)
 def read_group_names(path, revision):
     try:
@@ -152,29 +158,44 @@ def read_group_names(path, revision):
         return {}
 
 
-def group_names(version):
-    scope = metadata(version)["scope"]
+def group_name_version(version):
     path = Path(os.environ.get("RUIYI_AD_GROUP_NAMES", version[0].with_name("ad-group-names.json")))
     try:
-        snapshot = read_group_names(path, path.stat().st_mtime_ns)
-    except OSError:
+        stat = path.stat()
+        return path, (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    except FileNotFoundError:
+        return None
+
+
+def group_names(version, revision):
+    if revision is None:
         return {}
+    scope = metadata(version)["scope"]
+    snapshot = read_group_names(*revision)
     if (not isinstance(snapshot, dict) or snapshot.get("sid") != int(scope["sid"])
             or not isinstance(snapshot.get("names"), dict)):
         return {}
     return snapshot["names"]
 
 
-def catalog_period(version, first, last):
-    settings = metadata(version)["settings"]
-    names = group_names(version)
-    terms, campaigns = [], {}
+@lru_cache(maxsize=4)
+def period_terms(version, first, last):
+    terms = []
     with closing(connect(version)) as db:
         for key, word, owners, outside, match, campaign, group, *numbers in db.execute(f"""
                 SELECT term,word,owners,outside,match,campaign,grp,{AGG} FROM terms
                 WHERE day BETWEEN ? AND ? GROUP BY term ORDER BY sum(clicks) DESC,term""", (first, last)):
             terms.append({"id": key, "word": word, "owners": json.loads(owners), "outside": bool(outside),
                           "match": match, "campaign": campaign, "group": group, **metrics(numbers)})
+    return terms
+
+
+@lru_cache(maxsize=8)
+def period_campaigns(version, first, last, names_revision):
+    settings = metadata(version)["settings"]
+    names = group_names(version, names_revision)
+    campaigns = {}
+    with closing(connect(version)) as db:
         groups = defaultdict(dict)
         for campaign, group, asin, *numbers in db.execute(f"""
                 SELECT campaign,grp,asin,{AGG} FROM parts WHERE day BETWEEN ? AND ?
@@ -202,7 +223,39 @@ def catalog_period(version, first, last):
                 "name": settings_row.get("name") or ("活动 · " + native[-6:]),
                 "status": (settings_row.get("state") or "unknown").lower(), "budget": settings_row.get("daily_budget"),
                 "groups": children, "related": [], "outside": any(g["outside"] for g in children), "totals": metrics(numbers)}
-    return terms, list(campaigns.values())
+    return list(campaigns.values())
+
+
+def catalog_period(version, first, last):
+    return period_terms(version, first, last), period_campaigns(version, first, last, group_name_version(version))
+
+
+@lru_cache(maxsize=16)
+def directory_counts(version, first, last):
+    """Count distinct items at the same ownership grain as the product drill-down."""
+    parents = metadata(version)["scope"]["operating_parents"]
+    counts = {key: {"terms": 0, "campaigns": 0} for key in {*parents, *parents.values()}}
+    with closing(connect(version)) as db:
+        for owners, outside, count in db.execute("""
+                SELECT owners,outside,count(DISTINCT term) FROM terms
+                WHERE day BETWEEN ? AND ? GROUP BY owners,outside""", (first, last)):
+            children = set(json.loads(owners)).intersection(parents)
+            targets = {parents[c] for c in children}
+            if len(children) == 1 and not outside:
+                targets.update(children)
+            for target in targets:
+                counts[target]["terms"] += count
+        ids = defaultdict(set)
+        params = (first, last)
+        for cid, owners in db.execute("SELECT DISTINCT campaign,owners FROM links WHERE day BETWEEN ? AND ?", params):
+            ids[cid].update(json.loads(owners))
+        for cid, child in db.execute("SELECT DISTINCT campaign,asin FROM parts WHERE day BETWEEN ? AND ?", params):
+            ids[cid].add(child)
+        for cid, in db.execute("SELECT DISTINCT campaign FROM activity WHERE day BETWEEN ? AND ?", params):
+            children = ids[cid].intersection(parents)
+            for target in children | {parents[c] for c in children}:
+                counts[target]["campaigns"] += 1
+    return counts
 
 
 def term_word(version, key, first, last):

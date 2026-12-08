@@ -1,4 +1,5 @@
 """Private, evidence-backed queries over the V5 read-only tool allowlist."""
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -13,7 +14,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from ai_model_provider import effective_provider, request_intent
+from ai_model_provider import effective_provider, request_plan
 from business_rules import AIModelConfig, current_rules
 from asin_matrix import category_code, ratio, settlement_display_enabled
 import annual_workbench as annual
@@ -25,7 +26,7 @@ from operating_report_store import PublishedMatrix, matrix_for_window
 from overview_metrics import load_evidence, total_if_complete
 from search_terms import review_window
 from search_terms_routes import db_path, fresh_evidence
-from xiyou_rank_history import reports, snapshot_path
+from xiyou_rank_history import refresh_daily, reports, snapshot_path
 
 API = "/api/v1/ai/mcp-chat"
 PAGE = Path(__file__).resolve().parent / "static" / "ask.html"
@@ -35,7 +36,7 @@ Store = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za
 Intent = Literal[
     "query_store_summary", "get_parent_attribution", "check_fba_dos_and_organic", "get_search_term_metrics",
     "diff_existing_keywords", "query_keyword_aba_rank", "get_asin_keyword_ranks", "reverse_asin_traffic_keywords",
-    "review_search_term", "query_pilot_summary",
+    "review_search_term", "query_pilot_summary", "get_asin_keyword_orders",
 ]
 UNAVAILABLE = {"diff_existing_keywords": "领星当前缺少可核验的投放关键词清单。",
                "reverse_asin_traffic_keywords": "西柚当前缺少可核验的 ASIN 流量反查接口。"}
@@ -43,7 +44,7 @@ INTENT_FIELDS = {
     "query_store_summary": (), "query_pilot_summary": (), "get_parent_attribution": ("parent_asin",),
     "check_fba_dos_and_organic": ("child_asin",), "get_search_term_metrics": ("keyword",),
     "query_keyword_aba_rank": ("keyword",), "get_asin_keyword_ranks": ("child_asin",),
-    "review_search_term": ("keyword",),
+    "review_search_term": ("keyword",), "get_asin_keyword_orders": ("child_asin",),
 }
 INTENT_PHRASES = (
     ("diff_existing_keywords", ("关键词去重", "对比投放关键词")),
@@ -53,6 +54,7 @@ INTENT_PHRASES = (
     ("get_parent_attribution", ("父体", "广告归因")),
     ("query_keyword_aba_rank", ("aba", "搜索量")),
     ("get_asin_keyword_ranks", ("排名", "坑位")),
+    ("get_asin_keyword_orders", ("关键词出单", "核心词出单", "子体关键词的广告订单")),
     ("get_search_term_metrics", ("搜索词", "搜索字词")),
     ("query_pilot_summary", ("运营子集", "运营子体汇总", "14个子体", "14 个子体")),
     ("query_store_summary", ("总订单", "订单数", "总件数", "总销量", "销售汇总", "总览", "店铺汇总", "销售额", "毛利润", "tacos", "acos")),
@@ -226,7 +228,7 @@ def parent_attribution(matrix, parent, window):
     return status, "\n".join(lines), [item]
 
 
-def child_ranks(child, end, keyword):
+def child_ranks(child, end, keyword, *, fetch_live=False):
     if keyword is not None and keyword not in child.rank_keywords:
         return "invalid_scope", "请使用该子体已绑定的核心词。", []
     words = [keyword] if keyword else child.rank_keywords
@@ -234,9 +236,16 @@ def child_ranks(child, end, keyword):
     args = {"child_asin": child.child_asin, "keywords": words, "marketplace": "US",
             "rank_date": str(end), "baseline_date": baseline}
     statuses = []
+    live = None
     lines = [f"西柚美国站核心词排名，美西 {end} 对比 {baseline}。排名数字越小越靠前。"]
     try:
         data = reports(snapshot_path(), child.child_asin, words, end)
+        if (fetch_live and words and end < datetime.now(PACIFIC).date()
+                and (child.inventory_detail is None or child.inventory_detail.listing_active is not False)
+                and any(all(kind["rank"] is None for kind in kinds.values()) for kinds in data.values())):
+            live = refresh_daily(child.child_asin, words, end)
+            if live["status"] in {"OK","PARTIAL"}:
+                data = reports(snapshot_path(), child.child_asin, words, end)
         for word, kinds in data.items():
             for kind, label in (("organic", "自然位"), ("advertising", "广告位")):
                 values = kinds[kind]
@@ -250,8 +259,55 @@ def child_ranks(child, end, keyword):
         status = "data_unavailable"
     if not words:
         lines.append("该子体等待绑定核心词。")
-    item = trace("xiyou", "get_asin_keyword_ranks", "published_rank_snapshots", status, args)
+    source_query = {}
+    if live is not None:
+        source_query = {"mcp_status":live["status"], "live_calls":live["live_calls"]}
+        if live["live_calls"]:
+            source_query["upstream_tool"] = "get_asin_keywords_daily"
+        if live["status"] not in ("OK","PARTIAL","PENDING_CONFIGURATION"):
+            lines.append("西柚实时查询无可用结果，以上为已保存快照。")
+    item = trace("xiyou", "get_asin_keyword_ranks", "published_rank_snapshots", status, args, **source_query)
     return status, "\n".join(lines) if status != "data_unavailable" else None, [item]
+
+
+def child_keyword_orders(matrix, child, window, keyword):
+    tool = "get_asin_keyword_orders"
+    if keyword and keyword not in child.rank_keywords:
+        return "invalid_scope", "请使用该子体已绑定的核心词。", []
+    words = [keyword] if keyword else child.rank_keywords
+    args = {"child_asin": child.child_asin, "keywords": words, **window.args()}
+    version = annual.source(matrix.store_id, getattr(matrix, "lingxing_sid", None))
+    if not words or version is None:
+        text = "该子体等待绑定核心词。" if not words else "暂无按子体核验的关键词出单证据。"
+        return "awaiting_evidence", text, [trace("lingxing", tool, "exclusive_search_term_ownership", "awaiting_evidence", args)]
+    scope = annual.metadata(version)["scope"]
+    if not scope["range_start"] <= str(window.start) <= str(window.end) <= scope["closed_through"]:
+        return "range_unavailable", "所选期间缺少闭合的领星搜索词报表。", [
+            trace("lingxing", tool, "exclusive_search_term_ownership", "range_unavailable", args)]
+    marks = ",".join("?" for _ in words)
+    try:
+        with closing(annual.connect(version)) as db:
+            rows = db.execute(f"""SELECT word,COUNT(*),COUNT(orders),SUM(orders)
+                FROM terms
+                WHERE word IN ({marks}) AND day BETWEEN ? AND ? AND outside=0
+                  AND json_array_length(owners)=1 AND json_extract(owners,'$[0]')=?
+                GROUP BY word""", (*words, str(window.start), str(window.end), child.child_asin)).fetchall()
+    except (OSError, sqlite3.Error):
+        return "data_unavailable", "领星搜索词归因数据暂不可读。", [
+            trace("lingxing", tool, "exclusive_search_term_ownership", "data_unavailable", args)]
+    totals = {word:total if count == covered else None for word, count, covered, total in rows}
+    known = sum(totals.get(word) is not None for word in words)
+    status = "ready" if known == len(words) else "partial" if known else "awaiting_evidence"
+    lines = [f"领星搜索词广告订单，美西 {window.start} 至 {window.end}。",
+             "仅统计可唯一归属当前子体的 SP 搜索词记录。"]
+    for word in words:
+        total = totals.get(word)
+        value = (f"{total} 单" if total is not None else
+                 "订单字段缺失" if word in totals else "暂无该子体可核验的归因记录")
+        lines.append(f"- {escaped(word)}：{value}")
+    return status, "\n".join(lines), [
+        trace("lingxing", tool, "exclusive_search_term_ownership", status,args,
+              ad_orders={word:totals.get(word) for word in words})]
 
 
 def organic_diagnosis(matrix, child, window, keyword):
@@ -291,7 +347,6 @@ def search_metrics(matrix, window, keyword):
     if version:
         scope = annual.metadata(version)["scope"]
         if scope["range_start"] <= str(window.start) <= str(window.end) <= scope["closed_through"]:
-            from contextlib import closing
             with closing(annual.connect(version)) as db:
                 count, clicks, spend, orders, sales = db.execute("""SELECT count(*),sum(clicks),sum(cost),sum(orders),sum(sales)
                     FROM terms WHERE word=? AND day BETWEEN ? AND ?""", (keyword,str(window.start),str(window.end))).fetchone()
@@ -363,37 +418,102 @@ def capabilities(store_id: Store | None = None):
     return response(status, scope=scope, timezone=PACIFIC.key, intents=INTENT_FIELDS, **model_for_store(matrix).metadata())
 
 
+def rank_and_orders_intents(query):
+    if any(word in query for word in ("排名","坑位")) and any(
+        word in query for word in ("出单","广告订单","广告转化")
+    ):
+        return "get_asin_keyword_ranks", "get_asin_keyword_orders"
+    return ()
+
+
+def fallback_intents(query):
+    if combined := rank_and_orders_intents(query):
+        return combined
+    shortcut = "query_store_summary" if query in {"1","2","3","4"} else None
+    intent = shortcut or classify(query)
+    return (intent,) if intent else ()
+
+
+GREETING = "你好。可以问“所选区间的销售额、订单数和件数”，也可以输入商品 ASIN 查库存、输入具体词查搜索表现。"
+SUPPORT = "可以查询店铺汇总、广告归因、自然单与库存、搜索词表现、ABA 或子体排名。"
+QUERY_LABELS = {"get_asin_keyword_ranks":"关键词排名", "get_asin_keyword_orders":"关键词出单",
+                "get_search_term_metrics":"搜索词表现", "query_keyword_aba_rank":"ABA",
+                "query_store_summary":"店铺汇总", "check_fba_dos_and_organic":"自然单和库存",
+                "get_parent_attribution":"父体广告", "query_pilot_summary":"试点子体汇总",
+                "review_search_term":"搜索词复核"}
+
+
 @router.post(API)
 def ask(body: Question, request: Request):
     require_same_origin(request)
-    status, matrix = scoped_matrix(body.store_id, None, None)
+    scope_status, matrix = scoped_matrix(body.store_id, None, None)
     provider = model_for_store(matrix)
-    reply = partial(response, **provider.metadata("rules"))
     context = body.context
     message = body.query.strip().strip("。！!").casefold()
-    if not context.intent and message in {"你好","您好","hi","hello"}:
-        return reply("ready", "你好。可以问“所选区间的销售额、订单数和件数”，也可以输入商品 ASIN 查库存、输入具体词查搜索表现。")
-    shortcuts = {"1":"query_store_summary","2":"query_store_summary","3":"query_store_summary","4":"query_store_summary"}
-    intent = context.intent or shortcuts.get(message) or classify(body.query)
-    if intent is None and matrix is not None and status == "ready" and provider.state == "configured":
-        intent = request_intent(provider, body.query, INTENT_PHRASES)
-        reply = partial(response, **(provider.metadata("model_intent") if intent else
-                                    provider.metadata("rules", "model_unavailable")))
-    if intent is None:
-        return reply("unsupported_query", "可以查询店铺汇总、父体广告归因、自然单与库存、搜索词表现、ABA 或子体排名。")
+    greeting = message in {"你好","您好","hi","hello"}
+    route, reason = "rules", None
+    if context.intent:
+        intents = (context.intent,)
+    elif provider.state == "configured" and matrix is not None and scope_status == "ready":
+        plan = request_plan(provider, body.query, INTENT_PHRASES)
+        if plan is None:
+            intents = () if greeting else fallback_intents(message)
+            reason = "model_unavailable"
+        elif plan.route == "unsupported":
+            return response("unsupported_query", SUPPORT, **provider.metadata("model_unsupported"))
+        else:
+            route = "model_tools" if plan.route == "tools" else "model_rules"
+            intents = plan.intents or (() if greeting else fallback_intents(message))
+            # Preserve the explicitly requested second metric if the plan kept only one.
+            combined = rank_and_orders_intents(message)
+            if combined and set(intents) & set(combined) and not set(combined) <= set(intents):
+                intents = tuple(dict.fromkeys((*combined, *intents)))[:3]
+            if len(intents) > 1:
+                route = "model_tools"
+    else:
+        intents = () if greeting else fallback_intents(message)
+    reply = partial(response, **provider.metadata(route, reason))
+    if not intents:
+        return reply("ready", GREETING) if greeting else reply("unsupported_query", SUPPORT)
+    role = getattr(getattr(request.state, "principal", None), "role", None)
+    fetch_live = route == "model_tools" and role in ("admin","operator")
+    results = [execute_query(intent, body.query, context.model_copy(), matrix, scope_status, fetch_live=fetch_live)
+               for intent in intents]
+    if len(results) == 1:
+        return reply(**results[0])
+    states = [part["status"] for part in results]
+    missing = list(dict.fromkeys(field for part in results for field in part.get("required_fields", ())))
+    if all(state == "ready" for state in states):
+        status = "ready"
+    elif any(state in {"ready","partial"} for state in states):
+        status = "partial"
+    elif missing:
+        status = "input_required"
+    else:
+        status = "awaiting_evidence"
+    sections = [f"{QUERY_LABELS.get(part['intent'], part['intent'])}\n{part['answer'] or STATUS_TEXT[part['status']]}" for part in results]
+    return reply(status, "\n\n".join(sections), intent=intents[0], intents=intents,
+                 traces=[item for part in results for item in part.get("traces", ())], required_fields=missing,
+                 timezone=PACIFIC.key)
+
+
+def execute_query(intent, query, context, matrix, scope_status, *, fetch_live=False):
+    def reply(status, answer=None, **values):
+        return {"status":status,"answer":answer,**values}
+
     if intent in UNAVAILABLE:
         source = "lingxing" if intent == "diff_existing_keywords" else "xiyou"
         item = trace(source, intent, "unavailable", "contract_unavailable", {})
         return reply("contract_unavailable", UNAVAILABLE[intent], intent=intent, traces=[item])
     required = INTENT_FIELDS[intent]
-    asins = re.findall(r"(?<![A-Za-z0-9])([A-Z0-9]{10})(?![A-Za-z0-9])", body.query.upper())
+    asins = re.findall(r"(?<![A-Za-z0-9])([A-Z0-9]{10})(?![A-Za-z0-9])", query.upper())
     for field in ("child_asin","parent_asin"):
         if field in required and not getattr(context, field) and len(asins)==1:
             setattr(context,field,asins[0])
     if "keyword" in required and not context.keyword:
-        match = re.search(r'["“「]([^"”」]{1,160})["”」]', body.query)
+        match = re.search(r'["“「]([^"”」]{1,160})["”」]', query)
         if not match:
-            match = re.search(r'([a-zA-Z][a-zA-Z0-9-]*(?: [a-zA-Z0-9-]+)+)', body.query)
+            match = re.search(r'([a-zA-Z][a-zA-Z0-9-]*(?: [a-zA-Z0-9-]+)+)', query)
         if match:
             context.keyword = match.group(1).strip()
     missing = [field for field in required if getattr(context, field) is None]
@@ -401,7 +521,7 @@ def ask(body: Question, request: Request):
         labels = {"child_asin":"款式的子 ASIN", "parent_asin":"商品的父 ASIN", "keyword":"要查询的具体搜索词（可用引号括起来）"}
         return reply("input_required", "请补充"+"、".join(labels[f] for f in missing)+"。", intent=intent, required_fields=missing)
     if matrix is None:
-        return reply(status, intent=intent)
+        return reply(scope_status, intent=intent)
     published = getattr(matrix, "published_overview", None)
     default = published.available_window if published else (matrix.sales_start_date, matrix.sales_end_date)
     window = Window(context.date_start or default[0], context.date_end or default[1])
@@ -435,7 +555,9 @@ def ask(body: Question, request: Request):
     elif intent == "check_fba_dos_and_organic":
         result = organic_diagnosis(matrix, child, window, keyword)
     elif intent == "get_asin_keyword_ranks":
-        result = child_ranks(child, window.end, keyword)
+        result = child_ranks(child, window.end, keyword, fetch_live=fetch_live)
+    elif intent == "get_asin_keyword_orders":
+        result = child_keyword_orders(matrix, child, window, keyword)
     elif intent == "query_keyword_aba_rank":
         result = aba_rank(matrix, window.end, keyword)
     else:
