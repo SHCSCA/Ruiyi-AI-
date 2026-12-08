@@ -107,6 +107,9 @@ def directory(start_date: date | None = None, end_date: date | None = None):
             "coverage": coverage, "complete": complete, "terms": terms, "campaigns": campaigns,
             "heat": heat, "ranks": ranks, "core": core, "marks": marks}
     page = render_ads_review({"productCatalog": catalog, "reviewData": data}, parent_categories(profile_path(), STORE_ID))
+    # The review copy works offline. Only the live directory loads the same-origin
+    # operations script and calls the authenticated API.
+    page = page.replace("script-src 'unsafe-inline';", "script-src 'self' 'unsafe-inline'; connect-src 'self';", 1)
     pos = page.index("<script>", page.index('<script id="reviewData"'))
     page = page[:pos] + '<script src="/product-operations.js"></script>\n' + page[pos:]
     return HTMLResponse(page, headers=HEADERS)

@@ -27,6 +27,17 @@ def matrix():
 
 
 class ProductWorkbenchTest(unittest.TestCase):
+    def test_live_directory_can_load_actions_and_call_its_own_api(self):
+        from unittest.mock import patch
+        import product_workbench_routes as routes
+        from v5_workspace import render_ads_review
+
+        with patch.object(routes, "scoped_matrix", return_value=("scope_empty", None)):
+            html = routes.directory().body.decode()
+        self.assertIn("script-src 'self' 'unsafe-inline'; connect-src 'self';", html)
+        self.assertIn('<script src="/product-operations.js">', html)
+        self.assertNotIn("connect-src 'self'", render_ads_review())
+
     def test_category_batch_reset_and_write_permissions(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "profiles.sqlite3"
