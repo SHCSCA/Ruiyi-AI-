@@ -1094,6 +1094,7 @@ const PilotV5 = (() => {
   ];
 
   let modelStatusRequest = 0;
+  let updateModelKey;
 
   function paintModelStatus(runtime) {
     const names = {deepseek: 'DeepSeek', openai: 'OpenAI', rules: '只读规则'};
@@ -1122,7 +1123,8 @@ const PilotV5 = (() => {
     $('ruleModelTest').disabled = role !== 'admin';
     $('ruleAIProvider').value = data.rules.ai_model_config.provider;
     $('ruleAIProvider').disabled = role !== 'admin' || !data.editable;
-    text('ruleAIProviderNote', [runtime.provider_overridden ? '服务端已覆盖店铺首选' : '', runtime.provider_note, runtime.model].filter(Boolean).join(' · '));
+    paintRuleModelNote(runtime);
+    updateModelKey?.(data, role === 'admin');
     ++modelStatusRequest;
     paintModelStatus(runtime);
     for (const [id, group, key, name] of ruleFields) {
@@ -1132,6 +1134,10 @@ const PilotV5 = (() => {
         (group === 'category_return_rates' || key === 'min_margin'));
       if (value != null) rules[name] = Number(value);
     }
+  }
+
+  function paintRuleModelNote(runtime) {
+    text('ruleAIProviderNote', [runtime.provider_overridden ? '服务端已覆盖店铺首选' : '', runtime.provider_note, runtime.model].filter(Boolean).join(' · '));
   }
 
   async function testModel() {
@@ -1446,6 +1452,11 @@ const PilotV5 = (() => {
         profileSave.disabled = role === 'viewer';
         profileSave.textContent = '保存单品参数';
       }
+      updateModelKey=V5Shell.modelKeyControls($('ruleModelKey'),runtime=>{
+        modelStatusRequest++;
+        paintModelStatus(runtime);paintRuleModelNote(runtime);
+        $('modelKeyInput').placeholder='已配置 · 输入新密钥可替换';
+      });
       $('ruleModelTest').onclick=testModel;
       selectInitialView();
       loadModelStatus();

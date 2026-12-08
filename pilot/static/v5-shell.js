@@ -29,5 +29,37 @@ const V5Shell = (() => {
   function modelTestText(result) {
     return [result.model, modelTestMessages[result.status] || '连通测试未完成。'].filter(Boolean).join(' · ');
   }
-  return {labels,windows,preset,time,modelTestText};
+  function modelKeyControls(host, onSaved) {
+    host.innerHTML='<label class="block" for="modelKeyInput">模型 API Key</label><div class="flex gap-2"><input id="modelKeyInput" type="password" autocomplete="new-password" maxlength="512" spellcheck="false" placeholder="粘贴 API Key"><button type="button">保存密钥</button></div><p role="status" aria-live="polite"></p>';
+    const input=host.querySelector('input'), button=host.querySelector('button'), output=host.querySelector('[role=status]');
+    let active, inFlight=false;
+    async function save() {
+      if(inFlight || !active || !input.value.trim()) return;
+      const target=active, key=input.value.trim();
+      input.value='';input.disabled=button.disabled=inFlight=true;
+      output.textContent='正在保存密钥…';
+      try {
+        const params=new URLSearchParams({store_id:target.store});
+        const response=await fetch('/api/v1/rules/model-key?'+params,{method:'PUT',cache:'no-store',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:target.provider,key})});
+        const data=await response.json();
+        if(!response.ok || data.status!=='saved') throw Error(typeof data.detail==='string'?data.detail:'保存密钥失败');
+        output.textContent='密钥已保存。可点击「测试连通性」。';
+        onSaved(data);
+      } catch(error){output.textContent=error.message;}
+      finally {input.disabled=inFlight=false;button.disabled=true;}
+    }
+    button.disabled=true;
+    input.addEventListener('input',()=>{button.disabled=inFlight || !input.value.trim();});
+    input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();save();}});
+    button.addEventListener('click',save);
+    return (data, isAdmin)=>{
+      const provider=data.ai_runtime.model_provider;
+      host.hidden=!isAdmin || !data.model_key_storage_ready || !['deepseek','openai'].includes(provider);
+      active=host.hidden ? null : {provider,store:data.store_id};
+      host.querySelector('label').textContent=(provider==='deepseek'?'DeepSeek':'OpenAI')+' API Key';
+      input.placeholder=data.ai_runtime.provider_key_configured?'已配置 · 输入新密钥可替换':'粘贴 API Key';
+    };
+  }
+  return {labels,windows,preset,time,modelTestText,modelKeyControls};
 })();

@@ -41,7 +41,7 @@ ME = "/api/v1/auth/me"
 COLUMN_PREFERENCES = "/api/v1/user/preferences/columns"
 INSPECTION_PATH = "/api/v1/daily/inspection"
 STATIC = Path(__file__).resolve().parent / "static"
-ADMIN_WRITE = {("POST", "/api/v1/sync/backfill"), ("PUT", "/api/v1/rules"), ("POST", "/api/v1/rules/model-test")}
+ADMIN_WRITE = {("POST", "/api/v1/sync/backfill"), ("PUT", "/api/v1/rules"), ("POST", "/api/v1/rules/model-test"), ("PUT", "/api/v1/rules/model-key")}
 OPERATOR_WRITE = {
     ("POST", "/api/v1/products/term-heat"), ("POST", "/api/v1/products/term-review"),
     ("PATCH", "/api/v1/ads/parent-categories"),

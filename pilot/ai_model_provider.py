@@ -7,6 +7,7 @@ import re
 from urllib.parse import urlsplit
 
 from business_rules import AIModelConfig
+from model_key_store import stored_key
 
 
 PROVIDERS = {
@@ -53,7 +54,7 @@ def effective_provider(preference: AIModelConfig):
         return ModelProvider("rules", None, "", "", bool(override),
                              "rules_only" if name == "rules" else "invalid_config")
     _, default_model, default_url = PROVIDERS[name]
-    key = (os.environ.get(f"RUIYI_{name.upper()}_API_KEY", "").strip() or
+    key = (stored_key(name) or os.environ.get(f"RUIYI_{name.upper()}_API_KEY", "").strip() or
            os.environ.get(f"{name.upper()}_API_KEY", "").strip())
     model = os.environ.get("RUIYI_AI_MODEL", "").strip() or default_model
     base = (os.environ.get("RUIYI_AI_BASE_URL", "").strip() or default_url).rstrip("/")

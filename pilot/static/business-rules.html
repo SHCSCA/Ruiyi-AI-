@@ -42,6 +42,7 @@
     :focus-visible{outline:3px solid #cd842b;outline-offset:3px}
     [hidden]{display:none!important}
     @media(max-width:700px){.rules-grid{grid-template-columns:minmax(0,1fr)}.rules-panel{padding:14px}}
+  .model-key-fields{padding:8px 0}.model-key-fields input{margin:5px 6px 5px 0}.model-key-fields label{display:block}.model-key-fields [role=status]{color:#0f766e}
   </style>
 </head>
 <body data-pilot-view="rules">
@@ -87,7 +88,7 @@
     const states = {pending_configuration:"父子体摘要路径待配置。",awaiting_data:"等待发布试点店铺范围。",
       data_unavailable:"当前试点范围无法读取。",store_unavailable:"试点店铺范围已更新，请重新读取。",
       rules_storage_pending:"运营规则的私有存储待配置。",version_conflict:"规则有新版本，请重新读取后再编辑。"};
-    let active, canEdit = true;
+    let active, updateModelKey, canEdit = true;
     const inputs = {};
 
     function add(parent, tag, text, className) {
@@ -105,7 +106,13 @@
       const note = add(section, "p", group.note, "meta");
       if (group.key === "ai_model_config") {
         note.id = "ai-runtime";
-        add(section,"p","密钥由服务器管理员配置。测试使用已保存的配置。","meta");
+        add(section,"p","测试使用当前已保存的生效配置。","meta");
+        const host=add(section,"div",undefined,"model-key-fields");host.hidden=true;
+        updateModelKey=V5Shell.modelKeyControls(host,runtime=>{
+          active.ai_runtime=runtime;
+          paintModelKeyNote(runtime);
+          updateModelKey(active,canEdit);
+        });
         const button=add(section,"button","测试连通性","v5-button");button.type="button";button.id="model-test";
         button.disabled=true;button.onclick=testModel;
         add(section,"p","","meta").id="model-test-result";
@@ -149,10 +156,15 @@
       $("model-test").disabled = waiting || !active || !canEdit;
     }
 
+    function paintModelKeyNote(runtime) {
+      $("ai-runtime").textContent = [runtime.provider_overridden ? "服务端已覆盖店铺首选" : "", runtime.provider_note, runtime.model, "当前模型 " + runtime.active_model].filter(Boolean).join(" · ");
+    }
+
     function show(data) {
       active = data;
       const runtime = data.ai_runtime;
-      $("ai-runtime").textContent = [runtime.provider_overridden ? "服务端已覆盖店铺首选" : "", runtime.provider_note, runtime.model, "当前模型 " + runtime.active_model].filter(Boolean).join(" · ");
+      paintModelKeyNote(runtime);
+      updateModelKey(data,canEdit);
       const profitAvailable = data.settlement_available === true;
       document.querySelector('[data-rule-group="category_return_rates"]').hidden = !profitAvailable;
       $("min_margin").parentElement.hidden = !profitAvailable;

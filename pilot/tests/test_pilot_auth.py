@@ -69,6 +69,38 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(malformed.status_code,422)
         self.assertNotIn("credential-fixture",malformed.text)
 
+    def test_model_key_requires_https_admin_and_is_write_only(self):
+        from model_key_store import KEY_DIRECTORY_ENV, stored_key
+
+        key_dir = self.db.parent / "model-keys"
+        key_dir.mkdir(mode=0o700)
+        key = "sk-pilot-" + secrets.token_hex(12)
+        path = RULES + "/model-key"
+        body = {"provider":"deepseek", "key":key}
+        admin = self.bearer("admin")
+        operator = self.bearer("operator")
+        self.assertEqual(self.client.put(path, headers=admin, json=body).status_code,403)
+        with patch.dict(os.environ, {KEY_DIRECTORY_ENV:str(key_dir)}):
+            with TestClient(app,base_url="https://pilot.example") as client:
+                self.assertEqual(client.put(path,json=body).status_code,401)
+                self.assertEqual(client.put(path,headers=operator,json=body).status_code,403)
+                rejected = client.put(path,headers={**admin,"Origin":"https://elsewhere.test"},json=body)
+                self.assertEqual(rejected.status_code,403)
+                rejected = client.put(path,headers=admin,json={**body,"unexpected":"private"})
+                self.assertEqual(rejected.status_code,400)
+                self.assertNotIn(key,rejected.text)
+                saved = client.put(path,headers=admin,json=body)
+                self.assertEqual(saved.json()["status"],"saved")
+                self.assertTrue(saved.json()["provider_key_configured"])
+                self.assertNotIn(key,saved.text)
+                cached = client.get(RULES,headers=admin)
+                self.assertTrue(cached.json()["model_key_storage_ready"])
+                self.assertNotIn(key,cached.text)
+                self.assertEqual(stored_key("deepseek"),key)
+                if os.name == "posix":
+                    self.assertEqual((key_dir/"deepseek.key").stat().st_mode & 0o777,0o600)
+                self.assertEqual(stored_key("openai"), "")
+
     def test_browser_samesite_logout_and_cookie_token_channel(self):
         self.assertEqual(self.login("viewer",path=LOGIN).status_code,403)
         self.assertEqual(self.login("viewer",path=LOGIN,headers={"Origin":"https://elsewhere.test"}).status_code,403)
