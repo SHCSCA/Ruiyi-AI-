@@ -12,7 +12,8 @@ from v6_metrics import InvalidEvidence
 
 
 class Credentials(TestCase):
-    def test_nontransient_http_errors_do_not_enter_recovery_retries(self):
+    @patch("v6_mcp_cooldown.check",return_value=None)
+    def test_nontransient_http_errors_do_not_enter_recovery_retries(self,_reserved):
         from urllib.error import HTTPError
         from unittest.mock import Mock
         reader=wire.Reader.__new__(wire.Reader)

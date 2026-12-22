@@ -13,6 +13,7 @@ from v6_store import connect
 
 class Preflight(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("v6_mcp_cooldown.check",return_value=None))
         self.db=MagicMock(closed=False)
         self.db.info=SimpleNamespace(transaction_status=State.INTRANS,backend_pid=12)
         self.db.execute.return_value.fetchone.return_value=(True,)

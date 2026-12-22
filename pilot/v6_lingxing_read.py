@@ -216,7 +216,7 @@ class Reader:
         self._retry_after=None
         self._response_ids=(None,None)
         before=_BEFORE_RPC.get()
-        check(reserve=True)
+        check(reserve=True,rpc=(method,params,notify))
         if before is not None:
             # A database failure must not be reported or retried as an MCP fault.
             before()
@@ -543,6 +543,8 @@ def receive_pages(scope,reader,tool,start,end,*,delay=1.0,max_pages=100,receipt_
         batch=business(d,tool,shop,profile,start,end)
         if expected is None:expected=d['recordsFiltered']
         require(expected==d['recordsFiltered'] and len(batch)<=page_size,'report_total_changed')
+        if tool==CAMPAIGN and params.get("ads_strategy")==["TimingTactics"]:
+            require(expected<=max_pages*page_size,'report_limit_reached')
         for entry in batch:
             if tool==TERM:
                 require(len(batch)<=200,"invalid_term_page")

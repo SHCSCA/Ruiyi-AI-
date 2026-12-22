@@ -124,12 +124,15 @@ class Limits(unittest.TestCase):
                 return admin.execute("SELECT strikes,blocked_until,extract(epoch from blocked_until-limited_at)::int FROM lx_source.mcp_rate_window").fetchone()
             with gate.using(lambda:connect(dsn)):
                 gate.check()
-                gate.check(reserve=True)
+                with self.assertRaisesRegex(InvalidEvidence,"mcp_supplement_required"):
+                    gate.check(reserve=True)
                 instant=admin.execute("SELECT last_request_at FROM lx_source.mcp_rate_window").fetchone()[0]
                 with gate.using(lambda:connect(dsn)):
-                    gate.check(reserve=True)
+                    with self.assertRaisesRegex(InvalidEvidence,"mcp_supplement_required"):
+                        gate.check(reserve=True)
                 second=admin.execute("SELECT last_request_at FROM lx_source.mcp_rate_window").fetchone()[0]
-                self.assertGreaterEqual((second-instant).total_seconds(),gate._SPACING)
+                self.assertIsNone(instant)
+                self.assertIsNone(second)
                 with self.assertRaisesRegex(InvalidEvidence,"mcp_rate_limited"):
                     with admin.transaction():
                         gate.limited(2,diagnostic=lambda:("tools/call","action",wire.TERM,TRACE,REQUEST))

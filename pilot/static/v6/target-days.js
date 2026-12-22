@@ -106,6 +106,8 @@
           b.rule_definition===null&&stamp(b.received_at)&&b.day===b.received_at.slice(0,10)&&
           b.day>=settings.start_date&&b.day<=settings.end_date&&
           Date.parse(b.received_at)<=Date.parse(settings.published_at)&&Array.isArray(b.templates));
+        const snapshot=b.phase==='snapshot';
+        check(snapshot?b.status==='partial':!Object.hasOwn(b,'phase')&&!Object.hasOwn(b,'status'));
         const rows=b.templates.map(r=>{
           check(['name','timezone','start_date','end_date'].every(k=>r[k]===null||typeof r[k]==='string')&&
             ['template_type','status'].every(k=>r[k]===null||uint(r[k])));
@@ -116,9 +118,12 @@
             small('时区 ',r.timezone||'未返回','　状态码 ',r.status??'—','　类型码 ',r.template_type??'—'),
             window.PilotExecution?.templateEvidence?.(r));
         });
-        child.replaceChildren(small('领星 MCP · 区间内最近一次关联 · 美西观测 ',b.received_at.slice(0,19).replace('T',' ')),
+        const at=b.received_at.slice(0,19).replace('T',' ');
+        child.replaceChildren(snapshot?line(chip('补充快照'),small('领星 MCP · 美西观测 ',at)):
+          small('领星 MCP · 区间内最近一次关联 · 美西观测 ',at),
+          small('只显示当时的模板绑定情况，不能证明策略已执行。实际调整请查看操作日志。'),
           ...rows,...(!rows.length?[small('该次观测未返回关联模板。')]:[]),
-          small('只反映观测时的绑定。未取得分时段明细、调幅及回调规则，不能由模板名称推算。'));
+          small('未取得分时段明细、调幅及回调规则，不能由模板名称推算。'));
         done=true;
       }catch{
         if(active()&&box.isConnected)child.replaceChildren(line('模板回执暂未核实。',button('重试',run,'retry-timing')));

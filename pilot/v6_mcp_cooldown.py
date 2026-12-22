@@ -1,20 +1,17 @@
 """Single-provider cooldown across collector services, independent of report commits."""
 from contextlib import contextmanager, ExitStack
 from contextvars import ContextVar
+import os
+import re
+import secrets
 import time
 
 from v6_metrics import InvalidEvidence
 
 _SESSION = ContextVar("v6_mcp_rate_window", default=None)
 _REASON = "mcp_rate_limited"
-_SPACING = 1.25
-_SLOT = """UPDATE lx_source.mcp_rate_window SET last_request_at=clock_timestamp()
-    WHERE source='GOTONOVO-US' AND (blocked_until IS NULL OR blocked_until<=clock_timestamp())
-    AND (last_request_at IS NULL OR last_request_at<=clock_timestamp()-make_interval(secs=>%s))
-    RETURNING true"""
-_WAIT = """SELECT COALESCE(blocked_until>clock_timestamp(),false),
-    extract(epoch from last_request_at+make_interval(secs=>%s)-clock_timestamp())
-    FROM lx_source.mcp_rate_window WHERE source='GOTONOVO-US'"""
+_TICKET = ContextVar("mcp_template_ticket",default=None)
+_SLOT = "SELECT lx_source.reserve_mcp_supplement(%s,%s,%s)"
 _READ = """SELECT COALESCE(blocked_until>clock_timestamp(),false)
            FROM lx_source.mcp_rate_window WHERE source='GOTONOVO-US'"""
 # Serialize observations from different services on the singleton. A second
@@ -65,35 +62,76 @@ def using(factory):
             _SESSION.reset(token)
 
 
-def _reserve(db):
-    # Use one PG clock for every process, including initialization and schema
-    # discovery. The conditional UPDATE commits before any sleep or network IO.
-    until=time.monotonic()+12
-    while True:
-        if db.execute(_SLOT,(_SPACING,)).fetchone()==(True,):
-            return True
-        waiting,left=db.execute(_WAIT,(_SPACING,)).fetchone()
-        if waiting is True:
-            return False
-        seconds=max(0.025,float(left))
-        if seconds>_SPACING+0.5 or time.monotonic()+seconds>until:
+@contextmanager
+def timing_ticket(proof,profile,day):
+    """One fixed discovery sequence and at most two pages of the same read."""
+    from v6_lingxing_read import CAMPAIGN,request
+    from v6_store import canonical
+    if (_SESSION.get() is None or _TICKET.get() is not None
+            or not isinstance(proof,str) or not re.fullmatch("[a-f0-9]{64}",proof)):
+        raise InvalidEvidence("mcp_supplement_required")
+    args=request(CAMPAIGN,profile,day,day,ads_strategy=["TimingTactics"])
+    def call(tool,**kwargs):
+        return ("tools/call",canonical(dict(name=tool,arguments=kwargs)),False)
+    sequence=[
+        ("initialize",canonical(dict(protocolVersion="2025-03-26",capabilities={},
+            clientInfo=dict(name="Ruiyi Ads",version="1.0"))),False),
+        ("notifications/initialized","{}",True),("tools/list","{}",False),
+        call("help",query=CAMPAIGN,limit=50),call("search",toolId=CAMPAIGN),
+        *(call("action",toolId=CAMPAIGN,params=dict(args,page=n)) for n in (1,2))]
+    token=_TICKET.set((proof,secrets.token_hex(16),iter(enumerate(sequence,1))))
+    try:
+        yield
+    finally:
+        _TICKET.reset(token)
+
+
+def _reserve(db,rpc):
+    from v6_store import canonical
+    ticket=_TICKET.get()
+    if ticket is None or rpc is None or db.autocommit is not True:
+        raise InvalidEvidence("mcp_supplement_required")
+    proof,nonce,steps=ticket
+    method,params,notify=rpc
+    ordinal,expected=next(steps,(None,None))
+    if expected!=(method,canonical(params),notify) or type(notify) is not bool:
+        raise InvalidEvidence("mcp_supplement_scope")
+    # Every slot is charged in its own transaction, including failed HTTP
+    # attempts. Only a positive pacing delay may be checked one more time.
+    for attempt in (0,1):
+        seconds,=db.execute(_SLOT,(proof,nonce,ordinal)).fetchone()
+        if type(seconds) not in (float,int):
             raise ValueError()
-        time.sleep(seconds)
+        if seconds==0:
+            return
+        if seconds<0:
+            raise InvalidEvidence("mcp_supplement_denied")
+        if attempt or not 0<seconds<=15:
+            raise ValueError()
+        time.sleep(seconds+0.025)
 
 
-def check(*,reserve=False):
+def check(*,reserve=False,rpc=None):
     session=_SESSION.get()
     if session is None:
+        if reserve or os.environ.get("RUIYI_LX_MCP_CREDENTIAL"):
+            raise InvalidEvidence("mcp_cooldown_unavailable")
         return
     try:
         db=session()
-        row=(not _reserve(db),) if reserve else db.execute(_READ).fetchone()
+        row=db.execute(_READ).fetchone()
         if not row or type(row[0]) is not bool:
             raise ValueError()
+        if not row[0] and reserve:
+            _reserve(db,rpc)
+    except InvalidEvidence:
+        raise
     except Exception:
         raise InvalidEvidence("mcp_cooldown_unavailable") from None
     if row[0]:
         raise InvalidEvidence(_REASON)
+    if os.environ.get("RUIYI_LX_MCP_CREDENTIAL") and _TICKET.get() is None:
+        raise InvalidEvidence("mcp_supplement_required")
 
 
 def limited(retry_after=None, *, diagnostic=None):

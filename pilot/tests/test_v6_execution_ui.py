@@ -486,6 +486,36 @@ assert.match(at('timing-summary').textContent,/日预算未返回.*基准预算.
 assert.doesNotMatch(at('timing-summary').textContent,/\$9|\$0\.00/);
 """)
 
+    def test_manual_template_snapshot_does_not_certify_a_run_or_operation(self):
+        self.run_js(r"""
+const q=scopedDay(d),metaDay={...q,first_day:d,last_day:d,campaign_access:true,
+  published_at:d+'T17:05:11-08:00'};
+const snap=observation(d+'T13:48:02-08:00',{phase:'snapshot',page:3,row:17});
+const proof=timing(d,{observations:[snap],covered_hours:0,observed_hours:0});
+await open(payload([],{...metaDay,status:'unavailable',reason:'missing_execution_receipts',
+  first_day:null,last_day:null,observed_at:null,after_release:null,timing_observations:proof}),q);
+assert.ok(at('timing')&&at('retry')&&!at('summary'),text());
+assert.match(at('timing-summary').textContent,/补充快照.*已核 0 小时.*有本活动观测 0 小时.*不计入小时覆盖.*不能证明策略已执行/);
+assert.match(at('timing-observation').textContent,/13:48:02.*补充快照.*原包第\s+3\s+页第\s+17\s+行/);
+assert.doesNotMatch(at('timing-observation').textContent,/刷新/);
+assert.match(at('timing-slot').attrs['aria-label'],/补充快照/);
+assert.equal(events().length,0);
+const full=observation(d+'T11:00:00-08:00'),live=observation(d+'T17:03:11-08:00',{phase:'snapshot',is_open_hour:true});
+await open(payload([bid(8)],{...metaDay,timing_observations:timing(d,{observations:[live,full]})}),q);
+assert.match(at('timing-summary').textContent,/补充快照.*未结束.*已核 3 小时.*有本活动观测 1 小时/);
+assert.deepEqual(eventIds(),['8']);
+host.all('timing-slot')[0].onclick();
+assert.match(at('timing-summary').textContent,/部分观测.*所选时点.*11:00:00/);
+assert.doesNotMatch(at('timing-summary').textContent,/不能证明策略已执行/);
+for(const bad of [{observed_hours:1,covered_hours:1},{covered_hours:17},{status:'ready',expected_hours:0,
+  observations:[observation(d+'T00:01:00-08:00',{phase:'snapshot',is_open_hour:true})]},
+  {observations:[snap,{...snap,phase:'hour'}],observed_hours:1,covered_hours:1},
+  {observations:[{...live,observed_at:d+'T17:05:12-08:00'}]}]){
+  await open(payload([bid(8)],{...metaDay,timing_observations:{...proof,...bad}}),q);
+  assert.ok(at('timing-error')&&!at('timing'));assert.deepEqual(eventIds(),['8']);
+}
+""")
+
     def test_group_only_scope_never_restores_campaign_costs_or_supplement(self):
         self.run_js(r"""
 window.RuiyiFocus={enabled:true};

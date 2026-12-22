@@ -62,6 +62,16 @@ class OfflineServer:
         return Connection()
 
 
+class Environment(dict):
+    def __getitem__(self, key):
+        if key == "LINGXING_MCP_KEY":
+            raise AssertionError("unexpected LingXing credential access")
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
+
+
 class MCPCheckTests(unittest.TestCase):
     def setUp(self):
         self.env = patch.dict(os.environ, {
@@ -80,12 +90,46 @@ class MCPCheckTests(unittest.TestCase):
                          {"filters": [{"field": "searchTerm", "type": "not", "filter": ["fixture"]}]}):
             self.assertFalse(mcp.xiyou_call_allowed(mcp.XIYOU_DAILY_RANK, {**args, **override}))
 
-    def run_check(self, responses, name="lingxing", **options):
+    def run_check(self, responses, name="xiyou", **options):
         server = OfflineServer(responses)
         with (patch.object(mcp.http.client, "HTTPSConnection", server.connect),
               patch.object(mcp.ssl, "create_default_context")):
             result = mcp.check(name, timeout=3, **options)
         return result, server.calls
+
+    def test_lingxing_disabled_before_credential_lookup_or_connection(self):
+        disabled = {"status": "disabled", "reason": "lingxing_direct_mcp_disabled"}
+        with (patch.object(mcp.os, "environ", Environment(os.environ)),
+              patch.object(mcp.http.client, "HTTPSConnection") as network,
+              patch.object(mcp.ssl, "create_default_context") as tls):
+            self.assertEqual(mcp.check("lingxing"), disabled)
+            for options in ([], ["--read-shops"], ["--tool-schema", "ad_campaign_product_report"]):
+                output = io.StringIO()
+                with self.subTest(options=options), contextlib.redirect_stdout(output):
+                    self.assertEqual(mcp.main(["lingxing", *options]), 2)
+                self.assertEqual(json.loads(output.getvalue()), {"lingxing": disabled})
+            with self.assertRaisesRegex(mcp.CheckError, disabled["reason"]):
+                mcp.HTTPSClient(mcp.SERVICES["lingxing"], None, 3)
+            # Revalidate the destination even if a client was constructed earlier.
+            client = mcp.HTTPSClient(mcp.SERVICES["xiyou"], "fake-test-token", 3)
+            client.service = mcp.SERVICES["lingxing"]
+            with self.assertRaisesRegex(mcp.CheckError, disabled["reason"]):
+                client.post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            network.assert_not_called()
+            tls.assert_not_called()
+
+    def test_default_cli_only_checks_xiyou_even_when_both_keys_are_present(self):
+        output = io.StringIO()
+        server = OfflineServer([initialize(), Response(status=202), reply(2, {"tools": []})])
+        with (patch.object(mcp.os, "environ", Environment(os.environ)),
+              patch.object(mcp.http.client, "HTTPSConnection", server.connect),
+              patch.object(mcp.ssl, "create_default_context"),
+              contextlib.redirect_stdout(output)):
+            self.assertEqual(mcp.main([]), 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["lingxing"]["status"], "disabled")
+        self.assertEqual(result["xiyou"]["status"], "verified")
+        self.assertEqual([call[0] for call in server.calls], ["mcp.xydc.com"] * 3)
 
     def test_json_pages_negotiate_session_and_print_schema_field_names_only(self):
         data, calls = self.run_check([
@@ -103,8 +147,9 @@ class MCPCheckTests(unittest.TestCase):
         self.assertEqual(calls[3][4]["params"], {"cursor": "page2"})
         for host, timeout, method, path, _, headers in calls:
             self.assertEqual((host, timeout, method, path),
-                             ("openmcp.lingxing.com", 3, "POST", "/mcp-servers/lingxing-mcp"))
-            self.assertEqual(headers.get("X-Mcp-Key"), "fake-test-key")
+                             ("mcp.xydc.com", 3, "POST", "/mcp"))
+            self.assertEqual(headers.get("Authorization"), "Bearer fake-test-token")
+            self.assertNotIn("X-Mcp-Key", headers)
         self.assertNotIn("Mcp-Session-Id", calls[0][5])
         self.assertEqual(calls[2][5]["Mcp-Session-Id"], "fake-local-session")
         self.assertEqual(calls[2][5]["MCP-Protocol-Version"], "2025-03-26")
@@ -145,12 +190,13 @@ class MCPCheckTests(unittest.TestCase):
                 self.assertEqual(mcp.main([]), 2)
         network.assert_not_called()
         data = json.loads(output.getvalue())
-        self.assertEqual(data["lingxing"]["required_env"], "LINGXING_MCP_KEY")
+        self.assertEqual(data["lingxing"]["status"], "disabled")
+        self.assertNotIn("required_env", data["lingxing"])
         self.assertEqual(data["xiyou"]["status"], "pending_configuration")
 
     def test_secret_echo_and_network_failures_are_redacted(self):
         data, _ = self.run_check([initialize(), Response(status=202),
-                                 reply(2, {"tools": [tool("fake-test-key")]})])
+                                 reply(2, {"tools": [tool("fake-test-token")]})])
         self.assertEqual(data, {"status": "failed", "reason": "unsafe_catalog_metadata"})
         for exc, reason in [(TimeoutError("fake-test-key"), "request_timed_out"),
                             (OSError("fake-test-key"), "transport_error")]:
@@ -173,63 +219,84 @@ class MCPCheckTests(unittest.TestCase):
         return [initialize(), Response(status=202), reply(2, {"tools": wrapper_schemas}),
                 reply(1000, search)]
 
+    def replay_business(self, responses, business_id, read_shops=False):
+        """Preserve archived schema parser coverage without a transport or credential."""
+        fixtures = iter(responses)
+        calls = []
+
+        class Replay:
+            headers = {}
+
+            def post(self, message):
+                mcp.require_readonly_request(mcp.SERVICES["lingxing"], message)
+                calls.append(message)
+                with next(fixtures) as response:
+                    if "id" in message:
+                        return mcp.read_result(response, message["id"], float("inf"))
+
+        client = Replay()
+        schemas = mcp.catalog(client, "offline-marker")
+        try:
+            return mcp.discover_business(client, schemas, business_id, read_shops), calls
+        except mcp.ContractPending as exc:
+            return {"status": "pending_contract", "reason": str(exc)}, calls
+
     def test_optional_schema_and_whitelisted_shop_action(self):
-        data, calls = self.run_check(self.business_fixtures() + [
+        data, calls = self.replay_business(self.business_fixtures() + [
             reply(1001, {"structuredContent": {"data": [{"sid": 7, "profileId": 100,
                                                          "privateKey": "private-value"}]}})],
             business_id="ad_auth_shops", read_shops=True)
-        self.assertEqual(data["status"], "verified")
         self.assertEqual(data["shop_query"], {"sid_candidates": ["7"], "profile_ids": ["100"]})
-        self.assertEqual(calls[-2][4]["params"], {"name": "search",
+        self.assertEqual(calls[-2]["params"], {"name": "search",
                                                  "arguments": {"query": "ad_auth_shops"}})
-        self.assertEqual(calls[-1][4]["params"], {"name": "action", "arguments": {
+        self.assertEqual(calls[-1]["params"], {"name": "action", "arguments": {
             "tool_id": "ad_auth_shops", "parameters": {}}})
         self.assertNotIn("private-value", json.dumps(data))
         self.assertNotIn("default", data["input_schema"]["properties"]["sid"])
 
     def test_business_discovery_never_executes_the_report(self):
         business_id = "ad_campaign_product_report"
-        data, calls = self.run_check(self.business_fixtures(business_id, ["sid"]),
+        data, calls = self.replay_business(self.business_fixtures(business_id, ["sid"]),
                                      business_id=business_id)
-        self.assertEqual(data["status"], "verified")
         self.assertEqual(data["input_schema"]["required"], ["sid"])
         self.assertEqual(len(calls), 4)
-        self.assertEqual(calls[-1][4]["params"]["name"], "search")
+        self.assertEqual(calls[-1]["params"]["name"], "search")
 
     def test_unavailable_input_schema_blocks_search_or_action(self):
-        data, calls = self.run_check([initialize(), Response(status=202), reply(2, {"tools": [
+        data, calls = self.replay_business([initialize(), Response(status=202), reply(2, {"tools": [
             {"name": "search", "inputSchema": {"type": "object", "properties": {
                 "wrong": {"type": "string"}}}}]})], business_id="ad_auth_shops", read_shops=True)
         self.assertEqual(data["status"], "pending_contract")
         self.assertEqual(len(calls), 3)
-        data, calls = self.run_check(self.business_fixtures(required=["sid"]),
+        data, calls = self.replay_business(self.business_fixtures(required=["sid"]),
                                      business_id="ad_auth_shops", read_shops=True)
         self.assertEqual(data["reason"], "shop_listing_requires_inputs")
         self.assertEqual(len(calls), 4)
-        data, calls = self.run_check(self.business_fixtures("unrelated_operation"),
+        data, calls = self.replay_business(self.business_fixtures("unrelated_operation"),
                                      business_id="ad_auth_shops", read_shops=True)
         self.assertEqual(data["reason"], "business_schema_not_identified")
         self.assertEqual(len(calls), 4)
 
     def test_profile_id_never_populates_sid_or_verifies_unrecognized_result(self):
-        data, _ = self.run_check(self.business_fixtures() + [
+        data, _ = self.replay_business(self.business_fixtures() + [
             reply(1001, {"structuredContent": {"rows": [{"profile_id": 9}]}})],
             business_id="ad_auth_shops", read_shops=True)
         self.assertEqual(data["shop_query"], {"sid_candidates": [], "profile_ids": ["9"]})
         self.assertEqual(data["status"], "pending_contract")
 
     def test_schema_credentials_suppressed(self):
-        data, _ = self.run_check(self.business_fixtures()[:3] + [reply(1000, {"structuredContent": {
+        data, calls = self.run_check(self.business_fixtures()[:3] + [reply(1000, {"structuredContent": {
             "name": "ad_auth_shops", "description": "as received: fake-test-key",
-            "inputSchema": {"type": "object"}}})], business_id="ad_auth_shops")
-        self.assertEqual(data, {"status": "failed", "reason": "unsafe_catalog_metadata"})
+            "inputSchema": {"type": "object"}}})], name="lingxing", business_id="ad_auth_shops")
+        self.assertEqual(data, {"status": "disabled", "reason": "lingxing_direct_mcp_disabled"})
+        self.assertEqual(calls, [])
 
     def test_wrong_reply_id_fails_closed(self):
         result, _ = self.run_check([reply(5, {"protocolVersion": "2024-11-05"})])
         self.assertEqual(result["reason"], "wrong_reply_id")
 
     def test_transport_blocks_unknown_tools_and_nested_writes_before_connecting(self):
-        lingxing = mcp.HTTPSClient(mcp.SERVICES["lingxing"], "fake-test-key", 3)
+        lingxing = mcp.SERVICES["lingxing"]
         xiyou = mcp.HTTPSClient(mcp.SERVICES["xiyou"], "fake-test-token", 3)
         blocked = [
             (lingxing, "action", {"tool_id": "ad_campaign_update", "parameters": {}}),
@@ -247,14 +314,18 @@ class MCPCheckTests(unittest.TestCase):
         with patch.object(mcp.http.client, "HTTPSConnection") as network:
             for client, name, args in blocked:
                 with self.subTest(name=name, args=args), self.assertRaisesRegex(mcp.CheckError, "mcp_tool_not_allowlisted"):
-                    mcp.call_wrapper(client, name, args, 7)
+                    if client is lingxing:
+                        mcp.require_readonly_request(lingxing, {"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                            "params": {"name": name, "arguments": args}})
+                    else:
+                        mcp.call_wrapper(client, name, args, 7)
             for message in (
                 {"jsonrpc": "2.0", "id": 7, "method": "resources/write", "params": {}},
                 {"jsonrpc": "2.0", "id": 7, "method": "tools/list", "params": {"name": "action"}},
                 [{"jsonrpc": "2.0", "id": 7, "method": "tools/list", "params": {}}],
             ):
                 with self.subTest(message=message), self.assertRaisesRegex(mcp.CheckError, "mcp_method_not_allowlisted"):
-                    lingxing.post(message)
+                    mcp.require_readonly_request(lingxing, message)
             unknown = mcp.Service("elsewhere.invalid", "/mcp", "NO_ENV", "Authorization")
             with self.assertRaisesRegex(mcp.CheckError, "mcp_service_not_allowlisted"):
                 mcp.HTTPSClient(unknown, "fake-key", 3)

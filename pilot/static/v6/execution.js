@@ -357,11 +357,11 @@
       (['no_record','unavailable'].includes(t.status)?!t.observations.length:t.observations.length>0)&&
       (t.status!=='ready'||t.covered_hours===t.expected_hours));
     const hours=new Set();
-    let closed=0;
+    let closed=0,closedSnapshots=0;
     for(const x of t.observations){
       const at=x.observed_at,ms=Date.parse(at),hour=Math.floor((ms-start)/3600000);
       check(typeof at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d-0[78]:00$/.test(at)&&ms>=start&&ms<stop&&
-        clock.format(ms)===stamp(at)&&!hours.has(hour)&&['hour','refresh'].includes(x.phase)&&
+        clock.format(ms)===stamp(at)&&!hours.has(hour)&&['hour','refresh','snapshot'].includes(x.phase)&&
         typeof x.is_open_hour==='boolean'&&(x.is_open_hour?hour===t.expected_hours:hour<t.expected_hours)&&
         natural(x.page)&&x.page>0&&natural(x.row)&&x.row>0&&
         (x.campaign_state===null||Object.hasOwn(states,x.campaign_state))&&
@@ -373,9 +373,13 @@
         Array.isArray(x.templates)&&x.templates.every(v=>v&&text(v.name)&&code(v.status)&&code(v.template_type)&&
           text(v.start_date)&&text(v.end_date)&&text(v.timezone)&&amount(v.base_budget)));
       hours.add(hour);
-      if(!x.is_open_hour)closed++;
+      // Supplementary observations occupy gaps only. They cannot certify an hourly run.
+      if(x.phase==='snapshot'){
+        check(t.status==='partial'&&(data.published_at===undefined||ms<=Date.parse(data.published_at)));
+        if(!x.is_open_hour)closedSnapshots++;
+      }else if(!x.is_open_hour)closed++;
     }
-    check(closed===t.observed_hours);
+    check(closed===t.observed_hours&&t.covered_hours+closedSnapshots<=t.expected_hours);
     return [...t.observations].sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at));
   }
 
@@ -408,10 +412,12 @@
       }
       const field=x.daily_budget??(x.budget_type==='daily'?x.budget:null);
       const value=field==null?'未返':money(field).replace(/\.00$/,'');
-      const node=key(el('button','exe-hour-slot',el('span','',label),el('strong','',value)),'timing-slot');
+      const snapshot=x.phase==='snapshot';
+      const node=key(el('button','exe-hour-slot',el('span','',label+(snapshot?' 补':'')),el('strong','',value)),'timing-slot');
       node.type='button';
       node.setAttribute('aria-pressed',String(n===0));
-      node.title=stamp(x.observed_at)+' '+x.observed_at.slice(19)+' · '+budget(x)+(x.is_open_hour?' · 本小时未结束':'');
+      node.title=stamp(x.observed_at)+' '+x.observed_at.slice(19)+(snapshot?' · 补充快照':'')+
+        ' · '+budget(x)+(x.is_open_hour?' · 本小时未结束':'');
       node.setAttribute('aria-label',node.title);
       node.onclick=()=>select(n);
       proof[n].hidden=n!==0;
@@ -480,7 +486,9 @@
     try{rows=checkTiming(data,t);}catch{
       return key(note('活动快照范围或回执未通过核对，仅展示独立操作记录。',true),'timing-error');
     }
-    const coverage=t.expected_hours===null?'覆盖待核':'已结束 '+t.expected_hours+' 小时 · 已核 '+t.covered_hours+' 小时 · 有本活动观测 '+t.observed_hours+' 小时';
+    const snapshots=rows.filter(x=>x.phase==='snapshot').length;
+    const coverage=t.expected_hours===null?'覆盖待核':'已结束 '+t.expected_hours+' 小时 · 已核 '+t.covered_hours+
+      ' 小时 · 有本活动观测 '+t.observed_hours+' 小时'+(snapshots?' · 另有补充快照 '+snapshots+' 次，不计入小时覆盖':'');
     if(!rows.length)return key(div('lsh-title',line(title('分时模板 · 小时快照'),sub(coverage)),
       sub(t.status==='no_record'?'已核回执中没有该活动的快照。':
         data.day_budget?'未取得该日分时模板的小时快照。':'未取得可核对的活动快照。','不能据此判断未投放。')),'timing-summary');
@@ -507,15 +515,16 @@
         tie?sub('同秒多条，顺序待核'):title(latest.local_time.slice(11),'　',money(latest.before),' → ',money(latest.after)),
         sub(tie?'请查操作时间轴':latest.source)),'timing-later'):null;
       heading.replaceChildren(
-        line(title('活动快照 · 分时模板'),t.status==='partial'&&chip('部分观测','warn'),chip(state(x)),
+        line(title('活动快照 · 分时模板'),t.status==='partial'&&chip(x.phase==='snapshot'?'补充快照':'部分观测','warn'),chip(state(x)),
           !sameState&&serving(x)&&chip(serving(x),x.serving_status==='CAMPAIGN_OUT_OF_BUDGET'?'warn':'blue'),
           title(budget(x)),sub('基准预算 ',money(x.base_budget)),space(),
           sub(x===rows[0]?'最近观测 · 美西 ':'所选时点 · 美西 ',when(x),x.is_open_hour?' · 当前小时未结束':'')),
-        sub('广告位加价　',placements(x)),...(hint?[hint]:[]),sub(coverage,' · 可查各时点和模板，未提供完整排期'));
+        sub('广告位加价　',placements(x)),...(hint?[hint]:[]),sub(coverage,' · 未提供完整排期'),
+        x.phase==='snapshot'&&sub('补充快照只显示当时的模板绑定情况，不能证明策略已执行。实际调整请查看操作日志。'));
     };
     describe(rows[0]);
     const proof=rows.map(x=>key(el('details','lsh-note',
-      el('summary','',when(x),' · ',x.phase==='hour'?'定时':'刷新',x.is_open_hour?' · 未结束':'',
+      el('summary','',when(x),' · ',x.phase==='snapshot'?'补充快照':x.phase==='hour'?'定时':'刷新',x.is_open_hour?' · 未结束':'',
         ' · ',state(x),' · ',budget(x),' · 模板 ',String(x.templates.length),' 个'),
       sub('观测 ',stamp(x.observed_at),' ',x.observed_at.slice(19),'　原包第 ',String(x.page),' 页第 ',String(x.row),' 行'),
       sub('活动状态 ',x.campaign_state||'未返回','　投放状态 ',x.serving_status||'未返回'),
@@ -529,7 +538,8 @@
           ' · 模板基准预算 ',priceText(v.base_budget)),templateEvidence(v)),'timing-template')):sub('该次观测未返回模板。')
     ),'timing-observation'));
     return key(el('details','lsh-title exe-timing',heading,timingHours(t,rows,proof,budget,describe),
-      proof,sub('每小时保留最近一次有效观测。实际调整时间以操作记录为准。')),'timing');
+      proof,sub(snapshots?'同一小时优先显示完整采集记录。“补”仅表示当时的快照。':
+        '每小时保留最近一次有效观测。实际调整时间以操作记录为准。')),'timing');
   }
 
   // Only join receipts from the same approved SP group, across their

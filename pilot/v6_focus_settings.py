@@ -359,15 +359,18 @@ _TEMPLATE_DAY="""
 
 def _timing(db,ctx,q,settings):
     """Latest verified association in this selection. Never claim the actual rule body."""
-    from v6_focus_timing import _read,TEMPLATE_FIELDS
+    from v6_focus_timing import _read,_supplement,_standalone,TEMPLATE_FIELDS
+    from v6_ad_pulse import _hour
     if not settings["campaign_access"]:
         raise HTTPException(403,_DENIED)
     scope=_scope(db,ctx,q)
     rows=db.execute(_TEMPLATE_DAY,(*scope,q.start_date,q.end_date,ctx["published"],q.campaign_id)).fetchall()
-    if not rows:
+    ref=_supplement(db,ctx,scope,q.campaign_id,q.start_date,q.end_date)
+    standalone=ref is not None and (not rows or _hour(ref[2])>_hour(rows[0][2]))
+    if not rows and not standalone:
         return None
-    day,key,at=rows[0]
-    _check(len(rows)<2 or rows[1][2]!=at)
+    day,key,at=ref[:3] if standalone else rows[0]
+    _check(standalone or len(rows)<2 or rows[1][2]!=at)
     _check(_HASH.fullmatch(key) and _aware(at) and day==at.astimezone(PT).date()
            and q.start_date<=day<=q.end_date and at<=ctx["published"])
     # The roster for a different day, or a targeted one-group receipt,
@@ -380,14 +383,19 @@ def _timing(db,ctx,q,settings):
         raise
     if not wide:
         return None
-    observed=_read(db,scope,q.campaign_id,day,ctx["published"])
-    if not observed["observations"]:
-        return None
-    newest=observed["observations"][0]
+    if standalone:
+        newest=_standalone(db,scope,q.campaign_id,ref)
+    else:
+        observed=_read(db,scope,q.campaign_id,day,ctx["published"])
+        if not observed["observations"]:
+            return None
+        newest=observed["observations"][0]
     _check(newest["observed_at"]==at.astimezone(PT).isoformat(timespec="seconds"))
     records=[{k:r.get(k) for k in TEMPLATE_FIELDS} for r in newest["templates"]]
     value=dict(source="lingxing-mcp",basis="observed_binding",day=day,received_at=at,
                templates=records,rule_definition=None)
+    if standalone:
+        value.update(phase="snapshot",status="partial")
     value["evidence_id"]=digest(canonical(["observed-template/1",settings["evidence_id"],key,public(value)]))
     return campaigns.focus_public(value)
 

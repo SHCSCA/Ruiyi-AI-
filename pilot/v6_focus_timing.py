@@ -19,7 +19,7 @@ import v6_campaign_facts
 import v6_focus as focus
 import v6_timing_routes as timing
 from v6_deployment import DATABASE
-from v6_lingxing_read import CAMPAIGN
+from v6_lingxing_read import CAMPAIGN, request
 from v6_metrics import InvalidEvidence, PT, bounds
 from v6_operation_summary import _safe
 from v6_pc_capture import _ROSTER
@@ -54,6 +54,25 @@ _OBSERVATIONS=f"""
     ORDER BY p.capture_id,p.page_no
 """
 _HOUR=timedelta(hours=1)
+_INSTALLED="SELECT to_regclass('lx_source.mcp_timing_supplement') IS NOT NULL"
+_SUPPLEMENT_DAY="""
+    SELECT s.report_day,a.receipt_id,r.acquired_at,s.capture_id,s.verified_at,s.release_id,m.published_at
+    FROM lx_source.mcp_timing_supplement s
+    JOIN v6.focus_manifest m ON m.release_id=s.release_id AND m.store_id=s.store_id AND m.sid=s.sid
+         AND m.scope_id=%s AND m.last_day=s.report_day
+    JOIN lx_source.ad_capture c ON c.store_id=s.store_id AND c.sid=s.sid AND c.profile_id=s.profile_id
+         AND c.capture_id=s.capture_id AND c.first_day=s.report_day AND c.last_day=s.report_day
+    JOIN lx_source.ad_row a ON a.store_id=c.store_id AND a.capture_id=c.capture_id
+    JOIN lx_source.receipt r ON r.store_id=a.store_id AND r.receipt_id=a.receipt_id
+    WHERE s.store_id=%s AND s.sid=%s AND s.profile_id=%s AND s.report_day BETWEEN %s AND %s
+      AND s.release_id<%s AND s.verified_at<=%s AND m.published_at<=c.first_seen
+      AND c.last_seen<=c.reviewed_at AND c.reviewed_at<=s.verified_at
+      AND c.tool_id='ad_campaign_report' AND a.campaign_id=%s AND a.group_id IS NULL
+      AND c.page_count BETWEEN 1 AND 2 AND c.expected BETWEEN 1 AND 400
+      AND NOT EXISTS (SELECT FROM lx_source.timing_member t
+                      WHERE t.store_id=s.store_id AND t.capture_id=s.capture_id)
+    ORDER BY r.acquired_at DESC LIMIT 2
+"""
 _PREDICATES={"placementTop":"top","placementProductPage":"product",
              "placementRestOfSearch":"rest","siteAmazonBusiness":"business"}
 _SERVING=("CAMPAIGN_OUT_OF_BUDGET","CAMPAIGN_PAUSED","CAMPAIGN_STATUS_ENABLED")
@@ -169,7 +188,76 @@ def _observation(scope,cid,run,records,pages):
     return observed or (first[-1][11],None)
 
 
-def _read(db,scope,cid,day,now):
+def _supplement(db,ctx,scope,cid,first,last):
+    """Locate only the requested campaign. A later release must cover verification."""
+    if (ctx.get("release_kind")!="focus" or not focus.independent() or not ctx.get("effective_day")
+            or last<ctx["effective_day"] or ctx["release_id"]<=focus.MIN_RELEASE):
+        return None
+    from v6_group_sources import _verified
+    try:
+        _verified(ctx)
+        _check(scope[:2]==(ctx["store_id"],ctx["sid"]) and ctx["scope_id"]==focus.data_scope(scope[1])
+               and ctx["first"]<=first<=last<=ctx["last"] and ctx["release_id"]<=focus.MAX_RELEASE)
+        with db.transaction():
+            if db.execute(_INSTALLED).fetchone()!=(True,):
+                return None
+            rows=db.execute(_SUPPLEMENT_DAY,(ctx["scope_id"],*scope,first,last,ctx["release_id"],
+                                             ctx["published"],cid)).fetchall()
+        if not rows:
+            return None
+        day,key,at,capture,verified,base,stamp=rows[0]
+        _check((len(rows)==1 or rows[1][2]<at) and first<=day<=last and day in ctx["batches"]
+               and day==at.astimezone(PT).date()==stamp.astimezone(PT).date()==verified.astimezone(PT).date()
+               and focus.MIN_RELEASE<=base<ctx["release_id"] and stamp<=at<=verified<=ctx["published"]
+               and all(re.fullmatch("[0-9a-f]{64}",k) for k in (capture,key)))
+        return rows[0]
+    except (*_BAD,DatabaseError):
+        # An unavailable optional table must not discard a complete hourly run.
+        return None
+
+
+def _standalone(db,scope,cid,ref):
+    """Verify every indexed row, page and original, even on a sibling page."""
+    day,key,stamp,capture,verified,_,base_at=ref
+    lo,hi=bounds(day)
+    filters=request(CAMPAIGN,scope[2],day,day,ads_strategy=["TimingTactics"])
+    del filters["page"]
+    with db.transaction():
+        pages=list(db.execute(_OBSERVATIONS,(*scope,CAMPAIGN,day,day,lo,hi,scope[0],cid,[capture])))
+    _check(1<=len(pages)<=2)
+    total,start,end=pages[0][3:6]
+    _check(lo<=base_at<=start<=end<=verified and end<hi and type(total) is int and 1<=total<=400)
+    trace,seen,found=[],set(),None
+    prior=start
+    for index,p in enumerate(pages,1):
+        page,count,oid,at,sha,attrs,valid,ids,ordinal,fields=p[7:]
+        _check(p[:7]==(capture,filters,len(pages),total,start,end,"checked") and valid is True
+               and page==index and 1<=count==len(ids)<=200 and prior<=at<=end
+               and (index!=1 or at==start) and (index!=len(pages) or at==end)
+               and re.fullmatch("[0-9a-f]{64}",sha))
+        prior=at
+        utc=at.astimezone(timezone.utc).isoformat()
+        _check(attrs==dict(query=dict(filters,page=page),at=utc)
+               and oid==digest(canonical([scope[0],"lingxing-mcp",CAMPAIGN,sha,attrs])))
+        trace.append([utc,sha])
+        position=None
+        for offset,(ident,identity) in enumerate(ids,1):
+            _check(re.fullmatch("[1-9][0-9]{0,30}",ident) and ident not in seen
+                   and identity==digest(canonical([ident])))
+            seen.add(ident)
+            if ident==cid:
+                position=offset
+        _check((position is not None)==(fields is not None)==(ordinal is not None))
+        if position is not None:
+            # A single unindexed summary row may precede the activity.
+            _check((oid,at)==(key,stamp) and type(ordinal) is int and ordinal in (position,position+1))
+            found=dict(observed_at=at.astimezone(PT).isoformat(timespec="seconds"),
+                       phase="snapshot",page=page,row=ordinal,**_snapshot(scope,cid,fields))
+    _check(found and len(seen)==total and capture==digest(canonical([*scope,CAMPAIGN,filters,trace])))
+    return found
+
+
+def _read(db,scope,cid,day,now,*,supplement=None):
     lo,hi=bounds(day)
     _check(now>=lo)
     stop=min(hi,pulse._hour(now))
@@ -210,6 +298,19 @@ def _read(db,scope,cid,day,now):
     status=("unavailable" if not latest else "no_record" if not observations else
             "partial" if bad or covered<expected or len(latest)<len(slots)
             or any(not item["templates"] for item in observations) else "ready")
+    # A manual snapshot never validates an hour or a budget/bid log. Give
+    # existing hourly runs (including verified non-matches) their own slots.
+    if supplement and pulse._hour(supplement[2]) not in slots:
+        try:
+            item=_standalone(db,scope,cid,supplement)
+        except (*_BAD,DatabaseError):
+            pass
+        else:
+            slot=pulse._hour(supplement[2])
+            item["is_open_hour"]=slot==stop
+            latest[slot]=item
+            observations=[row for _,row in sorted(latest.items(),reverse=True) if row is not None]
+            status="partial"
     return dict(status=status,expected_hours=expected,covered_hours=covered,
                 observed_hours=observed,observations=observations)
 
@@ -242,7 +343,8 @@ def read(db,ctx,profile,campaign_id,group_id,day):
             lo,hi=bounds(day)
             _check(now>=lo)
             expected=(min(hi,pulse._hour(now))-lo)//_HOUR
-            evidence=_read(db,scope,campaign_id,day,now)
+            supplement=_supplement(db,ctx,scope,campaign_id,day,day) if pinned else None
+            evidence=_read(db,scope,campaign_id,day,now,supplement=supplement)
             if not pinned:
                 # Unversioned, independent snapshots retain their original
                 # public fields and use the actual acquisition clock.

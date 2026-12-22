@@ -10,7 +10,7 @@ import test_v6_verified_group_days as groups
 SETUP=r"""
       const settings='ads/focus-settings', targets='ads/focus-target-days';
       const existingFetch=window.fetch;
-      let nextDelay='',deferred,signal,badDate=false,denyNext=false;
+      let nextDelay='',deferred,signal,badDate=false,denyNext=false,bindingFields={};
       function selection(q){
         return {...meta,...product,...campaign,ad_group_id:q.ad_group_id??null,
           start_date:q.start_date,end_date:q.end_date,published_at,
@@ -33,7 +33,7 @@ SETUP=r"""
         if(q.include_timing)d.timing_binding={
           source:'lingxing-mcp',basis:'observed_binding',day:q.end_date,received_at:q.end_date+'T10:30:00-08:00',
           templates:[{name:'Template '+q.end_date,status:1,template_type:2,start_date:null,end_date:null,
-                      timezone:'PST',base_budget:'50.25'}],rule_definition:null,evidence_id:'f'.repeat(64)};
+                      timezone:'PST',base_budget:'50.25'}],rule_definition:null,evidence_id:'f'.repeat(64),...bindingFields};
         return d;
       }
       function daily(q){
@@ -129,6 +129,25 @@ class GroupSettingPeriod(TestCase):
       await press(by('close'));
       await press(by('campaign-settings'));checked(settings,null,null);
       check(!by('group-day')&&!keyword(),'campaign-only settings inherited a sibling');
+""")
+
+    def test_supplement_shows_binding_only_and_rejects_inconsistent_status(self):
+        self.run_scenario(r"""
+      await press(document.querySelector('[data-group-id="705"]'));
+      await selectDay(older);await press(by('tab-settings'));
+      bindingFields={phase:'snapshot',status:'partial'};
+      await templates();checked(settings,older,ids[4],'binding');
+      const box=td('templates').innerText;
+      check(box.includes('补充快照')&&box.includes('不能证明策略已执行')&&box.includes('Template '+older)&&
+        box.includes('10:30:00')&&!box.includes('最近一次关联'),'manual snapshot misrepresented');
+      await selectDay('');
+      bindingFields={phase:'snapshot',status:'ready'};
+      await templates();
+      check(td('retry-timing')&&!td('templates').innerText.includes('Template '),'snapshot accepted as complete');
+      bindingFields={};
+      await press(td('retry-timing'));
+      check(td('templates').innerText.includes('最近一次关联')&&!td('templates').innerText.includes('补充快照'),
+        'legacy receipt incorrectly labelled');
 """)
 
     def test_restricted_sibling_has_its_own_picker_and_does_not_expand_access(self):

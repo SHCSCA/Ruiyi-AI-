@@ -1,4 +1,4 @@
-"""Discover the published LingXing and Xiyou MCP tool catalogs (Python 3.10+)."""
+"""Inspect the Xiyou MCP catalog. Direct LingXing diagnostics are disabled."""
 
 import argparse
 import http.client
@@ -28,6 +28,8 @@ SERVICES = {
     ),
     "xiyou": Service("mcp.xydc.com", "/mcp", "XYDC_MCP_TOKEN", "Authorization", "Bearer "),
 }
+_XIYOU = SERVICES["xiyou"]
+_LINGXING_DISABLED = "lingxing_direct_mcp_disabled"
 PROTOCOL = "2025-06-18"
 SUPPORTED_VERSIONS = {PROTOCOL, "2025-03-26", "2024-11-05"}
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -110,12 +112,19 @@ def read_result(response, request_id, deadline):
     raise CheckError("request_timed_out")
 
 
+def _require_transport(service):
+    # No standalone LingXing transport, even for a handshake or schema check.
+    if service == SERVICES["lingxing"]:
+        raise CheckError(_LINGXING_DISABLED)
+    if service is not _XIYOU:
+        raise CheckError("mcp_service_not_allowlisted")
+
+
 class HTTPSClient:
     """The service table is the sole destination source. HTTPSConnection never redirects."""
 
     def __init__(self, service, credential, timeout):
-        if service not in SERVICES.values():
-            raise CheckError("mcp_service_not_allowlisted")
+        _require_transport(service)
         if not visible_header(credential):
             raise CheckError("invalid_credential_format")
         self.service = service
@@ -127,13 +136,15 @@ class HTTPSClient:
         }
 
     def post(self, message):
-        require_readonly_request(self.service, message)
+        service = self.service
+        _require_transport(service)
+        require_readonly_request(service, message)
         connection = http.client.HTTPSConnection(
-            self.service.host, timeout=self.timeout, context=ssl.create_default_context()
+            service.host, timeout=self.timeout, context=ssl.create_default_context()
         )
         deadline = time.monotonic() + self.timeout
         try:
-            connection.request("POST", self.service.path, json.dumps(message).encode(), self.headers)
+            connection.request("POST", service.path, json.dumps(message).encode(), self.headers)
             with connection.getresponse() as response:
                 if not 200 <= response.status < 300:
                     raise CheckError(f"http_{response.status}")
@@ -457,7 +468,13 @@ def discover_business(client, schemas, business_id, read_shops):
 
 
 def check(name, timeout=10, business_id=None, read_shops=False):
-    service = SERVICES[name]
+    # Reject before touching the environment. This also covers the default
+    # all-services CLI and its legacy schema/shop switches.
+    if name == "lingxing":
+        return {"status": "disabled", "reason": _LINGXING_DISABLED}
+    if name != "xiyou" or business_id is not None or read_shops:
+        return {"status": "failed", "reason": "business_operation_not_allowed"}
+    service = _XIYOU
     credential = os.environ.get(service.key_env)
     if not credential:
         return {"status": "pending_configuration", "required_env": service.key_env}
@@ -466,13 +483,8 @@ def check(name, timeout=10, business_id=None, read_shops=False):
     try:
         client = HTTPSClient(service, credential, timeout)
         schemas = catalog(client, credential)
-        if business_id is None:
-            output = {"tools": [{"name": key, "input_fields": sorted(value.get("properties", {}))}
-                                for key, value in sorted(schemas.items())]}
-        elif name == "lingxing":
-            output = discover_business(client, schemas, business_id, read_shops)
-        else:
-            raise CheckError("business_operation_not_allowed")
+        output = {"tools": [{"name": key, "input_fields": sorted(value.get("properties", {}))}
+                            for key, value in sorted(schemas.items())]}
         serialized = json.dumps(output, ensure_ascii=False)
         sensitive = [credential, client.headers.get("Mcp-Session-Id")]
         if any(item and (item in serialized or json.dumps(item, ensure_ascii=False)[1:-1] in serialized)
@@ -508,9 +520,9 @@ def main(argv=None):
                         help="socket timeout per request in seconds (default 10, maximum 60)")
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--tool-schema", choices=BUSINESS_IDS,
-                           help="inspect a whitelisted LingXing business schema via its search wrapper")
+                           help="legacy LingXing option, disabled")
     operation.add_argument("--read-shops", action="store_true",
-                           help="read SID candidates via published, parameterless ad_auth_shops")
+                           help="legacy LingXing option, disabled")
     args = parser.parse_args(argv)
     business_id = "ad_auth_shops" if args.read_shops else args.tool_schema
     if business_id and args.service != "lingxing":
@@ -521,7 +533,7 @@ def main(argv=None):
     statuses = {item["status"] for item in result.values()}
     if "failed" in statuses:
         return 1
-    if statuses & {"pending_configuration", "pending_contract"}:
+    if statuses & {"pending_configuration", "pending_contract"} or statuses == {"disabled"}:
         return 2
     return 0
 
