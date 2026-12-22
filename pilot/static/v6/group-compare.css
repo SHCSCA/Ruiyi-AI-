@@ -34,11 +34,11 @@
 .trp .gc-body .gc-table .gc-diff td:nth-child(4) {color:#92400e;background:#fffaf1}
 .trp .gc-body a {margin-left:6px;color:#0369a1}
 .trp .gc-body [role=alert]:empty {display:none}
-.trp .gc-body [data-cmp=attribution] {display:block;margin:4px 0 0 auto;white-space:nowrap;
+.trp .gc-body :is([data-cmp=attribution],[data-cmp=sources]) {display:block;margin:4px 0 0 auto;white-space:nowrap;
   border-color:#bcddef;color:#0369a1;background:#f1f9fe;font-size:11px;font-weight:600;min-height:23px;padding:2px 7px}
-.trp .gc-body [data-cmp=attribution]::after {content:' ▾'}
-.trp .gc-body [data-cmp=attribution][aria-expanded=true] {color:#075985;background:#e0f2fe}
-.trp .gc-body [data-cmp=attribution][aria-expanded=true]::after {content:' ▴'}
+.trp .gc-body :is([data-cmp=attribution],[data-cmp=sources])::after {content:' ▾'}
+.trp .gc-body :is([data-cmp=attribution],[data-cmp=sources])[aria-expanded=true] {color:#075985;background:#e0f2fe}
+.trp .gc-body :is([data-cmp=attribution],[data-cmp=sources])[aria-expanded=true]::after {content:' ▴'}
 .trp .gc-body .gc-table .gc-detail>td {background:#f6fafe;padding:8px 14px}
 .trp .gc-body .gc-breakdown {display:grid;gap:6px;padding-left:10px;border-left:3px solid #8cc5e3}
 .trp .gc-body .gc-breakdown [data-cmp=attribution-export] {font-size:11px;min-height:24px;padding:2px 8px}
@@ -47,3 +47,23 @@
   font-size:11.5px;line-height:1.5;white-space:normal;background:#fff}
 .trp .gc-body .gc-table .gc-parts thead th {background:#eaf2f9;color:#375471}
 .trp .gc-body .gc-table .gc-parts tr td.gc-changed {color:#92400e;background:#fff8ec;font-weight:600}
+.trp .gc-body .gc-table:has([data-cmp=sources-detail]) {max-height:min(64vh,472px)}
+.trp .gc-body [data-cmp=sources-detail] {text-align:left;grid-template-columns:minmax(0,1fr);border-color:#39a294}
+.trp .gc-body [data-cmp=sources-detail] .trp-btn {font-size:11px;min-height:23px;padding:2px 9px;color:#086a65}
+.trp .gc-body [data-cmp=sources-export] {border-color:#aed5cd;background:#f3faf9}
+.trp .gc-body .gc-sales-note {border-left:3px solid #d48b2d;padding:5px 10px;background:#fff5e6;
+  color:#82430c;font-size:12px;line-height:1.55;white-space:normal}
+.trp .gc-body .gc-sales-note strong {margin-right:12px}
+.trp .gc-body .gc-table .gc-reports {min-width:0;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.trp .gc-body .gc-table .gc-reports tr :is(th,td) {position:static;min-width:0;width:auto;padding:4px 6px;
+  text-align:right;vertical-align:middle;font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;
+  border-bottom:1px solid #e3ebf2;color:#20394f;background:#fff}
+.trp .gc-body .gc-table .gc-reports tr :is(th,td):first-child {text-align:left;width:18%}
+.trp .gc-body .gc-table .gc-reports tr :is(th,td):nth-child(2) {text-align:left;width:19%;font-size:11px;color:#526b82}
+.trp .gc-body .gc-table .gc-reports tr :is(th,td):is(:nth-child(3),:nth-child(5)) {width:13%}
+.trp .gc-body .gc-table .gc-reports thead tr th {background:#e8f2f6;color:#365165;font-size:11.5px}
+.trp .gc-body .gc-table .gc-reports tbody tr:hover :is(td,th) {background:#f3faf9}
+.trp .gc-body .gc-reports tr:not([data-status=ready]) th .trp-sub {color:#93530e}
+.trp .gc-body .gc-table .gc-reports tr[data-report=group] td {font-weight:600}
+.trp .gc-body .gc-table .gc-reports time {white-space:nowrap}
+.trp .gc-body .gc-table .gc-reports time span {display:block}

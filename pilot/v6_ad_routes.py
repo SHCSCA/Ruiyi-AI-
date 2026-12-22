@@ -28,7 +28,7 @@ _MODE_KEYS = {
     "daypart": set(), "group": set(), "archive-plan": set(),
     "timeline": _PAGE_KEYS | {"action_type", "object_type", "include_campaign", "include_configuration",
                               "placement_before"},
-    "terms": _TERM_KEYS | {"search","compare_group"},
+    "terms": _TERM_KEYS | {"search","compare_group","source_day","source_digest"},
     "term-days": _TERM_KEYS | {"detail_date"},
     "negatives": _PAGE_KEYS | {"search", "include_campaign"},
     "negative-days": _PAGE_KEYS | {"search", "include_campaign", "detail_date"},
@@ -810,9 +810,62 @@ ACTIONS = {"DAYPART_BUDGET", "BUDGET_CHANGE", "DAYPART_BID", "BID_CHANGE", "PLAC
 MODES = {"group": (PRODUCT, PLACEMENT), "daypart": (LOG,), "timeline": (LOG,), "terms": (QUERY,), "term-days": (QUERY,)}
 
 
+def _source_detail(db,ctx,q,day,links,result,group):
+    """One approved group-day inside the comparison's read-only transaction."""
+    from v6_sp_group_references import read
+    from v6_release import require
+    from v6_group_compare import _FIELDS
+    row=group["days"][(day-q.start).days]
+    require(row["day"]==day and row["linked"] is True and group["basis"]=="whole_group"
+            and (group["campaign_id"],group["group_id"])==(q.campaign_id,q.ad_group_id)
+            and type(row["shared"]) is bool and row["shared"]==(len(links[day,q.campaign_id,q.ad_group_id][0])>1)
+            and group["source_reports"]["product"]==row["product"],"invalid_group_source_day")
+    sides,refs_digest=read(db,ctx,q,day,links)
+    require(set(sides)=={"group","keyword","target"} and
+            set(group["source_reports"])=={"product","keyword_terms","target_terms"} and
+            all(re.fullmatch("[0-9a-f]{64}",s) for s in (refs_digest,group["reports_digest"])),
+            "invalid_group_source_roles")
+    reports={}
+    for role,side in (sides|group["source_reports"]).items():
+        stamp=side["received_at"]
+        if stamp is not None:
+            require(side["source"]=="openapi" and isinstance(stamp,datetime) and stamp.utcoffset() is not None
+                    and day<=stamp.astimezone(PT).date() and stamp.astimezone(timezone.utc)<=ctx["published"].astimezone(timezone.utc)
+                    and (side["status"]=="intraday")== (stamp.astimezone(PT).date()==day)
+                    and side["status"] in ("ready","intraday","no_record","empty")
+                    and type(side["rows"]) is int and side["rows"]>=0
+                    and (side["values"] is None if not side["rows"] else set(side["values"])==set(_FIELDS)),
+                    "invalid_group_source_receipt")
+            stamp=stamp.astimezone(PT).isoformat(timespec="microseconds")
+        else:
+            require(side["status"] in ("missing","unavailable") and
+                    side["source"] is side["rows"] is side["values"] is None,"invalid_group_source_gap")
+        # Keep page keys, counts for the whole account and raw dimensions private.
+        reports[role]=dict(source=side["source"],received_at=stamp,status=side["status"],
+                           rows=side["rows"],values=side["values"])
+    detail={k:result[k] for k in ("store_id","stage","release_id","campaign_id","ad_type","start_date",
+                                  "end_date","timezone","currency","evidence_id","window")}
+    detail.update(group_id=q.ad_group_id,day=str(day),shared=row["shared"],basis=group["basis"],
+                  targeted_as_of=result["window_compare_at"],attribution="openapi_window",
+                  source_digest=group["evidence_id"],reports=reports)
+    detail["detail_digest"]=digest(canonical(["sp-day-reports/1",group["reports_digest"],refs_digest,detail]))
+    return detail
+
+
 def _read(db, ctx, mode, q, page=1, size=50, **filters):
     campaign_wide=False
     compare_requested=filters.pop("compare_group",None)
+    source_day=filters.pop("source_day",None)
+    source_digest=filters.pop("source_digest",None)
+    if source_day is not None or source_digest is not None:
+        try:
+            day=date.fromisoformat(source_day)
+            if (compare_requested!="1" or str(day)!=source_day or not q.start<=day<=q.end
+                    or not re.fullmatch("[0-9a-f]{64}",source_digest or "")):
+                raise ValueError
+            source_day=day
+        except (ValueError,TypeError):
+            raise HTTPException(422,"请从同组逐日对照选择一个已核实的日期。") from None
     window_terms=(mode=="terms" and focus.independent() and ctx.get("release_kind")=="focus"
                   and q.ad_type=="SP" and q.store_id and q.release_id==ctx["release_id"]
                   and q.campaign_id and q.ad_group_id and (q.end-q.start).days<365)
@@ -889,7 +942,12 @@ def _read(db, ctx, mode, q, page=1, size=50, **filters):
             from v6_native_group_window import compare
             from v6_compare_totals import summarize
             scope=(ctx["store_id"],ctx["sid"],q.profile_id)
-            group=compare(db,ctx,scope,q.campaign_id,q.ad_group_id,calendar,q.window,links,refs=proof)
+            group=compare(db,ctx,scope,q.campaign_id,q.ad_group_id,calendar,q.window,links,refs=proof,
+                          **({"source_day":source_day} if source_day is not None else {}))
+            if source_day is not None:
+                if source_digest!=group["evidence_id"]:
+                    raise HTTPException(409,"ad_evidence_changed")
+                return {**result,"source_detail":_source_detail(db,ctx,q,source_day,links,result,group)}
             # The public ID is bound to the exact list, filter and three
             # inputs. Keep the row verification digest separate.
             signature=group.pop("evidence_id")
@@ -1003,9 +1061,11 @@ def timeline(q: Scope = Depends(_scope), action_type: str | None = None, object_
 @router.get("/terms")
 def terms(q: Scope = Depends(_scope), search: str = "", query: str | None = None,
           target_type: str | None = None, target_id: str | None = None,
-          page: int = 1, page_size: int = 50, compare_group: str | None = None):
+          page: int = 1, page_size: int = 50, compare_group: str | None = None,
+          source_day: str | None = None, source_digest: str | None = None):
     return _serve("terms", q, page, page_size, search=search, query=query,
-                  target_type=target_type, target_id=target_id,compare_group=compare_group)
+                  target_type=target_type, target_id=target_id,compare_group=compare_group,
+                  source_day=source_day,source_digest=source_digest)
 
 
 @router.get("/term-days")

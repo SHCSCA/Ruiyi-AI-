@@ -4010,19 +4010,28 @@
         data.evidence_id===state.evidence_id&&input.value===(state.search||'')&&type.value===(state.kind||'');
       const control={...data,group_id:data.ad_group_id,attribution:'openapi_window',
         targeted_as_of:data.window_compare_at,days:data.coverage.map(v=>({day:v.day,product_matched:true}))};
+      async function compare(day,digest,signal){
+        if(!current())throw Error('stale_group');
+        const detail=day!==undefined;
+        const request={...binding(state.ad),evidence_id:data.evidence_id,page:1,page_size:size,
+          window:data.window,search:state.search,target_type:state.kind,
+          start_date:data.start_date,end_date:data.end_date,compare_group:'1'};
+        if(detail){
+          if(!control.days.some(r=>r.day===day)||!/^[a-f0-9]{64}$/.test(digest||''))throw Error('invalid_source');
+          request.source_day=day;
+          request.source_digest=digest;
+        }
+        const d=await get('ads/terms',request,signal);
+        const result=detail?d.source_detail:d.comparison;
+        if(!current()||signal?.aborted||d.window_compare_at!==data.window_compare_at||d.evidence_id!==data.evidence_id||
+           d.profile_id!==data.profile_id||d.campaign_id!==data.campaign_id||d.ad_group_id!==data.ad_group_id||
+           d.published_at!==data.published_at||d.window!==data.window||d.ad_type!=='SP'||
+           !/^[a-f0-9]{64}$/.test(result?.source_digest||'')||
+           detail&&(result.day!==day||result.source_digest!==digest))throw Error('stale_evidence');
+        return result;
+      }
       comparison=window.PilotGroupCompare.create({data:control,windowDays:data.window,current,
-        request:async()=>{
-          if(!current())throw Error('stale_group');
-          const request={...binding(state.ad),evidence_id:data.evidence_id,page:1,page_size:size,
-            window:data.window,search:state.search,target_type:state.kind,
-            start_date:data.start_date,end_date:data.end_date,compare_group:'1'};
-          const d=await get('ads/terms',request);
-          if(!current()||d.window_compare_at!==data.window_compare_at||d.evidence_id!==data.evidence_id||
-             d.profile_id!==data.profile_id||d.campaign_id!==data.campaign_id||d.ad_group_id!==data.ad_group_id||
-             d.published_at!==data.published_at||d.window!==data.window||d.ad_type!=='SP'||
-             !/^[a-f0-9]{64}$/.test(d.comparison?.source_digest||''))throw Error('stale_evidence');
-          return d.comparison;
-        }});
+        request:()=>compare(),sources:compare});
       for(const evt of ['input','change','search'])input.addEventListener(evt,()=>comparison.setDraftPending?.(!current()));
     }
     const blank=data.status==='empty'||(data.intraday_empty_days&&data.start_date===data.end_date)

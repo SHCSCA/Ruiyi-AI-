@@ -25,6 +25,9 @@
   const check=ok=>{if(!ok)throw Error('group_comparison_not_verified');};
   const emptyTerms=side=>side.status==='empty'&&side.source==='group';
   const attributionLabel=n=>n===undefined?'领星默认归因':'OpenAPI '+n+' 天归因';
+  const reports={group:'广告组',product:'推广商品',keyword:'关键词',target:'商品定向',
+    keyword_terms:'关键词原词',target_terms:'商品定向原词'};
+  const digest=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 
   // Use the same maximum decimal scale as the term ledger. No rounding or
   // coercion of money, including sub-cent differences that cancel across days.
@@ -139,6 +142,48 @@
         units(k,t.product)===(sum.n?sum.left:null)&&units(k,t.terms)===(sum.n?sum.right:null)&&
         units(k,t.difference,true)===(sum.n?sum.left-sum.right:null));
     }
+  }
+  // The directory exposes whole seconds. Compare the six original receipts
+  // to the full release cutoff first, including the repeated Pacific hour.
+  const micros=s=>BigInt(Date.parse(s.slice(0,19)+s.slice(-6)))*1000n+BigInt(s.slice(20,26));
+  function verifyCombined(side,parts){
+    for(const state of ['unavailable','missing']){
+      if(parts.some(p=>p.status===state)){
+        check(side.status===state);
+        return;
+      }
+    }
+    const latest=parts.map(p=>p.received_at).reduce((a,b)=>micros(a)>micros(b)?a:b);
+    const rows=parts.reduce((n,p)=>n+p.rows,0);
+    const state=parts[0].status==='intraday'?'intraday':rows?'ready':
+      parts.some(p=>p.status==='no_record')?'no_record':'empty';
+    check(side.source==='openapi'&&side.status===state&&side.rows===rows&&
+      side.received_at===latest.slice(0,19)+latest.slice(-6));
+    if(!rows)return;
+    for(const k of fields){
+      const values=parts.filter(p=>p.rows).map(p=>units(k,p.values[k]));
+      const expected=values.includes(null)?null:values.reduce((n,v)=>n+v,0n);
+      check(units(k,side.values[k])===expected);
+    }
+  }
+  function sourceReports(d,r,reply){
+    check(r.linked&&reply&&[...pinned,'window','attribution','basis','source_digest']
+      .every(k=>Object.hasOwn(reply,k)&&reply[k]===d[k])&&reply.day===r.day&&reply.shared===r.shared&&
+      digest(reply.detail_digest)&&![d.source_digest,d.evidence_id].includes(reply.detail_digest));
+    const items=reply.reports,keys=Object.keys(reports);
+    check(items&&Object.keys(items).length===keys.length);
+    const liveDay=pt.format(Date.parse(d.targeted_as_of)).slice(0,10);
+    for(const key of keys){
+      check(Object.hasOwn(items,key));
+      const s=items[key];
+      verifySide(s,r);
+      if(s.status==='missing'||s.status==='unavailable')continue;
+      check(s.source==='openapi'&&/\.\d{6}-0[78]:00$/.test(s.received_at)&&
+        micros(s.received_at)<=micros(d.targeted_as_of)&&(s.status==='intraday')===(r.day===liveDay));
+    }
+    verifyCombined(r.product,[items.product]);
+    verifyCombined(r.terms,[items.keyword_terms,items.target_terms]);
+    return items;
   }
   function classification(r,k){
     if(!r.linked)return 'unlinked';
@@ -285,6 +330,55 @@
       }catch{error.textContent='导出未完成，请重新读取拆分。';}
     };
   }
+  function sourceDetail(node,r,d,reply,active,close){
+    const items=sourceReports(d,r,reply);
+    const hide=button('sources-close','收起');
+    hide.onclick=close;
+    const exp=button('sources-export','导出当日来源');
+    const error=el('span','trp-error');error.setAttribute('role','alert');
+    const columns=['cost','orders','sales','units','clicks','impressions'];
+    const captions=['来源','美西接收时间',...columns.map(k=>metrics[k])];
+    const head=el('thead','',el('tr','',captions.map(label=>el('th','',label))));
+    const grid=[['美西业务日','店铺','活动 ID','广告组 ID','版本','共享组','来源报表','来源代码','状态',
+      '美西接收时间','源行数',...columns.map(k=>metrics[k]+(money(k)?' USD':'')),'来源证据标识','明细证据标识']];
+    const rows=Object.entries(reports).map(([key,name])=>{
+      const s=items[key],at=s.received_at;
+      const stamp=at&&el('time','',at.slice(0,10)+' '+at.slice(-6),el('span','',at.slice(11,26)));
+      if(stamp){stamp.dateTime=at;stamp.title=at;}
+      const label=s.status==='no_record'?'本组无匹配':s.status==='empty'?'源报表为空':status[s.status];
+      // Snapshot only verified raw numbers, timestamps and local captions.
+      // Keep identifiers and the store name literal when opened by a spreadsheet.
+      grid.push([r.day,"'"+d.store_id,"'"+d.campaign_id,"'"+d.group_id,d.release_id,r.shared?'是':'否',
+        name,key,label,at,s.rows,...columns.map(k=>s.values?.[k]),"'"+d.source_digest,"'"+reply.detail_digest]);
+      const row=el('tr','',el('th','',name,sub(label,s.rows===null?'':' · '+s.rows+' 行')),
+        el('td','',stamp||'—'),columns.map(k=>el('td','',display(k,s.values?.[k]))));
+      row.dataset.report=key;
+      row.dataset.status=s.status;
+      return row;
+    });
+    exp.onclick=()=>{
+      if(!active()||!exp.isConnected)return;
+      error.textContent='';
+      try{saveCsv(grid.map(line=>line.slice()),['SP当日来源',d.group_id,r.day],d);}
+      catch{error.textContent='导出未完成，请重新读取来源。';}
+    };
+    // A subset with smaller sales can be normal. Draw attention only to a
+    // closed report exceeding both observed totals, without adding sources.
+    const sales=k=>items[k].status==='ready'?units('sales',items[k].values.sales):null;
+    const base=sales('group'),promoted=sales('product');
+    const higher=base===null||promoted===null?[]:Object.keys(reports).filter(k=>{
+      const n=sales(k);
+      return n!==null&&n>base&&n>promoted;
+    });
+    const amount=k=>reports[k]+' '+display('sales',items[k].values.sales);
+    const alert=higher.length?mark('sales-note',el('div','gc-sales-note',
+      strong('广告销售额待核对'),[...higher,'group','product'].map(amount).join('，'))):null;
+    node.replaceChildren(bar(strong(r.day+' · '+attributionLabel(d.window)),tag('整组'),
+      r.shared&&tag('共享组'),el('span','trp-space'),error,exp,hide),
+      ...(alert?[alert]:[]),
+      el('table','gc-reports',head,el('tbody','',rows)),
+      sub('各报表独立记录，金额和订单不相加。归因窗只影响销售额、订单和件数。— 表示未取得数值。'));
+  }
   function knownOutside(rows){
     // Missing metrics in real term rows are not the same as a missing
     // term report. Never attribute a group's known spend to a query.
@@ -318,9 +412,10 @@
       sub(gaps.join(' · ')+'。推广来源　'+provenance.join(' · ')+(shared?' · 含 '+shared+' 天共享组':'')+
         '。上方数值不计入可比日或差额。')));
   }
-  function render(body,d,active,attribution,box) {
+  function render(body,d,active,attribution,box,readSources) {
     const hasEmpty=d.days.some(r=>emptyTerms(r.terms));
     const options={...filters};
+    if(readSources)Object.assign(options,{matched:'两表一致',different:'两表有差异'});
     if(!hasEmpty)delete options.empty;
     const metric=select('metric','对照指标',metrics),filter=select('filter','筛选对照日期',options);
     const prev=button('prev','上一页'),next=button('next','下一页'),exp=button('export','导出匹配日');
@@ -341,7 +436,7 @@
     // A zero spend gap can coexist with a real order or sales gap. Keep
     // every verified, non-zero measure discoverable before filtering.
     const jumps=new Map();
-    const strip=mark('differences',el('div','gc-differences',strong('区间差异')));
+    const strip=mark('differences',el('div','gc-differences',strong(readSources?'区间两表差异':'区间差异')));
     for(const k of fields){
       const n=d.summary[k].different_days;
       if(!n)continue;
@@ -371,16 +466,18 @@
     }
     function closeDetail(){
       if(!detail)return;
+      detail.controller?.abort();
       detail.toggle.setAttribute('aria-expanded','false');
       detail.row.remove();
       detail=null;
     }
-    function addAttribution(r,row,cell){
-      if(typeof attribution!=='function'||!eligible(r))return;
-      const toggle=button('attribution','归因拆分');
+    function addDetail(r,row,cell){
+      if(readSources?!r.linked:typeof attribution!=='function'||!eligible(r))return;
+      const kind=readSources?'sources':'attribution',label=readSources?'来源明细':'归因拆分';
+      const toggle=button(kind,label);
       toggle.setAttribute('data-day',r.day);
       toggle.setAttribute('aria-expanded','false');
-      toggle.setAttribute('aria-label',r.day+' 归因拆分');
+      toggle.setAttribute('aria-label',r.day+' '+label);
       cell.append(toggle);
       toggle.onclick=()=>{
         if(!active()||!box.open||!row.isConnected)return;
@@ -388,7 +485,7 @@
         closeDetail();
         if(closing)return;
         toggle.setAttribute('aria-expanded','true');
-        const node=mark('attribution-detail',el('div','gc-breakdown'));
+        const node=mark(kind+'-detail',el('div','gc-breakdown'));
         const td=el('td','',node);td.colSpan=5;
         const expanded=el('tr','gc-detail',td);
         row.after(expanded);
@@ -396,19 +493,26 @@
         const live=()=>active()&&box.open&&detail?.row===expanded&&expanded.isConnected;
         async function read(){
           if(!live())return;
-          node.replaceChildren(sub('正在核对 '+r.day+' 的两份归因记录…'));
+          node.replaceChildren(sub('正在核对 '+r.day+(readSources?' 的六份来源报表…':' 的两份归因记录…')));
           node.setAttribute('aria-busy','true');
           const top=table.scrollTop;
           try{
-            const reply=await attribution(r.day);
+            if(readSources)detail.controller=new AbortController();
+            const reply=readSources?await readSources(r.day,d.source_digest,detail.controller.signal):await attribution(r.day);
             if(!live())return;
-            attributionDetail(node,r,d,reply,splitRows(d,r,reply),live);
+            if(readSources){
+              sourceDetail(node,r,d,reply,live,()=>{
+                if(!live())return;
+                closeDetail();
+                toggle.focus({preventScroll:true});
+              });
+            }else attributionDetail(node,r,d,reply,splitRows(d,r,reply),live);
           }catch{
             if(!live())return;
-            const retry=button('attribution-retry','重新读取');
+            const retry=button(kind+'-retry','重新读取');
             retry.onclick=()=>{if(retry.isConnected)read();};
-            const message=mark('attribution-error',el('div','trp-note trp-warning',
-              '当日归因拆分未能核实。若回执已更新，请重新查询原词。 ',retry));
+            const message=mark(kind+'-error',el('div','trp-note trp-warning',
+              '当日'+label+'未能核实。若回执已更新，请重新查询原词。 ',retry));
             message.setAttribute('role','alert');
             node.replaceChildren(message);
           }finally{
@@ -453,12 +557,12 @@
       error.textContent='';
       rows.replaceChildren(...filtered.slice((page-1)*pageSize,page*pageSize).map(r=>{
         const type=classification(r,k);
-        const cell=el('td','',tag(filters[type],type==='different'?'warn':type==='matched'?'ok':''));
+        const cell=el('td','',tag(options[type],type==='different'?'warn':type==='matched'?'ok':''));
         const row=el('tr',type==='different'?'gc-diff':'',
           el('td','',strong(r.day),r.shared&&sub('共享组')),
           renderSide(r.product,k),renderSide(r.terms,k),
           el('td','',strong(display(k,r.difference[k]))),cell);
-        addAttribution(r,row,cell);
+        addDetail(r,row,cell);
         return row;
       }));
       blank.hidden=!!filtered.length;table.hidden=!filtered.length;table.scrollTop=0;
@@ -474,20 +578,23 @@
       bar(metric,filter,pageText,el('span','trp-space'),prev,next,exp),
       summary,
       ...[knownOutside(all)].filter(Boolean),
-      sub(attributionLabel(d.window)+' · 按同一广告组的全部记录核对，不随原词筛选变化。共享组金额不能归给当前子体。两份回执接收时间可能不同，盘中和缺值日期不比较。'),
+      sub(attributionLabel(d.window)+' · 按同一广告组的全部记录核对，不随原词筛选变化。共享组金额不能归给当前子体。'+
+        (readSources?'两表仅核对所选指标，原词时间取两份回执中较晚的一份。':'两份回执接收时间可能不同，')+'盘中和缺值日期不比较。'),
       ...(hasEmpty?[sub('定向组空回执表示本组当次查询未返回原词明细，原词金额和差额留空，不计入可比日。')]:[]),
       table,blank,guide,error);
     show(1);
     return closeDetail;
   }
-  function create({data,request,current,attribution,windowDays}){
+  function create({data,request,current,attribution,windowDays,sources}){
+    const readSources=windowDays!==undefined&&typeof sources==='function'?sources:null;
     const box=mark('panel',el('details','gc-panel'));
     const heading=mark('open',el('summary','','同组逐日对照 · '+attributionLabel(windowDays)+' · 整组'));
     const body=mark('body',el('div','gc-body'));
     box.append(heading,body);
-    const key=pinned.map(k=>data?.[k]);
+    const scope=readSources?[...pinned,'window','attribution','published_at']:pinned;
+    const key=scope.map(k=>data?.[k]);
     let state='idle',closeDetail,dirty=false,generation=0;
-    const active=()=>!dirty&&box.isConnected&&current()&&pinned.every((k,i)=>data?.[k]===key[i]);
+    const active=()=>!dirty&&box.isConnected&&current()&&scope.every((k,i)=>data?.[k]===key[i]);
     // The outer product filter is edited independently. Hide old controls,
     // invalidate in-flight replies, and restore only on an explicit reopen.
     box.setDraftPending=value=>{
@@ -516,8 +623,9 @@
         const comparison=await request();
         if(!live())return;
         verify(data,comparison,windowDays);
+        if(readSources)check(digest(comparison.source_digest));
         state='ready';
-        closeDetail=render(body,comparison,live,windowDays===undefined?attribution:null,box);
+        closeDetail=render(body,comparison,live,windowDays===undefined?attribution:null,box,readSources);
       }catch{
         if(!live())return;
         state='error';

@@ -129,6 +129,33 @@ class NativeWindow(TestCase):
         with self.assertRaises(InvalidEvidence):
             self.get()
 
+    def test_source_breakdown_never_changes_original_pair_or_accepts_another_day(self):
+        def inspect(day):
+            return native.compare(self,self.ctx,SCOPE,CID,GID,[PRIOR],self.w,LINKS,
+                                  refs=self.refs,source_day=day)
+        summary=self.get()
+        detail=inspect(PRIOR)
+        self.assertEqual(summary["evidence_id"],detail["evidence_id"])
+        self.assertEqual(summary["days"],detail["days"])
+        self.assertNotIn("source_reports",summary)
+        self.assertEqual(detail["source_reports"]["keyword_terms"]["values"]["sales"],D(8))
+        self.assertEqual(detail["source_reports"]["target_terms"]["values"]["sales"],D(7))
+        self.assertEqual(detail["source_reports"]["product"],summary["days"][0]["product"])
+        for other in (TODAY,str(PRIOR),False):
+            with self.assertRaises(InvalidEvidence):
+                inspect(other)
+        self.refs[PRIOR,ads.QUERY,"target"]=ads.Batch(PRIOR,ads.QUERY,"target")
+        missing=inspect(PRIOR)
+        self.assertEqual(missing["days"][0]["terms"],native._blank("missing"))
+        self.assertEqual(missing["source_reports"]["target_terms"],native._blank("missing"))
+        self.assertEqual(missing["source_reports"]["keyword_terms"]["values"]["sales"],D(8))
+        self.items["keyword"][0]["sales_7d"]="12.34"
+        change=inspect(PRIOR)
+        self.assertEqual(missing["evidence_id"],change["evidence_id"])
+        self.assertNotEqual(missing["reports_digest"],change["reports_digest"])
+        self.assertEqual(change["source_reports"]["keyword_terms"]["values"]["sales"],D("12.34"))
+        self.assertNotIn(WORD,str(change))
+
     def test_isolated_selector_raw_rows_and_projected_business_keys(self):
         dsn=os.getenv("RUIYI_V6_INTEGRATION_DSN")
         if not dsn:
@@ -177,6 +204,9 @@ class NativeWindow(TestCase):
                 return native.compare(db,self.ctx,SCOPE,CID,GID,[PRIOR],7,LINKS)["days"][0]
             self.assertEqual(run()["product"]["values"]["sales"],D(14))
             self.assertEqual(run()["terms"]["values"]["sales"],D(15))
+            observed=native.compare(db,self.ctx,SCOPE,CID,GID,[PRIOR],7,LINKS,source_day=PRIOR)
+            self.assertEqual(observed["source_reports"]["keyword_terms"]["values"]["sales"],D(8))
+            self.assertEqual(observed["source_reports"]["target_terms"]["values"]["sales"],D(7))
             for sql in ("UPDATE v6.dwd_ad_product_daily SET cost=10",
                         "UPDATE v6.dwd_ad_search_term_daily SET sales_7d=12",
                         "UPDATE v6.dwd_ad_search_term_daily SET query_raw='invalid',query_term='invalid'",
