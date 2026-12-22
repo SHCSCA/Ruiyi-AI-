@@ -61,6 +61,15 @@
 .rs-dialog .rs-btn:hover,.rs-dialog .rs-link:hover{background:#f0f7ff}
 .rs-dialog .rs-revised{background:#e8f0ff;color:#1f57a8}
 .rs-dialog .rs-review-grid :is(td,th){padding:9px 8px}
+.rs-dialog .rs-review-grid{table-layout:fixed}
+.rs-dialog .rs-review-grid>thead th{box-sizing:border-box}
+.rs-dialog .rs-review-grid>thead th:last-child{width:15%}
+.rs-dialog .rs-review-grid>thead th:nth-child(1){width:11%}
+.rs-dialog .rs-review-grid>thead th:nth-child(2){width:12%}
+.rs-dialog .rs-review-grid>thead th:nth-child(3){width:17.5%}
+.rs-dialog .rs-review-grid>thead th.rs-num{width:9.5%}
+.rs-dialog .rs-review-grid>thead th:nth-child(7){width:16%}
+.rs-dialog .rs-review-grid>tbody>tr[data-checkpoint]>td:nth-child(3){white-space:normal}
 .rs-dialog .rs-review-grid .rs-num{text-align:right;white-space:normal;overflow-wrap:anywhere;max-width:132px}
 .rs-dialog .rs-review-grid>tbody>tr[data-checkpoint]:hover{background:#f7fbff}
 .rs-dialog .rs-change-list{overflow:auto;max-height:235px;border:1px solid #dfe8f4;border-radius:7px}
@@ -68,3 +77,13 @@
 .rs-dialog .rs-change-list thead th{position:sticky;top:0;background:#eaf2fb}
 .rs-dialog .rs-change-list tbody :is(th,td){background:#fff;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
 .rs-dialog .rs-change-list tbody td:last-child{color:#0a7068;font-weight:600}
+.rs-dialog .rs-review-grid>tbody>tr[data-checkpoint]>td:last-child{text-align:right}
+.rs-dialog .rs-review-grid .rs-export{font:inherit;font-size:12px;background:#eef8f7;color:#096a61;
+  border:1px solid #b3dcd6;border-radius:5px;white-space:nowrap;padding:3px 7px;cursor:pointer}
+.rs-dialog .rs-review-grid .rs-export:hover{background:#dcf4f0}
+.rs-dialog .rs-review-grid .rs-export+.rs-link{margin-left:5px}
+.rs-dialog .rs-versions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.rs-dialog .rs-versions a{color:#1657a4;white-space:nowrap;font-size:11.5px;font-weight:500;
+  text-decoration:none;padding:2px 5px;border-radius:4px;background:#eff5fc}
+.rs-dialog .rs-versions a:hover{background:#dfeefe;text-decoration:underline}
+.rs-dialog .rs-versions a:focus-visible{outline:2px solid #1a71df}

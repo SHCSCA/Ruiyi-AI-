@@ -207,6 +207,64 @@
       ok(values.reduce((sum,f)=>sum+scale(f.after)-scale(f.before),0n)===scale(net));
     }
   }
+  const pairKeys=[...totals,'order_items','volume','clicks','ad_order_quantity','ads_sales_volume_quantity',
+    'acos','tacos','roas'];
+  const amountKeys=new Set(totals);
+  const required=new Set([...totals,'order_items','volume']);
+  const scale70=v=>{
+    const [a,b='']=v.split('.');
+    return BigInt(a+b.padEnd(70,'0'));
+  };
+  const sameValue=(a,b)=>a===null||b===null?a===b:scale70(a)===scale70(b);
+  function difference(before,after){
+    const n=scale70(after)-scale70(before);
+    const digits=(n<0n?-n:n).toString().padStart(71,'0');
+    return (n<0n?'-':'')+digits.slice(0,-70)+'.'+digits.slice(-70).replace(/0+$/,'').padEnd(2,'0');
+  }
+  function verifyPairs(r,d,owners){
+    // Older servers only supplied changed fields. They can display them,
+    // but must not manufacture the other products or a full-day download.
+    if(!['products','before_published_at','after_published_at'].some(k=>has(r,k)))return;
+    const a=r.before_published_at,b=r.after_published_at;
+    ok(clock(a)&&clock(b)&&Date.parse(a)<=Date.parse(r.checked_at)&&Date.parse(b)<=Date.parse(d.published_at)&&
+      (r.from_id===r.to_id?a===b:Date.parse(r.checked_at)<=Date.parse(b))&&
+      Array.isArray(r.products)&&r.products.length===owners.size);
+    const changes=new Map(r.changes.map(c=>[c.child_asin,c.fields]));
+    const seen=new Set();
+    for(const p of r.products){
+      ok(owners.has(p?.child_asin)&&owners.get(p.child_asin)===p.parent_asin&&!seen.has(p.child_asin));
+      seen.add(p.child_asin);
+      const fields=changes.get(p.child_asin)||[];
+      for(const part of [p.before,p.after]){
+        ok(part&&Object.keys(part).length===pairKeys.length&&pairKeys.every(k=>has(part,k)&&
+          (decimal(part[k])||!required.has(k)&&part[k]===null)));
+      }
+      for(const k of pairKeys){
+        const field=fields.find(f=>f.key===k);
+        const changed=!sameValue(p.before[k],p.after[k]);
+        ok(changed===!!field&&(!changed||sameValue(field.before,p.before[k])&&sameValue(field.after,p.after[k])));
+      }
+    }
+  }
+  function exportPairs(d,r){
+    const names={acos:'ACOS%',tacos:'TACOS%'};
+    const header=['店铺','美西业务日','复核执行日','复核节点','修订前版本','修订后版本','父 ASIN','子 ASIN',
+      '变动字段',...pairKeys.flatMap(k=>{
+        const name=names[k]||labels[k];
+        return [name+'（前）',name+'（后）',...(amountKeys.has(k)?[name+'净变化']:[])];
+      }),'修订前发布时间（美西）','修订后发布时间（美西）','核对时间（美西）','查看版本','币种'];
+    const changes=new Map(r.changes.map(c=>[c.child_asin,c.fields.map(f=>f.label).join('、')]));
+    const items=r.products.map(p=>[d.store_id,r.day,d.run_day,'D+'+r.checkpoint,r.from_id,r.to_id,
+      p.parent_asin,p.child_asin,changes.get(p.child_asin)||'无变化',
+      ...pairKeys.flatMap(k=>[p.before[k],p.after[k],...(amountKeys.has(k)?[difference(p.before[k],p.after[k])]:[])]),
+      r.before_published_at,r.after_published_at,r.checked_at,d.release_id,'USD']);
+    const csv=[header,...items].map(line=>line.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+    const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+    const link=el('a');
+    link.href=url;
+    link.download=['商品复核',r.day,'D+'+r.checkpoint,edition(r.from_id),edition(r.to_id),'28款'].join('-')+'.csv';
+    try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1500);}
+  }
   function verifyReviews(d,pin,asked){
     const end=pin.operating_window?.end_date;
     ok(valid(pin)&&d?.store_id===pin.store_id&&d.stage===pin.stage&&d.release_id===pin.release_id&&
@@ -237,7 +295,8 @@
       }
       const revised=r.status==='revised';
       if(!revised&&r.status!=='unchanged'){
-        ok(r.checked_at===null&&r.from_id===null&&r.to_id===null&&r.net===null&&!r.changes.length);
+        ok(r.checked_at===null&&r.from_id===null&&r.to_id===null&&r.net===null&&!r.changes.length&&
+          !['products','before_published_at','after_published_at'].some(k=>has(r,k)));
         continue;
       }
       ok(d.run_days.includes(d.run_day)&&clock(r.checked_at)&&r.checked_at.slice(0,10)===d.run_day&&
@@ -259,15 +318,28 @@
         }
       }
       verifyNet(r);
+      verifyPairs(r,d,owners);
     }
   }
-  function changesTable(changes){
+  function changesTable(r,live){
     const body=el('tbody');
-    for(const c of changes){
+    for(const c of r.changes){
       c.fields.forEach((f,i)=>{
         const row=el('tr');
         if(!i){
           const product=el('th','',c.child_asin,sub('父体 '+c.parent_asin));
+          const links=div('rs-versions');
+          for(const [kind,label,version] of [['before','修订前',r.from_id],['after','修订后',r.to_id]]){
+            const link=el('a','',label+' '+edition(version));
+            link.dataset.rs=kind;
+            link.href='/workbench?'+new URLSearchParams({view:'overview',detail:c.child_asin,
+              start_date:r.day,end_date:r.day,release_id:version});
+            link.target='_blank';link.rel='noopener noreferrer';
+            link.title='打开 '+r.day+' '+c.child_asin+' 的'+label+'商品详情';
+            link.onclick=e=>{if(!live(link))e.preventDefault();};
+            links.append(link);
+          }
+          product.append(links);
           product.rowSpan=c.fields.length;row.append(product);
         }
         row.append(el('td','',labels[f.key],f.unit==='msku'&&sub('编码集合变更，展示数量')),
@@ -278,7 +350,7 @@
     return div('rs-change-list',el('table','',el('thead','',el('tr','',el('th','','子 ASIN'),
       el('th','','变动字段'),el('th','rs-num','修订前'),el('th','rs-num','修订后'))),body));
   }
-  function reviewTable(d){
+  function reviewTable(d,live){
     const body=el('tbody');
     let collapse;
     const amounts=totals.map(k=>el('th','rs-num',labels[k]));
@@ -297,6 +369,17 @@
           (r.from_id===r.to_id?'':' → '+edition(r.to_id)))),action);
       row.dataset.checkpoint=String(r.checkpoint);
       body.append(row);
+      if(r.products){
+        const save=button('导出对照',()=>{
+          if(!live(save))return;
+          try{exportPairs(d,r);}
+          catch{save.textContent='重试导出';save.title='本次未能导出，请重试。';}
+        },'rs-export');
+        save.dataset.rs='export-pairs';
+        save.title=r.day+' · 导出 28 款商品核对前后的金额、订单和比率';
+        save.setAttribute('aria-label',r.day+' 导出对照');
+        action.append(save);
+      }
       if(!r.changes.length)continue;
       const detail=el('tr','rs-detail');
       const contents=el('td');contents.colSpan=8;
@@ -305,7 +388,7 @@
         const opening=detail.hidden;
         if(collapse)collapse();
         if(opening){
-          contents.replaceChildren(changesTable(r.changes));
+          contents.replaceChildren(changesTable(r,live));
           detail.hidden=false;control.textContent='收起';control.setAttribute('aria-expanded','true');
           collapse=()=>{detail.hidden=true;control.textContent='明细';control.setAttribute('aria-expanded','false');collapse=null;};
         }
@@ -315,7 +398,7 @@
     }
     return grid;
   }
-  function renderReviews(d,load){
+  function renderReviews(d,load,live){
     const input=el('input','rs-date');
     input.type='date';input.value=d.run_day;input.min=d.first_day;input.max=d.last_day;
     input.setAttribute('aria-label','复核执行日（美西）');
@@ -329,7 +412,8 @@
     const count=d.items.filter(r=>r.checked_at).length;
     const tools=div('rs-tools',el('label','','复核执行日（美西）',input),quick,reset);
     const caption=div('rs-caption',el('strong','','已核实 '+count+' / 5 个节点'),sub('金额列为 28 个子体合计净变化（美元）'));
-    return [tools,caption,reviewTable(d),div('rs-foot',
+    return [tools,caption,reviewTable(d,live),div('rs-foot',
+      d.items.some(r=>r.products)&&div('','导出对照含该业务日全部 28 款商品。点明细里的版本链接，可在新标签页查看该款当日数据。'),
       div('','美西 18:35 首次计划核对。业务日后第 3 天固化，第 8、15、30、60 天自动复核，超过 60 天不再自动复核。'),
       div('','只显示截至本版发布时已核实的自动复核记录。横线表示没有可核实的数值。'))];
   }
@@ -417,7 +501,9 @@
           if(!fresh())return;
           ok(!ctl.signal.aborted);
           if(index)verifyReviews(d,pin,day);else verify(d,pin);
-          content.replaceChildren(...(index?renderReviews(d,load):render(d,pin)));
+          const live=node=>node.isConnected&&content.contains(node)&&!content.hidden&&
+            current===index&&content.dataset.ready==='1'&&check();
+          content.replaceChildren(...(index?renderReviews(d,load,live):render(d,pin)));
           if(index&&day)content.querySelector('.rs-date').focus({preventScroll:true});
           content.dataset.ready='1';
         }catch(e){

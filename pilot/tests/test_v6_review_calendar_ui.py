@@ -181,6 +181,9 @@ class ReviewCalendar(unittest.TestCase):
                 e.getBoundingClientRect().right<=innerWidth&&e.getBoundingClientRect().height<=innerHeight&&
                 [...e.querySelectorAll('.rs-change-list')].every(c=>c.scrollWidth<=c.clientWidth)
             """),width)
+            self.assertTrue(self.calendar.evaluate("""e=>[...e.querySelectorAll('tr[data-checkpoint] .rs-num')].every(
+                cell=>{const range=document.createRange();range.selectNodeContents(cell);
+                       return new Set([...range.getClientRects()].map(r=>r.top)).size===1;})"""),width)
         button.press("Space")
         self.assertFalse(body.is_visible())
         self.assertEqual(button.get_attribute("aria-expanded"),"false")

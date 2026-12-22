@@ -2263,6 +2263,54 @@ const PilotV5 = (() => {
     return {...scopeParams(), parent_asin: state.dailyParent};
   }
 
+  // Daily controls can reload the ledger directly without changing tabs.
+  // Preserve product, drawer and review URLs owned by other entry points.
+  function dailyAddress(query) {
+    if (!directed || !focusScope || !inScopeDailyParent(state.dailyParent)) return;
+    for (const key of ['start_date','end_date','preset','parent_asin','category']) query.delete(key);
+    if (state.datePreset === 'custom' || historyPinned) {
+      query.set('start_date',state.dateStart);
+      query.set('end_date',state.dateEnd);
+    } else query.set('preset',state.datePreset);
+    if (state.dailyParent !== 'ALL') query.set('parent_asin',state.dailyParent);
+    if (state.globalCategory && state.globalCategory !== 'ALL') query.set('category',state.globalCategory);
+  }
+  function inScopeDailyParent(asin) {
+    return asin==='ALL' || inScope(asin,'parent');
+  }
+  function syncDailyAddress() {
+    if (!directed || !focusScope || state.activeTab!=='daily' || typeof history==='undefined' ||
+        typeof location==='undefined' || !location.href) return;
+    const address=new URL(location.href),q=address.searchParams;
+    const fields=['view','start_date','end_date','preset','category','parent_asin','release_id'];
+    if (address.pathname!=='/workbench' || address.hash || q.get('view')!=='daily' ||
+        [...q.keys()].some(k=>!fields.includes(k)||q.getAll(k).length!==1) ||
+        q.get('release_id')!==(historyPinned?String(store.release_id):null)) return;
+    dailyAddress(q);
+    if(address.href!==location.href)history.replaceState(history.state,'',address);
+  }
+
+  function dailyMatches(ledger) {
+    if (!ledger?.items?.length || ledger.status!=='ready' || state.activeTab!=='daily') return false;
+    const params={...dailyParams(),...selectedDates(),granularity:state.dailyGranularity};
+    return ledger.stage===store.stage && ledger.timezone==='America/Los_Angeles' && ledger.currency==='USD' &&
+      ledger.paired===true && !ledger.child_asin && ledger.selected_period?.compare_base===state.dailyCompare &&
+      (!directed || ledger.scope_id===focusScope.scope_id && inScopeDailyParent(params.parent_asin)) &&
+      Object.entries(params).every(([key,value])=>ledger[key]===value) &&
+      ledger.items[0].end_date===params.end_date && ledger.items.at(-1).start_date===params.start_date;
+  }
+
+  function detailAvailable() {
+    if (state.dailyGranularity!=='day' || !dailySnapshot?.export_revision ||
+        !dailyRows.some(row=>row.label===dailySnapshot.end_date)) return false;
+    if (!pgMode) return true;
+    const day=state.dateEnd, item=dailyLedger?.items?.[0];
+    return dailyMatches(dailyLedger) && dailySnapshot===dailyLedger.selected_period &&
+      dailySnapshot.start_date===day && dailySnapshot.end_date===day && item.start_date===day &&
+      dailySnapshot.provisional===false && item.provisional===false && item.observed_days===1 &&
+      /^[a-f0-9]{64}$/.test(dailySnapshot.export_revision);
+  }
+
   function dailyCard(card, title, baseline) {
     const format = value => ({sales: formatSales, spend: fmtMoney, cvr: percent, natural_order_share: percent,
       cpc: value => fmtFixed(value, 2, '', '$')})[card.metric]?.(num(value)) ?? fmtQuantity(value);
@@ -2272,6 +2320,7 @@ const PilotV5 = (() => {
 
   function loadDaily() {
     if (!store || !hasCoverage()) return;
+    syncDailyAddress();
     const scope = dailyParams();
     const granularity = state.dailyGranularity;
     dailySnapshot = null;
@@ -2302,7 +2351,6 @@ const PilotV5 = (() => {
         filter.add(new Option(`${state.dailyParent} · 当前范围未匹配`, state.dailyParent));
       }
       filter.value = state.dailyParent;
-      $('dailyDetailExport').hidden = !(granularity === 'day' && dailySnapshot?.export_revision);
       const isDay = granularity === 'day';
       const baseline = params.compare_base === 'avg7' ? (isDay ? '较前7日均' : '较前7日均折算') :
         isDay ? '较前日' : `较前 ${dailySnapshot?.baseline_days ?? '—'} 天`;
@@ -2327,6 +2375,12 @@ const PilotV5 = (() => {
         profit: ledger.profit_basis?.display_enabled ? num(row.settlement_profit) : null
       }));
       renderDailyRows(dailyRows);
+      const detail=$('dailyDetailExport');
+      detail.hidden = !detailAvailable();
+      if(!detail.hidden && pgMode){
+        detail.textContent=dailySnapshot.end_date+' 子体明细 CSV';
+        detail.title='仅导出美西 '+dailySnapshot.end_date+' 的子体明细。所选区间的汇总请用“导出当前报表 CSV”。';
+      }
       if (pgMode && dailyRows.length) {
         Array.from($('dailyLogBody').rows).forEach((row, index) => {
           const item = ledger.items[index];
@@ -2359,6 +2413,7 @@ const PilotV5 = (() => {
       if (!dailyRows.length) emptyTable('dailyLogBody', 13, pgMode ? unavailable(ledger.status) : '该区间暂无已发布的日报记录');
     }, () => {
       dailySnapshot = null;
+      dailyLedger = null;
       text('dailyDateBadge', '—');
       $('dailyDetailExport').hidden = true;
       $('dailySalesBasis').replaceChildren();
@@ -2724,9 +2779,9 @@ const PilotV5 = (() => {
 
   function exportDaily(details = false) {
     if (!hasCoverage()) return showToast('所选日期暂无数据');
-    if (pgMode && (!dailyLedger?.items?.length || dailyLedger.release_id !== store.release_id))
-      return showToast('暂时没有同版本的可导出日报');
-    if (details && state.dailyGranularity === 'day' && dailySnapshot?.export_revision && dailyRows.some(row => row.label === dailySnapshot.end_date)) {
+    if (pgMode && !dailyMatches(dailyLedger)) return showToast('请等待当前范围的日报加载完成');
+    if (details) {
+      if (!detailAvailable()) return showToast('当前日报没有可导出的单日子体明细');
       return location.assign(url(`${api}/daily/export`, {...dailyParams(), report_date: dailySnapshot.end_date,
         revision: dailySnapshot.export_revision}));
     }
@@ -3798,6 +3853,7 @@ const PilotV5 = (() => {
       }else query.set('preset',state.datePreset);
       if(!isReview(view) && state.globalCategory && state.globalCategory!=='ALL')query.set('category',state.globalCategory);
       if(view==='adsdata' && state.search.trim())query.set('search',state.search.trim());
+      if(view==='daily')dailyAddress(query);
       address.search=query.toString();
       return address;
     }
@@ -4060,6 +4116,15 @@ const PilotV5 = (() => {
       'search-terms': ['adsdata', 'searchterms'], campaigns: ['adsdata', 'campaigns'], rules: ['rules'], sync: ['sync'], ask: ['overview']};
     const view = query.get('view');
     const active = Object.hasOwn(views, view) ? views[view] : views.overview;
+    if (view==='daily' && directed && focusScope) {
+      const parents=query.getAll('parent_asin'), owner=parents.length?parents[0]:'ALL';
+      if(parents.length>1 || !inScopeDailyParent(owner)){
+        switchTab('adsdata','matrix');
+        return showToast('日报父体无效，请从试点商品矩阵重新选择。');
+      }
+      state.dailyParent=owner;
+      if(!query.has('category'))state.globalCategory=$('globalCategoryFilter').value='ALL';
+    }
     const category = query.get('category');
     if (Array.from($('globalCategoryFilter').options).some(option => option.value === category)) {
       state.globalCategory = category;

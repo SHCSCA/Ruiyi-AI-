@@ -25,6 +25,8 @@ from v6_store import connect
 router=APIRouter()
 DAY=timedelta(days=1)
 _TOTALS=("amount","spend","ad_sales_amount")
+_PRODUCT_METRICS=(*_TOTALS,"order_items","volume","clicks","ad_order_quantity",
+                  "ads_sales_volume_quantity","acos","tacos","roas")
 _LABELS=dict(
     amount="销售额",spend="广告花费",ad_sales_amount="广告销售额",order_items="订单量",volume="销量",
     ads_sp_cost="SP 花费",ads_sd_cost="SD 花费",shared_ads_sb_cost="SB 分摊花费",shared_ads_sbv_cost="SBV 分摊花费",
@@ -109,21 +111,33 @@ def _field(k,old,new):
 
 
 def _compare(old,new,diff):
+    # compare() proves both complete rosters, required amounts/counts and
+    # the exact changed fields before any individual product is exposed.
     _check(compare(old,new)==diff)
     left={r["child_asin"]:r for r in old}
     right={r["child_asin"]:r for r in new}
     changes=[]
+    products=[]
     with localcontext() as precision:
         precision.prec=100
         totals={k:Decimal(0) for k in _TOTALS}
-        for child in sorted(diff):
+        for child in sorted(left):
             a,b=left[child],right[child]
             _check(a["parent_asin"]==b["parent_asin"])
+            # Share the same conversion with changes (including percentages).
+            # Never recalculate a reported ratio or copy private row metadata.
+            changed=diff.get(child,())
+            values={k:_field(k,a[k],b[k]) for k in _LABELS if k in _PRODUCT_METRICS or k in changed}
+            products.append(dict(parent_asin=b["parent_asin"],child_asin=child,
+                                 before={k:values[k]["before"] for k in _PRODUCT_METRICS},
+                                 after={k:values[k]["after"] for k in _PRODUCT_METRICS}))
+            if not changed:
+                continue
             for key in _TOTALS:
                 totals[key]+=b[key]-a[key]
-            fields=[_field(k,a[k],b[k]) for k in _LABELS if k in diff[child]]
+            fields=[values[k] for k in _LABELS if k in changed]
             changes.append(dict(parent_asin=b["parent_asin"],child_asin=child,fields=fields))
-        return {k:format(v,"f") for k,v in totals.items()},changes
+        return {k:format(v,"f") for k,v in totals.items()},changes,products
 
 
 def _proof(db,ctx,versions,record):
@@ -146,9 +160,10 @@ def _proof(db,ctx,versions,record):
         after=_rows(db,right,day,new)
     else:
         _check(right["batches"].get(day)==old)
-    net,changes=_compare(before,after,diff)
+    net,changes,products=_compare(before,after,diff)
     return dict(checkpoint=k,day=day,status="revised" if changes else "unchanged",
-                checked_at=at,from_id=prior,to_id=current_id,net=net,changes=changes)
+                checked_at=at,from_id=prior,to_id=current_id,net=net,changes=changes,
+                before_published_at=left["published"],after_published_at=right["published"],products=products)
 
 
 def read(db,ctx,run_day=None):

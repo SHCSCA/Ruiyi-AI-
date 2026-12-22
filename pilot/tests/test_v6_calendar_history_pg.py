@@ -69,6 +69,34 @@ class CalendarHistoryPG(TestCase):
         self.assertEqual(set(items), set(retry.AGES))
         for checkpoint, row in items.items():
             self.assertEqual(row["day"], requested - checkpoint*DAY)
+            if row["status"] not in ("revised","unchanged"):
+                self.assertTrue({"products","before_published_at","after_published_at"}.isdisjoint(row))
+                continue
+            self.assertEqual([p["child_asin"] for p in row["products"]], sorted(focus.CHILDREN))
+            self.assertEqual({(p["parent_asin"],p["child_asin"]) for p in row["products"]},set(demo.PAIRS))
+            for key,version in (("before_published_at","from_id"),("after_published_at","to_id")):
+                actual=self.db.execute("SELECT published_at FROM v6.focus_manifest WHERE release_id=%s",
+                                       (row[version],)).fetchone()[0]
+                self.assertEqual(row[key],actual)
+                self.assertLessEqual(actual,ctx["published"])
+            fields={change["child_asin"]:{f["key"]:f for f in change["fields"]}
+                    for change in row["changes"]}
+            for p in row["products"]:
+                a,b=p["before"],p["after"]
+                self.assertEqual(set(a),set(b))
+                self.assertEqual(set(a),{*MONEY,"order_items","volume","clicks","ad_order_quantity",
+                                         "ads_sales_volume_quantity","acos","tacos","roas"})
+                changed=fields.get(p["child_asin"],{})
+                for k in a:
+                    if k in changed:
+                        self.assertEqual((a[k],b[k]),(changed[k]["before"],changed[k]["after"]))
+                    elif a[k] is None:
+                        self.assertIsNone(b[k])
+                    else:
+                        self.assertEqual(Decimal(a[k]),Decimal(b[k]))
+            for k in MONEY:
+                self.assertEqual(Decimal(row["net"][k]),sum(Decimal(p["after"][k])-Decimal(p["before"][k])
+                                                           for p in row["products"]))
         self.assertNotRegex(str(data), r"qa_reviewer|source_sha256|receipt_id|raw_payload|job_id|prior_batch_id")
         return data["run_days"], items
 
@@ -103,6 +131,12 @@ class CalendarHistoryPG(TestCase):
         self.assertEqual(slots[60]["status"], "revised")
         self.assertEqual(slots[60]["day"], self.original["first"])
         self.assertEqual(len(slots[60]["changes"]), 28)
+        for product in slots[60]["products"]:
+            before,after=product["before"],product["after"]
+            self.assertIsNone(before["clicks"])
+            self.assertEqual(after["clicks"],"0")
+            self.assertEqual([Decimal(before[k]) for k in ("acos","tacos","roas")],[20,10,5])
+            self.assertEqual([Decimal(after[k]) for k in ("acos","tacos","roas")],[20,1,5])
         # The source also contains an out-of-scope legacy row and a second
         # scope. Neither is allowed to contribute to the totals.
         self.assertEqual([Decimal(slots[60]["net"][k]) for k in MONEY],
@@ -133,6 +167,9 @@ class CalendarHistoryPG(TestCase):
         self.assertEqual(unchanged["from_id"], unchanged["to_id"])
         self.assertEqual(unchanged["to_id"], slots[8]["to_id"])
         self.assertEqual(unchanged["changes"], [])
+        self.assertTrue(all(p["before"]==p["after"] for p in unchanged["products"]))
+        self.assertEqual(unchanged["before_published_at"],unchanged["after_published_at"])
+        self.assertGreater(unchanged["checked_at"],unchanged["after_published_at"])
         self.assertTrue(all(Decimal(unchanged["net"][k]) == 0 for k in MONEY))
         prior = auto.publication.head(self.db, self.fixture.legacy, unchanged["to_id"])
         self.assertGreater(unchanged["checked_at"], prior["published"])
