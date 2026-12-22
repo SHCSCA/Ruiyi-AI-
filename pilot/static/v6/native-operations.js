@@ -25,7 +25,8 @@
   const actions={DAYPART_BUDGET:'分时预算',DAYPART_BID:'分时调价',BUDGET_CHANGE:'预算调整',BID_CHANGE:'出价调整',
     STATE_TOGGLE:'状态调整',NEGATIVE_ADD:'新增否定',NEGATIVE_REMOVE:'移除否定',PLACEMENT_ADJUST:'广告位调整',
     STRATEGY_CHANGE:'策略调整',OTHER:'其他操作'};
-  const sources=['分时策略','网页操作','历史记录','其他来源'];
+  const sources=['分时策略','网页操作','历史记录','关键词抢位','自动规则','定时任务','新版定时任务',
+    '递增预算','自定义设置','其他来源'];
   const object=x=>x.object_type==='group'?'ad_group':x.object_type==='target'?'product_target':x.object_type;
   const campaignNegative=x=>x.object_type==='negative_keyword'&&x.campaign_negative===true;
   const owner=x=>x.object_type==='campaign'||campaignNegative(x);
@@ -235,6 +236,112 @@
     }
     return peers;
   }
+  // The server checks both original BID_AMOUNT fields. The client verifies
+  // the public rows again before admitting a link to the current filter.
+  function bidComparisons({n,rows,truncated}){
+    if(!Object.hasOwn(n,'bid_comparisons'))return [];
+    const pairs=n.bid_comparisons;
+    try{
+      check(Array.isArray(pairs)&&pairs.length*2<=rows.length&&(!pairs.length||!truncated));
+      if(!pairs.length)return [];
+      const byId=new Map(),used=new Set(),neighbors=new Map();
+      for(const row of rows){
+        const {event:e,amount:a,detail:d}=row;
+        if(!['keyword','product_target'].includes(object(e))||e.source_change!=='update'||
+           !(a?.kind==='bid'||d?.fields.some(f=>fieldKinds[f.label]==='bid')))continue;
+        byId.set(e.event_id,row);
+        const key=JSON.stringify([e.day,e.campaign_id,e.group_id,object(e),e.object_id]);
+        if(!neighbors.has(key))neighbors.set(key,[]);
+        neighbors.get(key).push(e);
+      }
+      const isolated=new Map();
+      for(const group of neighbors.values()){
+        // Rows are newest first. Unrelated actions may occur in between,
+        // but another nearby bid for the same object makes the pair unclear.
+        const gap=i=>Date.parse(group[i].occurred_at)-Date.parse(group[i+1].occurred_at);
+        for(let i=0;i+1<group.length;i++){
+          if((i&&gap(i-1)<=2000)||(i+2<group.length&&gap(i+1)<=2000))continue;
+          isolated.set(group[i].event_id,group[i+1].event_id);
+        }
+      }
+      function read(id,label){
+        const r=byId.get(id),e=r?.amount;
+        check(e&&!used.has(id)&&e.source===label&&e.kind==='bid'&&e.source_change==='update'&&
+          e.before_basis===null&&e.after_basis===null&&e.after!==null&&equal(e.action_types,['BID_CHANGE'])&&
+          !e.time_ambiguous&&!/\.\d*[1-9]/.test(e.occurred_at));
+        used.add(id);
+        if(r.detail){
+          const fields=r.detail.fields;
+          check(fields.length===1&&fields[0].label==='竞价'&&fields[0].before===e.before&&
+            fields[0].after===e.after&&r.detail.omitted_fields<=1);
+        }
+        return e;
+      }
+      return pairs.map(p=>{
+        const w=read(p.web_id,'网页操作'),h=read(p.history_id,'历史记录');
+        check(isolated.get(p.history_id)===p.web_id&&same(w,h,['day','campaign_id','group_id','object_id'])&&
+          object(w)===object(h)&&[1,2].includes(p.gap_seconds)&&
+          Date.parse(h.occurred_at)-Date.parse(w.occurred_at)===p.gap_seconds*1000&&
+          normalize(w.after)===normalize(h.after));
+        const missing=p.before_state==='missing';
+        check(missing?w.before===null&&h.before===null:
+          p.before_state==='matched'&&w.before!==null&&h.before!==null&&comparison(w)===true&&
+          normalize(w.before)===normalize(h.before));
+        return {w,h,missing,seconds:p.gap_seconds};
+      });
+    }catch{return null;}
+  }
+  function exportBids(n,pairs){
+    const columns=['版本','美西日期','活动 ID','广告组 ID','对象类型','对象 ID','操作对象','对照依据','相隔秒数'];
+    for(const source of ['网页操作','历史记录']){
+      for(const label of ['时间（美西）','调整前 USD','调整后 USD','回执接收（美西）','页','行','原始日志标识']){
+        columns.push(source+label);
+      }
+    }
+    const lane=e=>[e.occurred_at,e.before,e.after,e.received_at,e.page,e.row,e.event_id];
+    const lines=pairs.map(({w,h,missing,seconds})=>[String(n.release_id),w.day,w.campaign_id,w.group_id,
+      objects[object(w)],w.object_id,w.target_label,missing?'仅后值相同，前值未返回':'前后值均相同',
+      seconds,...lane(w),...lane(h)]);
+    function cell(v){
+      let x=String(v??'');
+      if(/^[\s\u0000-\u001f]*[=+@\-\r\t]/.test(x)||/^\d{14,}$/.test(x))x="'"+x;
+      return '"'+x.replaceAll('"','""')+'"';
+    }
+    const csv=[columns,...lines].map(r=>r.map(cell).join(',')).join('\r\n');
+    const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+    const a=el('a','');a.href=url;a.download='相近出价对照-'+n.group_id+'-'+n.start_date+'-'+n.end_date+'.csv';
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function bidReview(n,pairs,active){
+    const matched=pairs.filter(p=>!p.missing).length;
+    const panel=key('bid-comparisons',div('exe-compare'));
+    const save=button('export-bids','导出对照',()=>{
+      if(!active()||!panel.isConnected||panel.hidden)return;
+      try{exportBids(n,pairs);}catch{error.textContent='导出失败，请重新打开时间轴。';}
+    });
+    const error=el('span','');error.setAttribute('role','alert');
+    const proof=e=>div('exe-pair-proof',line(title(e.source),sub(e.occurred_at.replace('T',' ')),
+      sub('第 ',String(e.page),' 页第 ',String(e.row),' 行')),
+      sub('原值（USD） ',price(e,'before',true)??'前值未返回',' → ',price(e,'after',true)),
+      sub('接收 ',e.received_at.replace('T',' ')),sub('日志标识 ',e.event_id));
+    const records=div('exe-pair-list');
+    for(const {w,h,missing,seconds} of pairs){
+      const obj=w.target_label||objects[object(w)]+' '+w.object_id;
+      const head=el('summary','exe-pair-head',
+        div('exe-target',title(obj),sub(objects[object(w)],' · ',w.object_id)),
+        div('',title(w.day),sub('网页 ',w.local_time.slice(11),' · 历史 ',h.local_time.slice(11))),
+        div('',title(price(w,'before')??'前值未返回',' → ',price(w,'after')),
+          sub(missing?'仅后值相同':'前后值均相同',' · 相隔 ',String(seconds),' 秒')),
+        el('span','exe-toggle','依据'));
+      records.append(key('bid-pair',el('details','exe-pair',head,div('exe-pair-body',proof(w),proof(h)))));
+    }
+    panel.append(line(title('相近出价对照'),chip('前后值均相同 '+count(matched)+' 对','blue'),
+      pairs.length>matched&&chip('仅后值相同 '+count(pairs.length-matched)+' 对','warn'),space(),error,save),
+      sub('按美西同日、同一投放对象核对。网页操作后 1 至 2 秒内出现同额历史记录，可能是同一次调整。两条日志均保留，执行次数待核。'),
+      records);
+    return panel;
+  }
+
   function fieldValue(f,k){
     const v=f[k];
     if(v==null)return null;
@@ -449,7 +556,7 @@
       !n.campaign_access&&chip('仅组内'),
       !!rejected.length&&chip('返回 102 · '+rejected.length+' 天','warn'),
       !!stale.length&&chip('刷新被拒 · '+stale.length+' 天','warn'),space(),sub('逐日来源')))));
-    const heads=['美西日','OpenAPI',proof?'最晚接收（美西）':'美西接收','已载入操作','其中分时',''];
+    const heads=['美西日','OpenAPI',proof?'最晚接收（美西）':'美西接收','操作日志','分时来源',''];
     const detail=key('receipt-parts',div(''));
     const toggles=new Map();
     let selected;
@@ -553,6 +660,7 @@
       draw();
     });
     const pairs=truncated?new Map():budgetPairs(rows);
+    const bids=bidComparisons({n,rows,truncated});
     function draw(page=1){
       if(!active())return;
       if(onScope)onScope(n.campaign_access&&level.value!=='group');
@@ -576,15 +684,28 @@
       const visible=new Set(found.map(r=>r.event.event_id));
       const peerOf=r=>{const p=pairs.get(r.event.event_id);return p&&visible.has(p.event_id)?p:null;};
       const paired=found.filter(peerOf).length/2;
+      const close=bids?.filter(({w,h})=>visible.has(w.event_id)&&visible.has(h.event_id));
+      const review=key('bid-review',div('exe-bid-review'));
+      let opened=false;
+      const compare=close?.length&&button('compare-bids','核对相近出价 '+count(close.length)+' 对',()=>{
+        if(!active()||!compare.isConnected)return;
+        opened=!opened;
+        compare.setAttribute('aria-expanded',String(opened));
+        compare.textContent=opened?'收起出价对照':'核对相近出价 '+count(close.length)+' 对';
+        if(opened)review.replaceChildren(bidReview(n,close,active));
+        else review.replaceChildren();
+      });
+      if(compare)compare.setAttribute('aria-expanded','false');
       const budget=n.campaign_access&&!absent&&level.value!=='group'&&(!kind.value||kind.value==='budget')?
         observedBudget(found,truncated||(!when.value&&(missing>0||held.size>0)),{
           label:kind.value==='budget'?'全部操作':'仅看预算变化',
           toggle:()=>{if(active()){kind.value=kind.value==='budget'?'':'budget';draw();}}
         }):null;
-      const summary=key('summary',line(title(ambiguous?'时区待核':absent?'缺完整回执':'已载入 '+count(total)+' 条操作'),
+      const summary=key('summary',line(title(ambiguous?'时区待核':absent?'缺完整回执':'已载入 '+count(total)+' 条操作日志'),
         !absent&&chip('其中分时 '+count(found.filter(r=>r.event.source==='分时策略').length)+' 条','blue'),
         !absent&&unchanged>0&&chip('前后值相同 '+count(unchanged)+' 条'),
         !absent&&paired>0&&chip('同秒同额 '+count(paired)+' 对','warn'),
+        compare||false,
         when.value&&chip(when.value+' 美西'),
         dayProof&&(absent||!!dayProof.stale)&&button('inspect-day',dayProof.stale?'核对刷新时间':'查看缺失类别',()=>{
           if(summary.isConnected)coverage.showDay(dayProof.day);
@@ -598,7 +719,8 @@
           dayNote?dayNote+'。不能据此判断未发生操作。':
           truncated?'已载入的操作没有匹配项，请缩短日期查看其余记录。':
           '已载入的 OpenAPI 日志中没有匹配项，不能据此判断未发生操作。'));
-      list.replaceChildren(...(budget?[budget]:[]),summary,content);
+      const warning=bids===null?key('bid-comparison-error',sub('相近出价暂时无法核实，已保留原始日志。')):null;
+      list.replaceChildren(...(budget?[budget]:[]),summary,...(warning?[warning]:[]),...(compare?[review]:[]),content);
     }
     for(const ctrl of [when,level,kind,source])ctrl.onchange=()=>draw();
     query.oninput=()=>draw();
@@ -606,10 +728,11 @@
     const extra=key('mcp',el('details','exe-timing',
       el('summary','exe-timing-head',line(title('MCP 补充记录'),sub('分时与其他操作独立筛选，两处记录可能重叠，次数不相加。')),results),mcp));
     root.append(coverage,...(warning?[warning]:[]),...(held.size?[wallNote(held)]:[]),
-      sub('按原始日志计数，一条日志的多个字段只计一次。',pairs.size?'同秒同额的预算日志来自两个来源，执行次数待核。':'',
+      sub('按原始日志计数，一条日志的多个字段只计一次。来源间可能重复，实际执行次数待核。',
+        pairs.size?'同秒同额的预算日志来自两个来源。':'',
         results?'OpenAPI 未提供逐条执行结果。分时预算的独立回执见下方。':'OpenAPI 未提供逐条执行结果。'),
       ...(truncated?[key('truncated',div('lsh-note lsh-warning','仅载入 '+count(rows.length)+' / '+count(n.unique_events)+
-        ' 条操作，逐日统计和筛选只含已载入记录。请缩短日期查看。'))]:[]),
+        ' 条操作日志，逐日统计和筛选只含已载入记录。请缩短日期查看。'))]:[]),
       line(span>1&&when,n.campaign_access&&level,kind,source,query,reset),list,extra);
     draw();
     const access=n.campaign_access;
@@ -636,7 +759,7 @@
           const calendar=operationCalendar({n:{...data,intraday_days:[],receipts:[]},dates,span:proof.size},
             held,proof,active);
           return div('lsh-section exe-group-log',calendar,!!held.size&&wallNote(held),
-            sub('投放快照只说明当时的设置。MCP 补充记录单独列出，不计入 OpenAPI 操作次数。'),mcpPanel);
+            sub('投放快照只说明当时的设置。MCP 补充记录单独列出，不计入 OpenAPI 日志条数。'),mcpPanel);
         }
         return warning||held.size?div('lsh-section',warning,!!held.size&&wallNote(held),mcpPanel):mcpPanel;
       }

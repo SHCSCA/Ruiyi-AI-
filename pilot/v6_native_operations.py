@@ -13,6 +13,7 @@ from lx_contract import strict_loads
 import v6_ad_facts as facts
 import v6_ad_routes as ads
 import v6_focus as focus
+import v6_native_bid_evidence as bids
 from v6_deployment import STORE
 from v6_lingxing_pg import bound
 from v6_metrics import InvalidEvidence, PT
@@ -37,7 +38,11 @@ _FIELDS = {"BUDGET_AMOUNT":"每日预算", "BID_AMOUNT":"竞价", "DEFAULT_BID_A
 _MODES = {"negativeexact":"否定精准", "negativephrase":"否定词组",
           "exact":"精准匹配", "phrase":"词组匹配", "broad":"广泛匹配"}
 _AMOUNTS = {"BUDGET_CHANGE":"budget","DAYPART_BUDGET":"budget","DAYPART_BID":"bid","BID_CHANGE":"bid"}
-_ORIGIN = {"TimingTactics":"分时策略","WebPage":"网页操作","history":"历史记录"}
+# Exact provider module codes. These are labels for the source of an
+# observation; they do not imply a schedule, a successful bid or attribution.
+_ORIGIN = {"TimingTactics":"分时策略","WebPage":"网页操作","history":"历史记录",
+           "GrabPosition":"关键词抢位","RuleEngine":"自动规则","timingTask":"定时任务",
+           "timingTaskNew":"新版定时任务","StepBudget":"递增预算","CustomSet":"自定义设置"}
 _CAMPAIGN_FIELDS = {"IN_BUDGET":"预算内标记","PORTFOLIO_ID":"广告组合 ID","START_DATE":"开始日期"}
 
 
@@ -435,10 +440,13 @@ def read(db,ctx,scope,start,end,campaign,group,*,campaign_access,withheld_days=N
         if not calendar:
             return None
         events=[]
+        observations={}
         for original in _originals(db,scope,chosen,campaign,group,campaign_access):
             entry=_event(scope,campaign,group,campaign_access,original)
             if entry:
                 events.append(entry)
+                if len(events)<=_LIMIT:
+                    bids.observe(observations,original,entry)
         events.sort(key=lambda pair:((pair[0] or pair[1])["occurred_at"].astimezone(timezone.utc),
                                      (pair[0] or pair[1])["event_id"]),reverse=True)
         total=len(events)
@@ -456,7 +464,8 @@ def read(db,ctx,scope,start,end,campaign,group,*,campaign_access,withheld_days=N
                     after_release=False,first_day=complete[0],last_day=complete[-1],
                     status="partial" if total>_LIMIT or len(calendar)<len(days(start,end)) else
                            "ready" if total else "no_record",
-                    unique_events=total,operations=dict(**clock,**series(1)),**clock,**series(0))
+                    unique_events=total,bid_comparisons=bids.compare(observations) if total<=_LIMIT else [],
+                    operations=dict(**clock,**series(1)),**clock,**series(0))
     except InvalidEvidence:
         raise
     except (TypeError,ValueError,KeyError,IndexError,ArithmeticError,AttributeError,RecursionError):

@@ -99,6 +99,27 @@
 .exe-group-log .exe-row .exe-line>div:nth-child(4)>.lsh-sub {text-align:center}
 .exe-group-log .exe-row .exe-action .lsh-line {gap:4px}
 .exe-group-log [role=status]:empty {display:none}
+.exe-group-log .exe-bid-review:empty {display:none}
+.exe-group-log [data-native-op=compare-bids],.exe-group-log [data-native-op=export-bids] {
+  border:1px solid #aad9d2;background:#f2faf8;color:#006d63;padding:4px 10px;
+  font-size:12px;line-height:18px;border-radius:6px;cursor:pointer;font-weight:600}
+.exe-group-log [data-native-op=compare-bids][aria-expanded=true],
+.exe-group-log [data-native-op=export-bids]:hover {background:#09776e;border-color:#09776e;color:#fff}
+.exe-group-log [data-native-op=bid-comparison-error] {color:#8e4b0c}
+.exe-group-log .exe-compare {padding:12px 14px;border-radius:9px;border:1px solid #beded9;
+  background:#f6fbfa;display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.exe-group-log .exe-pair-list {max-height:365px;overflow:auto;border:1px solid #dbe7ef;background:#fff;border-radius:7px}
+.exe-group-log .exe-pair+.exe-pair {border-top:1px solid #e2eaf1}
+.exe-group-log .exe-pair-head {display:grid;grid-template-columns:minmax(160px,1fr) minmax(214px,1fr) minmax(162px,.8fr) 46px;
+  align-items:center;gap:12px;padding:10px 13px;cursor:pointer;list-style:none;overflow-wrap:anywhere}
+.exe-group-log .exe-pair-head::-webkit-details-marker {display:none}
+.exe-group-log .exe-pair-head .exe-target {min-width:0}
+.exe-group-log .exe-pair-head .exe-target strong {overflow-wrap:anywhere;white-space:normal}
+.exe-group-log .exe-pair[open] .exe-pair-head,.exe-group-log .exe-pair-head:hover {background:#edf7f6}
+.exe-group-log .exe-pair[open] .exe-toggle:after {content:' ▴'}
+.exe-group-log .exe-pair-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 14px 14px;gap:18px}
+.exe-group-log .exe-pair-proof+.exe-pair-proof {border-left:1px solid #dfebef;padding-left:16px}
+.exe-group-log .exe-pair-proof>div+div {margin-top:3px}
 .exe input[type=search] {width:170px;cursor:text}
 .exe input[type=date] {width:149px}
 .exe-list {
