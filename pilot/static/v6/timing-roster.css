@@ -19,7 +19,7 @@ dialog.troster::backdrop{background:#0c193760}
 .troster .tr-tools{padding:16px 0}
 .troster .tr-query{border:1px solid #c6d6ea;border-radius:7px;padding:6px 12px;width:315px;height:35px;background:#fff}
 .troster .tr-query::placeholder{color:#6f8198}
-.troster .tr-tally{margin-left:auto;color:#485f7b}
+.troster .tr-tally{margin-left:auto;color:#485f7b;text-align:right}
 .troster .tr-switch{background:#edf2f9;border:1px solid #dee6f1;gap:2px;border-radius:8px;padding:2px}
 .troster .tr-switch button{padding:4px 14px;font-size:13px;line-height:20px;color:#405672;border-radius:6px}
 .troster .tr-switch [aria-pressed="true"]{background:white;color:#075f59;font-weight:650;box-shadow:0 1px 4px #1c42601c}
@@ -66,6 +66,9 @@ dialog.troster::backdrop{background:#0c193760}
 .troster td:first-child>.tr-sub{overflow-wrap:anywhere;white-space:normal}
 .troster tbody tr.tr-current{background:#f4f9ff}
 .troster tbody tr:hover{background:#edf5fe}
+.troster tbody tr.tr-target{background:#edf9f7}
+.troster .tr-target td:first-child{box-shadow:inset 3px 0 #07867b}
+.troster .tr-target .tr-mark{background:#086f66;color:#fff}
 .troster .tr-link{color:#105bbb;font-size:12px;padding:4px 7px;background:#fff;border:1px solid #c8d9ef;border-radius:6px;white-space:nowrap}
 .troster .tr-link:hover{border-color:#5593de;background:#eef6ff}
 .troster .tr-foot{border-top:1px solid #dfe7f1;margin-top:14px;font-size:12px;color:#536981;padding:12px 0}

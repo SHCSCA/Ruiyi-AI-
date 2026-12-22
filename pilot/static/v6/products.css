@@ -429,6 +429,9 @@ html[data-v6-pg] #parentMatrixBody .vp-msku {max-width:220px}
 .vp .vp-budget-observation .vp-warn {background:#fff2db;color:#8e4909}
 .vp .vp-budget-observation .vp-green {background:#ecf7f4;color:#126e61}
 .vp .vp-with-budgets .vp-campaign-state {white-space:nowrap}
+.vp .vp-budget-links {display:flex;align-items:center;flex-wrap:wrap;gap:2px 11px;margin-top:4px}
+.vp .vp-budget-links .vp-link {font-size:12px;white-space:nowrap;color:#1359ae}
+.vp .vp-budget-links [data-vp="campaign-strategy"] {color:#096c62}
 .vp .vp-with-budgets .vp-campaign-state>.vp-sub {margin-top:3px}
 .vp .vp-with-budgets .vp-ad-spend {min-width:66px}
 .vp .vp-with-budgets .vp-ad-spend .vp-chip {white-space:normal}

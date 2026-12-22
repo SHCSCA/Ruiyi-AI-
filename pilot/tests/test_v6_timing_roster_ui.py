@@ -63,7 +63,7 @@ class TimingRoster(unittest.TestCase):
           window.RuiyiFocus={enabled:true,release_kind:'focus',pairs,parents:Object.keys(pairs),children:Object.values(pairs).flat()};
           window.PilotV5={releaseContext:()=>({...window.pin,release_kind:'focus',role:'viewer'})};
           const trigger=document.querySelector('#trigger');
-          trigger.onclick=()=>window.PilotTimingRoster.open({origin:trigger,pin:window.pin,
+          trigger.onclick=()=>window.PilotTimingRoster.open({origin:trigger,pin:window.pin,campaignId:window.campaignId,
             read:async signal=>{window.signal=signal;window.n++;
               if(window.delayed)await new Promise(end=>window.finish=end);
               return window.data;},onSelect:c=>window.selected=c});
@@ -87,6 +87,9 @@ class TimingRoster(unittest.TestCase):
         self.assertTrue(self.modal.evaluate("e=>[e,e.querySelector('.tr-scroll')].every(n=>n.scrollWidth<=n.clientWidth+1)"))
         self.modal.get_by_role("button",name="当前商品",exact=True).click()
         self.assertEqual(self.rows.count(),1)
+        self.assertEqual(self.modal.locator(".tr-tally").inner_text(),"匹配 1 个模板 · 1 个活动 / 试点已核实 2 个模板 · 15 个活动")
+        self.assertIn("当前匹配 1 / 试点已核实 13",self.modal.locator(".tr-count").inner_text())
+        self.assertIn("匹配中 1 个预算用尽",self.modal.locator(".tr-count").inner_text())
         self.modal.get_by_role("button",name="整个试点").click()
         second=self.modal.get_by_role("button",name="冬季 · 新品")
         second.press("Enter")
@@ -99,10 +102,72 @@ class TimingRoster(unittest.TestCase):
             self.assertEqual(self.rows.count(),n)
         self.modal.get_by_role("button",name="查看全部").click()
         query.fill("91822222222000014")
+        self.assertIn("当前匹配 1 / 试点已核实 2",self.modal.locator(".tr-count").inner_text())
+        self.assertFalse(self.modal.locator(".tr-count .tr-spent").count())
         self.rows.get_by_role("button").click()
         self.assertEqual(self.p.evaluate("window.selected.campaign_id"),"91822222222000014")
         self.assertEqual(self.p.evaluate("window.n"),1)
         self.assertFalse(self.modal.count())
+
+    def test_campaign_link_selects_exact_id_and_keeps_siblings_under_same_named_templates(self):
+        self.p.evaluate("""()=>{
+          window.pin.child_asin="B0QA000014";
+          window.campaignId="91822222222000014";
+          const [other,target]=window.data.templates;
+          target.name=other.name;
+          other.campaigns[0].campaign_name=window.campaignId;
+          target.campaigns[0].children.push(window.pin.child_asin);
+          target.campaigns[0].parents.push("P0QA000002");
+          window.data.observed_day="2026-12-21";
+          for(const t of window.data.templates)for(const c of t.campaigns)c.observed_at="2026-12-21T08:45:12-08:00";
+        }""")
+        self.open.click()
+        self.assertIn("历史观测 2026-12-21",self.modal.inner_text())
+        self.assertIn("含当前活动",self.modal.locator(".tr-template[aria-expanded=true]").inner_text())
+        self.assertEqual(self.rows.count(),2)
+        self.assertEqual(self.rows.first.get_attribute("data-campaign-id"),"91822222222000014")
+        self.assertEqual(self.rows.first.get_attribute("aria-current"),"true")
+        self.assertEqual(self.rows.nth(1).get_attribute("data-campaign-id"),"91822222222000013")
+        self.assertEqual(self.modal.locator(".tr-target").count(),1)
+        search=self.modal.get_by_role("searchbox")
+        search.fill("龙头 13")
+        self.assertFalse(self.modal.locator(".tr-target").count())
+        self.assertNotIn("含当前活动",self.modal.inner_text())
+        search.fill("")
+        self.rows.first.get_by_role("button").click()
+        self.assertEqual(self.p.evaluate("window.selected.campaign_id"),"91822222222000014")
+        self.assertEqual(self.p.evaluate("window.n"),1)
+
+    def test_absent_foreign_and_inexact_campaign_links_never_pick_another_template(self):
+        for value in ("91822222222000001","9182222222200000","91822222222000099",91822222222000000,None):
+            self.p.evaluate("id=>window.campaignId=id",value)
+            self.open.click()
+            self.assertIn("本版无可核实绑定",self.modal.inner_text())
+            self.assertFalse(self.rows.count())
+            self.assertFalse(self.modal.locator(".tr-template").count())
+            reads=self.p.evaluate("window.n")
+            self.modal.get_by_role("button",name="查看全部").click()
+            self.assertEqual(self.rows.count(),13)
+            self.assertFalse(self.modal.locator(".tr-target").count())
+            self.assertEqual(self.p.evaluate("window.n"),reads)
+            self.p.keyboard.press("Escape")
+            self.p.locator("dialog").wait_for(state="detached")
+
+    def test_parent_campaign_link_and_child_change_while_reading(self):
+        self.p.evaluate("""()=>{window.pin.parent_asin="P0QA000000";window.pin.child_asin=null;
+          window.campaignId="91822222222000005"}""")
+        self.open.click()
+        self.assertEqual(self.rows.first.get_attribute("data-campaign-id"),"91822222222000005")
+        self.assertEqual(self.rows.count(),13)
+        self.p.keyboard.press("Escape")
+        self.p.locator("dialog").wait_for(state="detached")
+        self.p.evaluate("window.delayed=true")
+        self.open.click()
+        self.p.wait_for_function("typeof window.finish==='function'")
+        self.p.evaluate("""()=>{window.pin.child_asin="B0QA000000";
+          window.dispatchEvent(new Event('pilot-v6-context'));window.finish()}""")
+        self.assertFalse(self.modal.count())
+        self.assertTrue(self.p.evaluate("window.signal.aborted&&!window.selected"))
 
     def test_escape_abort_and_late_response_from_different_release(self):
         self.open.click()

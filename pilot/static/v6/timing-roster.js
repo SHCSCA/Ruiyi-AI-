@@ -80,11 +80,11 @@
   const button=(cls,label,click)=>{
     const node=el('button',cls,label);node.type='button';node.onclick=click;return node;
   };
-  function table(items,pin,select){
+  function table(items,pin,select,campaignId){
     const cols=['广告活动','归属父体','当时日预算','模板基准','当时状态','美西观测',''];
     const body=el('tbody');
     for(const c of items){
-      const current=matches(pin,c);
+      const current=matches(pin,c),target=c.campaign_id===campaignId;
       const spent=c.serving_status==='CAMPAIGN_OUT_OF_BUDGET';
       const state=c.serving_status===null?'—':el('span',spent?'tr-spent':'tr-enabled',spent?'预算用尽':'可投放');
       const view=button('tr-link','查看广告',()=>select(c));
@@ -94,23 +94,39 @@
       const at=el('time','',c.observed_at.slice(11,19));
       at.dateTime=c.observed_at;at.title=c.observed_at.replace('T',' ');
       const row=el('tr',current?'tr-current':'',
-        el('td','',heading,sub(c.campaign_name&&c.campaign_id,current&&el('span','tr-mark','当前商品'))),
+        el('td','',heading,sub(c.campaign_name&&c.campaign_id,current&&el('span','tr-mark',target?'当前活动':'当前商品'))),
         el('td','',c.parents.map(p=>div('',p))),
         el('td','tr-number',money(c.daily_budget)),el('td','tr-number',money(c.base_budget)),
         el('td','',state),el('td','',at,sub(c.phase==='snapshot'?'补充快照':c.phase==='hour'?'定时快照':'刷新快照')),
         el('td','',view));
       row.dataset.campaignId=c.campaign_id;
+      if(target){
+        row.classList.add('tr-target');
+        row.setAttribute('aria-current','true');
+      }
       body.append(row);
     }
     return el('table','',el('thead','',el('tr','',cols.map((s,i)=>
       el('th',[2,3].includes(i)?'tr-number':'',s)))),body);
   }
 
-  function render(box,pin,data,select){
+  function render(box,pin,data,select,campaignId){
     if(!data.templates.length){
-      box.replaceChildren(div('tr-empty','本版当日暂无可核实的模板绑定记录，无法判断是否已启用分时预算。'));
+      box.replaceChildren(div('tr-empty','本版暂无可核实的模板绑定记录，无法判断是否已启用分时预算。'));
       return;
     }
+    // A campaign link is exact and product-scoped. Free-text search is not proof of a binding.
+    const target=campaignId===undefined?null:data.templates.find(t=>
+      t.campaigns.some(c=>c.campaign_id===campaignId&&matches(pin,c)));
+    if(campaignId!==undefined&&!target){
+      const reset=button('tr-link','查看全部',()=>render(box,pin,data,select));
+      box.replaceChildren(div('tr-empty','本版无可核实绑定，无法确认当前商品的这条广告是否已启用分时预算。',reset));
+      reset.focus({preventScroll:true});
+      return;
+    }
+    const total=data.templates.reduce((n,t)=>n+t.campaigns.length,0);
+    const summary=(templates,activities)=>templates+' 个模板 · '+activities+' 个活动';
+    const rank=c=>c.campaign_id===campaignId?2:Number(matches(pin,c));
     const product=selected(pin.child_asin)||selected(pin.parent_asin);
     const input=el('input','tr-query');
     input.type='search';input.placeholder='模板名、活动名、活动 ID 或 ASIN';
@@ -131,15 +147,17 @@
     }
     function update(){
       const q=input.value.trim().toLowerCase();
+      const filtered=focused||q!=='';
       const match=s=>typeof s==='string'&&s.toLowerCase().includes(q);
       const groups=data.templates.map(t=>{
         const items=t.campaigns.filter(c=>(!focused||matches(pin,c))&&
           (!q||match(t.name)||[c.campaign_id,c.campaign_name,...c.parents,...c.children].some(match)))
-          .sort((a,b)=>Number(matches(pin,b))-Number(matches(pin,a)));
+          .sort((a,b)=>rank(b)-rank(a));
         return {t,items};
-      }).filter(g=>g.items.length);
+      }).filter(g=>g.items.length).sort((a,b)=>Number(b.t===target)-Number(a.t===target));
       const count=groups.reduce((n,g)=>n+g.items.length,0);
-      tally.textContent=groups.length+' 个模板 · '+count+' 个活动';
+      tally.textContent=(filtered?'匹配 '+summary(groups.length,count)+' / ':'')+
+        '试点已核实 '+summary(data.templates.length,total);
       stage.hidden=!count;
       left.replaceChildren(el('strong','tr-caption','分时预算模板'));
       right.replaceChildren();
@@ -160,14 +178,17 @@
         const name=el('strong','',t.name||'未返回模板名称');
         name.title=name.textContent;
         const used=items.filter(c=>c.serving_status==='CAMPAIGN_OUT_OF_BUDGET').length;
+        const countLabel=filtered?'当前匹配 '+items.length+' / 试点已核实 '+t.campaigns.length:'应用活动 '+items.length;
         const header=div('tr-detail',div('',name,sub('有效期 ',t.start_date,' 至 ',t.end_date,' · 美西')),
-          div('tr-count','应用活动 ',String(items.length),used>0&&el('span','tr-spent',String(used)+' 个预算用尽')));
-        right.replaceChildren(header,div('tr-scroll',table(items,pin,select)));
+          div('tr-count',countLabel,used>0&&el('span','tr-spent',(filtered?'匹配中 ':'本模板 ')+used+' 个预算用尽')));
+        right.replaceChildren(header,div('tr-scroll',table(items,pin,select,campaignId)));
       }
       for(const g of groups){
         const current=g.items.some(c=>matches(pin,c));
+        const includesTarget=g.items.some(c=>c.campaign_id===campaignId);
+        const size=filtered?g.items.length+' / '+g.t.campaigns.length:g.items.length;
         const label=div('',el('strong','',g.t.name||'未返回模板名称'),
-          sub(g.items.length+' 个活动',current&&el('span','tr-mark','含当前商品')));
+          sub(size+' 个活动',current&&el('span','tr-mark',includesTarget?'含当前活动':'含当前商品')));
         const b=g.control=button('tr-template',label,()=>show(g));
         b.setAttribute('aria-expanded','false');b.setAttribute('aria-controls',right.id);
         left.append(b);
@@ -183,7 +204,7 @@
     scope(false);input.focus({preventScroll:true});
   }
 
-  function open({pin:source,origin,read,onSelect}){
+  function open({pin:source,origin,read,onSelect,campaignId}){
     if(document.querySelector('dialog.troster[open]'))return;
     const pin={...source},initial=live();
     const modal=el('dialog','troster');
@@ -207,7 +228,7 @@
       return !disposed&&modal.open&&same(ctx,pin)&&ctx.release_kind==='focus'&&ctx.role===initial?.role&&
         ctx.historyPinned===initial?.historyPinned&&ctx.scope_id===initial?.scope_id&&
         ctx.start_date===initial?.start_date&&ctx.end_date===initial?.end_date&&ctx.view===initial?.view&&
-        ctx.category===initial?.category&&ctx.parent_asin===initial?.parent_asin&&
+        ctx.category===initial?.category&&ctx.parent_asin===initial?.parent_asin&&ctx.child_asin===initial?.child_asin&&
         (!ctx.operating_window||ctx.operating_window.end_date===pin.day);
     }
     function changed(){
@@ -234,7 +255,7 @@
         if(d.observed_day&&d.observed_day!==pin.day){
           header.querySelector('.tr-sub').textContent='历史观测 '+d.observed_day+' · 美西 · F-'+(pin.release_id-1e9)+' · 当日绑定可能已变更';
         }
-        render(content,pin,d,choose);
+        render(content,pin,d,choose,campaignId);
       }catch(e){
         if(!valid()||ctl!==request)return;
         const refresh=[401,403,409].includes(e?.status);

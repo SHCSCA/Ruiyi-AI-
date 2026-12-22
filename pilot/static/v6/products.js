@@ -2217,34 +2217,39 @@
       },campaign,automatic,mountTerms);
     }
     const launch=mark('product-daily',action('SP 推广商品日报 · 领星默认归因',()=>openReport(launch),'vp-teal'));
-    function rosterButton(){
+    function rosterButton(windowDays,campaignId){
       const module=window.PilotTimingRoster;
       if(!module||!trial()||window.RuiyiFocus.release_kind!=='focus'||!pin.published_at)return null;
-      const button=mark('timing-roster',action('分时策略',()=>{
-        if(ctx!==pin||!button.isConnected)return;
+      const direct=campaignId!==undefined;
+      if(direct&&!window.PilotTermReport?.figures?.id(campaignId))return null;
+      const valid=()=>ctx===pin&&button.isConnected&&!standard.hidden&&!slot.hidden;
+      const button=mark(direct?'campaign-strategy':'timing-roster',action(direct?'查分时策略':'分时策略',()=>{
+        if(!valid())return;
         const source={...pin,parent_asin:scope.parent_asin,child_asin:scope.child_asin,
           day:pin.published_at.slice(0,10)};
-        module.open({pin:source,origin:button,read:async signal=>{
+        module.open({pin:source,origin:button,campaignId,read:async signal=>{
           const params=new URLSearchParams({store_id:pin.store_id,release_id:pin.release_id});
           const r=await fetch('/api/v2/ads/timing-roster?'+params,
             {signal,cache:'no-store',credentials:'same-origin',redirect:'error'});
-          if(!r.ok||ctx!==pin)throw Object.assign(Error('timing_roster_unavailable'),{status:r.status});
+          if(!r.ok||!valid())throw Object.assign(Error('timing_roster_unavailable'),{status:r.status});
           return r.json();
         },onSelect:item=>{
-          if(ctx!==pin||!button.isConnected||!window.PilotTermReport?.figures?.id(item.campaign_id))return;
+          if(!valid()||!window.PilotTermReport?.figures?.id(item.campaign_id))return;
+          const jump={search:item.campaign_id,window:windowDays};
           const same=scope.child_asin?item.children.includes(scope.child_asin):item.parents.includes(scope.parent_asin);
-          if(same){show({search:item.campaign_id});return;}
+          if(same){show(jump,undefined,false,item.campaign_id);return;}
           const target=item.parents[0];
           if(!allowed(target,'parent'))return;
-          open({...pin,asin:target,boundParent:target,parent_asin:target,level:'parent',unassigned:false,
-            matrixPin:null,matrixItem:null,tab:'campaigns',core:false,campaignSearch:item.campaign_id});
+          open({...pin,asin:target,boundParent:target,parent_asin:target,child_asin:null,level:'parent',unassigned:false,
+            matrixPin:null,matrixItem:null,tab:'campaigns',core:false,campaignJump:jump});
         }});
-      },'vp-soft'));
-      button.title='查看本版试点商品已绑定的分时模板及对应活动';
+      },direct?'vp-link':'vp-soft'));
+      button.title=direct?'按活动编号查本版观测到的分时模板及同模板活动':'查看本版试点商品已绑定的分时模板及对应活动';
+      if(direct)button.setAttribute('aria-label','查分时策略 · 活动 '+campaignId);
       return button;
     }
     launch.title='查看同一商品和日期的全部 SP 独立日报，不沿用活动筛选或归因窗';
-    const show=(options={},previous,first=false)=>{
+    const show=(options={},previous,first=false,locate)=>{
       if(!first)untouched=false;
       const params={page:1,page_size:size,ad_type:'ALL',window:7,...scope,...options};
       if(trial())params.ad_type='SP';
@@ -2299,7 +2304,7 @@
       }
       for(const event of ['input','change'])input.addEventListener(event,sync);
       sync();
-      const controls=row(rosterButton(),scheme,save);
+      const controls=row(rosterButton(params.window),scheme,save);
       const toolbar=row(query,
         ...(trial()?['state','targeting']:['ad_type','state','targeting']).map(select),
         mark('filter-ads',action('高级筛选',()=>advancedFilters(params,reload),'vp-primary')),link('重置',()=>show()),notice);
@@ -2322,19 +2327,34 @@
         const observed=params.metric_scope==='observed';
         const byPerformance=Object.keys(params).some(k=>/^(spend|orders|acos)_/.test(k)&&params[k]&&!['ALL','UNKNOWN'].includes(params[k]));
         paging=adPager(data,page=>{if(ready())show({...params,page},data);},dirty,'暂无可列出的记录');
-        results.replaceChildren(adTable(data,false,scope,params.window,openReport,coverage.empty,mountTerms,{groups,sync}),
+        const directory={groups,sync,locate,strategy:id=>rosterButton(params.window,id)};
+        results.replaceChildren(adTable(data,false,scope,params.window,openReport,coverage.empty,mountTerms,directory),
           byPerformance&&!observed&&data.total===0?note('当前只筛选完整区间。若要查看已有部分，在高级筛选中勾选包含小计。'):div(''),
           paging.controls,evidence(data));
         verified=true;
         sync();
+        // Search also matches names, groups and substrings. Only a unique,
+        // exact activity in this product and release may open its log.
+        if(locate&&ready()&&params.search===locate){
+          if(directory.history&&data.items.filter(item=>item.campaign_id===locate).length===1){
+            directory.history.click();
+            directory.history.focus({preventScroll:true});
+            directory.history.scrollIntoView({block:'nearest'});
+          }else{
+            results.prepend(note('当前商品和日期下未定位到该活动的预算记录。请核对日期或商品范围。'));
+          }
+        }
         if(untouched&&first&&pin===ctx&&!slot.hidden&&!standard.hidden&&!modal&&
             !data.total&&data.page===1&&data.meta.summary_only===true&&data.meta.ad_type==='SP'){
           openReport(launch,undefined,true);
         }
       });
     };
-    const initial=pin.campaignSearch&&window.PilotTermReport?.figures?.id(pin.campaignSearch)?{search:pin.campaignSearch}:{};
-    show(initial,undefined,!initial.search);
+    const jump=pin.campaignJump;
+    delete pin.campaignJump;
+    if(jump&&window.PilotTermReport?.figures?.id(jump.search)&&[1,7,14,30].includes(jump.window))
+      show({search:jump.search,window:jump.window},undefined,false,jump.search);
+    else show({},undefined,true);
   }
 
   function adTable(data, groups, scope, w, openReport, emptyReason, mountTerms, drafts) {
@@ -2437,7 +2457,10 @@
         amount.append(shortcut);
       }
       const history=showBudget?budgetDays(ad,scope,data,w):null;
-      rows.push([row(!groups && expand, div('vp-name', label, subtitle,history?.control)), div('', asins[0] || '—',
+      const strategy=history&&drafts?.strategy?.(ad.campaign_id);
+      if(history&&drafts?.locate===ad.campaign_id)drafts.history=history.control;
+      const budgetLinks=strategy?div('vp-budget-links',history.control,strategy):history?.control;
+      rows.push([row(!groups && expand, div('vp-name', label, subtitle,budgetLinks)), div('', asins[0] || '—',
         sub(asins.length > 1 ? '等 ' + asins.length + ' 个子体' : '')),
         showBudget?mark('campaign-status',div('vp-campaign-state',row(chip(ad.ad_type),stateName(ad.state)),
           sub(observed(ad.snapshot)))):chipType(ad,original),
@@ -4279,7 +4302,7 @@
     if(!host||!event.detail)return;
     const keys=['store_id','release_id','stage','category','parent_asin','start_date','end_date','role','canOperate'];
     if(ctx.store_id!==event.detail.store_id) return close();
-    if(keys.some(k=>ctx[k]!==event.detail[k]))open({...ctx,...event.detail,core:false,matrixPin:null,matrixItem:null});
+    if(keys.some(k=>ctx[k]!==event.detail[k]))open({...ctx,...event.detail,core:false,matrixPin:null,matrixItem:null,campaignJump:null});
   });
   window.PilotV6Products = Object.freeze({open, close, skuInfo, skuHistory, productCpc});
 })();
