@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal, localcontext
@@ -283,11 +285,42 @@ def _day_evidence(ref, published, first_seen):
     return ref
 
 
+_selection_window=ContextVar("ad_selection_window",default=None)
+
+
+@contextmanager
+def repeated_selection(db,ctx):
+    """Reuse frozen report descriptors within one synchronous repeatable read.
+
+    Store only account batch selection, before any campaign-specific fold
+    resolution or product authorization. Never carry it across transactions.
+    """
+    selected={}
+    token=_selection_window.set((db,ctx,selected))
+    try:
+        yield
+    finally:
+        selected.clear()
+        _selection_window.reset(token)
+
+
 def select_batches(db, ctx, start, end, profile_id, endpoints):
     """Shared query contract for SP lists and details. Keys are (date, endpoint, variant)."""
     if (not re.fullmatch(ID, profile_id or "") or not endpoints or set(endpoints) - VARIANTS.keys()
             or end < start):
         raise InvalidEvidence("invalid_ad_selection")
+    window=_selection_window.get()
+    if window is None or window[0] is not db or window[1] is not ctx:
+        return _select_batches(db,ctx,start,end,profile_id,endpoints)
+    key=(ctx["store_id"],ctx["sid"],ctx["release_id"],ctx["scope_id"],
+         ctx["published"].astimezone(timezone.utc),start,end,profile_id,tuple(endpoints))
+    memo=window[2]
+    if key not in memo:
+        memo[key]=_select_batches(db,ctx,start,end,profile_id,endpoints)
+    return memo[key].copy()
+
+
+def _select_batches(db,ctx,start,end,profile_id,endpoints):
     rows = db.execute("""
         SELECT batch_id,endpoint,scope_id,scope,sid,currency,contract_version,received_at,
             source_kind,state,(verified_at IS NOT NULL AND verified_at>=received_at),expected_rows,received_rows,page_count,

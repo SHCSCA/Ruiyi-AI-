@@ -31,6 +31,7 @@ import v6_execution_routes
 import v6_focus_settings
 import v6_campaign_budget_days
 import v6_timing_roster
+import v6_timing_budget_log
 import v6_focus_target_days
 import v6_ad_pulse
 import v6_mcp_terms
@@ -102,6 +103,7 @@ def mount(app, reject_client_model_keys):
     app.include_router(v6_focus_settings.router)
     app.include_router(v6_campaign_budget_days.router)
     app.include_router(v6_timing_roster.router)
+    app.include_router(v6_timing_budget_log.router)
     app.include_router(v6_focus_target_days.router)
     app.include_router(v6_ad_pulse.router)
     app.include_router(v6_mcp_terms.router)

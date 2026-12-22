@@ -282,6 +282,19 @@ def permits(path,params):
                     and params["child_asin"] in CHILDREN and
                     all(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",params[k])
                         for k in ("start_date","end_date","report_date") if k in params))
+        if key=="ads/timing-budget-log":
+            # The endpoint replays the witnessed template and proves each
+            # whole campaign again on every day before reading its operations.
+            fields={"store_id","release_id","observed_day","template_key","start_date","end_date","campaign_ids"}
+            if not (independent() and set(params)==fields and len(params.multi_items())==len(fields)
+                    and params["store_id"].lower()=="gotonovo-us"
+                    and re.fullmatch("[a-f0-9]{64}",params["template_key"])
+                    and all(re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}",params[k])
+                            for k in ("observed_day","start_date","end_date"))):
+                return False
+            ids=params["campaign_ids"].split(",")
+            return (1<=len(ids)<=20 and ids==sorted(set(ids)) and
+                    all(re.fullmatch("[1-9][0-9]{0,30}",cid) for cid in ids))
         if key=="ads/timing-roster":
             return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","observed_day"}
                     and len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us"

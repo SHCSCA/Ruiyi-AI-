@@ -2333,6 +2333,12 @@
             {signal,cache:'no-store',credentials:'same-origin',redirect:'error'});
           if(!r.ok||!valid())throw Object.assign(Error('timing_roster_unavailable'),{status:r.status});
           return r.json();
+        },readLogs:async (signal,query)=>{
+          if(!valid()||query.release_id!==pin.release_id||query.store_id!==pin.store_id)throw Error('expired');
+          const r=await fetch('/api/v2/ads/timing-budget-log?'+new URLSearchParams(query),
+            {signal,cache:'no-store',credentials:'same-origin',redirect:'error'});
+          if(!r.ok||!valid())throw Object.assign(Error('timing_log_unavailable'),{status:r.status});
+          return r.json();
         },onSelect:item=>{
           if(!valid()||!window.PilotTermReport?.figures?.id(item.campaign_id))return;
           const jump={search:item.campaign_id,window:windowDays};

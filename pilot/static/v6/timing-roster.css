@@ -80,3 +80,38 @@ dialog.troster::backdrop{background:#0c193760}
 .troster .tr-link{color:#105bbb;font-size:12px;padding:4px 7px;background:#fff;border:1px solid #c8d9ef;border-radius:6px;white-space:nowrap}
 .troster .tr-link:hover{border-color:#5593de;background:#eef6ff}
 .troster .tr-foot{border-top:1px solid #dfe7f1;margin-top:14px;font-size:12px;color:#536981;padding:12px 0}
+.troster .tr-count[hidden]{display:none}
+.troster .tr-log-mode{flex:none;gap:1px;white-space:nowrap}
+.troster .tr-log-mode button{padding:4px 12px}
+.troster .tr-log-mode [aria-pressed=true]{color:white;background:#0a746e;box-shadow:none}
+.troster .tr-log-view{display:flex;flex-direction:column;min-height:0;flex:1}
+.troster .tr-log-bar,.troster .tr-log-pages,.troster .tr-log-summary,.troster .tr-event,
+.troster .tr-log-stats>.tr-log-gap{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.troster .tr-log-bar{color:#455e7b;font-size:12px;gap:5px;padding:0 0 8px}
+.troster .tr-log-day{border:1px solid #dce5ef;color:#25496f;border-radius:6px;padding:5px 10px;line-height:17px}
+.troster .tr-log-day:hover{border-color:#73a8b3}
+.troster .tr-log-day[aria-pressed=true]{color:#05625b;background:#e4f6f2;border-color:#59ac9f;font-weight:650}
+.troster .tr-log-bar>span{margin-right:4px}
+.troster .tr-log-export{margin-left:auto}
+.troster .tr-log-view .tr-link:disabled{opacity:.5;cursor:default}
+.troster .tr-log-stats{color:#3b5871;font-size:12px;min-height:26px;padding-bottom:7px}
+.troster .tr-log-summary{gap:0}
+.troster .tr-log-summary>span:first-child{font-weight:600}
+.troster .tr-log-summary>span+span{border-left:1px solid #d6e2ef;padding-left:12px;margin-left:12px}
+.troster .tr-log-pages{justify-content:flex-end;padding-top:7px;font-size:12px;color:#435875}
+.troster .tr-log-table{min-width:725px}
+.troster .tr-log-table th:nth-child(2){width:118px}
+.troster .tr-log-table th:nth-child(3){width:43%}
+.troster .tr-log-table th:last-child{width:82px}
+.troster .tr-log-table td:nth-child(3){white-space:normal;font-weight:400}
+.troster .tr-log-table td:first-child .tr-campaign{white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.troster .tr-log-table td .tr-sub{margin-top:3px}
+.troster .tr-log-table th .tr-sub{font-size:11px}
+.troster .tr-event{gap:4px 7px;margin-bottom:3px;line-height:19px;overflow-wrap:anywhere}
+.troster .tr-event time{color:#3b5774;white-space:nowrap}
+.troster .tr-event strong{font-weight:600}
+.troster .tr-kind{display:inline-block;font-size:11px;padding:0 6px;border-radius:5px;color:#365579;background:#e7eef9}
+.troster .tr-schedule{background:#e1f4ee;color:#006454}
+.troster .tr-manual{color:#86500e;background:#fff1d9}
+.troster .tr-log-gap{color:#875012;font-size:12px}
+.troster .tr-unchanged{color:#587089;font-size:11.5px}
