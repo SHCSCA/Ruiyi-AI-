@@ -274,9 +274,10 @@ def permits(path,params):
         if key=="sync/reviews":
             return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","run_day"}
                     and len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us")
-        if key=="sync/product-reviews":
+        if key in ("sync/product-reviews","sync/product-traffic"):
             keys={"store_id","release_id","child_asin","start_date","end_date"}
-            return (independent() and keys<=set(params)<=keys|{"report_date"} and
+            permitted=keys|{"report_date"} if key=="sync/product-reviews" else keys
+            return (independent() and keys<=set(params)<=permitted and
                     len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us"
                     and params["child_asin"] in CHILDREN and
                     all(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",params[k])

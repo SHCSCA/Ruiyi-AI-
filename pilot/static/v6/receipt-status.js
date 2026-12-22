@@ -664,6 +664,195 @@
     return box;
   }
   window.PilotProductTrail=Object.freeze({create:createTrail});
+
+  // One child only. Keep the direct browser fields and the independent
+  // provider totals. Missing counts cannot be filled from another device.
+  const trafficCounts={
+    sessions_total:'会话数',sessions:'浏览器会话数',sessions_mobile:'移动应用会话数',
+    page_views_total:'浏览量',page_views:'浏览器浏览量',page_views_mobile:'移动应用浏览量',
+    order_items:'订单量',volume:'销量',ad_order_quantity:'广告订单量',clicks:'广告点击量'
+  };
+  const trafficRates={
+    cvr:['订单转化率','order_items','sessions_total'],
+    volume_cvr:['销量转化率','volume','sessions_total'],
+    ad_cvr:['广告转化率','ad_order_quantity','clicks']
+  };
+  const trafficColumns={...trafficCounts,...Object.fromEntries(
+    Object.entries(trafficRates).map(([key,[label]])=>[key,label+'%']))};
+  const trafficSources={openapi:'OpenAPI',mcp:'MCP'};
+  function verifyTraffic(d,pin,child){
+    const size=(Date.parse(pin.end_date)-Date.parse(pin.start_date))/86400000+1;
+    ok(valid(pin)&&window.RuiyiFocus.children.includes(child)&&
+      ['store_id','stage','release_kind','release_id','published_at','start_date','end_date'].every(k=>d[k]===pin[k])&&
+      d.child_asin===child&&d.timezone===zone&&size>=1&&size<=366&&Array.isArray(d.days)&&d.days.length===size&&
+      d.basis===(size===1?'source':'ratio_of_sums'));
+    function values(v){
+      ok(v&&Object.keys(v).length===Object.keys(trafficColumns).length);
+      for(const k of Object.keys(trafficColumns)){
+        ok(has(v,k)&&(v[k]===null||typeof v[k]==='string'&&
+          (has(trafficCounts,k)?/^\d{1,70}$/:/^\d{1,70}(?:\.\d{1,70})?$/).test(v[k])));
+      }
+    }
+    values(d.summary);
+    const published=pin.published_at.slice(0,10);
+    for(const [i,r] of d.days.entries()){
+      ok(r.day===closed(pin.start_date,-i)&&typeof r.source==='string'&&has(trafficSources,r.source)&&
+        clock(r.received_at)&&Date.parse(r.received_at)<=Date.parse(pin.published_at)&&
+        (r.day===published?r.received_at.slice(0,10)===r.day:r.received_at.slice(0,10)>r.day));
+      values(r.values);
+      for(const k of Object.keys(trafficCounts))ok(r.values[k]===null||BigInt(r.values[k])<2n**63n);
+      for(const metric of ['sessions','page_views']){
+        const [browser,mobile,total]=[metric,metric+'_mobile',metric+'_total'].map(k=>r.values[k]);
+        if(![browser,mobile,total].includes(null))ok(BigInt(browser)+BigInt(mobile)===BigInt(total));
+      }
+    }
+    const s=d.summary;
+    if(size===1){
+      for(const k of Object.keys(trafficColumns))ok(sameValue(s[k],d.days[0].values[k]));
+      return;
+    }
+    for(const k of Object.keys(trafficCounts)){
+      if(d.days.some(r=>r.values[k]===null))ok(s[k]===null);
+      else ok(s[k]!==null&&d.days.reduce((n,r)=>n+BigInt(r.values[k]),0n)===BigInt(s[k]));
+    }
+    // Check the percentage to hundredths, half up, without floating
+    // point division. A source day's percentage is never recomputed.
+    for(const [k,[,top,bottom]] of Object.entries(trafficRates)){
+      if(s[top]===null||s[bottom]===null||BigInt(s[bottom])===0n)ok(s[k]===null);
+      else{
+        const n=BigInt(s[top]),den=BigInt(s[bottom]);
+        const cents=(n*20000n+den)/(2n*den);
+        ok(s[k]!==null&&scale70(s[k])===cents*10n**68n);
+      }
+    }
+  }
+  function exportTraffic(d){
+    const rows=[['店铺','子 ASIN','查看版本','发布时间（美西）','开始美西日','截止美西日',
+      '美西业务日','来源','接收时间（美西）',...Object.values(trafficColumns)]];
+    for(const r of d.days)rows.push([d.store_id,d.child_asin,d.release_id,d.published_at,d.start_date,
+      d.end_date,r.day,trafficSources[r.source],r.received_at,...Object.keys(trafficColumns).map(k=>r.values[k])]);
+    const csv=rows.map(row=>row.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+    const a=el('a'),url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+    a.href=url;
+    a.download=['流量与转化',d.child_asin,d.start_date,d.end_date,edition(d.release_id)].join('-')+'.csv';
+    try{a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1500);}
+  }
+  function trafficTable(v,daily){
+    const num=k=>v[k]===null?(daily?'未返回':'缺值'):viewValue(v[k],'number');
+    const table=(titles,rows)=>el('table','',el('thead','',el('tr','',titles.map(t=>el('th','',t)))),
+      el('tbody','',rows));
+    const devices=table(['流量','合计','浏览器','移动应用'],
+      [['sessions','会话数'],['page_views','浏览量']].map(([k,title])=>el('tr','',
+        el('th','',title),[k+'_total',k,k+'_mobile'].map(key=>el('td','',num(key))))));
+    const rates=table(['转化指标','分子 / 分母',daily?'领星原值':'区间转化率'],Object.entries(trafficRates).map(([k,[label,a,b]])=>{
+      const absent=v[a]===null||v[b]===null;
+      const zero=v[b]!==null&&BigInt(v[b])===0n;
+      const value=v[k]!==null?viewValue(v[k],'%'):daily?'未返回':absent?'缺值':'—';
+      return el('tr','',el('th','',label,sub(trafficCounts[a]+' / '+trafficCounts[b])),
+        el('td','',num(a)+' / '+num(b)),el('td','',el('strong','',value),zero&&sub('分母为零')));
+    }));
+    return [devices,rates];
+  }
+  function createTraffic({pin,child,active}){
+    if(!valid(pin)||!isDay(pin.start_date)||!isDay(pin.end_date)||pin.start_date>pin.end_date||
+      (Date.parse(pin.end_date)-Date.parse(pin.start_date))/86400000>=366||
+      pin.start_date<pin.operating_window?.start_date||pin.end_date>pin.published_at.slice(0,10)||
+      !window.RuiyiFocus.children?.includes(child)||
+      !/^[A-Z0-9]{10}$/.test(child)||typeof active!=='function')return null;
+    const box=el('details','rs-product-trail rs-traffic');
+    const body=tagged('traffic-body',div('rs-traffic-body'));
+    box.append(tagged('traffic-trigger',el('summary','','流量与转化',sub('本款 · 会话与浏览量'))),body);
+    let request,disposed=false;
+    const visible=()=>!disposed&&box.open&&box.isConnected&&active();
+    const live=ctl=>ctl===request&&visible();
+    function clear(){
+      request?.abort();request=null;body.replaceChildren();body.removeAttribute('aria-busy');
+    }
+    function render(d,ctl){
+      const many=d.days.length>1,last=d.days.length-1;
+      const save=tagged('traffic-export',button('导出逐日',()=>{
+        if(!live(ctl)||!save.isConnected)return;
+        try{exportTraffic(d);}catch{save.textContent='重试导出';}
+      },'rs-trail-link'));
+      save.title='导出本款所选区间逐日原值（百分数已换算，空值留空）';
+      const period=tagged('traffic-period',button('区间合计',()=>show(null),'rs-trail-link'));
+      const daily=tagged('traffic-daily',button('逐日核对',()=>show(selected),'rs-trail-link'));
+      const summary=tagged('traffic-summary',div('rs-traffic-values'));
+      const proof=tagged('traffic-day',div('rs-traffic-values'));
+      const input=tagged('traffic-date',el('input',''));
+      input.type='date';input.min=d.start_date;input.max=d.end_date;input.setAttribute('aria-label','美西流量日期');
+      let selected=last;
+      const prev=tagged('traffic-prev',button('前一天',()=>show(selected-1),'rs-trail-link'));
+      const next=tagged('traffic-next',button('后一天',()=>show(selected+1),'rs-trail-link'));
+      const dates=div('rs-trail-actions rs-traffic-dates',prev,input,next);
+      input.onchange=()=>{
+        if(!input.validity.valid||!isDay(input.value)){input.value=d.days[selected].day;return;}
+        show((Date.parse(input.value)-Date.parse(d.start_date))/86400000);
+      };
+      const note=msg=>div('rs-trail-hint',msg);
+      if(many){
+        const missing=Object.values(d.summary).some(v=>v===null);
+        summary.append(...trafficTable(d.summary,false),
+          note('区间转化率按合计数相除。'+(missing?'缺少任一日的基础数则标「缺值」，分母为零时不计算。':'')));
+      }
+      function show(index){
+        if(!live(ctl))return;
+        const byDay=index!==null;
+        if(byDay&&(!Number.isInteger(index)||index<0||index>last))return;
+        period.setAttribute('aria-pressed',String(!byDay));daily.setAttribute('aria-pressed',String(byDay));
+        summary.hidden=byDay;proof.hidden=!byDay;dates.hidden=!byDay||!many;
+        if(!byDay)return;
+        selected=index;
+        const r=d.days[index];
+        input.value=r.day;prev.disabled=!index;next.disabled=index===last;
+        const stamp=el('time','',text(r.received_at)+' '+r.received_at.slice(-6));
+        stamp.dateTime=r.received_at;
+        const sentinel=Object.entries(trafficRates).some(([k,[,,b]])=>r.values[k]!==null&&r.values[b]==='0');
+        proof.replaceChildren(...trafficTable(r.values,true),note(sentinel?
+          '分母为零时保留领星原值。多日转化率按区间合计数计算。':
+          '单日转化率为领星原值，未返回的指标不补零。'),
+          div('rs-traffic-clock',trafficSources[r.source]+' · 美西接收 ',stamp));
+      }
+      const range=many?d.start_date+' 至 '+d.end_date:d.start_date;
+      const partial=d.end_date===d.published_at.slice(0,10);
+      body.replaceChildren(div('rs-trail-actions',many?[period,daily]:el('strong','','单日原值'),save),
+        div('rs-traffic-range',range+' · 美西'+(partial?(many?' · 含盘中':' · 盘中'):'')),dates,summary,proof);
+      show(many?null:last);
+    }
+    async function load(){
+      if(!visible())return;
+      clear();
+      const ctl=request=new AbortController();
+      const params=new URLSearchParams({store_id:pin.store_id,release_id:pin.release_id,child_asin:child,
+        start_date:pin.start_date,end_date:pin.end_date});
+      body.setAttribute('aria-busy','true');body.replaceChildren(div('rs-trail-hint','正在核对本款流量…'));
+      const timer=setTimeout(()=>ctl.abort(),25000);
+      try{
+        const reply=await fetch('/api/v2/sync/product-traffic?'+params,
+          {credentials:'same-origin',cache:'no-store',redirect:'error',signal:ctl.signal});
+        if(!reply.ok)throw reply.status;
+        const d=await reply.json();
+        if(!live(ctl))return;
+        ok(!ctl.signal.aborted);
+        verifyTraffic(d,pin,child);
+        render(d,ctl);
+      }catch(e){
+        if(!live(ctl))return;
+        const refresh=[401,403,409].includes(e);
+        const alert=div('rs-trail-hint',refresh?'版本或访问权限已变更，请重新打开商品。':'未能核实本款流量与转化。');
+        alert.setAttribute('role','alert');
+        if(!refresh)alert.append(button('重新读取',()=>{if(live(ctl))load();},'rs-trail-link'));
+        body.replaceChildren(alert);
+      }finally{
+        clearTimeout(timer);
+        if(live(ctl))body.removeAttribute('aria-busy');
+      }
+    }
+    box.ontoggle=()=>box.open?load():clear();
+    box.dispose=()=>{disposed=true;clear();};
+    return box;
+  }
+  window.PilotProductTraffic=Object.freeze({create:createTraffic});
   function attach(){
     const node=document.getElementById('headerLastSync'),trigger=node?.parentElement;
     if(!trigger||trigger.dataset.receiptTrigger||!valid(actual()))return;

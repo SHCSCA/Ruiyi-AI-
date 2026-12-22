@@ -1605,7 +1605,7 @@ const PilotV5 = (() => {
   const pcColumns = [
     ['sales','销售额',true], ['volumeAlt','总订单 / 总销量',false], ['spend','广告花费',true],
     ['adSales','广告销售额',true], ['clicks','点击 / CTR',true], ['cpc','CPC',true],
-    ['vol','广告订单 / 件数',true], ['cvr','CVR',false], ['','ACOS',true],
+    ['vol','广告订单 / 件数',true], ['cvr','广告 CVR',false], ['','ACOS',true],
     ['tacos','TACOS',true], ['roas','ROAS',true], ['dos','FBA 可售 / DOS',false]
   ];
   const matrixRanges = {sales:'销售额',spend:'广告花费',acos:'ACOS (%)',tacos:'TACOS (%)',roas:'ROAS'};
@@ -2366,6 +2366,11 @@ const PilotV5 = (() => {
       renderActions('dailyAnomaliesList', alerts, true);
       text('dailyTableTitle', {day: '按日经营明细流水', week: '按周经营汇总趋势', month: '按月经营汇总趋势'}[granularity]);
       text('dailyPeriodColHead', {day: '日期 (美西)', week: '统计周期 (周)', month: '统计月份'}[granularity]);
+      const cvrHeading=pgMode&&$('dailyPeriodColHead')?.parentElement?.cells?.[9];
+      if(cvrHeading){
+        cvrHeading.textContent='广告 CVR';
+        cvrHeading.title='广告订单量 ÷ 广告点击量。导出文件中对应 CVR% 列。';
+      }
       dailyRows = (ledger.items ?? []).map((row, index) => ({
         label: esc(row.start_date === row.end_date ? row.start_date : `${row.start_date} - ${row.end_date}`),
         subLabel: row.provisional ? (pgMode ? '盘中暂定' : '归因暂定') : '', isLatest: index === 0 && row.observed_days > 0,
@@ -3123,6 +3128,7 @@ const PilotV5 = (() => {
     const target=state.editingTarget;
     if(!target?.storeId)return;
     $('drawerReviewTrail')?.dispose?.();
+    $('drawerTraffic')?.dispose?.();
     state.editingTarget=detail=null;
     $('mxCoreEditor')?.remove();
     closeAsinDrawer();
@@ -3168,6 +3174,7 @@ const PilotV5 = (() => {
 
   function paintDetail(data) {
     $('drawerReviewTrail')?.dispose?.();
+    $('drawerTraffic')?.dispose?.();
     const item = data.profile;
     const ads = data.advertising ?? {};
     const waterfall = data.profit_waterfall ?? {};
@@ -3211,10 +3218,13 @@ const PilotV5 = (() => {
       manage.hidden=!canOperate();
       $('drawerManualReview')?.remove();
       const currentTarget=state.editingTarget;
-      if(directed&&focusScope&&window.PilotProductTrail?.create){
-        const trail=window.PilotProductTrail.create({pin:releaseContext(),child:item.child_asin,
+      if(directed&&focusScope){
+        const params={pin:releaseContext(),child:item.child_asin,
           active:()=>state.editingTarget===currentTarget&&sameDetailWindow(currentTarget)&&
-            !$('asinDrawerOverlay').classList.contains('hidden')});
+            !$('asinDrawerOverlay').classList.contains('hidden')};
+        const traffic=window.PilotProductTraffic?.create(params);
+        if(traffic){traffic.id='drawerTraffic';$('waterfallList').append(traffic);}
+        const trail=window.PilotProductTrail?.create(params);
         if(trail){trail.id='drawerReviewTrail';$('waterfallList').append(trail);}
       }
       const review=productReviewButton(null,item.child_asin,
@@ -3251,6 +3261,7 @@ const PilotV5 = (() => {
       ...(pgMode ? {storeId:store.store_id, stage:store.stage, trigger:document.activeElement,
         category:state.globalCategory,view:state.activeTab,role,onClose,addFirst:options.addFirst===true} : {})};
     $('drawerReviewTrail')?.dispose?.();
+    $('drawerTraffic')?.dispose?.();
     state.editingTarget = target;
     detail = null;
     if (pgMode) {
