@@ -448,13 +448,23 @@ html[data-v6-pg] #parentMatrixBody .vp-msku {max-width:220px}
 .vp .vp-operation strong {white-space:normal;overflow-wrap:anywhere}
 .vp .vp-op-changes time {white-space:nowrap}
 .vp .vp-op-changes>.vp-sub {white-space:normal;overflow-wrap:anywhere}
+.vp .vp-op-product>.vp-sub {margin-bottom:4px;color:#42617e}
+.vp .vp-op-product>.vp-sub time {white-space:nowrap}
 .vp .vp-op-metrics {display:grid;grid-template-columns:1fr 1.55fr 1fr;grid-template-rows:auto auto;
   gap:3px 14px;grid-auto-flow:column;justify-content:end;white-space:nowrap}
 .vp .vp-op-wait {color:#a4530e}
 .vp .vp-budget-days>.vp-sub {padding-top:8px;border-top:1px solid #deebf5}
-.vp .vp-op-line [data-vp=budget-snapshots] {display:block;white-space:nowrap;color:#086d65;
+.vp .vp-op-line :is([data-vp=budget-snapshots],[data-vp=budget-performance]) {display:block;white-space:nowrap;color:#086d65;
   border:1px solid #b5ded9;padding:3px 7px;margin-top:5px;font-size:12px;border-radius:5px;background:#f4fcfa}
-.vp .vp-op-line [data-vp=budget-snapshots][aria-expanded=true] {background:#e0f4f1;border-color:#70bdb2}
+.vp .vp-op-line :is([data-vp=budget-snapshots],[data-vp=budget-performance])[aria-expanded=true] {background:#e0f4f1;border-color:#70bdb2}
+.vp .vp-op-line[aria-current=date] {background:#edf8f7;box-shadow:inset 3px 0 #088377;padding-inline:10px}
+.vp .vp-op-line[aria-current=date]:focus-visible {outline:2px solid #167873;outline-offset:-1px}
+.vp .vp-op-state strong {color:#61438c}
+.vp .vp-performance {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);white-space:normal}
+.vp .vp-performance .vp-ref-values {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;
+  border:1px solid #e0e9f3;background:#f7faff;border-radius:8px;padding:8px 12px}
+.vp .vp-ref-values strong {display:block;font-size:14px;overflow-wrap:anywhere}
+.vp .vp-performance [data-vp=budget-performance-group] {max-width:350px;width:auto;font-size:12px}
 .vp .vp-budget-trace {grid-column:1/-1;min-width:0;background:#fff;padding:12px 14px;
   border:1px solid #d6e4f0;border-radius:8px}
 .vp .vp-budget-trace[hidden] {display:none}

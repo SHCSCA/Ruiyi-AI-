@@ -56,7 +56,7 @@ class BudgetEndpoints(TestCase):
         args=(s.PROFILE,s.CID,s.GID,s.CHILD,"privateSKU",s.PARENT,[s.DAY],1,100,8,
               Decimal("5.00"),2,3,Decimal("20.00"))
         receipt=dict(profile_id=s.PROFILE,endpoint=history.campaigns.PRODUCT,source="response",
-                     state="captured",day=str(s.DAY))
+                     state="captured",day=str(s.DAY),received_at=STAMP)
         for rejected in (False,True):
             with patch.object(history.directory,"_active",return_value={s.CID:{s.DAY}}), \
                  patch.object(history.ledger,"read",return_value={s.DAY:dict(status="missing",received_at=None,events=[])},
@@ -70,6 +70,7 @@ class BudgetEndpoints(TestCase):
                 self.assertEqual(log.call_args.args[-1],{s.DAY})
                 today,prior=r.json()["days"]
                 self.assertEqual(today["metrics"]["acos"],"25.00")
+                self.assertEqual(today["metrics"]["received_at"],STAMP)
                 self.assertEqual(today["log"]["status"],"unverified" if rejected else "missing")
                 self.assertIsNone(prior["metrics"])
                 self.assertEqual(prior["log"]["status"],"restricted")

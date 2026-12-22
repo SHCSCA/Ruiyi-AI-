@@ -552,8 +552,9 @@
       const r=l.rejection||l.latest_failed_refresh;
       if(r)ops.append(div('tr-log-gap',l.latest_failed_refresh?'刷新被拒，保留上次回执 · ':'',
         '领星返回 102 · 登记 ',logTime(r.at,true)));
-      const view=button('tr-link','查看广告',()=>select(c));
+      const view=button('tr-link','查看广告',()=>select(c,day));
       view.setAttribute('aria-label','查看广告活动 '+c.campaign_id);
+      view.title='定位 '+day+' 的预算、操作和表现';
       const link=matches(pin,c);
       const tr=el('tr',link?'tr-current':'',
         el('td','',title,sub(c.campaign_name&&c.campaign_id,link&&el('span','tr-mark',
@@ -905,9 +906,9 @@
     function changed(){
       if(!valid())finish();
     }
-    function choose(c){
+    function choose(c,day){
       if(!valid())return changed();
-      finish();onSelect(c);
+      finish();onSelect(c,day);
     }
     async function load(requested){
       if(!valid())return changed();
@@ -936,7 +937,7 @@
         const canLog=period&&typeof readLogs==='function'&&(!d.first_day||pin.start_date>=d.first_day);
         const logSource=canLog||typeof readPrior==='function'?{read,readLogs:canLog?readLogs:null,
           readPrior:typeof readPrior==='function'?readPrior:null,signal:ctl.signal,valid:()=>ctl===request&&valid()}:null;
-        render(content,pin,d,c=>{if(ctl===request&&!ctl.signal.aborted)choose(c);},campaignId,filters,logSource);
+        render(content,pin,d,(c,day)=>{if(ctl===request&&!ctl.signal.aborted)choose(c,day);},campaignId,filters,logSource);
       }catch(e){
         if(!valid()||ctl!==request)return;
         const refresh=[401,403,409].includes(e?.status);

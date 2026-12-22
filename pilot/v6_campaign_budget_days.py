@@ -1,7 +1,7 @@
 """Seven Pacific days per page, under one immutable campaign and product selection."""
 from collections import defaultdict
 from dataclasses import replace
-from datetime import date,timedelta
+from datetime import date,datetime,timedelta
 from typing import Literal
 
 from fastapi import APIRouter,HTTPException,Query,Request
@@ -12,17 +12,25 @@ import v6_directory_budget as directory
 import v6_focus as focus
 import v6_focus_settings as settings
 from v6_context import current
-from v6_data_routes import Category,response
+from v6_data_routes import Category,public,response
 from v6_deployment import STORE
 from v6_metrics import PT,InvalidEvidence
 from v6_release import require
-from v6_store import connect
+from v6_store import canonical,connect,digest
 
 
 router=APIRouter()
 _FIELDS={"store_id","release_id","profile_id","campaign_id","parent_asin","child_asin","category",
-         "ad_type","start_date","end_date","window","page","observation_day","observation_cutoff"}
+         "ad_type","start_date","end_date","window","page","observation_day","observation_cutoff","performance_day"}
 _SIZE=7
+
+
+def _canonical_cutoff(value):
+    try:
+        parsed=datetime.fromisoformat(value)
+        return parsed.utcoffset() is not None and parsed.astimezone(PT).isoformat(timespec="microseconds")==value
+    except (ValueError,TypeError,OverflowError):
+        return False
 
 
 def _candidate_days(db,ctx,scope,approved):
@@ -50,7 +58,7 @@ def _candidate_days(db,ctx,scope,approved):
 
 def _metrics(db,ctx,q,start,end,approved):
     sales,_,reports=campaigns._report_rows(db,ctx,[q.profile_id],q,start,end,daily=True)
-    received={r["day"] for r in reports if r["profile_id"]==q.profile_id
+    received={r["day"]:r.get("received_at") for r in reports if r["profile_id"]==q.profile_id
               and r["endpoint"]==campaigns.PRODUCT and r["source"]=="response" and r["state"]=="captured"}
     grouped=defaultdict(list)
     for profile,cid,gid,child,sku,parent,dates,n,*amounts in sales:
@@ -63,13 +71,43 @@ def _metrics(db,ctx,q,start,end,approved):
     result={}
     for day,rows in grouped.items():
         values=campaigns._totals(rows,1)
-        result[day]=dict(impressions=values["impressions"],clicks=values["clicks"],
+        result[day]=dict(received_at=received[str(day)],impressions=values["impressions"],clicks=values["clicks"],
                          spend=values["spend"],ad_sales=values["ad_sales"],orders=values["orders"],
                          acos=values["display"]["acos"])
     return result
 
 
-def read(db,ctx,q,*,observation_day=None,observation_cutoff=None):
+def _performance(db,ctx,scope,q,day):
+    """Prove every campaign sibling first. Only return groups tied to this product-day."""
+    from v6_sp_campaign_reference import read as original
+    one=replace(q,start_date=day,end_date=day,page=1)
+    groups=[]
+    proofs=[]
+    try:
+        links,refs,extra=settings.focus_links(db,ctx,scope[2],[day],one,campaign_wide=True)
+        for (d,cid,gid),(advertised,chosen) in sorted(links.items()):
+            require(d==day and cid==q.campaign_id and gid!=scope[2],"invalid_campaign_link")
+            proof=settings._link_proof(ctx,one,[day],refs,extra,d,cid,gid,advertised,chosen)
+            if not proof:
+                continue
+            proofs.append([gid,sorted(advertised),sorted(chosen),proof])
+            groups.append(dict(ad_group_id=gid,shared=len(set(advertised))>1))
+    except settings._BAD:
+        raise HTTPException(403,"无法确认该商品在本日的完整活动归属。") from None
+    if not groups:
+        raise HTTPException(403,"未核实该日的活动与商品归属。")
+    # The original campaign report and hour data are independent receipts.
+    # Missing #3 must not hide an otherwise verifiable group or its #27.
+    try:
+        with db.transaction():
+            daily=original(db,ctx,one)
+    except settings._BAD:
+        from v6_group_compare import _blank
+        daily=_blank("unavailable")
+    return dict(campaign_daily=daily,groups=groups),proofs
+
+
+def read(db,ctx,q,*,observation_day=None,observation_cutoff=None,performance_day=None):
     scope=settings._scope(db,ctx,q)
     require(q.profile_id==scope[2] and q.ad_group_id is None and q.window in (1,7,14,30),
             "invalid_budget_scope")
@@ -84,12 +122,18 @@ def read(db,ctx,q,*,observation_day=None,observation_cutoff=None):
               parent_asin=q.parent_asin,child_asin=q.child_asin,start_date=q.start_date,end_date=q.end_date,
               window=q.window,currency="USD",timezone=PT.key,page=q.page,page_size=_SIZE,total_days=total,
               observation_cutoff=cutoff)
-    if observation_day is not None:
-        if not start<=observation_day<=end:
+    selected=observation_day or performance_day
+    if selected is not None:
+        if (observation_day is not None and performance_day is not None) or not start<=selected<=end:
             raise HTTPException(422,"请选择当前页内的美西业务日。")
         if observation_cutoff!=cutoff:
             raise HTTPException(409,"预算观测版本已变更，请重新打开活动。")
-        start=end=observation_day
+        if performance_day is not None:
+            data,proofs=_performance(db,ctx,scope,q,performance_day)
+            out=dict(base,performance_day=performance_day,source="lingxing-openapi",basis="whole_campaign",**data)
+            out["evidence_id"]=digest(canonical(["sp-budget-performance/1",ctx["manifest_sha256"],proofs,public(out)]))
+            return out
+        start=end=selected
     active=directory._active(db,ctx,replace(q,start_date=start,end_date=end,campaign_id=None),{q.campaign_id})
     approved=set(active.get(q.campaign_id,()))
     period=[end-timedelta(days=i) for i in range((end-start).days+1)]
@@ -106,7 +150,7 @@ def read(db,ctx,q,*,observation_day=None,observation_cutoff=None):
     if approved:
         try:
             with db.transaction():
-                entries=ledger.read(db,ctx,scope,q.campaign_id,approved)
+                entries=ledger.read(db,ctx,scope,q.campaign_id,approved,include_states=True)
                 require(set(entries)==approved,"invalid_budget_log")
         except directory._BAD:
             entries={day:dict(status="unverified",received_at=None,events=[]) for day in approved}
@@ -132,13 +176,17 @@ def read(db,ctx,q,*,observation_day=None,observation_cutoff=None):
 def history(request:Request,store_id:str,release_id:int,start_date:date,end_date:date,ad_type:Literal["SP"],
             campaign_id:str,profile_id:str,window:int,page:int=Query(ge=1,le=53),parent_asin:str|None=None,
             child_asin:str|None=None,category:Category="ALL",observation_day:date|None=None,
-            observation_cutoff:str|None=None):
+            observation_cutoff:str|None=None,performance_day:date|None=None):
     p=request.query_params
+    selected=observation_day or performance_day
     if (set(p)-_FIELDS or len(p.multi_items())!=len(p) or p["release_id"]!=str(release_id)
             or window not in (1,7,14,30) or not 0<=(end_date-start_date).days<365
-            or (observation_day is None)!=(observation_cutoff is None)
-            or observation_day is not None and (p["observation_day"]!=str(observation_day)
-                or not observation_cutoff or len(observation_cutoff)!=32 or not start_date<=observation_day<=end_date)
+            or (observation_day is not None and performance_day is not None)
+            or (selected is None)!=(observation_cutoff is None)
+            or selected is not None and (p["observation_day" if observation_day else "performance_day"]!=str(selected)
+                or not _canonical_cutoff(observation_cutoff) or not start_date<=selected<=end_date)
+            or performance_day is not None and any(p[k]!=str(v) for k,v in
+                (("page",page),("window",window),("start_date",start_date),("end_date",end_date)))
             or not all(campaigns.ID.fullmatch(i) for i in (campaign_id,profile_id))):
         raise HTTPException(422,"请核对活动、日期和归因窗口。")
     if (not focus.independent() or store_id.lower()!=STORE or not focus.MIN_RELEASE<=release_id<=focus.MAX_RELEASE
@@ -151,7 +199,8 @@ def history(request:Request,store_id:str,release_id:int,start_date:date,end_date
         with connect() as db,db.transaction():
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             ctx=current(db,store_id,release_id=release_id)
-            return response(read(db,ctx,q,observation_day=observation_day,observation_cutoff=observation_cutoff))
+            return response(read(db,ctx,q,observation_day=observation_day,observation_cutoff=observation_cutoff,
+                                 performance_day=performance_day))
     except InvalidEvidence as exc:
         if str(exc)=="focus_release_unavailable":
             raise HTTPException(409,"此版本已不可用。") from None
