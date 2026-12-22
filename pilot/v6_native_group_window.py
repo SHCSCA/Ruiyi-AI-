@@ -188,7 +188,7 @@ def _reports(db,scope,cid,gid,columns,day,links,parts,good,groups,pin):
         ["sp-group-sources/1",pin,str(day),additional])))
 
 
-def compare(db,ctx,scope,cid,gid,dates,window,verified_links,*,refs=None,source_day=None):
+def compare(db,ctx,scope,cid,gid,dates,window,verified_links,*,refs=None,source_day=None,source_days=None):
     """Caller proves each whole group with focus_links inside this same transaction."""
     _verified(ctx)
     columns=_columns(window)
@@ -197,6 +197,10 @@ def compare(db,ctx,scope,cid,gid,dates,window,verified_links,*,refs=None,source_
            and scope[2] not in (cid,gid) and 1<=len(dates)<=365 and all(type(d) is date for d in dates)
            and list(dates)==days(dates[0],dates[-1]) and ctx["first"]<=dates[0]<=dates[-1]<=ctx["last"])
     _check(source_day is None or type(source_day) is date and source_day in dates)
+    if source_days is not None:
+        _check(source_day is None and isinstance(source_days,(list,tuple)) and 1<=len(source_days)<=31
+               and all(type(d) is date and d in dates and (d-source_days[0]).days==i
+                       for i,d in enumerate(source_days)))
     links={}
     for day in dates:
         _check(day in ctx["batches"] and (day,cid,gid) in verified_links)
@@ -207,7 +211,7 @@ def compare(db,ctx,scope,cid,gid,dates,window,verified_links,*,refs=None,source_
     if refs is None:
         refs=ads.select_batches(db,ctx,dates[0],dates[-1],scope[2],[ads.PRODUCT,ads.QUERY])
     good,by_day,trace,seen={},{},[],set()
-    requested=None
+    requested={}
     for day in dates:
         parts=[]
         for endpoint,variant in _ROLES:
@@ -219,8 +223,8 @@ def compare(db,ctx,scope,cid,gid,dates,window,verified_links,*,refs=None,source_
                 seen.add(ref.batch_id)
             parts.append((state,ref))
         trace.append([str(day),links[day],[r.evidence() for _,r in parts]])
-        if day==source_day:
-            requested=parts
+        if day==source_day or source_days and day in source_days:
+            requested[day]=parts
         valid=[r for s,r in parts if s=="ok"]
         _check(len({r.scope_id for r in valid})==len(valid))
         _check(len({r.contract_version for r in valid})<=1)
@@ -245,8 +249,11 @@ def compare(db,ctx,scope,cid,gid,dates,window,verified_links,*,refs=None,source_
         pin=digest(canonical(["sp-group-explicit/1",*scope,ctx["release_id"],ctx["manifest_sha256"],
                               _utc(ctx["published"]).isoformat(),cid,gid,window,trace,records]))
         comparison=dict(campaign_id=cid,group_id=gid,basis="whole_group",days=result,evidence_id=pin)
-        if requested:
-            comparison.update(_reports(db,scope,cid,gid,columns,source_day,links,requested,good,groups,pin))
+        if source_day is not None:
+            comparison.update(_reports(db,scope,cid,gid,columns,source_day,links,requested[source_day],good,groups,pin))
+        if source_days is not None:
+            comparison["report_days"]={day:_reports(db,scope,cid,gid,columns,day,links,
+                                                    requested[day],good,groups,pin) for day in source_days}
         return comparison
     except (KeyError,ValueError,TypeError,ArithmeticError,AttributeError,IndexError):
         raise InvalidEvidence("invalid_native_group_window") from None

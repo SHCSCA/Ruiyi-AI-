@@ -67,3 +67,31 @@
 .trp .gc-body .gc-table .gc-reports tr[data-report=group] td {font-weight:600}
 .trp .gc-body .gc-table .gc-reports time {white-space:nowrap}
 .trp .gc-body .gc-table .gc-reports time span {display:block}
+.trp .gc-reference {padding:9px 11px;border-radius:8px;border:1px solid #d6e5eb;background:#fff;
+  display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.trp .gc-reference .trp-bar {gap:6px 10px}
+.trp .gc-reference .trp-btn {font-size:11.5px;border-radius:6px;min-height:24px;padding:3px 9px}
+.trp .gc-reference [data-cmp=reference-export] {background:#f2fbfa;color:#086b65;border:1px solid #afdcd6}
+.trp .gc-reference .gc-flags {max-height:133px;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.trp .gc-reference [data-cmp=reference-error] {color:#965112;font-size:12px}
+.trp .gc-reference [data-cmp=reference-flag] {display:grid;grid-template-columns:91px minmax(0,1fr) auto;
+  align-items:center;gap:10px;text-align:left;border:1px solid #f3d9ad;background:#fff8eb;
+  color:#78440c;font-size:12px;padding:6px 10px;white-space:normal;overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums}
+.trp .gc-reference [data-cmp=reference-flag] span:last-child {color:#086b65;font-weight:600}
+.trp .gc-reference [data-cmp=reference-flag]:hover {border-color:#ce9531;background:#fff1d6}
+.trp .gc-body [data-cmp=sources-detail] [hidden] {display:none!important}
+.trp .gc-body .gc-history {display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.trp .gc-body [data-cmp=history-open],.trp .gc-body [data-cmp=history-export] {
+  color:#05645f;background:#eefaf7;border:1px solid #abd8cd}
+.trp .gc-body .gc-history [data-cmp=history-metric] {border:1px solid #b6cedd;color:#17546c;
+  border-radius:5px;font-size:12px;background:#fff;padding:4px 9px}
+.trp .gc-body .gc-table .gc-version-table {min-width:0;table-layout:fixed;border-collapse:collapse;max-width:100%}
+.trp .gc-body .gc-table .gc-version-table tr :is(td,th) {position:static;min-width:0;width:auto;
+  text-align:right;vertical-align:middle;font-size:12px;padding:5px 7px;white-space:normal;
+  background:#fff;line-height:1.35;border-bottom:1px solid #deebf4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.trp .gc-body .gc-table .gc-version-table tr th:first-child {text-align:left;width:16%}
+.trp .gc-body .gc-table .gc-version-table thead tr th {background:#e9f3f5;color:#265168}
+.trp .gc-body .gc-table .gc-version-table tr td.gc-value-changed {background:#fff2d9;color:#874505}
+.trp .gc-body .gc-table .gc-version-table .trp-sub {font-size:11px;margin:1px 0 0}
+.trp .gc-body .gc-table .gc-version-table time {white-space:nowrap}
