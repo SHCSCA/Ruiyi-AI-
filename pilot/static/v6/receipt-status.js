@@ -417,6 +417,183 @@
       div('','美西 18:35 首次计划核对。业务日后第 3 天固化，第 8、15、30、60 天自动复核，超过 60 天不再自动复核。'),
       div('','只显示截至本版发布时已核实的自动复核记录。横线表示没有可核实的数值。'))];
   }
+  // Single-product history has its own day and release. None of these
+  // controls start a review, approve a preview or move the workbench date.
+  const trailKeys=[...totals,'acos','tacos','roas'];
+  const trailKind=k=>k===-1?'人工复核':k===0?'专项核对':'D+'+k+(k===3?' 固化':' 复核');
+  const tagged=(name,node)=>{node.dataset.rs=name;return node;};
+  function verifyTrail(d,pin,child,asked){
+    const inside=v=>isDay(v)&&v>=pin.start_date&&v<=pin.end_date;
+    ok(valid(pin)&&window.RuiyiFocus.children.includes(child)&&
+      ['store_id','release_id','stage','release_kind','published_at','start_date','end_date'].every(k=>d[k]===pin[k])&&
+      d.timezone===zone&&d.currency==='USD'&&d.child_asin===child&&inside(d.report_date)&&
+      (!asked||d.report_date===asked)&&Array.isArray(d.review_dates)&&d.review_dates.length<=366&&
+      d.review_dates.every((day,i,a)=>inside(day)&&(!i||a[i-1]>day))&&Array.isArray(d.items)&&
+      ['empty','unverified','ready'].includes(d.status)&&(d.status==='ready')===(d.items.length>0)&&
+      (d.status==='unverified'||d.review_dates.includes(d.report_date)===(d.status==='ready')));
+    let newer=null;
+    const unique=new Set();
+    for(const r of d.items){
+      const k=r.checkpoint,manual=k===-1,changed=r.fields?.length>0;
+      const signature=[k,r.from_id,r.to_id,r.checked_at].join('/');
+      ok(!unique.has(signature)&&[-1,0,...stages].includes(k)&&
+        isDay(r.run_day)&&r.run_day>=d.report_date&&r.run_day<=pin.published_at.slice(0,10)&&
+        (k<=0||closed(r.run_day,k)===d.report_date)&&clock(r.checked_at)&&
+        clock(r.before_published_at)&&clock(r.after_published_at)&&
+        version(r.from_id)&&version(r.to_id)&&r.from_id<=r.to_id&&r.to_id<=pin.release_id&&
+        (!changed||r.from_id<r.to_id)&&Array.isArray(r.fields)&&r.fields.length<=Object.keys(labels).length);
+      unique.add(signature);
+      const checked=Date.parse(r.checked_at),before=Date.parse(r.before_published_at),after=Date.parse(r.after_published_at);
+      const age=(Date.parse(r.run_day)-Date.parse(d.report_date))/86400000;
+      const queryAge=(Date.parse(r.checked_at.slice(0,10))-Date.parse(d.report_date))/86400000;
+      ok((!manual||age<=365&&queryAge>=3&&queryAge<=age)&&(k!==0||age>=3&&age<=60));
+      ok(before<=after&&after<=Date.parse(pin.published_at)&&checked<=Date.parse(pin.published_at)&&
+        (r.from_id===r.to_id?before===after&&!manual:checked<=after)&&
+        (manual?r.after_published_at.slice(0,10)===r.run_day:
+          before<=checked&&r.checked_at.slice(0,10)===r.run_day));
+      const seen=new Set();
+      for(const f of r.fields){
+        ok(typeof f.key==='string'&&has(labels,f.key)&&f.label===labels[f.key]&&!seen.has(f.key)&&
+          f.unit===fieldUnit(f.key)&&[f.before,f.after].every(v=>v===null||decimal(v)));
+        if(f.unit==='msku')ok([f.before,f.after].every(v=>typeof v==='string'&&/^\d+$/.test(v)));
+        else ok(!sameValue(f.before,f.after));
+        seen.add(f.key);
+      }
+      for(const side of [r.before,r.after]){
+        ok(side&&Object.keys(side).length===trailKeys.length&&trailKeys.every(key=>has(side,key)&&
+          (decimal(side[key])||!amountKeys.has(key)&&side[key]===null)));
+      }
+      for(const key of trailKeys){
+        const a=r.before[key],b=r.after[key],f=r.fields.find(v=>v.key===key);
+        ok(f?sameValue(a,f.before)&&sameValue(b,f.after):sameValue(a,b));
+        if(newer)ok(sameValue(newer.before[key],b));
+      }
+      if(newer)ok(r.to_id<=newer.from_id);
+      newer=r;
+    }
+  }
+  function trailFields(r){
+    return [...trailKeys.map(key=>({key,label:labels[key],unit:fieldUnit(key),before:r.before[key],after:r.after[key]})),
+      ...r.fields.filter(f=>!trailKeys.includes(f.key))];
+  }
+  function exportTrail(d){
+    const lines=[['店铺','子 ASIN','美西业务日','查看版本','复核类型','执行日（美西）','实际核对时间（美西）',
+      '前版','后版','前版发布时间（美西）','后版发布时间（美西）','字段','单位','核对前','核对后','字段有变化']];
+    for(const r of d.items){
+      for(const f of trailFields(r)){
+        lines.push([d.store_id,d.child_asin,d.report_date,d.release_id,trailKind(r.checkpoint),r.run_day,
+          r.checked_at,r.from_id,r.to_id,r.before_published_at,r.after_published_at,f.label,
+          f.unit==='msku'?'MSKU 数量':f.unit,f.before,f.after,r.fields.some(item=>item.key===f.key)?'是':'否']);
+      }
+    }
+    const csv=lines.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+    const a=el('a'),url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+    a.href=url;a.download=['单品复核',d.child_asin,d.report_date,edition(d.release_id)].join('-')+'.csv';
+    try{a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1500);}
+  }
+  function trailEntry(r,first){
+    const entry=tagged('trail-entry',el('details','rs-trail-entry'));
+    const changed=!!r.fields.length;
+    const status=changed?r.fields.length+' 项变动':'本款未变';
+    const table=el('table','',el('thead','',el('tr','',el('th','','指标'),
+      el('th','','核对前'),el('th','','核对后'))));
+    const body=el('tbody');
+    for(const f of trailFields(r)){
+      const keyChanged=r.fields.some(v=>v.key===f.key);
+      const row=el('tr',keyChanged?'rs-delta':'',el('th','',f.label,f.unit==='msku'&&sub('编码集合变化，显示数量')),
+        el('td','',viewValue(f.before,f.unit)),el('td','',viewValue(f.after,f.unit)));
+      row.dataset.metric=f.key;body.append(row);
+    }
+    table.append(body);
+    const from=edition(r.from_id),to=edition(r.to_id);
+    const release=r.from_id===r.to_id?from:from+' → '+to;
+    const stamp=s=>s.slice(0,19).replace('T',' ')+' '+s.slice(-6);
+    const info=div('rs-clock',div('','核对　'+stamp(r.checked_at)),
+      r.from_id===r.to_id?div('','沿用 '+from+'，本次未发新版'):
+        div('','发布　'+stamp(r.after_published_at)));
+    entry.append(el('summary','',el('strong','',trailKind(r.checkpoint)),el('span','',release),
+      el('span',changed?'rs-touched':'rs-same',status)),info,table);
+    entry.open=first;
+    return entry;
+  }
+  function createTrail({pin,child,active}){
+    if(!valid(pin)||!isDay(pin.start_date)||!isDay(pin.end_date)||pin.start_date>pin.end_date||
+      !window.RuiyiFocus.children?.includes(child)||typeof active!=='function')return null;
+    const box=el('details','rs-product-trail'),body=tagged('trail-body',div('rs-trail-body'));
+    const trigger=tagged('product-trail',el('summary','','本款复核记录',sub('按美西业务日查看')));
+    box.append(trigger,body);
+    let request=null,selected;
+    const live=ctl=>ctl===request&&box.isConnected&&box.open&&active();
+    const hint=msg=>div('rs-trail-hint',msg);
+    const clear=()=>{request?.abort();request=null;body.replaceChildren();body.removeAttribute('aria-busy');};
+    function render(d,ctl){
+      const input=tagged('trail-date',el('input',''));
+      input.type='date';input.min=pin.start_date;input.max=pin.end_date;input.value=d.report_date;
+      input.setAttribute('aria-label','本款复核业务日（美西）');
+      const last=d.review_dates.filter(day=>day<d.report_date)[0];
+      const next=d.review_dates.filter(day=>day>d.report_date).at(-1);
+      const choose=day=>{if(day&&live(ctl)&&input.isConnected)load(day);};
+      input.onchange=()=>{
+        if(!isDay(input.value)||!input.validity.valid){input.value=d.report_date;return;}
+        if(input.value!==d.report_date)choose(input.value);
+      };
+      const jump=(when,title)=>{
+        if(!when)return null;
+        const b=tagged('trail-quick',button(title,()=>choose(when),'rs-trail-link'));
+        b.title=title+'有复核记录的日期 '+when;
+        return b;
+      };
+      const toolbar=div('rs-trail-actions',el('label','','业务日 ',input),jump(last,'上次'),jump(next,'下次'));
+      if(d.status==='ready'){
+        const save=tagged('trail-export',button('导出',()=>{
+          if(!live(ctl)||!save.isConnected||input.value!==d.report_date)return;
+          try{exportTrail(d);}catch{save.textContent='重试导出';}
+        },'rs-trail-link'));
+        save.setAttribute('aria-label','导出本款当日复核记录');toolbar.append(save);
+      }
+      body.replaceChildren(toolbar);
+      if(d.status!=='ready'){
+        body.append(hint(d.status==='empty'?'本版没有该款当日的生效复核记录。':'该日记录未通过核验，暂不展示金额。'));
+        return;
+      }
+      body.append(...d.items.map((r,i)=>trailEntry(r,i===0)),
+        hint('仅显示本款已核实的记录。渠道明细已包含在总额中，预览和取消的任务不计入。'));
+    }
+    async function load(day){
+      if(!box.isConnected||!box.open||!active())return;
+      clear();
+      const ctl=request=new AbortController();
+      const params=new URLSearchParams({store_id:pin.store_id,release_id:pin.release_id,child_asin:child,
+        start_date:pin.start_date,end_date:pin.end_date});
+      if(day)params.set('report_date',day);
+      body.setAttribute('aria-busy','true');body.replaceChildren(hint('正在核对本款记录…'));
+      const timer=setTimeout(()=>ctl.abort(),25000);
+      try{
+        const reply=await fetch('/api/v2/sync/product-reviews?'+params,
+          {credentials:'same-origin',cache:'no-store',redirect:'error',signal:ctl.signal});
+        if(!reply.ok)throw reply.status;
+        const d=await reply.json();
+        if(!live(ctl))return;
+        ok(!ctl.signal.aborted);
+        verifyTrail(d,pin,child,day);
+        selected=d.report_date;
+        render(d,ctl);
+      }catch(e){
+        if(!live(ctl))return;
+        const alert=hint([401,403,409].includes(e)?'版本或访问权限已变更，请重新打开商品。':'未能核实本款复核记录。');
+        alert.setAttribute('role','alert');
+        if(![401,403,409].includes(e))alert.append(button('重新读取',()=>{if(live(ctl))load(day);},'rs-trail-link'));
+        body.replaceChildren(alert);
+      }finally{
+        clearTimeout(timer);
+        if(live(ctl))body.removeAttribute('aria-busy');
+      }
+    }
+    box.ontoggle=()=>box.open?load(selected):clear();
+    box.dispose=clear;
+    return box;
+  }
+  window.PilotProductTrail=Object.freeze({create:createTrail});
   function attach(){
     const node=document.getElementById('headerLastSync'),trigger=node?.parentElement;
     if(!trigger||trigger.dataset.receiptTrigger||!valid(actual()))return;

@@ -3122,6 +3122,7 @@ const PilotV5 = (() => {
   function dismissDetail(reason='close') {
     const target=state.editingTarget;
     if(!target?.storeId)return;
+    $('drawerReviewTrail')?.dispose?.();
     state.editingTarget=detail=null;
     $('mxCoreEditor')?.remove();
     closeAsinDrawer();
@@ -3166,6 +3167,7 @@ const PilotV5 = (() => {
   }
 
   function paintDetail(data) {
+    $('drawerReviewTrail')?.dispose?.();
     const item = data.profile;
     const ads = data.advertising ?? {};
     const waterfall = data.profit_waterfall ?? {};
@@ -3209,6 +3211,12 @@ const PilotV5 = (() => {
       manage.hidden=!canOperate();
       $('drawerManualReview')?.remove();
       const currentTarget=state.editingTarget;
+      if(directed&&focusScope&&window.PilotProductTrail?.create){
+        const trail=window.PilotProductTrail.create({pin:releaseContext(),child:item.child_asin,
+          active:()=>state.editingTarget===currentTarget&&sameDetailWindow(currentTarget)&&
+            !$('asinDrawerOverlay').classList.contains('hidden')});
+        if(trail){trail.id='drawerReviewTrail';$('waterfallList').append(trail);}
+      }
       const review=productReviewButton(null,item.child_asin,
         ()=>currentTarget===state.editingTarget&&sameDetailWindow(currentTarget));
       if(review){
@@ -3242,6 +3250,7 @@ const PilotV5 = (() => {
     const target = {parentId, childAsin, dates: {...selectedDates(),...(pgMode?{release_id:store.release_id}:{})},
       ...(pgMode ? {storeId:store.store_id, stage:store.stage, trigger:document.activeElement,
         category:state.globalCategory,view:state.activeTab,role,onClose,addFirst:options.addFirst===true} : {})};
+    $('drawerReviewTrail')?.dispose?.();
     state.editingTarget = target;
     detail = null;
     if (pgMode) {

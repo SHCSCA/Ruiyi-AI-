@@ -233,3 +233,76 @@ def reviews(request:Request,store_id:str,release_id:int,run_day:date|None=None):
     except DatabaseError:
         pass
     raise HTTPException(503,"本版复核记录暂时无法核实。")
+
+
+def _review_dates(db,ctx,child,first,last):
+    """Discover relevant dates, never amounts, along this publication's ancestry.
+
+    This is only an index. The selected day still requires the full source,
+    membership and before/after proof in the same read-only transaction.
+    """
+    from v6_review_history import _HISTORY
+    selected={d:b for d,b in ctx["batches"].items() if first<=d<=last}
+    _check(len(selected)==(last-first).days+1)
+    args=dict(days=list(selected),keys=list(selected.values()),children=[child],store=ctx["store_id"],
+              sid=ctx["sid"],scope=ctx["scope_id"],release=ctx["release_id"],
+              published=ctx["published"],signature=ctx["manifest_sha256"])
+    dates,changed=set(),set()
+    for day,_,_,_,k,_,_,_,covered,changes in db.execute(_HISTORY,args):
+        # A manual change to a sibling cannot be a shortcut for this product.
+        if not covered:
+            continue
+        _check(day in selected and k in (-1,0,*CHECKPOINTS) and covered==[child]
+               and isinstance(changes,dict) and set(changes)<={child})
+        dates.add(day)
+        if child in changes:
+            changed.add(day)
+    return sorted(dates,reverse=True),max(changed or dates,default=last)
+
+
+@router.get("/api/v2/sync/product-reviews")
+def product_reviews(request:Request,store_id:str,release_id:int,child_asin:str,
+                    start_date:date,end_date:date,report_date:date|None=None):
+    """Single child history, independently available to read-only PC users."""
+    p=request.query_params
+    expected=dict(store_id=store_id,release_id=str(release_id),child_asin=child_asin,
+                  start_date=str(start_date),end_date=str(end_date))
+    if report_date is not None:
+        expected["report_date"]=str(report_date)
+    if (dict(p)!=expected or len(p.multi_items())!=len(expected) or not 0<=(end_date-start_date).days<366
+            or report_date is not None and not start_date<=report_date<=end_date):
+        raise HTTPException(422,"请核对商品和美西业务日。")
+    if (not focus.independent() or store_id.lower()!=STORE or child_asin not in focus.CHILDREN
+            or not focus.MIN_RELEASE<=release_id<=focus.MAX_RELEASE):
+        raise HTTPException(403,"仅允许查看本店试点子体的复核记录。")
+    from v6_product_review_trail import read as trail
+    try:
+        with connect() as db,db.transaction():
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            ctx=current(db,store_id,release_id=release_id)
+            _verified(ctx)
+            _check(db.info.dbname==DATABASE and ctx["store_id"].lower()==STORE
+                   and ctx["release_id"]==release_id and bound(db)[:2]==(ctx["store_id"],ctx["sid"])
+                   and ctx["scope_id"]==focus.data_scope(ctx["sid"]))
+            if not ctx["first"]<=start_date<=end_date<=ctx["last"]:
+                raise HTTPException(409,"该范围不在当前商品版本内。")
+            index,latest=_review_dates(db,ctx,child_asin,start_date,end_date)
+            day=report_date or latest
+            record=trail(db,ctx,day,child_asin)
+            status,items=record["status"],record["items"]
+            _check(status in ("ready","empty","unverified") and isinstance(items,list)
+                   and (status=="ready")==bool(items))
+            if (status=="ready" and day not in index) or (status=="empty" and day in index):
+                status,items="unverified",[]
+            return response(dict(store_id=ctx["store_id"],release_id=release_id,stage="preview",
+                release_kind="focus",timezone=PT.key,currency="USD",published_at=ctx["published"],
+                child_asin=child_asin,start_date=start_date,end_date=end_date,report_date=day,
+                review_dates=index,status=status,items=items))
+    except InvalidEvidence as exc:
+        if str(exc)=="store_not_authorized":
+            raise HTTPException(403,"无法核实店铺授权。") from None
+        if str(exc)=="focus_release_unavailable":
+            raise HTTPException(409,"此版本已不可用，请查看最新版本。") from None
+    except DatabaseError:
+        pass
+    raise HTTPException(503,"暂时无法核实该款复核记录。")
