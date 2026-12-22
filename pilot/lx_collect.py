@@ -118,17 +118,20 @@ def _read(path):
 
 def _fetch(api, token, job, params, delay):
     require_ad_host()
-    response = None
+    response = signed = None
     headers = {"Authorization": "Bearer " + token}
     if job.endpoint_id in CURSOR:
         headers["X-API-VERSION"] = "2"
 
     def send():
-        nonlocal response
+        nonlocal response, signed
+        # An interrupted retry must not report identifiers from a previous response.
+        response = signed = None
         # Applies to the first call of every job and to every retry.
         api.sleep(delay)
+        signed = api.signed_query(token, params)
         response = api.transport.post(
-            API_ORIGIN + job.path, json=params, params=api.signed_query(token, params),
+            API_ORIGIN + job.path, json=params, params=signed,
             headers=headers, follow_redirects=False,
         )
         return response
@@ -150,8 +153,9 @@ def _fetch(api, token, job, params, delay):
             if code is not None:
                 error=CaptureError(f"provider_{code}")
                 if code==102 and job.endpoint_id==1 and job.sponsored_type=="sp":
-                    from v6_log_response_note import summarize
-                    error.log_note=summarize(response.content)
+                    from v6_log_response_note import annotate
+                    annotate(error, job, params, response.content, token=token, signed=signed,
+                             headers=getattr(response, "headers", None))
                 raise error from None
         raise CaptureError("upstream_protocol_error") from None
     return response.content, datetime.fromtimestamp(api.clock(), PACIFIC).isoformat(timespec="microseconds")

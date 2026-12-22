@@ -21,11 +21,31 @@ from v6_store import connect
 router=APIRouter()
 _TEMPLATE=("name","start_date","end_date","timezone","template_type","status","is_valid")
 _FIELDS=("campaign_name","daily_budget","base_budget","observed_at","serving_status","phase")
-_LATEST="""SELECT max(first_day) FROM lx_source.ad_capture
-    WHERE store_id=%s AND sid=%s AND profile_id=%s AND tool_id='ad_campaign_report'
-      AND first_day=last_day AND first_day BETWEEN %s AND %s
-      AND first_seen<=%s AND filters->'ads_strategy'='["TimingTactics"]'::jsonb
-      AND NOT (filters ? 'campaign_id')"""
+_LATEST="""SELECT max(c.first_day) FROM lx_source.ad_capture c
+    WHERE c.store_id=%(store)s AND c.sid=%(sid)s AND c.profile_id=%(profile)s
+      AND c.tool_id='ad_campaign_report' AND c.first_day=c.last_day
+      AND c.first_day BETWEEN %(first)s AND %(last)s AND c.first_seen<=c.last_seen
+      AND c.last_seen<=c.reviewed_at AND c.reviewed_at<=%(cutoff)s
+      AND c.filters->'ads_strategy'='["TimingTactics"]'::jsonb AND NOT (c.filters ? 'campaign_id')
+      AND (EXISTS (SELECT FROM lx_source.timing_run t JOIN lx_source.timing_member r USING(store_id,run_id)
+                    WHERE r.store_id=c.store_id AND r.capture_id=c.capture_id AND r.ordinal=1
+                      AND t.sid=c.sid AND t.profile_id=c.profile_id AND t.report_day=c.first_day
+                      AND t.phase IN ('hour','refresh') AND t.error_code IS NULL
+                      AND (t.started_at AT TIME ZONE 'America/Los_Angeles')::date=c.first_day
+                      AND (t.finished_at AT TIME ZONE 'America/Los_Angeles')::date=c.first_day
+                      AND t.started_at<=c.first_seen AND c.last_seen<=t.received_at AND c.reviewed_at<=t.finished_at
+                      AND t.received_at<=t.finished_at AND t.finished_at<=%(cutoff)s)
+           {supplement})"""
+_SUPPLEMENT="""OR EXISTS (
+    SELECT FROM lx_source.mcp_timing_supplement s JOIN v6.focus_manifest m
+      ON m.store_id=s.store_id AND m.sid=s.sid AND m.scope_id=%(scope)s AND m.release_id=s.release_id
+         AND m.last_day=s.report_day AND m.published_at<=c.first_seen
+    WHERE s.store_id=c.store_id AND s.sid=c.sid AND s.profile_id=c.profile_id AND s.capture_id=c.capture_id
+      AND s.report_day=c.first_day AND s.release_id<%(version)s
+      AND (s.verified_at AT TIME ZONE 'America/Los_Angeles')::date=c.first_day
+      AND c.reviewed_at<=s.verified_at AND s.verified_at<=%(cutoff)s
+      AND NOT EXISTS(SELECT FROM lx_source.timing_member r
+                     WHERE r.store_id=s.store_id AND r.capture_id=s.capture_id))"""
 
 
 def _check(ok):
@@ -78,7 +98,12 @@ def read(db,ctx):
                 basis="observed_bindings",rule_definition=None,status="unavailable",templates=[])
     # Use the same complete configuration + dated promotion evidence as the
     # manual supplement. A sealed campaign is not permission to list siblings.
-    latest,=db.execute(_LATEST,(*scope,ctx["first"],day,ctx["published"])).fetchone()
+    # A first page arriving before publication is insufficient. Require the
+    # completed source association too, even to choose an observation date.
+    extra=_SUPPLEMENT if db.execute(timing._INSTALLED).fetchone()==(True,) else ""
+    latest,=db.execute(_LATEST.format(supplement=extra),dict(store=scope[0],sid=scope[1],profile=scope[2],
+                       first=ctx["first"],last=day,scope=ctx["scope_id"],version=ctx["release_id"],
+                       cutoff=ctx["published"])).fetchone()
     if latest is None:
         return result
     _check(ctx["first"]<=latest<=day and latest in ctx["batches"])

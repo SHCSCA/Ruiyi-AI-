@@ -6,10 +6,11 @@ connection, retries, persists an error body, or changes a queue verdict.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 import re
 
-from lx_collect_routes import PATHS
-from lx_contract import strict_loads
+from lx_collect_routes import Job, PATHS
+from lx_contract import redact_sensitive, strict_loads
 
 
 _MAX_BYTES = 65536
@@ -78,8 +79,7 @@ def _classify(value):
     return next((key for key, pattern in _PATTERNS if pattern.fullmatch(text)), None)
 
 
-def summarize(raw: bytes) -> dict[str, str] | None:
-    """Call only for an existing #1 HTTP 200 failure. Return enum values only."""
+def _rejection(raw: bytes) -> dict | None:
     if type(raw) is not bytes or not 0 < len(raw) <= _MAX_BYTES:
         return None
     try:
@@ -95,6 +95,10 @@ def summarize(raw: bytes) -> dict[str, str] | None:
         return None
     if doc.get("data") not in (None, [], {}):
         return None
+    return doc
+
+
+def _summary(doc):
     hits = {(reason, source) for source, value in _diagnostics(doc)
             if (reason := _classify(value)) is not None}
     # A generic "parameter error" wrapper can carry a specific detail.
@@ -106,6 +110,64 @@ def summarize(raw: bytes) -> dict[str, str] | None:
         return dict(reason="conflicting", source="multiple")
     reason, source = next(iter(hits))
     return dict(reason=reason, source=source if len(hits) == 1 else "multiple")
+
+
+def summarize(raw: bytes) -> dict[str, str] | None:
+    """Call only for an existing #1 HTTP 200 failure. Return enum values only."""
+    doc = _rejection(raw)
+    return _summary(doc) if doc is not None else None
+
+
+# Lingxing's OpenAPI chain number is not necessarily an RFC UUID.
+_REQUEST_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+
+def _request_id(doc, token, signed, headers):
+    # Only the exact root field is a source. Aliases and HTTP headers may
+    # invalidate it, never supply one. Never search error text for IDs.
+    value = doc.get("request_id")
+    if type(value) is not str or not _REQUEST_ID.fullmatch(value) or redact_sensitive(doc) != doc:
+        return None
+    candidate = value.lower().replace("-", "")
+    if not isinstance(signed, Mapping):
+        return None
+    for secret in (token, *signed.values()):
+        if isinstance(secret, str) and candidate in secret.lower().replace("-", ""):
+            return None
+    for fields in (doc, headers if isinstance(headers, Mapping) else {}):
+        for key, other in fields.items():
+            name = re.sub("[-_]", "", key.lower())
+            if name in ("requestid", "xrequestid"):
+                if type(other) is not str or other.lower() != value.lower():
+                    return None
+            elif name in ("authorization", "xmcpkey", "setcookie", "cookie", "accesstoken", "refreshtoken"):
+                if isinstance(other, str) and candidate in other.lower().replace("-", ""):
+                    return None
+    return value
+
+
+def annotate(error, job, params, raw, *, token, signed, headers=None):
+    """Annotate the final SP log rejection privately, never its string or public note."""
+    if type(job) is not Job or job.endpoint_id != 1 or job.path != PATHS[1] or job.sponsored_type != "sp":
+        return
+    doc = _rejection(raw)
+    error.log_note = _summary(doc) if doc is not None else None
+    if doc is None or type(params) is not dict:
+        return
+    offset = params.get("offset")
+    if type(offset) is not int or not 0 <= offset < 2**63:
+        return
+    expected = job.request(1000, 1, offset, None)
+    if (params.keys() != expected.keys() or any(
+            type(params[k]) is not type(v) or params[k] != v for k, v in expected.items())):
+        return
+    error.log_request_offset = offset
+    try:
+        request = _request_id(doc, token, signed, headers)
+    except (ValueError, RecursionError, TypeError, AttributeError, OverflowError):
+        return
+    if request is not None:
+        error.log_request_id = request
 
 
 def attach(info: dict, job, exc) -> None:

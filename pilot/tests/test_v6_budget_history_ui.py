@@ -135,6 +135,53 @@ class BudgetHistory(unittest.TestCase):
         self.assertEqual([q.pop("page") for q in requests],["1","2","1"])
         self.assertEqual(requests,[requests[0]]*3)
 
+    def test_repeated_hour_exposes_offsets_and_subcent_values_do_not_appear_equal(self):
+        self.page.evaluate("""()=>window.editHistory=d=>{
+          d.days[0].log={status:'received',received_at:'2026-11-01T02:24:01-08:00',events:[
+            {at:'2026-11-01T01:59:59-07:00',origin:'schedule',before:'1.001',after:'1.002',changed:true},
+            {at:'2026-11-01T01:02:00-08:00',origin:'manual',before:'1.0020',after:'1.002',changed:false}]};
+        }""")
+        self.open.click()
+        first=self.days.locator('.vp-op-line').first
+        self.assertEqual(first.locator('.vp-operation time').all_inner_texts(),['01:59:59 -07:00','01:02:00 -08:00'])
+        self.assertEqual(first.locator('.vp-operation strong').all_inner_texts(),
+                         ['$1.001 → $1.002','$1.002 → $1.002'])
+        self.assertEqual(first.inner_text().count('金额未变'),1)
+        self.assertIn('日志接收 · 美西 11/01 02:24:01',first.inner_text())
+        self.assertEqual(first.locator('time').last.get_attribute('datetime'),'2026-11-01T02:24:01-08:00')
+
+    def test_rejection_is_scoped_to_missing_or_unverified_logs_and_uses_only_safe_reasons(self):
+        self.page.evaluate("""()=>window.editHistory=d=>{
+          d.days[6].log={status:'needs_close',events:[],received_at:null};
+          for(const row of d.days)row.log.rejection={code:102,reason:'parameter',
+            at:'2026-11-01T01:09:21-08:00',page:2,message:'NOT PUBLIC'};
+          d.days[3].log.rejection.at='2026-10-30T11:00:00-07:00';
+          d.days[6].log.rejection.at='2026-10-28T19:00:00-07:00';
+        }""")
+        self.open.click()
+        rows=self.days.locator('.vp-op-line').all_inner_texts()
+        self.assertEqual([i for i,r in enumerate(rows) if '领星返回 102' in r],[0,3,6])
+        self.assertIn('已收盘中记录，待闭日回执',rows[6])
+        self.assertIn('参数错误 · 美西 11/01 01:09:21 -08:00 · 第 2 页',rows[0])
+        self.assertIn('3.21',rows[0])
+        self.assertNotIn('NOT PUBLIC',self.days.inner_text())
+
+    def test_rejection_outside_the_pin_or_unknown_does_not_hide_metrics(self):
+        p=self.page
+        for prop in (dict(reason='raw secret'),dict(reason='constructor'),dict(code='102'),dict(code=429),
+                     dict(page=0),dict(page=1.5),dict(page=1000001),dict(at='2026-11-01T02:30:01-08:00'),
+                     dict(at='2026-11-01T00:22:22-08:00'),dict(at='2026-10-31T23:59:59-07:00'),dict(at=None)):
+            with self.subTest(prop=prop):
+                p.evaluate("""prop=>{window.editHistory=d=>{
+                   d.days[0].log.rejection={code:102,reason:'parameter',at:'2026-11-01T02:29:00-08:00',page:1,...prop};
+                   d.days[3].log.rejection={code:102,reason:'parameter',at:'2026-10-29T18:31:00-07:00',page:1};
+                   d.days[6].log={...d.days[3].log,status:'needs_close'};
+                 };showList()}""",prop)
+                self.open.click()
+                self.days.get_by_text("3.21",exact=False).first.wait_for()
+                self.assertNotIn('领星返回',self.days.inner_text())
+                self.assertNotIn('raw secret',self.days.inner_text())
+
     def test_late_history_cannot_follow_switch_to_another_release(self):
         p=self.page
         p.evaluate("window.slow=true")
@@ -158,6 +205,8 @@ class BudgetHistory(unittest.TestCase):
                      "d.days[1].log.events[1].at=d.days[1].log.events[0].at",
                      "d.days[1].log.events[1].changed=false",
                      "d.days[1].log.received_at='2026-11-01T02:30:01-08:00'",
+                     "d.days[1].log.received_at='2026-10-31T23:59:59-07:00'",
+                     "d.days[0].log.status='needs_close'",
                      "d.days[1].log.events[1].at='2026-10-31T19:00:00-08:00'",
                      "d.days[1].log.status='empty'","d.days[0].log.status='restricted'",
                      "window.deny=true"):

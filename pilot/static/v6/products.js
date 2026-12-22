@@ -1039,6 +1039,13 @@
     return trial()&&window.RuiyiFocus.release_kind==='focus'&&m.stage==='preview'&&
       m.level==='campaigns'&&m.ad_type==='SP'&&data.items.some(ad=>Object.hasOwn(ad,'budget_context'));
   }
+  // Budget fields are decimal strings. A change below one cent must not
+  // collapse to "$1.00 → $1.00" or lose precision in a binary float.
+  function budgetPrice(amount){
+    if(amount==null)return '—';
+    const [dollars,fraction='']=amount.split('.');
+    return '$'+whole.format(BigInt(dollars))+'.'+fraction.replace(/0+$/,'').padEnd(2,'0');
+  }
   function campaignBudget(data,ad){
     const m=data.meta,b=ad.budget_context,f=window.PilotTermReport?.figures;
     const amount=x=>typeof x==='string'&&/^\d{1,30}(?:\.\d{1,30})?$/.test(x);
@@ -1066,8 +1073,7 @@
     if(!item)return mark('campaign-budget',sub('—'));
     const t=item.template;
     const fields=(label,amount,at,source)=>{
-      const [dollars,fraction='']=amount?.split('.')||[];
-      const price=amount?'$'+whole.format(BigInt(dollars))+'.'+fraction.replace(/0+$/,'').padEnd(2,'0'):'—';
+      const price=budgetPrice(amount);
       const when=el('time','',at?md(at)+' '+at.slice(11,19):'');
       if(at){
         when.dateTime=at;
@@ -1097,11 +1103,34 @@
     control.setAttribute('aria-expanded','false');
     const require=x=>{if(!x)throw Error('未能核实此活动的预算或操作记录，请重新读取。');};
     const figures=window.PilotTermReport?.figures;
-    const statuses={missing:'缺操作回执',empty:'接口返回空表',unverified:'回执待核实',
+    const statuses={missing:'缺操作回执',empty:'接口返回空表',unverified:'回执待核实',needs_close:'已收盘中记录，待闭日回执',
       ambiguous:'时间顺序待核',restricted:'未核实当日商品关联',received:'未见预算调整'};
     const origins={schedule:'分时调整',manual:'手动修改',other:'其他来源'};
     const numeric=v=>typeof v==='string'&&/^\d{1,30}(?:\.\d{1,30})?$/.test(v);
     const normal=v=>v.replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'').replace(/^0+(?=\d)/,'');
+    const reasons={day_not_ready:'当日数据尚未就绪',today_excluded:'暂不支持当日查询',
+      date_range:'日期范围错误',date_argument:'日期参数错误',permission:'权限不足',
+      authentication:'认证失败',rate_limit:'请求频率受限',quota:'额度受限',parameter:'参数错误',
+      unclassified:'原因待核实',conflicting:'返回原因不一致'};
+    const validTime=at=>figures.pacificStamp(at)&&at.length===25;
+    function clock(at,showDate){
+      const offset=at.slice(-6);
+      // On a repeated Pacific hour the other offset names a real, distinct instant.
+      const fold=figures.pacificStamp(at.slice(0,19)+(offset==='-07:00'?'-08:00':'-07:00'));
+      const t=el('time','',(showDate?md(at)+' ':'')+at.slice(11,19)+(fold?' '+offset:''));
+      t.dateTime=at;
+      t.title='美西 '+time(at)+' '+offset;
+      return t;
+    }
+    function rejection(log,day,cutoff){
+      const r=log.rejection;
+      if(!['missing','needs_close','unverified'].includes(log.status)||!r||r.code!==102||
+        typeof r.reason!=='string'||!Object.hasOwn(reasons,r.reason)||!Number.isSafeInteger(r.page)||r.page<1||
+        r.page>1000000||!validTime(r.at)||Date.parse(r.at)>Date.parse(cutoff))return null;
+      const age=(Date.parse(r.at.slice(0,10))-Date.parse(day))/86400000;
+      if(day===cutoff.slice(0,10)?age!==0:age!==1&&age!==2)return null;
+      return sub('领星返回 102 · ',reasons[r.reason],' · 美西 ',clock(r.at,true),' · 第 ',String(r.page),' 页');
+    }
     function read(page){
       const q={...binding(ad),parent_asin:scope.parent_asin,child_asin:scope.child_asin,
         category:scope.category||'ALL',window:windowDays,page};
@@ -1124,19 +1153,21 @@
           require(r.day===day&&r.intraday===(day===d.published_at.slice(0,10))&&
             l&&Object.hasOwn(statuses,l.status)&&Array.isArray(l.events));
           const received=['received','empty'].includes(l.status);
-          require((received?figures.pacificStamp(l.received_at)&&l.received_at.slice(0,10)>=day&&
+          require((received?validTime(l.received_at)&&
+            (r.intraday?l.received_at.slice(0,10)===day:l.received_at.slice(0,10)>day)&&
             Date.parse(l.received_at)<=Date.parse(d.published_at):l.received_at===null)&&
+            (!r.intraday||l.status!=='needs_close')&&
             (!l.events.length||l.status==='received')&&(l.status!=='restricted'||p===null));
           let prior=-Infinity;
           const events=l.events.map(e=>{
             const stamp=Date.parse(e.at);
-            require(figures.pacificStamp(e.at)&&e.at.slice(0,10)===day&&stamp>prior&&
+            require(validTime(e.at)&&e.at.slice(0,10)===day&&stamp>prior&&
               stamp<=Date.parse(l.received_at)&&Object.hasOwn(origins,e.origin)&&
               numeric(e.before)&&numeric(e.after)&&e.changed===(normal(e.before)!==normal(e.after)));
             prior=stamp;
-            return div('vp-operation',el('time','',e.at.slice(11,19)),chip(origins[e.origin],
+            return div('vp-operation',clock(e.at,false),chip(origins[e.origin],
               e.origin==='manual'?'vp-warn':e.origin==='schedule'?'vp-green':''),
-              strong(money(e.before)+' → '+money(e.after)),!e.changed&&sub('金额未变'));
+              strong(budgetPrice(e.before)+' → '+budgetPrice(e.after)),!e.changed&&sub('金额未变'));
           });
           const label=sub(statuses[l.status]);label.classList.toggle('vp-op-wait',!received&&l.status!=='restricted');
           if(p!==null){
@@ -1144,7 +1175,8 @@
               ['spend','ad_sales','acos'].every(k=>p[k]===null||numeric(p[k])));
           }
           return div('vp-op-line',div('',strong(md(day)),r.intraday&&sub('盘中')),
-            div('vp-op-changes',events.length?events:label),
+            div('vp-op-changes',events.length?events:label,
+              received?sub('日志接收 · 美西 ',clock(l.received_at,true)):rejection(l,day,d.published_at)),
             p?div('vp-op-metrics',sub('曝光 / 点击'),strong(num(p.impressions)+' / '+num(p.clicks)),
               sub('花费 / 归因销售额'),strong(money(p.spend)+' / '+money(p.ad_sales)),sub('订单 / ACOS'),
               strong(num(p.orders)+' / '+(p.acos==null?'—':fmt.format(p.acos)+'%'))):sub('当日表现未取得'));
@@ -2272,8 +2304,9 @@
         ...(trial()?['state','targeting']:['ad_type','state','targeting']).map(select),
         mark('filter-ads',action('高级筛选',()=>advancedFilters(params,reload),'vp-primary')),link('重置',()=>show()),notice);
       const scopeNote=trial()&&sub('仅列试点商品的 SP 活动。组内记录须单独核实归属，SB、SBV 分摊金额见“商品表现与渠道”。');
+      const attribution=div('vp-attr-picker',sub('SP OpenAPI 归因窗'),windows(params.window,window=>reload({window})));
       standard.replaceChildren(div('vp-pad',row(strong(trial()?'SP 活动列表':'活动列表'),total,launch,space(),controls,
-        sub('SP OpenAPI 归因窗'),windows(params.window,window=>reload({window}))),toolbar,tags.length?row(tags):null,
+        attribution),toolbar,tags.length?row(tags):null,
         scopeNote),results);
       fill(results,signal=>get('ads/campaigns',{...params,summary_only:true},signal,previous),data=>{
         const coverage=campaignCoverage(data,params);

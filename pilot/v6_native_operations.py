@@ -81,7 +81,8 @@ def _periods(db,ctx,scope,approved):
     return periods
 
 
-def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=None,campaign_only=False):
+def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=None,campaign_only=False,
+              needs_close=None):
     # A campaign budget receipt never certifies the group ledger. Keep the
     # default seven-shard requirement for every existing operations consumer.
     if campaign_only:
@@ -102,7 +103,21 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
             ref=refs.get((day,ads.LOG,role))
             _check(ref and (ref.day,ref.endpoint,ref.variant)==(day,ads.LOG,role))
             if campaign_only and ref.state=="missing":
-                _check(not ref.reason and not ref.batch_id)
+                # A rejected, unscoped empty receipt cannot establish absence.
+                _check(not ref.reason and not ref.batch_id and ref.received_at is None)
+            if campaign_only and ref.state=="intraday_only":
+                # A last page captured after midnight does not close the
+                # preceding pages. Do not use the provisional rows as a log.
+                start_at,end_at=ref.first_received_at,ref.received_at
+                _check(ref.source=="response" and ref.reason=="post_close_recapture_required"
+                       and _HASH.fullmatch(ref.batch_id or "") and _HASH.fullmatch(ref.scope_id or "")
+                       and type(ref.rows) is int and ref.rows>=0
+                       and all(isinstance(t,datetime) and t.utcoffset() is not None for t in (start_at,end_at))
+                       and start_at.astimezone(timezone.utc)<=end_at.astimezone(timezone.utc)
+                           <=ctx["published"].astimezone(timezone.utc)
+                       and start_at.astimezone(PT).date()==day<ctx["last"]==ctx["published"].astimezone(PT).date())
+                if needs_close is not None:
+                    needs_close.add(day)
             if ref.state in ("missing","intraday_only"):
                 continue
             if role=="campaigns" and ref.state=="unprojected" and ref.reason=="ambiguous_pacific_time":
@@ -115,7 +130,8 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
                 continue
             lo,hi=ref.first_received_at,ref.received_at
             _check(all(isinstance(t,datetime) and t.utcoffset() is not None for t in (lo,hi))
-                   and lo<=hi<=ctx["published"] and lo.astimezone(PT).date()>=day
+                   and lo.astimezone(timezone.utc)<=hi.astimezone(timezone.utc)<=ctx["published"].astimezone(timezone.utc)
+                   and lo.astimezone(PT).date()>=day
                    and _HASH.fullmatch(ref.batch_id or "") and _HASH.fullmatch(ref.scope_id or "")
                    and type(ref.rows) is int and ref.rows>=0 and (ref.rows==0)==(ref.state=="empty"))
             if day==lo.astimezone(PT).date():

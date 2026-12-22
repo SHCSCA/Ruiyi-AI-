@@ -68,6 +68,8 @@ def read(db,ctx,q):
                 require(set(entries)==approved,"invalid_budget_log")
         except directory._BAD:
             entries={day:dict(status="unverified",received_at=None,events=[]) for day in approved}
+        from v6_sp_log_rejection import attach
+        attach(db,ctx,scope[2],{(day,"campaigns"):item for day,item in entries.items()})
         try:
             with db.transaction():
                 metrics=_metrics(db,ctx,q,start,end,approved)

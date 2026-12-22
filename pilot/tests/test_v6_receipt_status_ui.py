@@ -34,6 +34,10 @@ def receipt(day):
                 product=dict(rows=28, received_at=STAMP, source="openapi"))
 
 
+def rejection(**changes):
+    return dict(dict(code=102, reason="parameter", page=1, at=STAMP), **changes)
+
+
 @unittest.skipIf(sync_playwright is None, "requires Playwright")
 class ReceiptStatusUI(unittest.TestCase):
     @classmethod
@@ -106,6 +110,92 @@ class ReceiptStatusUI(unittest.TestCase):
         self.page.locator(".rs-dialog").wait_for(state="detached")
         self.assertTrue(self.trigger.evaluate("el => el === document.activeElement"))
         self.assertEqual(self.calls, ["store_id=GOTONOVO-US&release_id=1000000017"])
+
+    def test_log_rejections_group_the_cause_but_keep_each_failure_clock(self):
+        logs = self.payload["days"][0]["feeds"]["operations"]
+        for i, item in enumerate(logs):
+            item.update(status="missing", received_at=None,
+                        rejection=rejection(at=f"2026-12-22T00:06:{i:02d}-08:00"))
+        p = self.page
+        p.set_viewport_size({"width":1366, "height":768})
+        self.trigger.click()
+        day = self.dialog.locator('[data-receipt-day="2026-12-22"]')
+        self.assertIn("已收 0 / 7",day.inner_text())
+        self.assertIn("7 项返回 102",day.inner_text())
+        self.assertEqual(self.dialog.locator(".rs-rejected-count").count(),1)
+        self.assertEqual(self.dialog.locator(".rs-summary strong").all_inner_texts(),
+                         ["F-17","28 款 × 3 天","23 / 33","1"])
+        day.get_by_role("button").click()
+        panel=self.dialog.locator("#rs-2026-12-22")
+        self.assertEqual(panel.inner_text().count("领星返回 102 · 参数错误 · 第 1 页"),1)
+        self.assertEqual(panel.locator(".rs-rejected-time").count(),7)
+        self.assertIn("拒绝 12-22 00:06:06 -08:00",panel.inner_text())
+        self.assertEqual(panel.locator("time").first.get_attribute("datetime"),logs[0]["rejection"]["at"])
+        for width in (1366,1540,1920):
+            p.set_viewport_size({"width":width, "height":768})
+            self.assertTrue(self.dialog.evaluate("""d=>d.scrollWidth<=d.clientWidth&&
+                d.getBoundingClientRect().right<=innerWidth&&
+                [...d.querySelectorAll('.rs-line')].every(x=>x.scrollWidth<=x.clientWidth)&&
+                [...d.querySelectorAll('.rs-rejected-time')].every(x=>
+                    x.previousElementSibling.getBoundingClientRect().right<=x.getBoundingClientRect().left+1)"""))
+        self.assertEqual(len(self.calls),1)
+
+    def test_partial_log_rejections_never_change_successes_or_other_feeds(self):
+        feeds=self.payload["days"][0]["feeds"]
+        logs=feeds["operations"]
+        for item in (*logs,*feeds["terms"],*feeds["promotion"]):
+            item.update(rejection=rejection(request_id="PRIVATE-ID",message="PRIVATE-MESSAGE"))
+        logs[0].update(status="empty")
+        logs[1].update(status="missing",received_at=None)
+        logs[2].update(status="unverified",received_at=None,rejection=rejection(reason="unclassified",page=3))
+        logs[3].update(status="needs_close",received_at=None,rejection=rejection(reason="date_range",page=2))
+        self.trigger.click()
+        day=self.dialog.locator('[data-receipt-day="2026-12-22"]')
+        summary=day.locator("td").nth(4).inner_text()
+        for label in ("已收 4 / 7 · 空 1","3 项返回 102","12-22 08:05:16"):
+            self.assertIn(label,summary)
+        day.get_by_role("button").click()
+        panel=self.dialog.locator("#rs-2026-12-22")
+        self.assertEqual(panel.locator(".rs-rejected-time").count(),3)
+        self.assertEqual(panel.locator(".rs-rejected-reason").all_inner_texts(),
+                         ["参数错误 · 第 1 页","原因待核实 · 第 3 页","日期范围错误 · 第 2 页"])
+        self.assertNotIn("PRIVATE",self.page.content())
+        self.assertNotRegex(panel.inner_text(),r"权限不足|频率受限|暂不支持当日查询")
+        self.assertEqual(len(self.calls),1)
+
+    def test_rejected_log_metadata_is_optional_and_fails_closed(self):
+        wrong=[None,False,[],{},rejection(code="102"),rejection(code=429),rejection(reason="constructor"),
+               rejection(reason=["parameter"]),rejection(reason="<b>PRIVATE</b>"),rejection(page=0),
+               rejection(page=True),rejection(page=1.5),rejection(page="1"),rejection(page=1000001),
+               rejection(at="2026-12-22T08:06:18-08:00"),rejection(at="2026-12-22T07:10:17-07:00"),
+               rejection(at="2026-12-21T23:59:59-08:00"),rejection(at="2026-12-22T11:06:16Z")]
+        logs=self.payload["days"][0]["feeds"]["operations"]
+        for i in range(0,len(wrong),7):
+            for n,item in enumerate(logs):
+                item.update(status="missing",received_at=None,rejection=wrong[(i+n)%len(wrong)])
+            self.trigger.click()
+            self.dialog.get_by_role("button",name="2026-12-22 回执明细").click()
+            self.assertIn("已收 0 / 7",self.dialog.inner_text())
+            self.assertNotIn("PRIVATE",self.page.content())
+            self.assertNotIn("102",self.dialog.inner_text())
+            self.assertEqual(self.dialog.locator(".rs-rejected-time,.rs-rejection-note").count(),0)
+            self.page.keyboard.press("Escape")
+            self.page.locator(".rs-dialog").wait_for(state="detached")
+
+    def test_rejection_may_be_after_close_up_to_exact_cutoff(self):
+        logs=self.payload["days"][1]["feeds"]["operations"]
+        logs[0].update(status="needs_close",received_at=None,
+                       rejection=rejection(at=PIN["published_at"],reason="day_not_ready",page=2))
+        logs[1].update(status="missing",received_at=None,
+                       rejection=rejection(at="2026-12-21T22:37:00-08:00",reason="parameter",page=1))
+        self.trigger.click()
+        self.dialog.get_by_role("button",name="2026-12-21 回执明细").click()
+        detail=self.dialog.locator("#rs-2026-12-21")
+        self.assertIn("领星返回 102 · 当日数据尚未就绪 · 第 2 页",detail.inner_text())
+        self.assertIn("拒绝 12-22 08:06:17 -08:00",detail.inner_text())
+        self.assertNotIn("参数错误",detail.inner_text())
+        self.assertEqual(detail.locator(".rs-rejected-time").count(),1)
+        self.assertEqual(len(self.calls),1)
 
     def test_conflict_no_automatic_retry(self):
         self.status = 409

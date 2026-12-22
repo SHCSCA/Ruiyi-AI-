@@ -133,7 +133,33 @@ class TestCampaignBudget(unittest.TestCase):
         self.refs[key]=replace(self.refs[key],source="extracted")
         self.assertEqual(self.read()[DAY]["status"],"unverified")
         self.refs[key]=ads.Batch(*key,state="intraday_only",reason="post_close_recapture_required")
+        self.assertEqual(self.read()[DAY]["status"],"unverified")
+
+    def test_open_day_original_cannot_be_mislabeled_as_missing_after_close(self):
+        key=DAY,ads.LOG,ROLE
+        ref=replace(self.refs[key],state="intraday_only",reason="post_close_recapture_required",
+                    first_received_at=fixture.STAMP-D,received_at=fixture.STAMP-D)
+        for end in (fixture.STAMP-D,fixture.STAMP):
+            # Even a final post-midnight page does not close earlier pages.
+            self.refs[key]=replace(ref,received_at=end)
+            self.assertEqual(self.read()[DAY],dict(status="needs_close",received_at=None,events=[]))
+        for values in (dict(source="extracted"),dict(reason=None),dict(first_received_at=None),
+                       dict(received_at=self.ctx["published"]+HOUR),dict(batch_id=None),dict(rows=-1),
+                       dict(first_received_at=fixture.STAMP-2*D)):
+            self.refs[key]=replace(ref,**values)
+            self.assertEqual(self.read()[DAY]["status"],"unverified")
+        self.refs[key]=replace(ref,state="missing",reason="empty_profile_unproven",rows=0)
+        self.assertEqual(self.read()[DAY]["status"],"unverified")
+        self.refs[key]=ads.Batch(*key)
         self.assertEqual(self.read()[DAY]["status"],"missing")
+        self.assertFalse(any(call.args[0]==native._ROWS for call in self.db.execute.call_args_list))
+
+    def test_precise_budget_changes_and_numeric_equality_survive_source_replay(self):
+        self.rows=fixture.projected(event(old="1.001",new="1.002"))
+        self.rows+=fixture.projected(event("14:00:00",old="1.0020",new="1.002"),row=2)
+        data=self.read()[DAY]
+        self.assertEqual([(v["before"],v["after"],v["changed"]) for v in data["events"]],
+                         [("1.001","1.002",True),("1.0020","1.002",False)])
 
     def test_fall_back_day_requires_campaign_specific_evidence_and_sorts_in_utc(self):
         day=date(2026,11,1)

@@ -41,6 +41,11 @@
 .rs-dialog .rs-detail td{background:#f6fafe}
 .rs-dialog .rs-line{display:grid;grid-template-columns:1.2fr 1.1fr 2fr;align-items:center;color:#34506f;font-size:12px;padding-top:5px}
 .rs-dialog .rs-line .rs-sub{text-align:right}
+.rs-dialog .rs-rejected-count{display:block;margin-top:4px;color:#91470c;font-size:11.5px}
+.rs-dialog .rs-rejection-note{margin-top:5px;padding:4px 8px;border-radius:5px;
+  background:#fff2db;color:#86420b;font-size:12px}
+.rs-dialog .rs-rejected-time{font-size:11.5px;text-align:right;color:#91470c}
+.rs-dialog .rs-rejected-reason{grid-column:2/-1;color:#91470c;font-size:11.5px}
 .rs-dialog .rs-foot{display:grid;gap:3px;color:#526885;font-size:12px;margin-top:16px}
 .rs-dialog .rs-problem{color:#91470c}
 .rs-dialog .rs-loading{display:flex;align-items:center;justify-content:center;gap:12px;min-height:122px;color:#536983}

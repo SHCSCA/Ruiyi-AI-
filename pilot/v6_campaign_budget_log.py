@@ -57,9 +57,11 @@ def _operation(scope,campaign,entry):
 
 def _span(db,ctx,scope,campaign,dates):
     withheld=[]
+    pending=set()
     calendar,chosen=native._calendar(db,ctx,scope,dates[0],dates[-1],
-        authorized_campaign=campaign,withheld_days=withheld,campaign_only=True)
-    report={d:_blank("ambiguous" if str(d) in withheld else "missing") for d in dates}
+        authorized_campaign=campaign,withheld_days=withheld,campaign_only=True,needs_close=pending)
+    report={d:_blank("ambiguous" if str(d) in withheld else "needs_close" if d in pending else "missing")
+            for d in dates}
     for row in calendar:
         day=date.fromisoformat(row["day"])
         native._check(day in report and report[day]["status"]=="missing")

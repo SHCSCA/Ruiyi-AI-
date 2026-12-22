@@ -419,6 +419,8 @@ class _Lane(live.Ads):
                 if job.endpoint_id==1 and info["provider_status"]=="provider_102":
                     from v6_log_response_note import attach
                     attach(info,job,exc)
+                    from v6_sp_log_rejection import record
+                    record(db,lease,job,exc,info)
             return info
         finally:
             self.lease=None
