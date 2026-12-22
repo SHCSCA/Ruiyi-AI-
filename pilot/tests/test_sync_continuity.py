@@ -46,7 +46,8 @@ class ContinuityPostgresTest(unittest.TestCase):
         spec = {**SPEC,"store_id":store,"lingxing_sid":sid}
         scope.write_text(json.dumps(spec),encoding="utf-8")
         listing.write_text("{}",encoding="utf-8")
-        env = {DSN_ENV:DSN,SCOPE_ENV:str(scope),LISTING_ENV:str(listing),DB_ENV:str(queue)}
+        env = {DSN_ENV:DSN,SCOPE_ENV:str(scope),LISTING_ENV:str(listing),DB_ENV:str(queue),
+               "RUIYI_ANNUAL_INDEX":str(root/"missing.sqlite")}
         heartbeat(queue,"ready")
         with connect(DSN) as db:
             initialize(db)

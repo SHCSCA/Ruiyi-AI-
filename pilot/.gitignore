@@ -3,3 +3,15 @@
 __pycache__/
 data/
 *.sqlite3*
+.env.*
+!.env.example
+*.private.json
+v6_capacity_observation.json
+# Internal design samples with customer or deployment details
+/docs/2026-12-08-v6-pgsql-full-ad-scale-prd.md
+/docs/prototypes/v6-scale-ad-timeline-prototype.html
+# Retired, unmounted design experiments
+/v6_products_routes.py
+/v6_ad_timeline.py
+/static/v6-scale-workbench.js
+/static/v6-scale-workbench.css

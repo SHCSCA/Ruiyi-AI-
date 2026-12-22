@@ -11,6 +11,7 @@ from ai_model_provider import effective_provider, test_connection
 from asin_matrix import active_categories, settlement_display_enabled
 from asin_matrix_routes import matrix_response, require_same_origin, scoped_matrix
 from asin_profiles import profile_path
+from v6_context import enabled as pg_enabled
 from business_rules import BusinessRules, RulesConflict, current_rules, save_rules
 from model_key_store import KEY_FILES, KEY_FORMAT, key_directory, save_key
 
@@ -20,23 +21,42 @@ router = APIRouter()
 
 @router.get("/rules")
 def page():
+    if pg_enabled():
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse("/workbench?view=rules", status_code=303)
     return FileResponse(PAGE)
 
 
+def rules_matrix(store_id):
+    if pg_enabled():
+        from v6_profiles import rule_context
+        return rule_context(store_id)
+    return scoped_matrix(store_id, None, None)
+
+
 def rules_response(matrix, state, editable):
+    # The PG question drawer is deterministic. A stored preference for a legacy
+    # model is not evidence that it is active. Do not read a key, even for metadata.
+    if pg_enabled():
+        from v6_chat import RUNTIME
+        runtime, keys_ready = dict(RUNTIME, provider_key_configured=False), False
+    else:
+        runtime = effective_provider(state.values.ai_model_config).metadata()
+        keys_ready = key_directory() is not None
     return matrix_response("ready", store_id=matrix.store_id, marketplace="US", editable=editable,
-                           active_categories=active_categories(matrix), model_key_storage_ready=key_directory() is not None,
+                           active_categories=active_categories(matrix), model_key_storage_ready=keys_ready,
                            settlement_available=settlement_display_enabled() and matrix.settlement is not None,
                            revision=state.revision, updated_at=state.updated_at, rules=state.values.model_dump(mode="json"),
-                           ai_runtime=effective_provider(state.values.ai_model_config).metadata())
+                           ai_runtime=runtime)
 
 
 @router.get("/api/v1/rules")
 def get_rules(store_id: str | None = None):
-    status, matrix = scoped_matrix(store_id, None, None)
+    status, matrix = rules_matrix(store_id)
     if status != "ready":
         return matrix_response(status)
-    return rules_response(matrix, current_rules(matrix.store_id, matrix.category_return_rates), profile_path() is not None)
+    return rules_response(matrix, current_rules(matrix.store_id, matrix.category_return_rates),
+                          pg_enabled() or profile_path() is not None)
 
 
 @router.put("/api/v1/rules")
@@ -44,17 +64,31 @@ def put_rules(values: BusinessRules, request: Request, store_id: str):
     require_same_origin(request)
     if request.headers.get("content-type", "").split(";")[0] != "application/json":
         raise HTTPException(415, "请提交 JSON 格式的运营规则")
-    status, matrix = scoped_matrix(store_id, None, None)
+    status, matrix = rules_matrix(store_id)
     if status != "ready":
         return matrix_response(status, status_code=409)
-    path = profile_path()
-    if path is None:
+    pg = pg_enabled()
+    path = None if pg else profile_path()
+    if path is None and not pg:
         return matrix_response("rules_storage_pending", status_code=503)
     version = request.headers.get("if-match")
     if version is not None and not re.fullmatch(r'"[0-9]{1,18}"', version):
         raise ValueError("运营规则版本格式无效")
     try:
-        state = save_rules(path, matrix.store_id, values, None if version is None else int(version[1:-1]))
+        options = {}
+        if pg:
+            from v6_profiles import actor
+            options["actor"] = actor(request, admin=True)
+            if "ai_model_config" in values.model_fields_set:
+                current = current_rules(matrix.store_id, matrix.category_return_rates)
+                if version is not None and int(version[1:-1]) != current.revision:
+                    raise RulesConflict("规则已有新版本")
+                if values.ai_model_config != current.values.ai_model_config:
+                    raise HTTPException(409, "当前版本仅支持只读经营问数，无法更改模型配置。")
+                # save_rules re-reads the existing provider under its write lock
+                # when this field is absent, including for older unversioned callers.
+                values = BusinessRules.model_validate(values.model_dump(exclude={"ai_model_config"}))
+        state = save_rules(path, matrix.store_id, values, None if version is None else int(version[1:-1]), **options)
     except RulesConflict:
         return matrix_response("version_conflict", status_code=412)
     return rules_response(matrix, state, True)
@@ -62,10 +96,12 @@ def put_rules(values: BusinessRules, request: Request, store_id: str):
 
 @router.post("/api/v1/rules/model-test")
 async def probe_model(request: Request, store_id: str | None = None):
+    if pg_enabled():
+        raise HTTPException(410, "经营问数使用只读规则，无需连接外部模型。")
     require_same_origin(request)
     if await request.body():
         raise HTTPException(400, "连通测试只读取服务器配置")
-    status, matrix = await run_in_threadpool(scoped_matrix, store_id, None, None)
+    status, matrix = await run_in_threadpool(rules_matrix, store_id)
     if status != "ready":
         return matrix_response(status, status_code=409)
     rules = current_rules(matrix.store_id, matrix.category_return_rates).values
@@ -75,6 +111,8 @@ async def probe_model(request: Request, store_id: str | None = None):
 
 @router.put("/api/v1/rules/model-key")
 async def configure_model_key(request: Request, store_id: str | None = None):
+    if pg_enabled():
+        raise HTTPException(410, "经营问数使用只读规则，无需配置密钥。")
     require_same_origin(request)
     if getattr(getattr(request.state, "principal", None), "role", None) != "admin":
         raise HTTPException(403, "请使用管理员账号配置密钥")
@@ -94,7 +132,7 @@ async def configure_model_key(request: Request, store_id: str | None = None):
     if (not isinstance(body, dict) or set(body) != {"provider", "key"} or
             not isinstance(body["key"], str) or not KEY_FORMAT.fullmatch(body["key"])):
         raise HTTPException(400, "密钥格式无效")
-    status, matrix = await run_in_threadpool(scoped_matrix, store_id, None, None)
+    status, matrix = await run_in_threadpool(rules_matrix, store_id)
     if status != "ready":
         return matrix_response(status, status_code=409)
     rules = await run_in_threadpool(current_rules, matrix.store_id, matrix.category_return_rates)

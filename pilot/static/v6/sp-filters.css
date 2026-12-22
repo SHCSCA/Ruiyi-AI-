@@ -1,0 +1,22 @@
+/* Scoped to the product SP report. Reuse the existing PC workbench controls. */
+.vp .sf-toolbar {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;font-variant-numeric:tabular-nums}
+.vp .sf-toolbar [hidden] {display:none!important}
+.vp .sf-toolbar :is(.sf-line,.sf-info,.sf-tags,.sf-actions,.sf-query,.sf-pair) {
+  display:flex;min-width:0;align-items:center;gap:6px 8px;flex-wrap:wrap}
+.vp .sf-toolbar .sf-query {flex:1 1 215px;max-width:380px;flex-wrap:nowrap;gap:0}
+.vp .sf-toolbar .sf-query input {flex:1;min-width:0;border-radius:7px 0 0 7px;border-right:none;cursor:text}
+.vp .sf-toolbar .sf-query button {border-radius:0 7px 7px 0}
+.vp .sf-toolbar .sf-actions {margin-left:auto;gap:6px}
+.vp .sf-toolbar .sf-line :is(button,select) {white-space:nowrap;padding-inline:8px}
+.vp .sf-toolbar [data-sf=advanced][aria-expanded=true] {background:#effbf7;border-color:#84d5c9;color:#056e64}
+.vp .sf-toolbar .sf-ranges {display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(150px,.7fr);
+  align-items:end;gap:8px 16px;border:1px solid var(--line,#e2e8f0);border-radius:8px;background:#f8fafc;padding:9px 12px}
+.vp .sf-toolbar .sf-range {display:grid;gap:4px;color:#405773;min-width:0}
+.vp .sf-toolbar .sf-pair {flex-wrap:nowrap;color:var(--sub,#64748b)}
+.vp .sf-toolbar .sf-pair input {flex:1;min-width:0;width:100%;cursor:text}
+.vp .sf-toolbar .sf-guide {grid-column:1/-1}
+.vp .sf-toolbar .sf-tags {gap:5px}
+.vp .sf-toolbar .vp-filter-chip {max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.vp .sf-toolbar .sf-feedback {color:#0f766e}
+.vp .sf-toolbar .sf-error {color:#9a3412;font-size:12px}
+.vp .sf-toolbar [aria-invalid=true] {border-color:#e79664;background:#fffaf5}

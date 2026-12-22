@@ -1,0 +1,11 @@
+[Unit]
+Description=Ruiyi SP hourly reports after the current product release
+
+[Timer]
+OnCalendar=*-*-* *:54:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=ruiyi-focus-group-hours.service
+
+[Install]
+WantedBy=timers.target

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import search_terms as terms
+import v6_context
 from term_attribution import attributed_rows, in_view
 from business_rules import current_rules
 from negative_handoff import prepare
@@ -42,9 +43,12 @@ class MarkRequest(BaseModel):
     end_date: str | None = None
     term_ids: list[str] = Field(min_length=1)
     ops_status: Literal["TO_NEGATE", "TO_SCALE", "REVIEWED", "UNMARKED"]
+    expected_revisions: dict[str, int] | None = None
 
 
 def db_path():
+    if v6_context.enabled():
+        return None
     return Path(os.environ.get("RUIYI_SEARCH_TERM_DB", ROOT / "data" / "search-terms.sqlite3"))
 
 
@@ -61,6 +65,9 @@ def closed_period(start, end):
 
 
 def fresh_evidence(store_id, rows):
+    if v6_context.enabled():
+        # Absence of a V6 ABA observation must not imply a zero rank or a safe negative.
+        return {}
     if store_id == "DEMO":
         return DEMO_EVIDENCE
     if not rows or not os.environ.get("RUIYI_XIYOU_CACHE_DSN"):
@@ -79,6 +86,8 @@ def fresh_evidence(store_id, rows):
 
 
 def enrich_words(store_id, keywords):
+    if v6_context.enabled():
+        raise HTTPException(503, "V6 西柚补查尚未启用")
     unique = list(dict.fromkeys(keywords))
     if store_id == "DEMO":
         return {word: {"status": "OK", "source": "demo", "cache_hit": False, "data": DEMO_EVIDENCE.get(word)}
@@ -124,6 +133,12 @@ def parent_classified_rows(rows, matrix, category):
 
 
 def search_rows(store_id, start, end, category="ALL", match_type="ALL", search="", *, matrix=None, owned_only=False):
+    if v6_context.enabled():
+        import v6_terms
+        if category not in ("ALL", *terms.CATEGORIES) or match_type not in ("ALL", *terms.MATCH_TYPES):
+            raise ValueError("品类或匹配筛选无效")
+        return v6_terms.runtime(v6_terms.search_rows, terms.store(store_id), start, end, category,
+                                match_type, search, matrix=matrix, owned_only=owned_only)
     from asin_matrix_routes import load_matrix
     from promoted_products import group_days
     from warehouse import DSN_ENV, connect
@@ -171,17 +186,24 @@ def reject_cross_site(request):
 
 @router.get("/search-terms")
 def page():
+    if v6_context.enabled():
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse("/workbench?view=searchterms", status_code=303)
     return FileResponse(ROOT / "static" / "search-terms.html")
 
 
 @router.get("/sample-search-terms.csv")
 def sample():
+    if v6_context.enabled():
+        raise HTTPException(503, "V6 不提供旧样例数据")
     return FileResponse(SAMPLE, media_type="text/csv", filename=SAMPLE.name)
 
 
 @router.post(API + "/import")
 async def upload(request: Request, store_id: str, source: Literal["sample", "upload"] = "upload"):
     reject_cross_site(request)
+    if v6_context.enabled():
+        raise HTTPException(503, "V6 搜索词隔离导入尚未启用")
     if request.headers.get("content-type", "").split(";")[0] not in ("text/csv", "application/octet-stream"):
         raise HTTPException(415, "请提交 UTF-8 CSV 文件")
     store_id = terms.store(store_id)
@@ -244,6 +266,21 @@ def enrich(body: Enrichment, request: Request):
 @router.post(API + "/mark-status")
 def mark(body: MarkRequest, request: Request):
     reject_cross_site(request)
+    if v6_context.enabled():
+        from asin_matrix_routes import require_same_origin
+        import v6_terms
+        require_same_origin(request)
+        actor = v6_terms.actor(request)
+        first = last = None
+        if body.start_date is not None or body.end_date is not None:
+            first, last = closed_period(body.start_date, body.end_date)
+        try:
+            revisions = v6_terms.runtime(v6_terms.change, "ops", body.term_ids, body.ops_status, actor,
+                                         store=terms.store(body.store_id), first=first, last=last,
+                                         expected=body.expected_revisions)
+        except v6_terms.RevisionConflict:
+            raise HTTPException(409, "搜索词标记已更新，请刷新后重试") from None
+        return {"updated": len(revisions), "revisions": revisions}
     allowed = None
     if body.start_date is not None or body.end_date is not None:
         start, end = closed_period(body.start_date, body.end_date)

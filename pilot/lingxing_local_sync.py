@@ -420,6 +420,8 @@ def main(argv=None):
     actions.add_parser("receive")
     args = parser.parse_args(argv)
     try:
+        if os.name=="nt" and args.command in ("collect","daily"):
+            raise ScopeError("ad_collection_server_only")
         if args.command == "receive":
             with gzip.GzipFile(fileobj=sys.stdin.buffer) as compressed:
                 raw = compressed.read(MAX_BYTES + 1)

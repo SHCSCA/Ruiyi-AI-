@@ -1,0 +1,44 @@
+/* The comparison is an optional disclosure inside the SP product term list. */
+.trp .gc-panel {min-width:0;max-width:100%;color:#263b51}
+.trp .gc-panel>summary {width:fit-content;cursor:pointer;color:#0369a1;
+  font-size:12px;font-weight:600;line-height:1.65}
+.trp .gc-panel>summary:hover,.trp .gc-panel a:hover {text-decoration:underline}
+.trp .gc-panel[open] {flex:1 0 100%;padding:10px 12px;border:1px solid #dbe6ee;background:#f8fbfe;border-radius:9px}
+.trp .gc-body {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin-top:8px}
+.trp .gc-body .gc-summary {display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 10px}
+.trp .gc-body .gc-summary strong {font-weight:650;color:#173a50}
+.trp .gc-differences {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;
+  padding-bottom:8px;margin-bottom:2px;border-bottom:1px solid #dce7ee}
+.trp .gc-differences>strong {color:#18364e;margin-right:4px}
+.trp .gc-differences .trp-btn {color:#884515;background:#fff9ef;border:1px solid #eedab8;
+  font-size:12px;font-weight:550;min-height:26px;padding:3px 9px;border-radius:6px}
+.trp .gc-differences [data-cmp=diff-impressions] {color:#476075;background:#f2f6fb;border-color:#d7e2eb}
+.trp .gc-differences [data-cmp=diff-export] {color:#086a65;background:white;border-color:#b2dcd7}
+.trp .gc-differences .trp-btn:hover,.trp .gc-differences .trp-btn:focus-visible {
+  color:#11665e;border-color:#22998f;background:#edf9f7}
+.trp .gc-differences .trp-btn[aria-pressed=true] {color:white;background:#077970;border-color:#077970}
+.trp .gc-body .gc-table {max-height:323px;background:#fff}
+.trp .gc-body .gc-table table {min-width:725px;width:100%;table-layout:auto}
+.trp .gc-body .gc-table :is(td,th) {padding:7px 10px}
+.trp .gc-body .gc-table tr :is(td,th):nth-child(2),
+.trp .gc-body .gc-table tr :is(td,th):nth-child(3) {text-align:right;width:25%}
+.trp .gc-body .gc-table tr :is(td,th):first-child {width:17%;text-align:left}
+.trp .gc-body .gc-table tr :is(td,th):last-child {width:14%}
+.trp .gc-body .gc-table td {white-space:normal;overflow-wrap:anywhere}
+.trp .gc-body .gc-table .trp-sub {font-size:11px;line-height:1.45}
+.trp .gc-body .gc-table .gc-diff td:nth-child(4) {color:#92400e;background:#fffaf1}
+.trp .gc-body a {margin-left:6px;color:#0369a1}
+.trp .gc-body [role=alert]:empty {display:none}
+.trp .gc-body [data-cmp=attribution] {display:block;margin:4px 0 0 auto;white-space:nowrap;
+  border-color:#bcddef;color:#0369a1;background:#f1f9fe;font-size:11px;font-weight:600;min-height:23px;padding:2px 7px}
+.trp .gc-body [data-cmp=attribution]::after {content:' ▾'}
+.trp .gc-body [data-cmp=attribution][aria-expanded=true] {color:#075985;background:#e0f2fe}
+.trp .gc-body [data-cmp=attribution][aria-expanded=true]::after {content:' ▴'}
+.trp .gc-body .gc-table .gc-detail>td {background:#f6fafe;padding:8px 14px}
+.trp .gc-body .gc-breakdown {display:grid;gap:6px;padding-left:10px;border-left:3px solid #8cc5e3}
+.trp .gc-body .gc-breakdown [data-cmp=attribution-export] {font-size:11px;min-height:24px;padding:2px 8px}
+.trp .gc-body .gc-table .gc-parts {min-width:0;border-collapse:collapse;table-layout:fixed}
+.trp .gc-body .gc-table .gc-parts tr :is(th,td) {position:static;width:25%;padding:4px 9px;
+  font-size:11.5px;line-height:1.5;white-space:normal;background:#fff}
+.trp .gc-body .gc-table .gc-parts thead th {background:#eaf2f9;color:#375471}
+.trp .gc-body .gc-table .gc-parts tr td.gc-changed {color:#92400e;background:#fff8ec;font-weight:600}

@@ -33,6 +33,9 @@ ROW = {
 
 
 class OpenApiProbeTest(unittest.TestCase):
+    def setUp(self):
+        # Model the collecting host using the existing offline HTTP fixtures.
+        self.enterContext(patch("lingxing_openapi_probe.WINDOWS_CLIENT",False))
     def client(self, handler, **options):
         client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False)
         self.addCleanup(client.close)

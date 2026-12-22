@@ -1,6 +1,7 @@
 """Check keyword scope and cache behavior, with optional real Redis/PG integration."""
 import os
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -42,7 +43,8 @@ class KeywordSourceTest(unittest.TestCase):
         self.assertIsNone(aba_protection({"status": "OK", "data": missing}, 30, 0, 30, 50000))
 
     def test_private_monitor_exposes_pending_state_without_provider_configuration(self):
-        with patch.dict(os.environ, {}, clear=True), TestClient(app) as client:
+        root = Path(self.enterContext(TemporaryDirectory()))
+        with patch.dict(os.environ, {"RUIYI_ANNUAL_INDEX": str(root / "missing.sqlite")}, clear=True), TestClient(app) as client:
             page = client.get("/sync")
             self.assertEqual(page.status_code, 200)
             self.assertIn("西柚 MCP 情报缓存", page.text)

@@ -12,6 +12,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
 from core import MONEY_SCALE, StorageError, _date, _identifier, _metric
+import v6_context
 
 MATCH_TYPES = ("EXACT", "PHRASE", "BROAD", "AUTO", "UNKNOWN")
 CATEGORIES = ("shower", "faucet", "tub", "unclassified")
@@ -108,6 +109,8 @@ def classify(row, evidence, rules):
 
 
 def connection(path):
+    if v6_context.enabled():
+        raise StorageError("V6 模式不允许访问本地搜索词库")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(mode=0o600, exist_ok=True)
@@ -145,6 +148,8 @@ def normalized_row(row, store_id):
 
 
 def import_terms(path, content, store_id):
+    if v6_context.enabled():
+        raise StorageError("搜索词 CSV 尚未接入 V6 隔离导入")
     store_id = store(store_id)
     try:
         reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig"), newline=""), strict=True)
@@ -212,6 +217,9 @@ def aggregate(path, store_id, start, end, category="ALL", match_type="ALL", sear
     start, end = period(start, end)
     if category not in ("ALL", *CATEGORIES) or match_type not in ("ALL", *MATCH_TYPES):
         raise ValueError("品类或匹配筛选无效")
+    if v6_context.enabled():
+        import v6_terms
+        return v6_terms.runtime(v6_terms.search_rows, store_id, start, end, category, match_type, search)
     with closing(connection(path)) as db:
         return grouped_rows(db, store_id, start, end, category, match_type, search)
 
@@ -243,9 +251,14 @@ def grouped_rows(db, store_id, start, end, category, match_type, search, *, ling
 
 
 def review_window(path, store_id, start, end, category, *, lingxing_keyword=None, verified_sid=None, coverage_only=False):
-    """Read the queue and ingestion evidence from the same SQLite snapshot."""
+    """Read the queue and ingestion evidence from one selected backend."""
     store_id = store(store_id)
     start, end = period(start, end)
+    if v6_context.enabled():
+        import v6_terms
+        return v6_terms.runtime(v6_terms.review_window, store_id, start, end, category,
+                                lingxing_keyword=lingxing_keyword, verified_sid=verified_sid,
+                                coverage_only=coverage_only)
     try:
         if not path.exists():
             return [], set(), set()
@@ -287,10 +300,16 @@ def pending_review(row):
     return row["ops_status"] == "UNMARKED" and row["rule_category"] != "NORMAL"
 
 
-def change_marks(path, store_id, term_ids, status, *, allowed=None):
+def change_marks(path, store_id, term_ids, status, *, allowed=None, actor=None, first=None, last=None, expected=None):
     store_id = store(store_id)
     if status not in MARKS or not term_ids or len(set(term_ids)) != len(term_ids):
         raise ValueError("复核标记或条目列表无效")
+    if v6_context.enabled():
+        import v6_terms
+        if allowed is not None and not set(term_ids) <= allowed:
+            raise ValueError("部分搜索词不在本店铺范围内")
+        return len(v6_terms.runtime(v6_terms.change, "ops", term_ids, status, actor, store=store_id,
+                                    first=first, last=last, expected=expected))
     pairs = [(store_id, term) for term in term_ids]
     with closing(connection(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")

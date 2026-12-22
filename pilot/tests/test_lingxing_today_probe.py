@@ -33,6 +33,8 @@ EPOCH = datetime(2026, 12, 1, 3, 59, 0, tzinfo=timezone.utc)
 
 class TodayTest(unittest.TestCase):
     def setUp(self):
+        # Model the collecting host using the existing offline HTTP fixtures.
+        self.enterContext(patch("lingxing_openapi_probe.WINDOWS_CLIENT",False))
         self.calls = []
         self.units = 3
         self.profile = 90

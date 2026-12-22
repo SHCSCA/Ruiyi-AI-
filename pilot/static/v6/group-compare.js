@@ -1,0 +1,451 @@
+/* Read-only daily comparison for one verified SP group. Never sum the term
+   list: it may contain both filters and only one page of the selected group. */
+(() => {
+  'use strict';
+  const metrics={cost:'花费',sales:'广告销售额',orders:'订单',units:'件数',clicks:'点击',impressions:'曝光'};
+  const fields=Object.keys(metrics);
+  const filters={all:'全部日期',different:'有差异',matched:'一致',comparable:'可比日期',
+    missing:'回执或指标不足',intraday:'盘中',unlinked:'未核关联',shared:'共享组日期',empty:'定向组空回执'};
+  const status={ready:'有记录',intraday:'盘中',no_record:'无匹配',empty:'空回执',
+    missing:'缺回执',unlinked:'未核关联',unavailable:'未核实'};
+  const sources={openapi:'OpenAPI',account:'共用回执',group:'定向组回执'};
+  const pinned=['store_id','stage','release_id','campaign_id','group_id','ad_type',
+    'start_date','end_date','timezone','currency','evidence_id','targeted_as_of'];
+  const pt=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',
+    day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  const dayMS=86400000,pageSize=31,scale=100;
+  const money=k=>k==='cost'||k==='sales';
+  const integer=n=>Number.isSafeInteger(n)&&n>=0;
+  const id=s=>typeof s==='string'&&/^[1-9][0-9]{0,30}$/.test(s);
+  const iso=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&
+    new Date(s).toISOString().slice(0,10)===s;
+  const time=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?-0[78]:00$/.test(s)&&
+    Number.isFinite(Date.parse(s))&&pt.format(Date.parse(s))===s.slice(0,19).replace('T',' ');
+  const check=ok=>{if(!ok)throw Error('group_comparison_not_verified');};
+  const emptyTerms=side=>side.status==='empty'&&side.source==='group';
+
+  // Use the same maximum decimal scale as the term ledger. No rounding or
+  // coercion of money, including sub-cent differences that cancel across days.
+  function units(k,v,signed=false){
+    if(v===null)return null;
+    if(!money(k)){
+      check(Number.isSafeInteger(v)&&(signed||v>=0));
+      return BigInt(v);
+    }
+    check(typeof v==='string'&&/^-?\d{1,256}(?:\.\d{1,100})?$/.test(v));
+    const [whole,part='']=v.split('.');
+    return BigInt(whole+part.padEnd(scale,'0'));
+  }
+  function display(k,value){
+    if(value==null)return '—';
+    const [whole,part='']=String(value).replace(/^-/,'').split('.');
+    const digits=BigInt(whole).toLocaleString('en-US');
+    const sign=String(value).startsWith('-')&&units(k,value,true)!==0n?'−':'';
+    return sign+(money(k)?'$'+digits+'.'+part.replace(/0+$/,'').padEnd(2,'0'):digits);
+  }
+  function verifyPin(data){
+    check(data&&data.ad_type==='SP'&&id(data.campaign_id)&&id(data.group_id)&&
+      typeof data.store_id==='string'&&data.store_id&&['preview','verified'].includes(data.stage)&&
+      integer(data.release_id)&&data.release_id>0&&typeof data.evidence_id==='string'&&
+      /^[a-f0-9]{64}$/.test(data.evidence_id)&&data.currency==='USD'&&data.timezone==='America/Los_Angeles'&&
+      typeof data.targeted_as_of==='string'&&
+      /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{6}\+00:00$/.test(data.targeted_as_of)&&
+      iso(data.targeted_as_of.slice(0,10))&&Number.isFinite(Date.parse(data.targeted_as_of))&&
+      iso(data.start_date)&&iso(data.end_date)&&Array.isArray(data.days));
+    const days=(Date.parse(data.end_date)-Date.parse(data.start_date))/dayMS+1;
+    check(days>=1&&days<=365&&data.days.length===days&&
+      (data.expected_days===undefined||data.expected_days===days));
+    for(const [i,r] of data.days.entries()){
+      check(r&&r.day===new Date(Date.parse(data.start_date)+dayMS*i).toISOString().slice(0,10)&&
+        typeof r.product_matched==='boolean');
+    }
+  }
+  function verifySide(side,row){
+    check(side&&typeof side.status==='string'&&Object.hasOwn(status,side.status));
+    if(['unlinked','unavailable','missing'].includes(side.status)){
+      check(side.rows===null&&side.received_at===null&&side.source===null&&side.values===null);
+      return;
+    }
+    check(row.linked&&typeof side.source==='string'&&Object.hasOwn(sources,side.source)&&time(side.received_at)&&integer(side.rows));
+    const date=side.received_at.slice(0,10);
+    check(side.status==='intraday'?date===row.day:date>row.day);
+    if(side.rows===0){
+      check(['empty','no_record','intraday'].includes(side.status)&&side.values===null);
+    }else{
+      check(['ready','intraday'].includes(side.status)&&side.values&&Object.keys(side.values).length===fields.length);
+      for(const k of fields)units(k,side.values[k]);
+    }
+  }
+  function verify(data,d){
+    verifyPin(data);
+    check(d&&d.basis==='whole_group'&&pinned.every(k=>d[k]===data[k])&&
+      Array.isArray(d.days)&&d.days.length===data.days.length&&d.summary&&Object.keys(d.summary).length===fields.length);
+    const sums=Object.fromEntries(fields.map(k=>[k,{n:0,changes:0,left:0n,right:0n}]));
+    for(const [i,r] of d.days.entries()){
+      const card=data.days[i];
+      check(r&&r.day===card.day&&r.linked===card.product_matched&&typeof r.shared==='boolean'&&
+        r.difference&&Object.keys(r.difference).length===fields.length);
+      verifySide(r.product,r);verifySide(r.terms,r);
+      if(r.linked&&card.term_provider!=null)check((r.terms.source==='openapi')===(card.term_provider==='openapi'));
+      if(emptyTerms(r.terms)||Object.hasOwn(card,'term_empty_groups')){
+        check(emptyTerms(r.terms)&&r.linked&&card.term_source==='group'&&card.term_empty_groups===1&&
+          card.term_expected_groups===1&&card.term_received_groups===1&&card.status==='empty'&&card.rows===0);
+      }
+      if(!r.linked)check(!r.shared&&r.product.status==='unlinked'&&r.terms.status==='unlinked');
+      else check(r.product.status!=='unlinked'&&r.terms.status!=='unlinked');
+      if(r.terms.received_at!==null){
+        check(r.terms.received_at===card.received_at&&card.status!=='missing'&&
+          (card.rows===undefined||card.rows===r.terms.rows)&&
+          (r.terms.status==='intraday')===(card.status==='intraday'));
+      }
+      for(const k of fields){
+        const delta=units(k,r.difference[k],true);
+        if(!r.linked||r.product.status!=='ready'||r.terms.status!=='ready'||
+            r.product.values[k]===null||r.terms.values[k]===null){
+          check(delta===null);
+          continue;
+        }
+        const a=units(k,r.product.values[k]),b=units(k,r.terms.values[k]);
+        check(delta===a-b);
+        sums[k].n++;
+        if(delta!==0n)sums[k].changes++;
+        sums[k].left+=a;sums[k].right+=b;
+      }
+    }
+    for(const k of fields){
+      const t=d.summary[k],sum=sums[k];
+      check(t&&t.comparable_days===sum.n&&t.different_days===sum.changes&&
+        units(k,t.product)===(sum.n?sum.left:null)&&units(k,t.terms)===(sum.n?sum.right:null)&&
+        units(k,t.difference,true)===(sum.n?sum.left-sum.right:null));
+    }
+  }
+  function classification(r,k){
+    if(!r.linked)return 'unlinked';
+    if(r.product.status==='intraday'||r.terms.status==='intraday')return 'intraday';
+    if(emptyTerms(r.terms))return 'empty';
+    if(r.difference[k]===null)return 'missing';
+    return units(k,r.difference[k],true)===0n?'matched':'different';
+  }
+  const el=(tag,cls,...parts)=>{
+    const node=document.createElement(tag);
+    if(cls)node.className=cls;
+    node.append(...parts.flat().filter(v=>v!=null&&v!==false));
+    return node;
+  };
+  const mark=(k,node)=>{node.setAttribute('data-cmp',k);return node;};
+  const sub=(...parts)=>el('div','trp-sub',...parts);
+  const strong=text=>el('strong','',text);
+  const bar=(...parts)=>el('div','trp-bar',...parts);
+  const tag=(text,tone='')=>el('span','trp-chip '+tone,text);
+  function button(k,label){
+    const b=mark(k,el('button','trp-btn',label));
+    b.type='button';
+    return b;
+  }
+  function select(k,label,items){
+    const field=mark(k,el('select',''));
+    field.setAttribute('aria-label',label);
+    for(const [v,name] of Object.entries(items)){
+      const opt=el('option','',name);opt.value=v;field.append(opt);
+    }
+    field.value=Object.keys(items)[0];
+    return field;
+  }
+  function sideLabel(side,k){
+    if(emptyTerms(side))return filters.empty;
+    return side.status==='ready'&&side.values[k]===null?'指标未返回':status[side.status];
+  }
+  function renderSide(side,k){
+    const when=side.received_at?.replace('T',' ');
+    return el('td','',strong(display(k,side.values?.[k])),
+      sub(side.source?sources[side.source]+' · ':'',sideLabel(side,k),side.rows==null?'':' · '+side.rows+' 行'),
+      when&&sub(when));
+  }
+  const unit=k=>money(k)?'USD':k==='orders'?'单':k==='units'?'件':'次';
+  function download(data,rows,selected){
+    const side=(s,k)=>[s.values?.[k],sideLabel(s,k),sources[s.source],s.received_at,s.rows];
+    const captions=name=>[name,name+'状态',name+'来源',name+'美西接收时间',name+'行数'];
+    const grid=[['美西业务日','活动 ID','广告组 ID','版本','共享组','指标','单位',...captions('整组推广商品'),
+      ...captions('组内全部原词'),'差额（推广商品减原词）','对照状态']];
+    for(const r of rows)for(const k of selected?[selected]:fields){
+      if(!selected&&classification(r,k)!=='different')continue;
+      grid.push([r.day,"'"+data.campaign_id,"'"+data.group_id,data.release_id,r.shared?'是':'否',
+        metrics[k],unit(k),...side(r.product,k),...side(r.terms,k),r.difference[k],filters[classification(r,k)]]);
+    }
+    if(!selected)check(grid.length===1+fields.reduce((n,k)=>n+data.summary[k].different_days,0));
+    saveCsv(grid,['SP同组对照',data.group_id,selected?metrics[selected]:'区间全部差异',data.start_date,data.end_date],data);
+  }
+  function saveCsv(grid,name,data){
+    // A group receipt can be added without publishing a product revision.
+    // Reception time alone cannot reproduce the original query boundary.
+    grid[0].push('查询开始美西日','查询截止美西日','定向回执截止（UTC）','证据标识');
+    for(const row of grid.slice(1))row.push(data.start_date,data.end_date,data.targeted_as_of,"'"+data.evidence_id);
+    const csv=grid.map(line=>line.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+    const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+    const link=el('a','');
+    link.href=url;
+    link.download=[name[0],data.evidence_id.slice(0,12),...name.slice(1)].join('-')+'.csv';
+    try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1500);}
+  }
+  const parts={direct_sales:'直接销售额',indirect_sales:'间接销售额',direct_orders:'直接订单',indirect_orders:'间接订单'};
+  const eligible=r=>r.linked&&[r.product,r.terms].every(s=>s.status==='ready'&&
+    s.values.sales!==null&&s.values.orders!==null);
+  function splitRows(d,r,reply){
+    check(eligible(r)&&reply&&reply.basis==='whole_group'&&pinned.every(k=>Object.hasOwn(reply,k)&&reply[k]===d[k])&&
+      reply.day===r.day&&reply.shared===r.shared);
+    for(const name of ['product','terms']){
+      const side=reply[name],original=r[name];
+      check(side&&side.source===original.source&&side.rows===original.rows&&side.received_at===original.received_at);
+      if(side.status==='missing'){
+        check(Object.keys(parts).every(k=>side[k]===null));
+        continue;
+      }
+      check(side.status==='ready');
+      for(const k of ['sales','orders']){
+        const a=units(k,side['direct_'+k]),b=units(k,side['indirect_'+k]);
+        check(a!==null&&b!==null&&a>=0n&&b>=0n&&a+b===units(k,original.values[k]));
+      }
+    }
+    return Object.entries(parts).map(([field,label])=>{
+      const k=field.endsWith('_sales')?'sales':'orders';
+      const product=reply.product[field],terms=reply.terms[field];
+      let delta=null;
+      if(product!==null&&terms!==null){
+        const n=units(k,product)-units(k,terms);
+        if(money(k)){
+          const raw=(n<0n?-n:n).toString().padStart(scale+1,'0');
+          delta=(n<0n?'-':'')+raw.slice(0,-scale)+'.'+raw.slice(-scale).replace(/0+$/,'').padEnd(2,'0');
+        }else delta=Number(n);
+      }
+      return {field,label,k,product,terms,delta};
+    });
+  }
+  function attributionDetail(node,r,d,reply,lines,active){
+    const exp=button('attribution-export','导出当日拆分');
+    const error=el('span','trp-error');error.setAttribute('role','alert');
+    const header=bar(strong(r.day+' · 归因拆分'),r.shared&&tag('共享组，不归给单个子体'),
+      el('span','trp-space'),error,exp);
+    const captions=['指标','整组推广商品','组内全部原词','差额（推广 − 原词）'];
+    const head=el('thead','',el('tr','',captions.map(name=>el('th','',name))));
+    const rows=lines.map(({field,label,k,product,terms,delta})=>{
+      const diff=delta!==null&&units(k,delta,true)!==0n;
+      const row=el('tr','',el('th','',label),el('td','',display(k,product)),
+        el('td','',display(k,terms)),el('td',diff?'gc-changed':'',display(k,delta)));
+      row.setAttribute('data-field',field);
+      return row;
+    });
+    const state=side=>side.status==='ready'?'已核实':'未返回拆分';
+    const note=['product','terms'].filter(name=>reply[name].status==='missing')
+      .map(name=>name==='product'?'整组推广商品':'组内全部原词');
+    node.replaceChildren(header,el('table','gc-parts',head,el('tbody','',rows)));
+    if(note.length)node.append(sub(note.join('、')+'未返回拆分，保留原对照总额，拆分差额不可比。'));
+    exp.onclick=()=>{
+      if(!active())return;
+      try{
+        const side=s=>[state(s),sources[s.source],s.received_at,s.rows];
+        const cols=name=>[name+'拆分状态',name+'来源',name+'美西接收时间',name+'行数'];
+        const grid=[['美西业务日','活动 ID','广告组 ID','版本','共享组','指标','单位',
+          ...captions.slice(1),...cols('推广商品'),...cols('原词')]];
+        for(const line of lines){
+          grid.push([r.day,"'"+d.campaign_id,"'"+d.group_id,d.release_id,r.shared?'是':'否',
+            line.label,money(line.k)?'USD':'单',line.product,line.terms,line.delta,...side(reply.product),...side(reply.terms)]);
+        }
+        saveCsv(grid,['SP同组归因拆分',d.group_id,r.day],d);
+      }catch{error.textContent='导出未完成，请重新读取拆分。';}
+    };
+  }
+  function render(body,d,active,attribution,box) {
+    const hasEmpty=d.days.some(r=>emptyTerms(r.terms));
+    const options={...filters};
+    if(!hasEmpty)delete options.empty;
+    const metric=select('metric','对照指标',metrics),filter=select('filter','筛选对照日期',options);
+    const prev=button('prev','上一页'),next=button('next','下一页'),exp=button('export','导出匹配日');
+    const pageText=mark('page',sub()),summary=mark('summary',el('div','gc-summary'));
+    const rows=mark('rows',el('tbody',''));
+    const head=el('thead','',el('tr','',['美西业务日','整组推广商品','组内全部原词','差额（推广 − 原词）','对照状态']
+      .map(name=>el('th','',name))));
+    const table=el('div','trp-scroll gc-table',el('table','trp-table',head,rows));
+    const blank=mark('empty',el('div','trp-empty','没有符合筛选的日期。'));
+    const link=el('a','','亚马逊报告说明');
+    link.href='https://advertising.amazon.com/help/G3HEFZYWZF84NPS9';
+    link.target='_blank';link.rel='noopener noreferrer';
+    const guide=sub('曝光按两份领星回执分别统计，保留零点击原词。曝光差额不能解释其他指标的差异。',link);
+    const error=mark('export-error',sub());
+    error.setAttribute('role','alert');
+    let filtered=[],page=1,detail=null;
+    const all=d.days.slice().reverse();
+    // A zero spend gap can coexist with a real order or sales gap. Keep
+    // every verified, non-zero measure discoverable before filtering.
+    const jumps=new Map();
+    const strip=mark('differences',el('div','gc-differences',strong('区间差异')));
+    for(const k of fields){
+      const n=d.summary[k].different_days;
+      if(!n)continue;
+      const raw=all[0].difference[k];
+      const value=all.length===1?(units(k,raw,true)>0n?'+':'')+display(k,raw):n+' 天';
+      const jump=button('diff-'+k,metrics[k]+' '+value);
+      jump.setAttribute('aria-label','筛选'+metrics[k]+'有差异的日期，共 '+n+' 天');
+      jump.onclick=()=>{
+        if(!active()||!box.open||!jump.isConnected)return;
+        const clear=metric.value===k&&filter.value==='different';
+        metric.value=k;
+        filter.value=clear?'all':'different';
+        show(1);
+      };
+      jumps.set(k,jump);
+      strip.append(jump);
+    }
+    if(jumps.size){
+      const exportDiff=button('diff-export','导出区间全部差异');
+      exportDiff.title='导出本组整个区间所有已核实的差异，每天每个指标一行，包含曝光。';
+      exportDiff.onclick=()=>{
+        if(!active()||!box.open||!exportDiff.isConnected)return;
+        error.textContent='';
+        try{download(d,all,null);}catch{error.textContent='差异导出未完成，请重新读取对照。';}
+      };
+      strip.append(el('span','trp-space'),exportDiff);
+    }
+    function closeDetail(){
+      if(!detail)return;
+      detail.toggle.setAttribute('aria-expanded','false');
+      detail.row.remove();
+      detail=null;
+    }
+    function addAttribution(r,row,cell){
+      if(typeof attribution!=='function'||!eligible(r))return;
+      const toggle=button('attribution','归因拆分');
+      toggle.setAttribute('data-day',r.day);
+      toggle.setAttribute('aria-expanded','false');
+      toggle.setAttribute('aria-label',r.day+' 归因拆分');
+      cell.append(toggle);
+      toggle.onclick=()=>{
+        if(!active()||!box.open||!row.isConnected)return;
+        const closing=detail?.toggle===toggle;
+        closeDetail();
+        if(closing)return;
+        toggle.setAttribute('aria-expanded','true');
+        const node=mark('attribution-detail',el('div','gc-breakdown'));
+        const td=el('td','',node);td.colSpan=5;
+        const expanded=el('tr','gc-detail',td);
+        row.after(expanded);
+        detail={row:expanded,toggle};
+        const live=()=>active()&&box.open&&detail?.row===expanded&&expanded.isConnected;
+        async function read(){
+          if(!live())return;
+          node.replaceChildren(sub('正在核对 '+r.day+' 的两份归因记录…'));
+          node.setAttribute('aria-busy','true');
+          const top=table.scrollTop;
+          try{
+            const reply=await attribution(r.day);
+            if(!live())return;
+            attributionDetail(node,r,d,reply,splitRows(d,r,reply),live);
+          }catch{
+            if(!live())return;
+            const retry=button('attribution-retry','重新读取');
+            retry.onclick=()=>{if(retry.isConnected)read();};
+            const message=mark('attribution-error',el('div','trp-note trp-warning',
+              '当日归因拆分未能核实。若回执已更新，请重新查询原词。 ',retry));
+            message.setAttribute('role','alert');
+            node.replaceChildren(message);
+          }finally{
+            if(live()){
+              node.removeAttribute('aria-busy');
+              // Keep the selected day's rows in view without moving the outer
+              // drawer or reclaiming the scroll position after a user scroll.
+              if(top===table.scrollTop){
+                const below=expanded.getBoundingClientRect().bottom-table.getBoundingClientRect().bottom;
+                if(below>0)table.scrollTop+=Math.ceil(below);
+              }
+            }
+          }
+        }
+        return read();
+      };
+    }
+    function show(wanted){
+      if(!active())return;
+      closeDetail();
+      const k=metric.value,state=filter.value;
+      for(const [key,jump] of jumps)jump.setAttribute('aria-pressed',String(key===k&&state==='different'));
+      const stats=d.summary[k];
+      const offset=stats.different_days>0&&units(k,stats.difference,true)===0n;
+      summary.replaceChildren(strong('区间'+metrics[k]+(money(k)?'（USD）':'')),
+        tag('可比 '+stats.comparable_days+' / '+all.length+' 天',stats.comparable_days===all.length?'ok':''),
+        tag(stats.comparable_days?'有差异 '+stats.different_days+' 天':'暂无可比日期',stats.different_days?'warn':''),
+        sub('仅可比日　推广 ',strong(display(k,stats.product)),'　原词 ',strong(display(k,stats.terms)),
+          '　差额 ',strong(display(k,stats.difference))),...(offset?[tag('跨日差额相抵','warn')]:[]));
+      filtered=all.filter(r=>state==='all'||state==='shared'&&r.shared||
+        state==='comparable'&&r.difference[k]!==null||classification(r,k)===state);
+      const pages=Math.max(1,Math.ceil(filtered.length/pageSize));
+      page=Math.max(1,Math.min(wanted,pages));
+      prev.disabled=page<=1;next.disabled=page>=pages;
+      prev.hidden=next.hidden=pages===1;
+      pageText.textContent=filtered.length+' 天'+(pages>1?' · '+page+' / '+pages+' 页':'');
+      exp.disabled=!filtered.length;
+      exp.textContent='导出匹配日（'+filtered.length+'）';
+      error.textContent='';
+      rows.replaceChildren(...filtered.slice((page-1)*pageSize,page*pageSize).map(r=>{
+        const type=classification(r,k);
+        const cell=el('td','',tag(filters[type],type==='different'?'warn':type==='matched'?'ok':''));
+        const row=el('tr',type==='different'?'gc-diff':'',
+          el('td','',strong(r.day),r.shared&&sub('共享组')),
+          renderSide(r.product,k),renderSide(r.terms,k),
+          el('td','',strong(display(k,r.difference[k]))),cell);
+        addAttribution(r,row,cell);
+        return row;
+      }));
+      blank.hidden=!!filtered.length;table.hidden=!filtered.length;table.scrollTop=0;
+    }
+    prev.onclick=()=>show(page-1);next.onclick=()=>show(page+1);
+    metric.onchange=filter.onchange=()=>show(1);
+    exp.onclick=()=>{
+      if(!active()||!filtered.length)return;
+      try{download(d,filtered,metric.value);}catch{error.textContent='导出未完成，请重新读取对照。';}
+    };
+    body.replaceChildren(
+      ...(jumps.size?[strip]:[]),
+      bar(metric,filter,pageText,el('span','trp-space'),prev,next,exp),
+      summary,
+      sub('按同一广告组的全部记录核对，不随原词筛选变化。共享组金额不能归给当前子体。两份回执接收时间可能不同，盘中和缺值日期不比较。'),
+      ...(hasEmpty?[sub('定向组空回执表示本组当次查询未返回原词明细，原词金额和差额留空，不计入可比日。')]:[]),
+      table,blank,guide,error);
+    show(1);
+    return closeDetail;
+  }
+  function create({data,request,current,attribution}){
+    const box=mark('panel',el('details','gc-panel'));
+    const heading=mark('open',el('summary','','同组逐日对照'));
+    const body=mark('body',el('div','gc-body'));
+    box.append(heading,body);
+    const key=pinned.map(k=>data?.[k]);
+    const active=()=>box.isConnected&&current()&&pinned.every((k,i)=>data?.[k]===key[i]);
+    let state='idle',closeDetail;
+    async function load(){
+      if(!active()||!box.open||state==='loading'||state==='ready')return;
+      state='loading';
+      body.setAttribute('aria-busy','true');
+      body.replaceChildren(sub('正在核对整组的两份日报…'));
+      try{
+        verifyPin(data);
+        const comparison=await request();
+        if(!active()){state='idle';return;}
+        verify(data,comparison);
+        state='ready';
+        closeDetail=render(body,comparison,active,attribution,box);
+      }catch{
+        if(!active()){state='idle';return;}
+        state='error';
+        const retry=button('retry','重新读取');retry.onclick=load;
+        const message=mark('error',el('div','trp-note trp-warning','同组对照未能核实，请重试。若回执已更新，请重新查询原词。 ',retry));
+        message.setAttribute('role','alert');
+        body.replaceChildren(message);
+      }finally{if(active())body.removeAttribute('aria-busy');}
+    }
+    box.ontoggle=()=>{
+      if(!box.open)closeDetail?.();
+      else if(state==='idle')return load();
+    };
+    return box;
+  }
+  window.PilotGroupCompare=Object.freeze({create});
+})();

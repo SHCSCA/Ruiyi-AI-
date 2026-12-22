@@ -1,0 +1,66 @@
+.mr-dialog {
+  position:fixed;inset:0 0 0 auto;margin:0;padding:0;border:0;width:min(842px,78vw);
+  max-width:none;height:100vh;max-height:none;background:#f5f8fc;color:#142239;
+  text-align:left;font:13px/1.55 "Inter","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;box-shadow:-6px 0 36px #0f244e20;
+}
+.mr-dialog[open]{display:flex;flex-direction:column}
+.mr-dialog::backdrop{background:#0d1b3454}
+.mr-dialog *{box-sizing:border-box}
+.mr-dialog .mr-line,.mr-dialog .mr-bar,.mr-dialog .mr-choices,.mr-dialog .mr-chips{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+}
+.mr-dialog .mr-top,.mr-dialog .mr-bar{background:white;padding:17px 23px;flex:none}
+.mr-dialog .mr-top{border-bottom:1px solid #dae4f0}
+.mr-dialog .mr-bar{border-top:1px solid #dae4f0}
+.mr-dialog .mr-top h2{margin:0;font-size:17px;font-weight:650}
+.mr-dialog .mr-sub{font-size:12px;color:#526981;line-height:1.65}
+.mr-dialog .mr-gap{flex:1}
+.mr-dialog .mr-tag{padding:3px 7px;display:inline-block;background:#e6f6f4;color:#07695f;border-radius:5px;font-size:12px;white-space:nowrap}
+.mr-dialog .mr-chips{gap:6px}
+.mr-dialog .mr-chips .mr-tag{color:#31577f;background:#f1f5fb}
+.mr-dialog .mr-steps{margin-top:18px;display:flex;gap:16px;align-items:center;color:#566a84}
+.mr-dialog .mr-steps hr{flex:1;border:0;margin:0;height:1px;background:#d7e3ef}
+.mr-dialog .mr-steps span{display:flex;gap:7px;align-items:center}
+.mr-dialog .mr-steps b{height:23px;width:23px;display:grid;place-items:center;border-radius:50%;font-size:12px;background:#ebeff5}
+.mr-dialog .mr-steps .on{color:#08766b;font-weight:650}
+.mr-dialog .mr-steps .on b{color:white;background:#087f75}
+.mr-dialog .mr-steps .done b{background:#ddf4f0;color:#06786d}
+.mr-dialog .mr-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 22px}
+.mr-dialog .mr-panel{background:white;border:1px solid #dfe7f1;border-radius:12px;padding:17px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.mr-dialog .mr-panel+.mr-panel{margin-top:14px}
+.mr-dialog .mr-panel strong{font-size:14px;font-weight:650}
+.mr-dialog button,.mr-dialog input,.mr-dialog select{
+  border:1px solid #c6d5e7;border-radius:6px;background:#fff;font:inherit;line-height:1.4;
+  color:#2b4160;padding:7px 12px;min-height:34px;cursor:pointer;
+}
+.mr-dialog button{white-space:nowrap}
+.mr-dialog input{margin-left:9px}
+.mr-dialog button:hover:enabled{background:#f3f8fe;border-color:#8fb8ef;color:#1652a1}
+.mr-dialog button.mr-primary{background:#087f75;color:white;border-color:#087f75;font-weight:600}
+.mr-dialog button.mr-primary:hover:enabled{background:#08665f;color:white;border-color:#08665f}
+.mr-dialog button:disabled{opacity:.52;cursor:default}
+.mr-dialog button.mr-close{border:0;background:transparent;min-height:26px;padding:0 5px;font-size:22px}
+.mr-dialog .mr-choices button[aria-pressed=true]{background:#ebfbf8;color:#06695f;border-color:#0d9488;font-weight:600}
+.mr-dialog :focus-visible{outline:2px solid #1d69db;outline-offset:3px}
+.mr-dialog .mr-note{padding:10px 13px;border:1px solid #dceafb;background:#f1f7ff;border-radius:7px;color:#3f5976;line-height:1.65;font-size:12.5px}
+.mr-dialog .mr-warn{color:#854707;background:#fff8eb;border-color:#f7deaf}
+.mr-dialog progress{width:100%;height:12px;accent-color:#0d9488}
+.mr-dialog .mr-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mr-dialog .mr-stats>div{padding:12px 15px;border-radius:8px;background:#f5f8fc}
+.mr-dialog .mr-stats strong{font-size:18px}
+.mr-dialog .mr-amounts{padding:9px 12px;background:#edf9f6;color:#096860;border-radius:7px;
+  font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.mr-dialog .mr-table{overflow:auto;max-height:48vh}
+.mr-dialog table{table-layout:fixed;width:100%;text-align:left;border-collapse:collapse;font-size:12px}
+.mr-dialog th,.mr-dialog td{padding:10px 9px;overflow-wrap:anywhere;vertical-align:top}
+.mr-dialog th{position:sticky;top:0;background:#f6f9fc;color:#516881;font-weight:600}
+.mr-dialog th:first-child{width:20%}
+.mr-dialog th:nth-child(2){width:23%}
+.mr-dialog th:last-child{width:13%}
+.mr-dialog th:nth-child(n+3),.mr-dialog .mr-day td:nth-child(n+3),
+.mr-dialog tr:not(.mr-day) td:nth-child(n+2){text-align:right}
+.mr-dialog td strong{font-size:12px!important}
+.mr-dialog td.mr-value{color:#086960;font-weight:600}
+.mr-dialog td{border-bottom:1px solid #eef3f9}
+.mr-dialog tr.mr-day{border-top:1px solid #d1deec}

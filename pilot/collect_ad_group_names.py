@@ -33,6 +33,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    if os.name=="nt":
+        parser.error("ad_collection_server_only")
     app, secret, sid = (os.environ[k] for k in OPENAPI_ENV_KEYS)
     with httpx.Client(timeout=25, follow_redirects=False) as transport:
         result = collect(OpenApi(transport, app, secret), int(sid))

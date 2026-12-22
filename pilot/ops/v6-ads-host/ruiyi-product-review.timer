@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for administrator-approved product review work on the test server
+
+[Timer]
+OnCalendar=*-*-* *:*:15
+AccuracySec=1s
+Persistent=false
+Unit=ruiyi-product-review.service
+
+[Install]
+WantedBy=timers.target

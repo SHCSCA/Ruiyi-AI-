@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the four-parent US product selection after hourly receipt processing
+
+[Timer]
+OnCalendar=*-*-* *:22:00 UTC
+AccuracySec=5s
+Persistent=false
+Unit=ruiyi-focus-product.service
+
+[Install]
+WantedBy=timers.target

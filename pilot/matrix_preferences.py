@@ -13,12 +13,14 @@ from pydantic import RootModel, model_validator
 from asin_matrix import StoreID
 from asin_matrix_routes import scoped_matrix
 from pilot_auth import COLUMN_PREFERENCES, results
+from v6_context import enabled as pg_enabled
+from v6_metrics import InvalidEvidence
 from warehouse import DSN_ENV, WarehouseUnavailable, connect
 
 
 Column = Literal["fba","inbound","dos","profit","spend","sales","vol","volumeAlt",
-                 "clicks","cpc","cvr","parentAcos","directAcos","tacos","orderValue","reserve"]
-DEFAULT_COLUMNS = tuple(key for key in get_args(Column) if key not in ("clicks","cpc"))
+                 "clicks","cpc","cvr","parentAcos","directAcos","tacos","orderValue","reserve","adSales","roas"]
+DEFAULT_COLUMNS = tuple(key for key in get_args(Column) if key not in ("clicks","cpc","adSales","roas"))
 PREF_KEY = "ads_matrix_visible_cols"
 ASSET = Path(__file__).resolve().parent / "static" / "matrix-columns.js"
 ETAG = re.compile(r'"([0-9]{1,18})"\Z')
@@ -37,6 +39,16 @@ def active_scope(request, store_id):
     owner = getattr(request.state, "principal", None)
     if owner is None:
         return None, results(401, "登录后可保存自定义列。")
+    if pg_enabled():
+        from v6_preferences import active_scope as pg_scope
+        try:
+            return pg_scope(owner.username, store_id), None
+        except InvalidEvidence as exc:
+            if str(exc) == "store_not_authorized":
+                return None, results(409, "所选店铺不可用。", scope_status="store_unavailable")
+            return None, results(503, "列设置范围暂不可用。")
+        except WarehouseUnavailable:
+            return None, results(503, "列设置暂时无法读取。")
     status, matrix = scoped_matrix(store_id, None, None)
     if status != "ready":
         return None, results(409, "所选店铺的试点范围待发布。", scope_status=status)
@@ -44,6 +56,9 @@ def active_scope(request, store_id):
 
 
 def saved_preference(db, scope):
+    if pg_enabled():
+        from v6_preferences import saved
+        return saved(db, scope)
     return db.execute("""SELECT pref_value,revision,updated_at
                          FROM public.sys_user_preferences WHERE (user_id,store_id,pref_key)=(%s,%s,%s)""",
                       scope).fetchone()
@@ -51,6 +66,14 @@ def saved_preference(db, scope):
 
 @contextmanager
 def preference_db():
+    if pg_enabled():
+        from v6_preferences import database
+        try:
+            with database() as db, db.transaction():
+                yield db
+        except InvalidEvidence:
+            raise WarehouseUnavailable("列设置范围不可用") from None
+        return
     try:
         from psycopg import Error
     except ImportError as exc:
@@ -63,9 +86,10 @@ def preference_db():
 
 
 def preference_response(scope, row, status=200):
-    columns, revision, stamp = row or (list(DEFAULT_COLUMNS),0,None)
+    defaults = (*DEFAULT_COLUMNS, "adSales", "roas") if pg_enabled() else DEFAULT_COLUMNS
+    columns, revision, stamp = row or (list(defaults),0,None)
     response = results(status, "其他页面已更新列设置，请核对后重新保存。" if status == 412 else "ok",
-                       store_id=scope[1], columns=columns, default_columns=DEFAULT_COLUMNS, revision=revision,
+                       store_id=scope[1], columns=columns, default_columns=defaults, revision=revision,
                        updated_at=stamp.isoformat() if stamp else None)
     response.headers["ETag"] = f'"{revision}"'
     return response
@@ -98,6 +122,10 @@ def write_columns(body: Columns, request: Request, store_id: StoreID | None = No
         return results(422, "列设置版本格式有误。")
     try:
         with preference_db() as db:
+            if pg_enabled():
+                from v6_preferences import update
+                row, status = update(db, scope, body.root, int(version[1:-1]) if version else None)
+                return preference_response(scope, row, status)
             db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("ruiyi:pref:" + ":".join(scope),))
             row = saved_preference(db, scope)
             if version is not None and int(version[1:-1]) != (row[1] if row else 0):

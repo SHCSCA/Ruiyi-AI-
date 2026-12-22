@@ -85,21 +85,30 @@ const ProductOperations = (() => {
     request('/api/v1/ai/mcp-chat/capabilities').then(({data})=>{model.textContent='当前模型：'+data.active_model;model.title=data.provider_note;})
       .catch(()=>{model.textContent='模型状态暂不可读';});
     const foot=document.querySelector('.sideFoot');
-    foot.innerHTML='<div><span class="sourceLight" id="productLingxing"></span><span>美西时区</span></div><div><span class="cacheLight" id="productXiyou"></span><span>24h 缓存</span></div><span id="sidebarPacificClock"></span><span id="sidebarLastSync">上次数据采集 —</span><button type="button">退出登录</button>';
+    foot.innerHTML='<div><span id="productLingxing">领星 · 待核实</span><span>美西时区</span></div><div><span class="cacheLight" id="productXiyou">西柚 · 待核实</span><span>24h 缓存</span></div><span id="sidebarPacificClock"></span><span id="sidebarLastSync">上次数据采集 —</span><button type="button">退出登录</button>';
     V5Shell.syncClock(config.server_time);
     foot.querySelector('button').onclick=async()=>{await request('/api/v1/auth/logout','POST');location.assign('/login');};
     function badge(target){const b=document.createElement('small');b.className='navBadge';b.textContent='—';target.append(b);return b;}
     const pending=badge(document.querySelector('.sideLink[data-directory]')),audit=badge(document.querySelector('.sideLink[href*="view=sync"]'));
+    audit.classList.add('gray');
     const status=document.getElementById('modeText');status.textContent='上次采集 —';
     request('/api/v1/auth/me').then(({data})=>{const user=data.user;identity.textContent=user ? user.user_id+' · '+({admin:'管理员',operator:'运营',viewer:'只读'}[user.role]||user.role) : '本地预览';}).catch(e=>{identity.textContent=e.message;});
     request('/api/v1/sync/status').then(data=>{
       const latest=data.annual?.latest_sync || data.lingxing?.tasks?.find(task=>task.status==='complete')?.finished_at;
-      status.dataset.snapshot=String(Boolean(latest));status.textContent='上次采集 '+V5Shell.time(latest)+' 美西';
+      status.textContent='上次采集 '+V5Shell.time(latest)+' 美西';
       V5Shell.syncClock(data.server_time);
       document.getElementById('sidebarLastSync').textContent='上次数据采集 '+V5Shell.time(latest)+' 美西';
-      document.getElementById('productLingxing').textContent=latest?'● 领星 OpenAPI 已接入':'领星取数待核验';
-      document.getElementById('productXiyou').textContent=data.xiyou?.status==='ready'?'● 西柚 MCP 已挂载':'西柚缓存待就绪';
-      const checks=data.audit?.latest?.checks;if(checks?.length && checks.every(c=>c.accuracy_pct!=null))audit.textContent=Math.min(...checks.map(c=>c.accuracy_pct))+'%';
+      document.getElementById('productLingxing').textContent=data.lingxing?.connection?.status==='ok'
+        ? '领星 · 有连通回执' : latest ? '领星 · 历史回执' : '领星 · 待核实';
+      document.getElementById('productXiyou').textContent=data.xiyou?.status==='ready'?'西柚缓存已就绪':'西柚缓存待就绪';
+      const report=data.annual ?? data.audit?.latest, checks=report?.checks ?? [];
+      if (checks.length) {
+        const difference=report.status==='difference' || report.discrepancies>0 ||
+          checks.some(c=>c.status==='difference' || Math.abs(Number(c.signed_delta))>0 || (c.matched!=null && c.matched<c.compared));
+        const evidence=checks.some(c=>data.annual ? c.compared>0 && c.matched!=null : c.reference!=null && c.local!=null);
+        audit.textContent=difference?'有差异':!evidence?'待核':data.annual?'仅销售':'抽样';
+        audit.title=data.annual?'年度回执仅核对销售，广告与三率未核对':'仅反映所列指标的抽样对账记录';
+      }
     }).catch(()=>{status.textContent='同步状态暂不可用';});
     const loadPending = () => request('/api/v1/overview/action-center?'+new URLSearchParams({...dates,category,store_id:'GOTONOVO-US'})).then(data=>{
       const n=data.items?.find(i=>i.type==='PENDING_SEARCH_TERMS')?.evidence.pending_count ?? (data.coverage?.search_terms?.status==='ready'?0:null);

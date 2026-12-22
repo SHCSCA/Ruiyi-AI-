@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 import annual_workbench as annual
+import v6_context
 from asin_matrix_routes import cached_aba, require_same_origin, scoped_matrix
 from asin_profiles import parent_categories, profile_path
 from gotonovo_demo import STORE_ID
@@ -25,7 +26,15 @@ HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosn
 MARKS = "CREATE TABLE IF NOT EXISTS workbench_term_reviews(store TEXT,term TEXT,PRIMARY KEY(store,term)) WITHOUT ROWID"
 
 
+def _require_legacy_catalog():
+    if v6_context.enabled():
+        raise HTTPException(503, {"status": "ad_catalog_pending",
+                                  "message": "V6 商品广告目录与搜索词时间轴尚未发布"})
+
+
 def period(start, end, calendar=None):
+    if calendar is None:
+        _require_legacy_catalog()
     earliest, today, closed = calendar or annual.calendar_window()
     if start is None and end is None:
         last = min(closed or today - timedelta(days=1), today - timedelta(days=1))
@@ -54,6 +63,9 @@ def classified_terms(rows, store, end, rules):
 
 
 def review_keys():
+    if v6_context.enabled():
+        import v6_terms
+        return v6_terms.runtime(v6_terms.review_keys)
     path = profile_path()
     if not path or not path.is_file():
         return []
@@ -64,6 +76,7 @@ def review_keys():
 
 
 def catalog_window(start_date, end_date):
+    _require_legacy_catalog()
     version = annual.source()
     calendar = annual.published_calendar(version)
     first, last = period(start_date, end_date, calendar)
@@ -86,6 +99,7 @@ def catalog_window(start_date, end_date):
 
 @lru_cache(maxsize=4)
 def directory_template(version, categories):
+    _require_legacy_catalog()
     catalog = annual.metadata(version)["catalog"] if version else {"families": [], "products": [], "images": []}
     page = render_ads_review({"productCatalog": catalog, "reviewData": {}}, dict(categories))
     # The review copy works offline. Only the live directory loads the same-origin
@@ -99,7 +113,14 @@ def directory_template(version, categories):
 
 
 @router.get("/workbench/products", response_class=HTMLResponse)
-def directory(start_date: date | None = None, end_date: date | None = None):
+def directory(start_date: date | None = None, end_date: date | None = None, category: str | None = None,
+              preset: str | None = None):
+    if v6_context.enabled():
+        from urllib.parse import urlencode
+        from fastapi.responses import RedirectResponse
+        args = {"view": "products", "start_date": start_date, "end_date": end_date,
+                "category": category, "preset": preset}
+        return RedirectResponse("/workbench?" + urlencode({k: v for k, v in args.items() if v}), status_code=303)
     version, window, _ = catalog_window(start_date, end_date)
     manual = parent_categories(profile_path(), STORE_ID)
     before, after = directory_template(version, tuple(sorted(manual.items())))
@@ -161,6 +182,7 @@ class TermAction(BaseModel):
 
 class TermMark(TermAction):
     reviewed: bool
+    expected_revision: int | None = Field(default=None, ge=0, strict=True)
 
 
 def find_word(body):
@@ -195,6 +217,21 @@ def heat(body: TermAction, request: Request):
 @router.post("/api/v1/products/term-review")
 def review(body: TermMark, request: Request):
     require_same_origin(request)
+    if v6_context.enabled():
+        import v6_terms
+        actor = v6_terms.actor(request)
+        if (body.end_date < body.start_date or (body.end_date - body.start_date).days >= 365
+                or body.end_date > datetime.now(v6_terms.PT).date()):
+            raise HTTPException(422, "请选择最多 365 天且不晚于美西今天的区间")
+        expected = None if body.expected_revision is None else {body.term: body.expected_revision}
+        try:
+            revisions = v6_terms.runtime(v6_terms.change, "review", [body.term], body.reviewed, actor,
+                                         first=body.start_date, last=body.end_date, expected=expected)
+        except v6_terms.RevisionConflict:
+            raise HTTPException(409, "搜索词审核状态已更新，请刷新后重试") from None
+        except v6_terms.TermInput:
+            raise HTTPException(404, "当前商品区间找不到该搜索词") from None
+        return {"status": "saved", "reviewed": body.reviewed, "revision": revisions[body.term]}
     find_word(body)
     path = profile_path()
     if not path:

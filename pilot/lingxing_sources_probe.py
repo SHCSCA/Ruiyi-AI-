@@ -15,7 +15,7 @@ from lingxing_openapi_probe import (
     SB_CAMPAIGN_SETTINGS_PATH, SB_CREATIVE_REPORT_PATH, SB_CREATIVE_SETTINGS_PATH, SB_PURCHASED_PATH,
     SD_CAMPAIGN_PATH, SD_CAMPAIGN_SETTINGS_PATH, SD_PRODUCT_PATH,
     SP_CAMPAIGN_PATH, SP_CAMPAIGN_SETTINGS_PATH, SP_SEARCH_PATH,
-    OpenApi, ProbeError, RateLimitError, TransientRequestError, integer, money, report_groups,
+    OpenApi, ProbeError, RateLimitError, TransientRequestError, integer, money, report_groups, require_ad_host,
 )
 from lingxing_sync_log import DIR_ENV, journal_state
 from private_output import private_text
@@ -475,6 +475,8 @@ def main(argv=None):
     app_id, app_secret, raw_sid = (env[key] for key in OPENAPI_ENV_KEYS)
     stage = "configuration"
     try:
+        if any(source in (*AD_SOURCE_PATHS, CREATIVE_DAILY, *SEARCH_TYPES, *AD_SNAPSHOTS) for source in sources):
+            require_ad_host()
         if len(app_id.encode("utf-8")) not in (16, 24, 32):
             raise ProbeError("领星 OpenAPI 的 AppID 无法用作平台要求的签名密钥")
         sid = integer(raw_sid, "sid", minimum=1)

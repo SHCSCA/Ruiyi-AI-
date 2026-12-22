@@ -26,6 +26,8 @@ END = date(2026, 11, 29)
 
 class BatchTest(unittest.TestCase):
     def setUp(self):
+        # Model the collecting host using the existing offline HTTP fixtures.
+        self.enterContext(patch("lingxing_openapi_probe.WINDOWS_CLIENT",False))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name)
@@ -157,7 +159,9 @@ class BatchTest(unittest.TestCase):
         with patch.object(batch, "OpenApi", side_effect=lambda *args: api.OpenApi(*args, sleep=self.sleeps.append)):
             code, _ = self.cli(14, "--status-dir", str(statuses))
         self.assertEqual(code, 1)
-        with patch.dict(os.environ, {DIR_ENV: str(statuses)}, clear=True), TestClient(app) as client:
+        # This scenario exercises a capture-only install, including on a host with a real annual index.
+        env = {DIR_ENV: str(statuses), "RUIYI_ANNUAL_INDEX": str(self.output / "missing.sqlite")}
+        with patch.dict(os.environ, env, clear=True), TestClient(app) as client:
             returned = client.get("/api/v1/sync/status")
         state = returned.json()["lingxing"]
         self.assertIsNone(state["snapshot_days"])
@@ -171,14 +175,14 @@ class BatchTest(unittest.TestCase):
 
         self.limited_date = None
         self.assertEqual(self.cli(14, "--status-dir", str(statuses))[0], 0)
-        with patch.dict(os.environ, {DIR_ENV: str(statuses)}, clear=True), TestClient(app) as client:
+        with patch.dict(os.environ, env, clear=True), TestClient(app) as client:
             latest, = client.get("/api/v1/sync/status").json()["lingxing"]["tasks"]
         self.assertEqual((latest["status"], latest["completed_days"], latest["reused_days"], latest["pending_dates"]),
                          ("complete", 14, 1, []))
 
         latest_file = max(statuses.iterdir())
         latest_file.write_text('{"reason":"untrusted-record-text"}', encoding="utf-8")
-        with patch.dict(os.environ, {DIR_ENV: str(statuses)}, clear=True), TestClient(app) as client:
+        with patch.dict(os.environ, env, clear=True), TestClient(app) as client:
             corrupted = client.get("/api/v1/sync/status")
         self.assertEqual(corrupted.json()["lingxing"]["tasks"],
                          [{"kind": "rolling_14d_capture", "status": "record_unavailable"}])
@@ -193,7 +197,8 @@ class BatchTest(unittest.TestCase):
                 raise httpx.ConnectTimeout("private-transport-error",request=request)
             return httpx.Response(403,content=b"private-provider-response")
 
-        with patch.dict(os.environ,{DIR_ENV:str(self.output)},clear=True), TestClient(app) as client:
+        env = {DIR_ENV: str(self.output), "RUIYI_ANNUAL_INDEX": str(self.output / "missing.sqlite")}
+        with patch.dict(os.environ, env, clear=True), TestClient(app) as client:
             for status,code,exit_code in (("connect_timeout",None,1),("reachable",403,0)):
                 self.limited_date = code is None
                 transport = httpx.Client(transport=httpx.MockTransport(handler),follow_redirects=False)

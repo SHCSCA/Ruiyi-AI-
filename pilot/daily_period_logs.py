@@ -11,6 +11,7 @@ from fastapi.responses import Response
 
 from asin_matrix import settlement_display_enabled
 from asin_matrix_routes import matrix_response
+from assemble_reconciliation import PACIFIC
 from daily_export import daily_csv
 from daily_snapshot import (FIELDS, METRIC_INPUTS, daily_scope, human_value, previous_business_day,
                             raw_metric, snapshot_metrics, totals)
@@ -54,6 +55,12 @@ def period_record(report, children, start, end, cutoff, settlement, mode, *, pai
     covered = {name: sum(all(day[field] is not None for field in METRIC_INPUTS[name]) for day in records)
                for name in metrics}
     values = {name: human_value(name, raw_metric(name, combined)) for name in metrics}
+    # Keep the actual operands before replacing the sales card with the full Listing.
+    # A partial period, a zero denominator and missing ad sales are distinct cases.
+    if paired:
+        for key, field in (("pilot_sales", "total_sales"), ("ad_sales", "ad_sales")):
+            values[key] = human_value("sales", combined[field])
+            covered[key] = sum(row[field] is not None for row in records)
     if basis is not None:
         parent_days = [parent_sales.day_totals(basis, day) for day in days]
         for key, field in (("sales", "total_sales"), ("orders", "total_orders"), ("units", "total_units")):
@@ -123,10 +130,12 @@ def period_logs(store_id: str | None = None, granularity: Granularity = "day", p
     basis = None
     if paired:
         metric_mode = "orders"
+        parent_ids = {parent.parent_asin for parent, _ in scoped}
+        context.update(sales_scope="published_pilot", parent_count=len(parent_ids),
+                       last_sync_pst=report.last_sync.astimezone(PACIFIC).isoformat() if report.last_sync else None)
         if getattr(matrix, "lingxing_sid", None):
             first_possible = lower_bound or (cutoff - timedelta(days=min(cutoff.toordinal()-1, count * {"day":1,"week":7,"month":31}[granularity])))
             first_possible -= timedelta(days=min(first_possible.toordinal()-1, 31))
-            parent_ids = {parent.parent_asin for parent, _ in scoped}
             basis = parent_sales.sales_by_parent(matrix, parent_ids, first_possible, cutoff)
             if basis is None:
                 basis = {"parents": dict.fromkeys(parent_ids, set()), "days": {}, "listing_as_of": None}

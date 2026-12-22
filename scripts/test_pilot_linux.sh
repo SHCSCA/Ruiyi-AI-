@@ -11,7 +11,12 @@ if [[ $(uname -s) != Linux || $(id -u) == 0 ]]; then
   exit 2
 fi
 export PATH="$pg:$PATH" PYTHONDONTWRITEBYTECODE=1
+# Keep service settings and libpq overrides out of all fixture connections.
+unset PGHOST PGHOSTADDR PGUSER PGPASSWORD PGSERVICE PGSERVICEFILE PGOPTIONS PGPORT PGDATABASE
+unset RUIYI_STORAGE_BACKEND RUIYI_V6_DSN RUIYI_V6_STORE RUIYI_V6_STAGE RUIYI_WAREHOUSE_DSN
+unset RUIYI_PILOT_AUTH_DB RUIYI_PILOT_AUTH_KEY_FILE RUIYI_PILOT_AUTH_REQUIRED RUIYI_V6_INTEGRATION_DSN
 cd -- "$repo"
+export PYTHONPATH="$repo/pilot:$repo/pilot/tests"
 
 for page in prototype/index.html pilot/docs/prototypes/{ads-workbench,v5-phase1-closure-prototype}.html pilot/static/{index,search-terms,sync,asin-matrix,business-rules,overview,daily,campaigns,ask,login}.html; do
   "$python" scripts/check_prototype.py "$page"
@@ -24,6 +29,7 @@ node --check pilot/static/pilot-workspace.js
 node --check pilot/static/v5-workbench.js
 node --check pilot/static/product-operations.js
 node --check pilot/static/v5-shell.js
+for script in pilot/static/v6/*.js; do node --check "$script"; done
 bash -n deploy/sync-workbench.sh
 "$python" - <<'PY'
 from pathlib import Path
@@ -65,6 +71,7 @@ pg_ctl -D "$pg_data" -l "$work/postgres.log" -o "-h '' -k $work -p 55468" -w sta
 createdb -h "$work" -p 55468 -U ruiyi_ci ruiyi_xiyou_isolated
 createdb -h "$work" -p 55468 -U ruiyi_ci ruiyi_warehouse_ci_test
 createdb -h "$work" -p 55468 -U ruiyi_ci ruiyi_audit_ci_test
+createdb -h "$work" -p 55468 -U ruiyi_ci test_ruiyi_v6_ci_test
 "$redis_server" --port 0 --unixsocket "$work/redis.sock" --unixsocketperm 600 \
   --save '' --appendonly no --daemonize no --dir "$work" > "$work/redis.log" 2>&1 &
 redis_pid=$!
@@ -81,6 +88,8 @@ export RUIYI_XIYOU_CACHE_DATABASE=ruiyi_xiyou_isolated
 export RUIYI_XIYOU_REDIS_URL="unix://$work/redis.sock"
 export RUIYI_WAREHOUSE_INTEGRATION_DSN="host=$work port=55468 user=ruiyi_ci dbname=ruiyi_warehouse_ci_test"
 export RUIYI_AUDIT_INTEGRATION_DSN="host=$work port=55468 user=ruiyi_ci dbname=ruiyi_audit_ci_test"
+export RUIYI_V6_INTEGRATION_DSN="host=$work port=55468 user=ruiyi_ci dbname=test_ruiyi_v6_ci_test"
+export RUIYI_ANNUAL_INDEX="$work/no-annual-index.sqlite"
 unset XYDC_MCP_TOKEN LINGXING_MCP_KEY LINGXING_OPENAPI_APP_ID LINGXING_OPENAPI_APP_SECRET LINGXING_OPENAPI_SID
 unset RUIYI_AI_MODEL_PROVIDER RUIYI_AI_MODEL RUIYI_AI_BASE_URL RUIYI_DEEPSEEK_API_KEY DEEPSEEK_API_KEY RUIYI_OPENAI_API_KEY OPENAI_API_KEY
 "$python" -m unittest discover -s pilot/tests -q

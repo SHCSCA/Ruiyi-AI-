@@ -1,0 +1,41 @@
+[Unit]
+Description=Ruiyi US pilot product receipts (four approved parents)
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/data
+AssertPathIsMountPoint=/data
+AssertPathIsDirectory=/data/PgSQL/data
+StartLimitIntervalSec=300s
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+User=ruiyi-pilot
+Group=ruiyi-pilot
+WorkingDirectory=/data/ruiyi-ads-host-v1/pilot
+EnvironmentFile=/etc/ruiyi-pilot/ads-host.env
+LoadCredentialEncrypted=pg_password:/etc/ruiyi-pilot/ads-credentials/pg_password
+ExecStartPre=/usr/bin/mountpoint -q /data
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u v6_focus_job.py --rolling
+TimeoutStartSec=360s
+TimeoutStopSec=100s
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/data /tmp /var/tmp -/dev/shm
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
+StandardOutput=journal
+StandardError=journal
+LogRateLimitIntervalSec=60s
+LogRateLimitBurst=20

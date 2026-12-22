@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from asin_profiles import ReturnRate, TargetACOS, profile_path
 from core import StorageError
+from v6_context import enabled as pg_enabled
 from search_terms import Rules
 
 SCHEMA = """
@@ -107,6 +108,9 @@ def defaults(category_rates):
 
 
 def current_rules(store_id, category_rates=None):
+    if pg_enabled():
+        from v6_profiles import rules
+        return rules(store_id, category_rates)
     path = profile_path()
     try:
         if path and path.exists():
@@ -120,7 +124,10 @@ def current_rules(store_id, category_rates=None):
     return RulesState(defaults(category_rates or {}))
 
 
-def save_rules(path, store_id, values, expected_revision):
+def save_rules(path, store_id, values, expected_revision, *, actor=None):
+    if pg_enabled():
+        from v6_profiles import save_rules as pg_save
+        return pg_save(store_id, values, expected_revision, actor)
     try:
         path.touch(mode=0o600, exist_ok=True)
         with closing(sqlite3.connect(path, timeout=5)) as db, db:

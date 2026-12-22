@@ -73,6 +73,19 @@ WINDOW_FIELDS = ("orders_7d", "units_7d", "sales_7d")
 class ProbeError(Exception):
     """A safe diagnostic that does not include request URLs or provider bodies."""
 
+    def __init__(self, *args, provider_code=None, http_status=None):
+        super().__init__(*args)
+        # Numeric status fields only. Never parse messages, URLs or payload
+        # fragments for a code; keep the parser's ten-digit reporting limit.
+        self.provider_code = (provider_code if type(provider_code) is int
+                              and 0 < abs(provider_code) < 10**10 else None)
+        self.http_status = (int(http_status) if isinstance(http_status, int)
+                            and 100 <= http_status < 600 and not 200 <= http_status < 300 else None)
+
+
+class GrantRejected(ProbeError):
+    """A rejected business request requires a new read-session grant."""
+
 
 class RateLimitError(ProbeError):
     """The documented rate-limit responses persisted through every retry."""
@@ -110,7 +123,7 @@ def provider_code(payload):
 
 def response_object(response):
     if not response.is_success:
-        raise ProbeError(f"领星请求返回 HTTP {response.status_code}")
+        raise ProbeError(f"领星请求返回 HTTP {response.status_code}", http_status=response.status_code)
     try:
         result = json.loads(response.content, parse_float=Decimal)
     except (ValueError, UnicodeError) as exc:
@@ -118,6 +131,15 @@ def response_object(response):
     if not isinstance(result, dict):
         raise ProbeError("领星响应结构不是 JSON 对象")
     return result
+
+
+WINDOWS_CLIENT = os.name=="nt"
+
+
+def require_ad_host():
+    """The Windows workbench never performs an advertising request."""
+    if WINDOWS_CLIENT:
+        raise ProbeError("ad_collection_server_only")
 
 
 class OpenApi:
@@ -160,7 +182,10 @@ class OpenApi:
         status = response.status_code
         if status in TRANSIENT_HTTP:
             self.request_stats["transient_failures"] += 1
-            raise TransientRequestError(f"领星网关暂时无法响应，HTTP {status}")
+            raise TransientRequestError(f"领星网关暂时无法响应，HTTP {status}", http_status=status)
+        if status == 401:
+            raise GrantRejected("领星请求返回 HTTP 401", http_status=status)
+        code = None
         if status == 429:
             self.request_stats["http_429"] += 1
         else:
@@ -168,10 +193,13 @@ class OpenApi:
             code = provider_code(result)
             if code == success_code:
                 return result
+            if code == 2001005:
+                raise GrantRejected(f"{declined}，状态码 {code}", provider_code=code)
             if code not in rate_limit_codes:
-                raise ProbeError(f"{declined}，状态码 {code}")
+                raise ProbeError(f"{declined}，状态码 {code}", provider_code=code)
             self.request_stats["provider_rate_limits"] += 1
-        raise RateLimitError("领星请求持续限流，已用完 5/15/45 秒退避重试")
+        raise RateLimitError("领星请求持续限流，已用完 5/15/45 秒退避重试",
+                             http_status=status, provider_code=code)
 
     def authenticate(self):
         files = {
@@ -206,6 +234,8 @@ class OpenApi:
     def report_page(self, token, path, params):
         if path not in AD_REPORT_PATHS | AD_SETTINGS_PATHS | OFFSET_REPORT_PATHS | HOURLY_REPORT_PATHS:
             raise ProbeError("不支持该领星只读报表路由")
+        if path in AD_REPORT_PATHS | AD_SETTINGS_PATHS | {SB_CREATIVE_REPORT_PATH, SP_TARGET_HOUR_PATH}:
+            require_ad_host()
         headers = {"Authorization": f"Bearer {token}"}
         if path in AD_V2_PATHS:
             headers["X-API-VERSION"] = "2"
@@ -219,6 +249,7 @@ class OpenApi:
         return self.request(send, success_code=0, declined="领星报表请求未通过", rate_limit_codes=rate_limit_codes)
 
     def product_rows(self, sid, day):
+        require_ad_host()
         return self.ad_rows(self.authenticate(), REPORT_PATH, sid, day)
 
     def ad_rows(self, token, path, sid, day, *, target_type=None):
@@ -472,6 +503,7 @@ def main(argv=None):
                               "active_ad_stores": usable, "private_output_written": args.output is not None}))
             return 0
         day = args.date.isoformat()
+        require_ad_host()
         sid = integer(env[OPENAPI_ENV_KEYS[2]], "sid", minimum=1)
         with httpx.Client(follow_redirects=False, timeout=20) as transport:
             rows = OpenApi(transport, app_id, app_secret).product_rows(sid, day)

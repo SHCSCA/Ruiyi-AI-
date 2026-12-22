@@ -27,6 +27,8 @@ OPERATOR_KEY = "a"*64
 
 class BackfillTest(unittest.TestCase):
     def setUp(self):
+        # Model the collecting host using the existing offline HTTP fixtures.
+        self.enterContext(patch("lingxing_openapi_probe.WINDOWS_CLIENT",False))
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = self.root / "queue.sqlite3"
         self.runs = self.root / "runs"

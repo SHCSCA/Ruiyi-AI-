@@ -11,7 +11,7 @@ import httpx
 
 from assemble_reconciliation import check_listing, read_json, records, source_scope
 from lingxing_openapi_probe import ASIN_HOUR_PATH, OPENAPI_ENV_KEYS, PACIFIC, SP_TARGET_HOUR_PATH
-from lingxing_openapi_probe import OpenApi, ProbeError, RateLimitError, TransientRequestError, integer, money
+from lingxing_openapi_probe import OpenApi, ProbeError, RateLimitError, TransientRequestError, integer, money, require_ad_host
 from lingxing_sources_probe import asin, decimal_json, optional_count
 from private_output import private_text
 from reconcile_30d import Scope, ScopeError
@@ -211,6 +211,8 @@ def main(argv=None):
         return 2
     app_id, app_secret, raw_sid = (env[key] for key in OPENAPI_ENV_KEYS)
     try:
+        if args.sp_campaign:
+            require_ad_host()
         if len(app_id.encode("utf-8")) not in (16, 24, 32):
             raise ProbeError("领星 OpenAPI 的 AppID 无法用作平台要求的签名密钥")
         sid = integer(raw_sid, "sid", minimum=1)

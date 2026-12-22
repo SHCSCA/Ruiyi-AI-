@@ -9,9 +9,10 @@ const V5Shell = (() => {
   function windows(first,today,closed) {
     const month=today.slice(0,7)+'-01', prev=offset(month,-1), yesterday=offset(today,-1);
     const last=closed || yesterday;
+    const pg = typeof document !== 'undefined' && document.documentElement?.hasAttribute?.('data-v6-pg');
     return {today:[today,today], yesterday:[yesterday,yesterday], '7d':[offset(last,-6),last],
       '30d':[offset(last,-29),last], this_month:[month,today],last_month:[prev.slice(0,7)+'-01',prev],
-      this_year:[today.slice(0,4)+'-01-01',today],annual:[first,today]};
+      this_year:[today.slice(0,4)+'-01-01',today],annual:pg?[offset(last,-364),last]:[first,today]};
   }
   function preset(windows, start, end, preferred) {
     const matches=key=>windows[key]?.[0]===start && windows[key][1]===end;
@@ -19,21 +20,37 @@ const V5Shell = (() => {
   }
   const zone = 'America/Los_Angeles';
   const captureFormat = new Intl.DateTimeFormat('en-US', {timeZone:zone, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
-  const clockFormat = new Intl.DateTimeFormat('sv-SE', {timeZone:zone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+  const clockFormat = new Intl.DateTimeFormat('sv-SE', {timeZone:zone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+  function pacificDay(stamp) {
+    const epoch=Date.parse(stamp);
+    return Number.isFinite(epoch) && /(?:Z|[+-]\d{2}:\d{2})$/.test(stamp)
+      ? clockFormat.format(epoch).slice(0,10) : null;
+  }
   function time(stamp) {
     const value = Date.parse(stamp);
     return Number.isFinite(value) ? captureFormat.format(value).replace(',', '') : '—';
   }
   let clockTimer;
-  function syncClock(stamp) {
+  function syncClock(stamp, {onDay, onResume} = {}) {
     const target = document.getElementById('sidebarPacificClock'), epoch = Date.parse(stamp);
     if (!target || !Number.isFinite(epoch)) return;
     const received = performance.now();
+    let previousDay, previousTick = Date.now();
     clearTimeout(clockTimer);
     function tick() {
       const now = epoch + performance.now() - received;
-      target.textContent = '美西时间 ' + clockFormat.format(now);
-      clockTimer = setTimeout(tick, 60000 - now % 60000);
+      const label = clockFormat.format(now), day = label.slice(0,10);
+      const wall = Date.now();
+      // Some browsers pause the monotonic clock during sleep. Local wall time
+      // can request a new server sample, but never determines a business date.
+      const resumed = wall - previousTick > 90000;
+      const rolled = previousDay && day !== previousDay;
+      previousTick = wall;
+      previousDay = day;
+      target.textContent = '美西时间 ' + label;
+      clockTimer = setTimeout(tick, 1000 - now % 1000);
+      if (rolled) onDay?.(day);
+      if (resumed) onResume?.();
     }
     tick();
   }
@@ -77,5 +94,5 @@ const V5Shell = (() => {
       input.placeholder=data.ai_runtime.provider_key_configured?'已配置 · 输入新密钥可替换':'粘贴 API Key';
     };
   }
-  return {labels,windows,preset,time,syncClock,modelTestText,modelKeyControls};
+  return {labels,windows,preset,time,syncClock,pacificDay,modelTestText,modelKeyControls};
 })();

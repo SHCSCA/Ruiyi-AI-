@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from core import StorageError
+from v6_context import enabled as pg_enabled
 
 PROFILE_DB_ENV = "RUIYI_ASIN_PROFILE_DB"
 VariantRole = Literal["DRIVER", "HARVESTER", "NEW_TEST", "NORMAL"]
@@ -65,6 +66,8 @@ class ProfilePatch(BaseModel):
 
 
 def profile_path():
+    if pg_enabled():
+        return None
     location = os.environ.get(PROFILE_DB_ENV)
     return Path(location) if location else None
 
@@ -74,11 +77,20 @@ CategoryName = Literal["shower", "faucet", "tub", "unclassified"]
 
 class CategoryChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    parent_asins: list[Annotated[str, Field(pattern=r"^[A-Z0-9]{10}$")]] = Field(min_length=1, max_length=500)
+    parent_asins: list[Annotated[str, Field(pattern=r"^[A-Z0-9]{10}$")]] = Field(min_length=1)
     category: CategoryName | None
+
+    @model_validator(mode="after")
+    def validate_size(self):
+        if not pg_enabled() and len(self.parent_asins) > 500:
+            raise ValueError("旧版单次最多修改 500 个父体")
+        return self
 
 
 def parent_categories(path, store_id):
+    if pg_enabled():
+        from v6_profiles import categories
+        return categories(store_id)
     if path is None or not path.is_file():
         return {}
     try:
@@ -90,7 +102,10 @@ def parent_categories(path, store_id):
         raise StorageError("父体分类暂不可读") from exc
 
 
-def save_categories(path, store_id, change):
+def save_categories(path, store_id, change, *, actor=None, release_id=None):
+    if pg_enabled():
+        from v6_profiles import save_categories as pg_save
+        return pg_save(store_id, change, actor, release_id=release_id)
     try:
         path.touch(mode=0o600, exist_ok=True)
         with closing(sqlite3.connect(path, timeout=5)) as db, db:
@@ -120,6 +135,9 @@ def has_keyword_column(db):
 
 
 def load_profiles(path, store_id):
+    if pg_enabled():
+        from v6_profiles import profiles
+        return profiles(store_id)
     try:
         if path is None or not path.exists():
             return {}
@@ -132,7 +150,10 @@ def load_profiles(path, store_id):
         raise StorageError("单品档案暂不可读") from exc
 
 
-def save_profile(path, store_id, asin, changes):
+def save_profile(path, store_id, asin, changes, *, actor=None, release_id=None, expected=None):
+    if pg_enabled():
+        from v6_profiles import save_profile as pg_save
+        return pg_save(store_id, asin, changes, actor, release_id=release_id, expected=expected)
     try:
         path.touch(mode=0o600, exist_ok=True)
         with closing(sqlite3.connect(path, timeout=5)) as db, db:
@@ -169,7 +190,13 @@ def profile_view(child, saved, category_rate, mature_target=None):
     if ads and ads.total_sales is not None and effective is not None:
         reserve = (Decimal(ads.total_sales) * effective / 100).quantize(Decimal(".0001"), rounding=ROUND_HALF_UP)
     if ads and ads.spend is not None and ads.ad_sales is not None and effective_target is not None and Decimal(ads.ad_sales) > 0:
-        exceeded = (Decimal(ads.spend) * 100) > (Decimal(ads.ad_sales) * effective_target)
+        if pg_enabled():
+            # This value is the released two-place percent, including a provider
+            # override. Never turn an absent rate into an alert by recomputing it.
+            if ads.acos_pct is not None and ads.ratio_sources.get("acos") in ("lingxing","ratio_of_sums"):
+                exceeded = Decimal(ads.acos_pct).quantize(Decimal(".01"),rounding=ROUND_HALF_UP) > effective_target
+        else:
+            exceeded = (Decimal(ads.spend) * 100) > (Decimal(ads.ad_sales) * effective_target)
     return {
         "variant_role": settings.variant_role, "target_acos": None if target is None else format(target, ".2f"),
         "effective_target_acos": None if effective_target is None else format(effective_target, ".2f"),

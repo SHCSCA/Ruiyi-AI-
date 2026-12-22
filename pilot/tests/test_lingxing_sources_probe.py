@@ -27,6 +27,9 @@ APP = "0123456789abcdef"
 
 
 class SourcesProbeTest(unittest.TestCase):
+    def setUp(self):
+        # Model the collecting host using the existing offline HTTP fixtures.
+        self.enterContext(patch("lingxing_openapi_probe.WINDOWS_CLIENT",False))
     def api(self, handler):
         transport = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False)
         self.addCleanup(transport.close)

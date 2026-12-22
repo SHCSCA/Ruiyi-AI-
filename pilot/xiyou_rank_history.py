@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
+import v6_context
+
 from mcp_check import (
     XIYOU_DAILY_RANK, XIYOU_RANK_PAGE_SIZE, CheckError, HTTPSClient, SERVICES, call_wrapper, catalog, tool_data, visible_header,
 )
@@ -67,6 +69,8 @@ def fetch_rank_evidence(token, asin, keyword, end):
 
 
 def lookup_ranks(asin, keyword, end):
+    if v6_context.enabled():
+        raise CheckError("rank_refresh_not_enabled")
     from xiyou_cache import cache_from_env, key_for
 
     token = os.environ.get(SERVICE.key_env)
@@ -143,6 +147,8 @@ def parse_trends(payloads, start, end):
 
 
 def live_read(credential, asin, keyword, start, end):
+    if v6_context.enabled():
+        raise CheckError("rank_refresh_not_enabled")
     if not visible_header(credential):
         raise CheckError("invalid_credential_format")
     client = HTTPSClient(SERVICE, credential, 15)
@@ -200,6 +206,8 @@ def parse_daily_ranks(payloads, words, day, observed_at):
 
 
 def fetch_daily_ranks(token, asin, words, day):
+    if v6_context.enabled():
+        raise CheckError("rank_refresh_not_enabled")
     client = HTTPSClient(SERVICE, token, 15)
     schema = catalog(client, token).get(XIYOU_DAILY_RANK)
     required = set(("country", "asin", "start_date", "end_date"))
@@ -224,6 +232,9 @@ def snapshot_rows(asin, keyword, snapshots, observed_at):
 
 
 def write_batch(path, rows):
+    if v6_context.enabled():
+        import v6_terms
+        return v6_terms.runtime(v6_terms.write_batch, rows)
     path.touch(mode=0o600, exist_ok=True)
     if os.name != "nt" and stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise CheckError("rank_database_requires_private_permissions")
@@ -239,11 +250,15 @@ def write_snapshots(path, asin, keyword, snapshots, observed_at):
 
 
 def snapshot_path():
+    if v6_context.enabled():
+        return None
     location = os.environ.get(RANK_DB_ENV)
     return Path(location) if location else None
 
 
 def refresh_configured():
+    if v6_context.enabled():
+        return False
     path = snapshot_path()
     if not path or not path.parent.is_dir() or not visible_header(os.environ.get(SERVICE.key_env)):
         return False
@@ -253,6 +268,9 @@ def refresh_configured():
 
 
 def refresh_daily(asin, words, day):
+    if v6_context.enabled():
+        return {"status": "PENDING_CONFIGURATION", "live_calls": 0, "refreshed_keywords": 0,
+                "requested_keywords": len(words)}
     path, token = snapshot_path(), os.environ.get(SERVICE.key_env)
     if not refresh_configured():
         return {"status": "PENDING_CONFIGURATION", "live_calls": 0, "refreshed_keywords": 0, "requested_keywords": len(words)}
@@ -300,6 +318,13 @@ def refresh_daily(asin, words, day):
 
 
 def rank_records(path, bindings, end, baseline):
+    if v6_context.enabled():
+        import v6_terms
+        data = v6_terms.runtime(v6_terms.rank_records, bindings, end, baseline)
+        # Existing daily comparisons subtract ranks directly. Only pass numeric
+        # pairs to them. reports() below also carries unranked observations.
+        return {asin: {k: v for k, v in values.items() if v[0] is not None}
+                for asin, values in data.items()}
     bindings = {asin: keywords for asin, keywords in bindings.items() if keywords}
     by_child = {}
     if not path or not path.exists() or not bindings:
@@ -322,6 +347,9 @@ def rank_records(path, bindings, end, baseline):
 
 
 def latest_rank_records(path, asin, words, cutoff):
+    if v6_context.enabled():
+        import v6_terms
+        return v6_terms.runtime(v6_terms.latest_rank_records, asin, words, cutoff)
     if not path or not path.exists() or not words:
         return {}
     slots = ", ".join("?" for _ in words)
@@ -341,6 +369,10 @@ def latest_rank_records(path, asin, words, cutoff):
 def reports(path, asin, keywords, end):
     baseline = (end - timedelta(days=7)).isoformat()
     end = end.isoformat()
+    if v6_context.enabled():
+        import v6_terms
+        records = v6_terms.runtime(v6_terms.rank_records, {asin: keywords}, end, baseline).get(asin, {})
+        return {word: trend(records, word.strip().lower(), end, baseline) for word in keywords}
     records = rank_records(path, {asin: keywords}, end, baseline).get(asin, {})
     return {word: trend(records, word, end, baseline) for word in keywords}
 
@@ -356,6 +388,14 @@ def trend(records, word, end, baseline):
             "rank_delta_7d": previous - rank if rank is not None and previous is not None else None,
             "missing_dates": [day for day, value in ((baseline, previous), (end, rank)) if value is None],
         }
+        if v6_context.enabled():
+            def state(day):
+                record = records.get((word, rank_type, day))
+                return "missing" if record is None else ("unranked" if record[0] is None else "ranked")
+            result[rank_type].update(
+                observation_status=state(end), baseline_status=state(baseline),
+                missing_dates=[d for d in (baseline, end) if state(d) == "missing"],
+                unranked_dates=[d for d in (baseline, end) if state(d) == "unranked"])
     return result
 
 
@@ -367,7 +407,7 @@ def report(path, asin, keyword, end):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("capture", "show"))
-    parser.add_argument("--database", required=True, type=Path, help="私有目录中的试点排名库")
+    parser.add_argument("--database", required=not v6_context.enabled(), type=Path, help="私有目录中的试点排名库")
     parser.add_argument("--asin", required=True, help="美国站试点子 ASIN")
     parser.add_argument("--keyword", required=True)
     parser.add_argument("--end-date", required=True)
@@ -383,6 +423,8 @@ def main(argv=None):
             raise CheckError("rank_end_date_must_be_closed_pacific_day")
         output = {"status": "verified"}
         if args.action == "capture":
+            if v6_context.enabled():
+                raise CheckError("rank_refresh_not_enabled")
             if not args.database.parent.is_dir() or (args.database.exists() and not args.database.is_file()):
                 raise CheckError("invalid_rank_database_path")
             if (args.database.exists() and os.name != "nt"
@@ -408,7 +450,7 @@ def main(argv=None):
             return 2
         print(json.dumps({"status": "failed", "reason": str(exc)}), file=sys.stderr)
         return 1
-    except (OSError, http.client.HTTPException, sqlite3.Error, TypeError, ValueError, AttributeError):
+    except (OSError, http.client.HTTPException, sqlite3.Error, TypeError, ValueError, AttributeError, RuntimeError):
         print(json.dumps({"status": "failed", "reason": "rank_transport_or_private_store_error"}), file=sys.stderr)
         return 1
     print(json.dumps(output, ensure_ascii=False))

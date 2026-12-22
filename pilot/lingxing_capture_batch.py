@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 
 from assemble_reconciliation import read_json, records, source_scope
-from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, RateLimitError, integer
+from lingxing_openapi_probe import OPENAPI_ENV_KEYS, PACIFIC, OpenApi, ProbeError, RateLimitError, integer, require_ad_host
 from lingxing_sources_probe import (
     AD_SNAPSHOTS, AD_SOURCE_PATHS, CREATIVE_DAILY, PRODUCT_PERFORMANCE, SALES_TYPES, SEARCH_TYPES, collect, decimal_json,
 )
@@ -150,6 +150,7 @@ def main(argv=None):
     app_id, app_secret, raw_sid = (env[key] for key in OPENAPI_ENV_KEYS)
     stage = "configuration"
     try:
+        require_ad_host()
         if len(app_id.encode("utf-8")) not in (16, 24, 32):
             raise ProbeError("领星 OpenAPI 的 AppID 无法用作平台要求的签名密钥")
         sid = integer(raw_sid, "sid", minimum=1)
