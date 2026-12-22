@@ -17,6 +17,7 @@ import search_terms_routes
 import v5_workspace
 import v6_data_routes
 import v6_focus_receipts
+import v6_focus_calendar
 import v6_manual_review_routes
 import v6_product_channels
 import v6_capacity
@@ -86,6 +87,7 @@ def mount(app, reject_client_model_keys):
     app.include_router(pilot_auth.router)
     app.include_router(v6_data_routes.router)
     app.include_router(v6_focus_receipts.router)
+    app.include_router(v6_focus_calendar.router)
     app.include_router(v6_manual_review_routes.router)
     app.include_router(v6_product_channels.router)
     app.include_router(v6_capacity.router)

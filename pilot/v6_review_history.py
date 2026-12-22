@@ -63,26 +63,38 @@ def _time(stamp):
 
 
 def _summary(batch, received, children, history):
-    # The most recent check can be an automatic match after a previous
-    # partial revision. Only a changed batch can move the source clock.
-    latest = next((row for row in history if row[0] == batch), None)
-    if not latest or latest[5] != received:
+    # _HISTORY orders checks newest first, including automatic matches
+    # against an unchanged batch. Only follow the pinned day's own chain.
+    checks = defaultdict(list)
+    for row in history:
+        checks[row[0]].append(row)
+    if batch not in checks:
         return None
-    _, _, _, checkpoint, checked, _, _, reviewed, changes = latest
-    edges = {row[0]:row for row in history if row[0] != row[1]}
+    latest = newer = None
     sources = {}
     remaining = set(children)
     key, stamp = batch, received
     seen = set()
-    while remaining and key in edges:
+    while remaining and key in checks:
         if key in seen:
             return None
         seen.add(key)
-        _, prior, _, kind, _, original, previous, _, changed = edges[key]
-        if original != stamp:
-            return None
+        for row in checks[key]:
+            _, prior, version, kind, _, original, previous, covered, changed = row
+            if original != stamp or (newer is not None and version >= newer):
+                return None
+            # An edit to an unrelated sibling carries the selected rows.
+            # A family check explicitly covering them counts even if none
+            # changed. Neither case moves the source clock of a carried row.
+            if latest is None and covered:
+                latest = row
+            if key != prior:
+                break
+        else:
+            break
         if kind != -1:
             break
+        newer = version
         carried = remaining.difference(changed)
         if remaining != carried:
             sources[key] = stamp
@@ -90,6 +102,9 @@ def _summary(batch, received, children, history):
         key, stamp = prior, previous
     if remaining:
         sources[key] = stamp
+    checkpoint, checked, reviewed, changes = None, None, (), {}
+    if latest:
+        _, _, _, checkpoint, checked, _, _, reviewed, changes = latest
     totals={"amount","spend","ad_sales_amount"}
     return dict(reviewed_at=_time(checked) if reviewed else None, checkpoint=checkpoint if reviewed else None,
                 changed_amount_children=sum(bool(totals.intersection(v)) for v in changes.values()),

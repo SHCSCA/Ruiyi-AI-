@@ -271,6 +271,9 @@ def permits(path,params):
         return key in _V1
     if path.startswith("/api/v2/"):
         key=path[8:]
+        if key=="sync/reviews":
+            return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","run_day"}
+                    and len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us")
         if key in ("sync/receipts","ads/timing-roster"):
             return (independent() and set(params)=={"store_id","release_id"} and
                     len(params.multi_items())==2 and params["store_id"].lower()=="gotonovo-us")

@@ -1,0 +1,220 @@
+"""Read only automatic review milestones visible at a selected Pacific release.
+
+The schedule is a calendar, not evidence of execution. Retrieve accepted ledger
+edges from this release's ancestry; never inspect another user's manual previews.
+"""
+from datetime import date,datetime,time,timedelta,timezone
+from decimal import Decimal,localcontext
+import re
+
+from fastapi import APIRouter,HTTPException,Request
+from psycopg import Error as DatabaseError
+import v6_focus as focus
+import v6_focus_release as publication
+from v6_context import current
+from v6_data_routes import response
+from v6_deployment import DATABASE,STORE
+from v6_focus_recheck_rules import CHECKPOINTS,compare
+from v6_focus_schema import COLUMNS
+from v6_group_sources import _verified
+from v6_lingxing_pg import bound
+from v6_metrics import PT,InvalidEvidence
+from v6_release import require
+from v6_store import connect
+
+router=APIRouter()
+DAY=timedelta(days=1)
+_TOTALS=("amount","spend","ad_sales_amount")
+_LABELS=dict(
+    amount="销售额",spend="广告花费",ad_sales_amount="广告销售额",order_items="订单量",volume="销量",
+    ads_sp_cost="SP 花费",ads_sd_cost="SD 花费",shared_ads_sb_cost="SB 分摊花费",shared_ads_sbv_cost="SBV 分摊花费",
+    acos="ACOS",tacos="TACOS",roas="ROAS",clicks="点击",impressions="曝光",ad_order_quantity="广告订单",
+    ads_sales_volume_quantity="广告销量",natural_orders="自然订单",direct_ad_sales="直接广告销售额",
+    b2b_amount="B2B 销售额",b2b_volume="B2B 销量",b2b_order_items="B2B 订单量",
+    promotion_amount="促销销售额",promotion_volume="促销销量",promotion_order_items="促销订单量",
+    sessions_total="会话数",sessions_browser="浏览器会话数",sessions_mobile="移动端会话数",
+    page_views_total="页面浏览量",page_views_browser="浏览器浏览量",page_views_mobile="移动端浏览量",
+    unit_session_percentage="商品会话转化率（原值）",volume_cvr="销量转化率（原值）",
+    ads_sp_sales="SP 销售额",ads_sd_sales="SD 销售额",shared_ads_sb_sales="SB 分摊销售额",
+    shared_ads_sbv_sales="SBV 分摊销售额",ad_cvr="广告转化率（原值）",ad_cpc="广告 CPC",
+    ad_ctr="广告点击率（原值）",avg_customer_price="客单价",seller_skus="MSKU")
+_FIELDS=("child_asin","parent_asin","seller_skus",*COLUMNS)
+assert set(_LABELS)==set(_FIELDS[2:])
+# No-change checks can be committed against the same manifest after it was
+# published. Both the check timestamp and the requested release are ceilings.
+_LEDGER="""
+    WITH RECURSIVE relevant AS MATERIALIZED (
+        SELECT r.* FROM v6.focus_recheck r
+        WHERE r.store_id=%(store)s AND r.sid=%(sid)s AND r.scope_id=%(scope)s
+          AND r.checkpoint=ANY(%(points)s::int[]) AND r.run_day BETWEEN %(first)s AND %(last)s
+          AND r.checked_at<=%(cutoff)s AND r.release_id<=%(release)s
+    ), chain(id,prev,stamp,last_day,earliest) AS (
+        SELECT m.release_id,m.previous_id,m.published_at,m.last_day,x.lo
+        FROM v6.focus_manifest m CROSS JOIN (SELECT min(prior_release_id) lo FROM relevant) x
+        WHERE m.store_id=%(store)s AND m.sid=%(sid)s AND m.scope_id=%(scope)s
+          AND m.release_id=%(release)s AND m.published_at=%(cutoff)s
+          AND m.manifest_sha256=%(signature)s AND x.lo IS NOT NULL
+        UNION ALL
+        SELECT p.release_id,p.previous_id,p.published_at,p.last_day,c.earliest
+        FROM chain c JOIN v6.focus_manifest p ON p.release_id=c.prev
+        WHERE p.release_id<c.id AND p.release_id>=c.earliest AND p.published_at<=c.stamp
+          AND p.last_day<=c.last_day AND p.store_id=%(store)s AND p.sid=%(sid)s AND p.scope_id=%(scope)s
+    )
+    SELECT r.run_day,r.checkpoint,r.report_date,r.checked_at,r.prior_release_id,r.release_id,
+           r.prior_batch_id,r.batch_id,
+           CASE WHEN r.run_day=%(day)s THEN r.changes END,
+           CASE WHEN r.run_day=%(day)s THEN r.source_sha256 END
+      FROM relevant r JOIN chain c ON c.id=r.release_id
+      JOIN chain p ON p.id=r.prior_release_id
+     WHERE (c.prev=p.id AND r.checked_at<=c.stamp OR
+            c.id=p.id AND r.batch_id=r.prior_batch_id AND r.changes='{}'::jsonb)
+       AND p.stamp<=r.checked_at AND c.last_day=r.run_day AND r.run_day-r.report_date=r.checkpoint
+     ORDER BY r.run_day DESC,r.checkpoint
+"""
+_FIELDS_SQL=",".join("d."+key for key in _FIELDS)
+_ROWS=f"""SELECT {_FIELDS_SQL} FROM v6.focus_product_daily d
+    WHERE d.store_id=%s AND d.scope_id=%s AND d.sid=%s AND d.report_date=%s AND d.batch_id=%s
+      AND d.currency_code='USD' AND d.source_scope='asin' ORDER BY d.child_asin"""
+_ORIGINAL="""SELECT (r.byte_sha256=%s AND encode(sha256(r.content),'hex')=r.byte_sha256
+       AND r.attrs->>'kind'='focus_product_capture_v1' AND r.attrs->>'day'=%s)
+    FROM lx_source.receipt r WHERE r.store_id=%s AND r.receipt_id=%s
+      AND r.origin='lingxing-openapi' AND r.acquired_at=%s"""
+
+
+def _check(ok):
+    require(ok,"invalid_calendar_evidence")
+
+
+def _rows(db,ver,day,bid):
+    _check(ver["batches"].get(day)==bid)
+    publication._verify_dates(db,ver,day,day)
+    values=db.execute(_ROWS,(ver["store_id"],ver["scope_id"],ver["sid"],day,bid)).fetchall()
+    return [dict(zip(_FIELDS,row,strict=True)) for row in values]
+
+
+def _blank(k,day,status):
+    return dict(checkpoint=k,day=day,status=status,checked_at=None,from_id=None,to_id=None,net=None,changes=[])
+
+
+def _field(k,old,new):
+    unit=("msku" if k=="seller_skus" else "%" if k in ("acos","tacos") else
+          "USD" if k=="spend" or k.endswith(("amount","_cost","_sales","_price","_cpc")) else "number")
+    def text(v):
+        if v is None:
+            return None
+        if unit=="msku":
+            return str(len(v))
+        return format(Decimal(v)*(100 if unit=="%" else 1),"f")
+    return dict(key=k,label=_LABELS[k],unit=unit,before=text(old),after=text(new))
+
+
+def _compare(old,new,diff):
+    _check(compare(old,new)==diff)
+    left={r["child_asin"]:r for r in old}
+    right={r["child_asin"]:r for r in new}
+    changes=[]
+    with localcontext() as precision:
+        precision.prec=100
+        totals={k:Decimal(0) for k in _TOTALS}
+        for child in sorted(diff):
+            a,b=left[child],right[child]
+            _check(a["parent_asin"]==b["parent_asin"])
+            for key in _TOTALS:
+                totals[key]+=b[key]-a[key]
+            fields=[_field(k,a[k],b[k]) for k in _LABELS if k in diff[child]]
+            changes.append(dict(parent_asin=b["parent_asin"],child_asin=child,fields=fields))
+        return {k:format(v,"f") for k,v in totals.items()},changes
+
+
+def _proof(db,ctx,versions,record):
+    run,k,day,at,prior,current_id,old,new,diff,sha=record
+    _check(k in CHECKPOINTS and (run-day).days==k and day in ctx["batches"] and
+           isinstance(at,datetime) and at.utcoffset() is not None and at.astimezone(PT).date()==run
+           and at<=ctx["published"] and focus.MIN_RELEASE<=prior<=current_id<=ctx["release_id"]
+           and isinstance(diff,dict) and bool(diff)==(old!=new) and re.fullmatch("[a-f0-9]{64}",sha))
+    for version in (prior,current_id):
+        if version not in versions:
+            versions[version]=publication.head(db,ctx,version)
+        _check(versions[version]["release_id"]==version)
+    left,right=versions[prior],versions[current_id]
+    _check(left["published"]<=at and right["published"]<=ctx["published"] and right["last"]==run
+           and (at<=right["published"] if prior!=current_id else not diff))
+    before=_rows(db,left,day,old)
+    after=before
+    if new!=old:
+        _check(db.execute(_ORIGINAL,(sha,str(day),ctx["store_id"],new,at)).fetchone()==(True,))
+        after=_rows(db,right,day,new)
+    else:
+        _check(right["batches"].get(day)==old)
+    net,changes=_compare(before,after,diff)
+    return dict(checkpoint=k,day=day,status="revised" if changes else "unchanged",
+                checked_at=at,from_id=prior,to_id=current_id,net=net,changes=changes)
+
+
+def read(db,ctx,run_day=None):
+    _verified(ctx)
+    _check(db.info.dbname==DATABASE and ctx["store_id"].lower()==STORE and
+           bound(db)[:2]==(ctx["store_id"],ctx["sid"]) and ctx["scope_id"]==focus.data_scope(ctx["sid"])
+           and focus.MIN_RELEASE<=ctx["release_id"]<=focus.MAX_RELEASE
+           and ctx["last"]==ctx["published"].astimezone(PT).date())
+    last=ctx["last"]
+    first=max(ctx["first"]+3*DAY,last-364*DAY)
+    run=run_day if run_day is not None else last
+    if type(run) is not date or not first<=run<=last:
+        raise HTTPException(422,"核对日超出本版可查范围。")
+    rows=db.execute(_LEDGER,dict(store=ctx["store_id"],sid=ctx["sid"],scope=ctx["scope_id"],
+                    points=list(CHECKPOINTS),first=first,last=last,day=run,cutoff=ctx["published"],
+                    release=ctx["release_id"],signature=ctx["manifest_sha256"])).fetchall()
+    by_point={}
+    run_days=set()
+    for record in rows:
+        day,k=record[:2]
+        _check(first<=day<=last and k in CHECKPOINTS)
+        run_days.add(day)
+        if day==run:
+            _check(k not in by_point)
+            by_point[k]=record
+    versions={ctx["release_id"]:ctx}
+    items=[]
+    for k in CHECKPOINTS:
+        business=run-k*DAY
+        if business<ctx["first"]:
+            item=_blank(k,business,"outside")
+        elif k not in by_point:
+            status="scheduled" if ctx["published"]<datetime.combine(run,time(18,35),tzinfo=PT) else "pending"
+            item=_blank(k,business,status)
+        else:
+            try:
+                with db.transaction():
+                    item=_proof(db,ctx,versions,by_point[k])
+            except (DatabaseError,InvalidEvidence,ValueError,TypeError,KeyError,IndexError,ArithmeticError):
+                item=_blank(k,business,"unverified")
+        items.append(item)
+    return dict(store_id=ctx["store_id"],release_id=ctx["release_id"],stage="preview",
+                release_kind="focus",timezone=PT.key,published_at=ctx["published"],
+                child_count=len(focus.CHILDREN),parent_count=len(focus.PARENTS),
+                run_day=run,last_day=last,first_day=first,run_days=sorted(run_days,reverse=True),items=items)
+
+
+@router.get("/api/v2/sync/reviews")
+def reviews(request:Request,store_id:str,release_id:int,run_day:date|None=None):
+    params=request.query_params
+    if (set(params)-{"store_id","release_id","run_day"} or len(params.multi_items())!=len(params)
+            or params["release_id"]!=str(release_id) or params.get("run_day")!=(str(run_day) if run_day else None)):
+        raise HTTPException(422,"请核对店铺、版本和复核日期。")
+    if not focus.independent() or store_id.lower()!=STORE or not focus.MIN_RELEASE<=release_id<=focus.MAX_RELEASE:
+        raise HTTPException(403,"仅允许查看本店试点复核记录。")
+    try:
+        with connect() as db,db.transaction():
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            ctx=current(db,store_id,release_id=release_id)
+            _check(ctx["release_id"]==release_id)
+            return response(read(db,ctx,run_day))
+    except InvalidEvidence as exc:
+        if str(exc)=="store_not_authorized":
+            raise HTTPException(403,"无法核实店铺授权。") from None
+        if str(exc)=="focus_release_unavailable":
+            raise HTTPException(409,"此版本已不可用，请查看最新版本。") from None
+    except DatabaseError:
+        pass
+    raise HTTPException(503,"本版复核记录暂时无法核实。")

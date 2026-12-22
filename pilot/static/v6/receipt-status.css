@@ -50,3 +50,21 @@
 .rs-dialog .rs-problem{color:#91470c}
 .rs-dialog .rs-loading{display:flex;align-items:center;justify-content:center;gap:12px;min-height:122px;color:#536983}
 .rs-dialog .rs-btn{border-radius:6px;border:1px solid #bbd1eb;background:white;color:#1555af;padding:5px 10px}
+.rs-dialog [hidden]{display:none!important}
+.rs-dialog .rs-tabs{display:flex;gap:24px;padding:0 23px;border-bottom:1px solid #e0e9f4}
+.rs-dialog .rs-tab{color:#485f79;background:none;padding:12px 2px 10px;font:inherit;font-weight:600;
+  border:none;border-radius:0;border-bottom:2px solid transparent;cursor:pointer}
+.rs-dialog .rs-tab[aria-selected=true]{color:#007f77;border-bottom-color:#008a81}
+.rs-dialog .rs-tools,.rs-dialog .rs-tools label{display:flex;align-items:center;gap:12px}
+.rs-dialog .rs-tools label{font-weight:550}
+.rs-dialog .rs-date{font:inherit;border:1px solid #bbd1eb;border-radius:6px;color:#193c67;padding:5px 10px;background:white}
+.rs-dialog .rs-btn:hover,.rs-dialog .rs-link:hover{background:#f0f7ff}
+.rs-dialog .rs-revised{background:#e8f0ff;color:#1f57a8}
+.rs-dialog .rs-review-grid :is(td,th){padding:9px 8px}
+.rs-dialog .rs-review-grid .rs-num{text-align:right;white-space:normal;overflow-wrap:anywhere;max-width:132px}
+.rs-dialog .rs-review-grid>tbody>tr[data-checkpoint]:hover{background:#f7fbff}
+.rs-dialog .rs-change-list{overflow:auto;max-height:235px;border:1px solid #dfe8f4;border-radius:7px}
+.rs-dialog .rs-change-list table{table-layout:fixed;background:#fff}
+.rs-dialog .rs-change-list thead th{position:sticky;top:0;background:#eaf2fb}
+.rs-dialog .rs-change-list tbody :is(th,td){background:#fff;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.rs-dialog .rs-change-list tbody td:last-child{color:#0a7068;font-weight:600}

@@ -88,6 +88,52 @@ class ReviewDates(TestCase):
         self.assertTrue(all_rows["mixed_source"])
         self.assertEqual(all_rows["oldest_at"],STAMP.isoformat())
 
+    def test_unrelated_approvals_carry_the_prior_check_and_do_not_leak_their_fields(self):
+        # The later approval concerns a child outside each selection.
+        # The SQL child filter therefore returns an empty scope for it.
+        initial=manual([A],{A:["spend"]})
+        other=(DAY,LATEST,NEW,R,-1,STAMP+2*T,STAMP+2*T,STAMP+T,[],{})
+        family=next(children for children in focus.PAIRS.values() if A in children)
+        for selected in ((A,),(A,C),family):
+            before=self.lookup([initial],selected)[DAY]
+            after=self.lookup([other,initial],selected,batch=LATEST,at=STAMP+2*T)[DAY]
+            self.assertEqual(after,before)
+            self.assertEqual(after["changed_metrics"],["spend"])
+            self.assertEqual((after["checkpoint"],after["reviewed_at"]),(-1,(STAMP+T).isoformat()))
+            self.assertEqual(after["scope_children"],1)
+            self.assertEqual(after["mixed_source"],len(selected)>1)
+        # Explicitly checking A without changing it is a new conclusion,
+        # even though its value is still backed by its previous observation.
+        checked=(*other[:8],[A],{})
+        latest=self.lookup([checked,initial],(A,),batch=LATEST,at=STAMP+2*T)[DAY]
+        self.assertEqual(latest["selected_at"],(STAMP+T).isoformat())
+        self.assertEqual((latest["reviewed_at"],latest["changed_metrics"]),((STAMP+2*T).isoformat(),[]))
+
+    def test_automatic_match_is_not_erased_by_a_later_unrelated_manual_change(self):
+        initial=manual([A],{A:["spend"]})
+        at=STAMP+2*T
+        matched=(DAY,NEW,NEW,R-1,0,at,STAMP+T,STAMP+T,[A],{})
+        other=(DAY,LATEST,NEW,R,-1,STAMP+3*T,STAMP+3*T,STAMP+T,[],{})
+        latest=self.lookup([other,matched,initial],(A,),batch=LATEST,at=STAMP+3*T)[DAY]
+        self.assertEqual((latest["reviewed_at"],latest["checkpoint"]),(at.isoformat(),0))
+        self.assertEqual((latest["changed_children"],latest["changed_metrics"]),(0,[]))
+        self.assertEqual(latest["selected_at"],(STAMP+T).isoformat())
+        # A no-change check on the current combined batch supersedes both.
+        newer=(DAY,LATEST,LATEST,R,15,STAMP+8*T,STAMP+3*T,STAMP+3*T,[A],{})
+        result=self.lookup([newer,other,matched,initial],(A,),batch=LATEST,at=STAMP+3*T)[DAY]
+        self.assertEqual((result["checkpoint"],result["reviewed_at"]),(15,(STAMP+8*T).isoformat()))
+        self.assertEqual(result["selected_at"],latest["selected_at"])
+
+    def test_an_older_check_must_belong_to_the_retained_batch_and_its_clock(self):
+        other=(DAY,LATEST,NEW,R,-1,STAMP+2*T,STAMP+2*T,STAMP+T,[],{})
+        previous=manual([A],{A:["amount"]})
+        unrelated=(DAY,OLD,OLD,R-2,0,STAMP,STAMP,STAMP,[A],{})
+        day=self.lookup([other,unrelated],(A,),batch=LATEST,at=STAMP+2*T)[DAY]
+        self.assertIsNone(day["reviewed_at"])
+        for malformed in ((*previous[:3],R,*previous[4:]),
+                          (*previous[:5],STAMP,STAMP,*previous[7:])):
+            self.assertEqual(self.lookup([other,malformed],(A,),batch=LATEST,at=STAMP+2*T),{})
+
     def test_automatic_match_does_not_move_oldest_time_or_inherit_an_earlier_difference(self):
         at=STAMP+8*T
         unchanged=(DAY,NEW,NEW,R,15,at,STAMP+T,STAMP,[A,B,C],{})
@@ -121,6 +167,39 @@ class ReviewDates(TestCase):
 
 
 class IsolatedSQL(TestCase):
+    def test_two_approved_children_on_one_day_keep_their_own_review_badges(self):
+        import test_v6_manual_review_worker as suite
+        case=suite.ManualRound()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        db,day=case.db,case.day
+        original=case.ctx
+        pairs=suite.demo.PAIRS
+        a,b,c=[child for _,child in pairs[:3]]
+        case.exercise(False)
+        first=suite.publication.head(db,original)
+        case.ctx=first
+        db.execute("SET CONSTRAINTS ALL DEFERRED")
+        with patch.object(suite.demo,"PAIRS",pairs[1:]+pairs[:1]):
+            case.exercise(False)
+        second=suite.publication.head(db,first)
+
+        def lookup(ctx,child):
+            bid=ctx["batches"][day]
+            at,=db.execute("SELECT received_at FROM v6.focus_origin WHERE batch_id=%s",(bid,)).fetchone()
+            return history.read(db,ctx,[(day,bid,at,None)],{child})
+
+        with patch.object(focus,"active",return_value=True),patch.object(focus,"independent",return_value=True):
+            self.assertEqual(lookup(original,a),{})
+            checked=lookup(first,a)[day]
+            self.assertEqual((checked["checkpoint"],checked["changed_children"]),(-1,1))
+            self.assertTrue(checked["changed_metrics"])
+            self.assertEqual(lookup(second,a)[day],checked)
+            self.assertIsNone(lookup(first,b)[day]["reviewed_at"])
+            self.assertEqual(lookup(second,b)[day]["changed_children"],1)
+            self.assertEqual(lookup(second,c),lookup(first,c))
+            self.assertIsNone(lookup(second,c)[day]["reviewed_at"])
+
     def test_pending_cancelled_confirmed_or_forked_are_not_visible(self):
         dsn=os.getenv("RUIYI_V6_INTEGRATION_DSN")
         if not dsn:
