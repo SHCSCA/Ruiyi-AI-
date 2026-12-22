@@ -26,6 +26,7 @@ STYLES = (
     "v6-assets/group-compare.css",
     "v6-assets/matrix-pc.css",
     "v6-assets/manual-review.css",
+    "v6-assets/receipt-status.css",
 )
 SCRIPTS = (
     "v5-shell.js",
@@ -50,6 +51,7 @@ SCRIPTS = (
     "v6-assets/products.js",
     "v6-assets/settings.js",
     "v6-assets/manual-review.js",
+    "v6-assets/receipt-status.js",
     "v5-workbench.js",
 )
 

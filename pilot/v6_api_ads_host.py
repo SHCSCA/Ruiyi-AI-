@@ -34,6 +34,7 @@ def _rolling_seconds(now):
 @contextmanager
 def connection():
     uid=_runtime()
+    focus.require_private_roster()
     host=_host()
     folder=Path(os.environ["CREDENTIALS_DIRECTORY"])
     base=folder.lstat()

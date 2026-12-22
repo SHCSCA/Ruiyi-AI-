@@ -24,6 +24,7 @@ import v6_context
 import v6_focus as focus
 import v6_read
 import v6_store
+from v6_product_clocks import Observation, by_child
 from v6_metrics import InvalidEvidence, PERFORMANCE, PT, RATIOS
 
 
@@ -255,6 +256,7 @@ class Window:
         self.key = ctx["store_id"], ctx["scope_id"], ctx["release_id"]
         self.tables=focus.tables(ctx)
         self.daily_sources={}
+        self.manual_sources={}
         if ctx.get("release_kind")=="focus" and (
                 not self.focused or ctx["scope_id"]!=focus.data_scope(ctx["sid"])):
             raise InvalidEvidence("store_not_authorized")
@@ -311,7 +313,10 @@ class Window:
     def _focus_sources(self, first):
         """Resolve each pinned day once, including comparisons crossing the cutover."""
         rows=self.db.execute(f"""
-            SELECT r.report_date,r.batch_id,b.received_at,b.source_updated_at,b.source_kind,b.endpoint
+            SELECT r.report_date,r.batch_id,b.received_at,b.source_updated_at,b.source_kind,b.endpoint,
+                   b.source_kind='lingxing_openapi' AND EXISTS (
+                       SELECT FROM lx_source.receipt t WHERE t.store_id=r.store_id
+                         AND t.receipt_id=r.batch_id AND t.attrs->>'kind'='focus_manual_product_v1')
             FROM {self.tables.days} r JOIN {self.tables.batches} b USING (store_id,scope_id,batch_id)
             WHERE r.store_id=%s AND r.scope_id=%s AND r.release_id=%s
               AND r.report_date BETWEEN %s AND %s AND {focus.product_test(self.ctx,'b')}
@@ -325,22 +330,42 @@ class Window:
         if len(rows)!=(self.last-first).days+1:
             raise InvalidEvidence("release_day_gap")
         original,targeted=focus.product_endpoints(self.ctx)
-        result={}
-        for i,(day,batch,stamp,updated,kind,endpoint) in enumerate(rows):
+        result,manual={},{}
+        for i,(day,batch,stamp,updated,kind,endpoint,is_manual) in enumerate(rows):
             if (day!=first+i*DAY or self.ctx["batches"].get(day)!=batch
                     or (kind,endpoint) not in (("response",original),("extracted",original),("lingxing_openapi",original),
                                                ("lingxing_mcp",targeted))):
                 raise InvalidEvidence("release_day_mismatch")
             result[day]=(day,batch,stamp,updated,kind,endpoint)
+            if is_manual:
+                manual[day]=stamp
+        self.manual_sources=by_child(self.db,self.ctx,manual,self.selected)
         return result
 
-    def source_info(self,first,last):
+    def _origins(self,day,child):
+        if day in self.manual_sources:
+            items=self.manual_sources[day]
+            return [items[child]] if child else [items[key] for key in sorted(items)]
+        return [Observation(*self.daily_sources[day][2:])]
+
+    def source_info(self,first,last,*,child=None):
         if not self.daily_sources:
             return {}
-        days=[self.daily_sources[first+i*DAY] for i in range((last-first).days+1)]
-        counts=Counter(r[4] for r in days)
-        return dict(source_endpoint=" + ".join(dict.fromkeys(r[5] for r in days)),
-                    source_kind=next(iter(counts)) if len(counts)==1 else "mixed",source_days=dict(counts))
+        # A day counts once, even when an approved edit replaced only one
+        # of its products. Keep the manifest's batch separate from row origins.
+        counts=Counter()
+        origins=[]
+        for i in range((last-first).days+1):
+            selected=self._origins(first+i*DAY,child)
+            kinds={r.kind for r in selected}
+            counts[next(iter(kinds)) if len(kinds)==1 else "mixed"]+=1
+            origins.extend(selected)
+        updated=[r.updated for r in origins]
+        return dict(source_endpoint=" + ".join(dict.fromkeys(r.endpoint for r in origins)),
+                    source_kind=next(iter(counts)) if len(counts)==1 else "mixed",source_days=dict(counts),
+                    source_received_at=v6_read._time(max(r.received for r in origins)),
+                    source_oldest_at=v6_read._time(min(r.received for r in origins)),
+                    source_updated_at=v6_read._time(max(updated)) if all(updated) else None)
 
     def _membership(self, history):
         """Count a child once per business day, even when it moves between categories."""
@@ -508,8 +533,14 @@ class Window:
                          {"entered": started[day], "left": ended[day], "changed_parent": moved[day]},
                      "sources": item["sources"]}
             if self.daily_sources:
-                entry.update(source_kind=self.daily_sources[day][4],source_endpoint=self.daily_sources[day][5])
+                info=self.source_info(day,day)
+                entry.update(source_kind=info["source_kind"],source_endpoint=info["source_endpoint"],
+                             source_updated_at=info["source_updated_at"],captured_at=info["source_received_at"])
                 if day in reviews and item["observed_days"]:
+                    if (day in self.manual_sources and
+                            (reviews[day]["selected_at"]!=info["source_received_at"] or
+                             reviews[day]["oldest_at"]!=info["source_oldest_at"])):
+                        raise InvalidEvidence("release_day_mismatch")
                     entry["review"]=reviews[day]
             if "local_closed_days" in self.ctx:
                 closed = self.ctx["closed_through"]
@@ -534,11 +565,15 @@ class Window:
 
     def context(self, report, *, include_parent_index=True):
         meta = report["meta"]
+        info = self.source_info(self.first,self.last)
+        if self.manual_sources:
+            meta = dict(meta, captured_at=info["source_received_at"],oldest_capture=info["source_oldest_at"],
+                        source_updated_at=info["source_updated_at"])
         parents = {p for p, _ in self.selected if p}
         index = ({"category_revisions":self.revisions,
                   "parents":[{"parent_asin":p,"category":self.codes[p]} for p in self.parents]}
                  if include_parent_index else {})
-        return {**_identity(self.ctx, self.q), **self.source_info(self.first,self.last),
+        return {**_identity(self.ctx, self.q), **info,
                 "status": "ready", "meta": meta,
                 "start_date": self.first, "end_date": self.last, "window_days": meta["days"],
                 "requested_end_date": self.last, "is_intraday": meta["is_intraday"],
@@ -960,18 +995,23 @@ def _csv(w, rows, extra):
         label.extend(["来源接口","原件类型"])
     rolling = "local_closed_days" in w.ctx
     suffix = ["本行盘中暂定日（美西）", "本行可回补的已结束日（美西）"] if rolling else []
+    if w.daily_sources:
+        suffix.extend(["最早接收时刻（美西）","最后接收时刻（美西）"])
     writer.writerow(["店铺", "发布版本", "阶段", "币种", *label, "品类筛选", "父体筛选", "子体筛选",
                      *columns.values(), "ACOS来源", "TACOS来源", "ROAS来源", "盘中暂定", *suffix])
     for row in rows:
-        source=[]
+        source,clocks=[],[]
         if w.daily_sources:
-            info=w.source_info(_day(str(row["start_date"])),_day(str(row["end_date"])))
+            info=w.source_info(_day(str(row["start_date"])),_day(str(row["end_date"])),
+                               child=row.get("child_asin"))
             source=[info["source_endpoint"],info["source_kind"]]
+            clocks=[info["source_oldest_at"],info["source_received_at"]]
         writer.writerow([_safe_cell(v) for v in (
             w.ctx["store_id"], w.ctx["release_id"], w.ctx["stage"], "USD", *scope, *source, w.q.category,
             w.q.parent or "ALL", w.q.child or "ALL", *(row[k] for k in columns),
             *(row["sources"][k] for k in RATIOS), "是" if row["provisional"] else "否",
-            *([row["end_date"] if row["provisional"] else "", " | ".join(row["rolling_dates"])] if rolling else []))])
+            *([row["end_date"] if row["provisional"] else "", " | ".join(row["rolling_dates"])] if rolling else []),
+            *clocks)])
     return stream.getvalue().encode("utf-8-sig")
 
 

@@ -161,7 +161,7 @@ class FocusedViews(TestCase):
         self.assertNotIn(CHILD,reply.text)
         self.assertNotIn(sibling,reply.text)
 
-    def use_independent_release(self):
+    def use_independent_release(self,manual=()):
         ctx=self.case.context
         ctx.update(release_kind="focus",release_id=focus.MIN_RELEASE,scope_id=focus.data_scope(ctx["sid"]),
                    published=self.case.clock)
@@ -181,7 +181,7 @@ class FocusedViews(TestCase):
             self.assertIn(tables.batches,sql)
             self.assertIn(focus.product_test(ctx,"b"),sql)
             self.assertEqual(params[:3],base.IDENTITY)
-            rows=[(day,ctx["batches"][day],self.case.clock,None,*self.source_days[day])
+            rows=[(day,ctx["batches"][day],self.case.clock,None,*self.source_days[day],day in manual)
                   for day,_ in base.v6_read._spans(params[3],params[4],"day") if day in self.source_days]
             return SimpleNamespace(fetchall=lambda:rows)
         self.case.db.execute.side_effect=query
@@ -216,6 +216,52 @@ class FocusedViews(TestCase):
         self.assertEqual((detail["子 ASIN"],detail["来源接口"]),(CHILD,new))
         self.assertFalse(any("v6.sys_release_day" in c.args[0] for c in self.case.db.execute.call_args_list))
         self.cache.assert_not_called()
+
+    def test_manual_single_child_edit_keeps_sibling_provenance_in_ledger_and_exports(self):
+        day=base.YESTERDAY
+        api,mcp=self.use_independent_release(manual={day})
+        self.source_days[day]="lingxing_openapi",api
+        self.case.members.append((OTHER,SECOND,"shower",2,True))
+        now=self.case.clock
+        observations={CHILD:routes.Observation(now,None,"lingxing_openapi",api),
+                      SECOND:routes.Observation(now-DAY,None,"lingxing_mcp",mcp)}
+        def by_child(db,ctx,manual,selected):
+            self.assertEqual(manual,{day:now})
+            return {day:{child:observations[child] for _,child in selected}}
+        self.enterContext(patch.object(routes,"by_child",side_effect=by_child))
+        def report_rows(*args,**options):
+            report=self.case.report(*args,**options)
+            if not options.get("child_asin") and options.get("parent_asin")==sorted(focus.PARENTS):
+                for row in [report["total"], *report["series"]]:
+                    row["row_count"]*=2
+            return report
+        self.case.overview.side_effect=report_rows
+        def page(*args,**options):
+            row,=self.page(*args,**options)["items"]
+            return {"items":[row,dict(row,group_key="child:"+SECOND,parent_asin=OTHER,child_asin=SECOND)],"total":2}
+        self.case.products.side_effect=page
+        args=dict(start_date=str(day),end_date=str(day))
+        report=self.case.get("daily/period-logs",**args)
+        self.assertEqual(report["source_days"],{"mixed":1})
+        self.assertEqual(report["items"][0]["source_kind"],"mixed")
+        self.assertEqual(set(report["receipts"][0]["source_endpoint"].split(" + ")),{api,mcp})
+        row,=self.case.get("daily/period-logs",**args,child_asin=SECOND)["items"]
+        self.assertEqual(row["source_endpoint"],mcp)
+        self.assertEqual(row["source_received_at"],routes.v6_read._time(now-DAY))
+        card=self.case.get("overview/summary-cards",**args,parent_asin=OTHER)
+        self.assertEqual(card["last_sync_pst"],row["source_received_at"])
+        self.assertEqual(card["receipts"][0]["captured_at"],row["source_received_at"])
+        def export(path,**params):
+            reply=self.client.get("/api/v1/daily/"+path,params=params)
+            self.assertEqual(reply.status_code,200,reply.text)
+            return list(csv.DictReader(io.StringIO(reply.content.decode("utf-8-sig"))))
+        summary,=export("period-logs",**args,export="csv")
+        self.assertEqual(summary["原件类型"],"mixed")
+        self.assertEqual(summary["最早接收时刻（美西）"],row["source_received_at"])
+        self.assertEqual(summary["最后接收时刻（美西）"],routes.v6_read._time(now))
+        detail=export("export",report_date=str(day))
+        self.assertEqual({r["子 ASIN"]:(r["来源接口"],r["原件类型"],r["最后接收时刻（美西）"]) for r in detail},
+                         {c:(r.endpoint,r.kind,routes.v6_read._time(r.received)) for c,r in observations.items()})
 
     def test_missing_or_incompatible_independent_sources_cannot_fall_back(self):
         old,new=self.use_independent_release()

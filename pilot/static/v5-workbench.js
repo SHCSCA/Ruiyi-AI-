@@ -201,19 +201,17 @@ const PilotV5 = (() => {
       validFocusRelease(item,item.operating_window,data.today,data.server_time);
   }
   let clockEpoch = -Infinity;
-  let providerRetry=null;
-  function observeProvider(scope){
-    if(!directed||!scope?.server_time||Date.parse(scope.server_time)<clockEpoch)return;
-    const stamp=scope.provider_retry_at;
-    providerRetry=typeof stamp==='string'&&V5Shell.pacificDay(stamp)&&
-      Date.parse(stamp)>Date.parse(scope.server_time)?stamp:null;
-  }
-  function providerMessage(){
-    if(historyPinned||!providerRetry||Date.parse(providerRetry)<=clockEpoch)return '';
-    // This advisory comes only from the MCP rate window. Never infer that
-    // OpenAPI stopped receiving products when the two run independently.
-    if(store?.product_provider!=='mcp'&&!(store?.operating_window?.end_date<pilotToday))return '';
-    return '领星 MCP 接口限流，最早可于美西 '+pacificTime(providerRetry)+' 重试。';
+  // Keep the selected page independent from the last verified head. A stored
+  // MCP cooldown says nothing about the current OpenAPI product collection.
+  let latestProduct=null;
+  function productFreshness(){
+    if(historyPinned)return {message:'',delayed:false};
+    const newer=latestProduct&&latestProduct.release_id>store.release_id;
+    const current=newer?latestProduct:store;
+    const delayed=clockEpoch-Date.parse(current.product_received_at)>=7200000;
+    const offered=newer?'当前页为较早版本。新版 '+shortRelease(current.release_id)+
+      ' 的商品接收于美西 '+pacificTime(current.product_received_at)+'。':'';
+    return {message:offered+(delayed?'最新商品数据接收滞后，距接收已满两小时。':''),delayed};
   }
   let historyPinned=directed&&document.documentElement.dataset.v6Pinned==='1', selection=0, heldPeriod=null, latestTimer, latestButton;
   let lastCheck='', lastCheckAt=-Infinity, sameDayPoll;
@@ -293,12 +291,12 @@ const PilotV5 = (() => {
     const {provider,description}=lastProductSource();
     text('headerLastSync','本版商品接收 '+pacificTime(store.product_received_at).slice(5)+' 美西'+
       (provider?' · '+provider:'')+age);
-    const warning=providerMessage(),delay=!historyPinned&&elapsed>=7200000?'接收已延迟，当前显示最后核验版本。':'';
+    const {message,delayed}=productFreshness();
     const label=$('headerLastSync');
-    label.title=description+(warning||delay);
-    label.classList.toggle('mx-stale',!!(warning||delay));
+    label.title=description+message;
+    label.classList.toggle('mx-stale',delayed);
     const detail=$('pilotProviderNotice');
-    if(detail?.isConnected){detail.textContent=warning;detail.hidden=!warning;}
+    if(detail?.isConnected){detail.textContent=message;detail.hidden=!message;}
   }
 
   function paintCalendar(keepSelection) {
@@ -365,8 +363,9 @@ const PilotV5 = (() => {
   }
 
   function waitForHead(step,message) {
+    if(historyPinned)return;
     latestNotice(message);
-    if(historyPinned || selection || document.hidden || step>=retryDelays.length)return;
+    if(selection || document.hidden || step>=retryDelays.length)return;
     clearTimeout(latestTimer);
     latestTimer=setTimeout(()=>probeHead(false,step+1),retryDelays[step]);
   }
@@ -397,7 +396,7 @@ const PilotV5 = (() => {
     const sameDay=()=>directed&&store.operating_window?.end_date===pilotToday;
     const checking=ongoing.get('calendar');
     if(!manual&&sameDay()&&checking&&!checking.controller.signal.aborted)return checking.pending;
-    const uncertain=()=>sameDay()?latestNotice('版本待核，保留本版'):waitForHead(step,'最新版本待核');
+    const uncertain=()=>sameDay()||historyPinned?latestNotice('版本待核，保留本版'):waitForHead(step,'最新版本待核');
     const origin=intentKey();
     if(!manual && !step && origin===lastCheck && performance.now()-lastCheckAt<1200)return;
     const current=()=>!selection&&!document.hidden&&origin===intentKey();
@@ -428,10 +427,20 @@ const PilotV5 = (() => {
         if(!locked)uncertain();
         return;
       }
-      observeProvider(data);
       const changed=()=>syncCalendar({...storeParams(),release_id:store.release_id,stage:store.stage,
         timezone:data.timezone,server_today:data.today,server_time:data.server_time});
       if(locked){changed();return;}
+      if(directed){
+        if(latestProduct&&(item.release_id<latestProduct.release_id||
+           Date.parse(item.product_received_at)<Date.parse(latestProduct.product_received_at)||
+           item.release_id===latestProduct.release_id&&item.product_received_at!==latestProduct.product_received_at)){
+          uncertain();
+          return;
+        }
+        latestProduct={release_id:item.release_id,product_received_at:item.product_received_at};
+        // Release and server clock can arrive within the same displayed second.
+        paintFocusReceipt();
+      }
       if(directed&&!manual&&data.today===last&&last===store.operating_window?.end_date){
         changed();
         lastCheck=origin;
@@ -445,7 +454,10 @@ const PilotV5 = (() => {
         else waitForHead(step,'保留当前编辑');
         return;
       }
-      if(last!==data.today || data.closed_through!==offsetDate(data.today,-1)){
+      const pendingToday=last!==data.today || data.closed_through!==offsetDate(data.today,-1);
+      // A valid previous-day head may be newer than a pinned report. The
+      // operator may select it while waiting for the first release of today.
+      if(pendingToday&&!(directed&&manual&&(historyPinned||item.release_id!==store.release_id))){
         changed();
         waitForHead(step,'今日待接收');
         return;
@@ -466,7 +478,10 @@ const PilotV5 = (() => {
       const next={...item,...item.operating_window,last_closed:data.closed_through,
         server_today:data.today,server_time:data.server_time};
       applyRelease(next,{mode:'latest'}).then(()=>{
-        if(!historyPinned&&store.release_id===item.release_id)loadSync();
+        if(!historyPinned&&store.release_id===item.release_id){
+          loadSync();
+          if(pendingToday&&store.operating_window.end_date<pilotToday)waitForHead(step,'今日待接收');
+        }
       }).catch(()=>latestNotice(directed?'版本待核，保留本版':'最新版本待核'));
     },()=>{
       if(current()&&!locked)uncertain();
@@ -538,12 +553,12 @@ const PilotV5 = (() => {
     }else if(mode==='latest'){
       historyPinned=false;
       latestNotice();
-      if(heldPeriod && state.datePreset==='custom' && heldPeriod.start_date===state.dateStart &&
+      if((!directed||end_date===pilotToday)&&heldPeriod && state.datePreset==='custom' && heldPeriod.start_date===state.dateStart &&
           heldPeriod.end_date===state.dateEnd){
         setupDates(true);
         applyDatePreset(heldPeriod.preset,false);
       }
-      heldPeriod=null;
+      if(!directed||end_date===pilotToday)heldPeriod=null;
     }
     if(directed && mode && typeof history!=='undefined' && typeof location!=='undefined' && location.href){
       const address=new URL(location.href);
@@ -921,7 +936,7 @@ const PilotV5 = (() => {
       ${stamps ? `<table><thead><tr><th>业务日</th><th>采集与核对时间</th><th>状态 / 批次</th></tr></thead><tbody>${stamps}</tbody></table>` : '<p>暂无逐日采集记录。</p>'}
       <dl>${directed?'<dt>定向商品版本</dt><dd>'+esc(releaseLabel(data))+' · #'+esc(data.release_id)+' · 生效 '+esc(store.effective_day)+'</dd>':''}
       <dt>版本发布</dt><dd>${esc(pacificTime(data.meta?.published_at))}</dd>
-      <dt>来源接口</dt><dd>${esc(data.source_endpoint)}</dd>
+      <dt>来源接口</dt><dd>${esc(period?.source_endpoint ?? data.source_endpoint)}</dd>
       ${period?.reference_batch ? `<dt>区间参考批次</dt><dd>${esc(period.reference_batch)}</dd>` : ''}</dl>
       ${focusScope?'':'<button type="button" class="released-audit">对账与修订 →</button>'}`;
     const dialog = $('pilotMetricBasis');
@@ -3793,7 +3808,7 @@ const PilotV5 = (() => {
       if(directed&&new URLSearchParams(location.search).get('release_id')!==
         (historyPinned?String(store.release_id):null))return location.reload();
       restoring=true;
-      try{selectInitialView();}finally{restoring=false;}
+      try{selectInitialView(historyPinned);}finally{restoring=false;}
     });
     navigation = view => {
       const review=isReview(view);
@@ -3844,7 +3859,7 @@ const PilotV5 = (() => {
     hint.textContent=`${displayVersion(store.release_id)} 最近一次接收于美西 ${stamp}。页面会自动检查新版本。`;
     const notice=document.createElement('p');
     notice.id='pilotProviderNotice';
-    notice.textContent=providerMessage();
+    notice.textContent=productFreshness().message;
     notice.hidden=!notice.textContent;
     const prior=pcButton('查看 '+last.slice(5).replace('-','/')+' 盘中数据',()=>{
       if(!prior.isConnected||host.classList.contains('hidden')||historyPinned||selection||
@@ -4039,7 +4054,7 @@ const PilotV5 = (() => {
     }
   }
 
-  function selectInitialView() {
+  function selectInitialView(freezePreset=false) {
     const query = new URLSearchParams(location.search);
     const views = {overview: ['overview'], daily: ['daily'], 'asin-matrix': ['adsdata', 'matrix'], searchterms: ['adsdata', 'searchterms'],
       'search-terms': ['adsdata', 'searchterms'], campaigns: ['adsdata', 'campaigns'], rules: ['rules'], sync: ['sync'], ask: ['overview']};
@@ -4075,6 +4090,9 @@ const PilotV5 = (() => {
       document.querySelectorAll('#lxDatePresets button').forEach(button => button.classList.toggle('active', button.dataset.preset === state.datePreset));
       updateDateDisplayUI();
     }
+    // Anchor a pinned preset before the first navigation creates a data request.
+    // Explicit start/end dates were already classified as custom above.
+    if(freezePreset)holdPeriod(true);
     if(pgMode) {
       const legacyPanel = view==='sync' && query.get('panel');
       if(focusScope&&['sync','rules','ask'].includes(view)&&!['execution','terms'].includes(legacyPanel))
@@ -4163,7 +4181,6 @@ const PilotV5 = (() => {
         if (!Number.isSafeInteger(store.release_id) || store.release_id < 1 ||
             (pin.release_id && String(store.release_id) !== pin.release_id) || !['verified','preview'].includes(store.stage))
           throw new Error('发布版本信息不完整，请重新加载');
-        observeProvider(scope.data);
         observeCalendar(scope.data.today,scope.data.server_time);
         paintCalendar(false);
       }
@@ -4199,8 +4216,7 @@ const PilotV5 = (() => {
         });
         $('ruleModelTest').onclick=testModel;
       }
-      selectInitialView();
-      if(historyPinned)holdPeriod(true);
+      selectInitialView(historyPinned);
       document.documentElement.setAttribute('data-pilot-ready', '');
       if(directed&&sameDayPoll===undefined)sameDayPoll=setInterval(pollPublished,300000);
       if(pgMode && scope.data.today && store.operating_window?.end_date<pilotToday)

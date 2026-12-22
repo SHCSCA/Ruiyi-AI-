@@ -687,6 +687,11 @@ class CompatibleViews(unittest.TestCase):
         const row=PilotV5.metricBasis(ledger,true);
         assert.equal(row.values.acos,25);
         assert.deepEqual(row.receipts.map(r=>r.day),['2026-11-30']);
+        ledger.source_endpoint='period_a + period_b';
+        row.period.source_endpoint='day_a';
+        PilotV5.openMetricBasis('acos',row);
+        assert.match(nodes.pilotBasisBody.innerHTML,/day_a/);
+        assert.doesNotMatch(nodes.pilotBasisBody.innerHTML,/period_b/);
         const zero=PilotV5.metricBasis(direct);
         assert.equal(zero.values.acos,100);
         assert.equal(zero.values.tacos,100);

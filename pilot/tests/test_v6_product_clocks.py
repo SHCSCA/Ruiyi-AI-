@@ -1,5 +1,8 @@
 """Product and matrix timestamps follow only their selected row's accepted source."""
 from datetime import date, datetime, timedelta
+from contextlib import nullcontext
+from csv import DictReader
+from io import StringIO
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
@@ -33,7 +36,8 @@ def item(child,bid=TWO,prior=ONE,*,at=None,updated=None):
 
 
 def edge(bid,prior,version,at,old,changed,origin="legacy"):
-    return (DAY,bid,prior,version,at,old,[changed],{changed:["spend"]},origin,old-D if origin=="legacy" else None)
+    return (DAY,bid,prior,version,at,old,[changed],{changed:["spend"]},origin,old-D if origin=="legacy" else None,
+            "response" if origin=="legacy" else "lingxing_openapi")
 
 
 class ProductClocks(TestCase):
@@ -73,7 +77,7 @@ class ProductClocks(TestCase):
         self.assertEqual(self.resolve(rows,[self.first,self.second,extra])["child:"+C],(AT+3*D,None))
 
     def test_changed_automatic_full_batch_ends_manual_chain(self):
-        automatic=(*self.second[:8],"focus_product_capture_v1",None)
+        automatic=(*self.second[:8],"focus_product_capture_v1",None,"lingxing_openapi")
         self.assertEqual(self.resolve([item(C)],[self.first,automatic])["child:"+C],(AT+D,None))
 
     def test_parent_uses_only_actual_included_days_and_children(self):
@@ -105,8 +109,95 @@ class ProductClocks(TestCase):
         self.assertEqual(actual[key]["captured_at"],read._time(AT))
         self.db.execute.assert_called_once()
 
+    def test_two_manual_edits_keep_the_original_mcp_child_on_the_same_release(self):
+        from v6_release import manifest_hash
+        import v6_overview_routes as overview
+        ctx=dict(store_id=self.ctx.store,sid=42,scope_id=SCOPE,release_kind="focus",release_id=V,
+                 published=PUB,batches=self.ctx.batches,stage="preview",
+                 manifest_sha256=manifest_hash("preview",self.ctx.store,SCOPE,self.ctx.batches))
+        membership={(PARENT,c) for c in (A,B,C)}
+        first=(*self.first[:8],"focus_product_capture_v1",None,"lingxing_mcp")
+        rows=[(DAY,TWO,AT+2*D,PARENT,c,None if c==B else ONE,c==B) for c in (A,B,C)]
+        self.db.execute.side_effect=[rows,[self.second,first]]
+        sources=clocks.by_child(self.db,ctx,{DAY:AT+2*D},membership)
+        self.assertEqual(self.db.execute.call_count,2)
+        self.assertEqual({c:(row.received,row.kind) for c,row in sources[DAY].items()},
+            {A:(AT+D,"lingxing_openapi"),B:(AT+2*D,"lingxing_openapi"),C:(AT,"lingxing_mcp")})
+        window=object.__new__(overview.Window)
+        api,mcp=focus.product_endpoints(ctx)
+        window.daily_sources={DAY:(DAY,TWO,AT+2*D,None,"lingxing_openapi",api),
+                              DAY+D:(DAY+D,THREE,AT+D,None,"lingxing_mcp",mcp)}
+        window.manual_sources=sources
+        day=window.source_info(DAY,DAY)
+        self.assertEqual((day["source_kind"],day["source_days"]),("mixed",{"mixed":1}))
+        self.assertEqual(set(day["source_endpoint"].split(" + ")),{api,mcp})
+        self.assertEqual((day["source_oldest_at"],day["source_received_at"]),(read._time(AT),read._time(AT+2*D)))
+        period=window.source_info(DAY,DAY+D)
+        self.assertEqual(period["source_days"],{"mixed":1,"lingxing_mcp":1})
+        carried=window.source_info(DAY,DAY+D,child=C)
+        self.assertEqual((carried["source_kind"],carried["source_endpoint"]),("lingxing_mcp",mcp))
+        self.assertEqual((carried["source_oldest_at"],carried["source_received_at"]),(read._time(AT),read._time(AT+D)))
+        self.assertEqual(self.db.execute.call_count,2)
+
+    def test_unverified_manual_rows_and_sources_cannot_relabel_the_day(self):
+        from v6_release import manifest_hash
+        ctx=dict(store_id=self.ctx.store,sid=42,scope_id=SCOPE,release_kind="focus",release_id=V,
+                 published=PUB,batches=self.ctx.batches,stage="preview",
+                 manifest_sha256=manifest_hash("preview",self.ctx.store,SCOPE,self.ctx.batches))
+        source=(*self.second[:6],[],{},"legacy",None,"response")
+        original=(DAY,TWO,AT+2*D,PARENT,C,ONE,False)
+        for rows,edge in (([],source),([original,original],source),([original],(*source[:-1],"unknown")),
+                          ([original],(*source[:-1],"lingxing_openapi")),
+                          ([(*original[:4],A,ONE,False)],source),([(*original[:5],None,True)],source),
+                          ([(*original[:5],None,False)],source),([(*original[:5],OLD,False)],source)):
+            self.db.execute.side_effect=[rows,[edge]]
+            with self.subTest(rows=rows),self.assertRaises(InvalidEvidence):
+                clocks.by_child(self.db,ctx,{DAY:AT+2*D},{(PARENT,C)})
+
 
 class ProductClocksPG(TestCase):
+    def test_csv_and_overview_follow_individual_origins_after_partial_manual_approval(self):
+        import test_v6_manual_review_worker as suite
+        import v6_overview_routes as overview
+        case=suite.ManualRound()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        db=case.db
+        db.execute("CREATE TABLE v6.dim_parent_categories(store_id text,parent_asin text,category text,revision int)")
+        case.exercise(False)
+        ctx=suite.publication.head(db,case.ctx)
+        changed=suite.demo.PAIRS[0][1]
+        sibling=next(c for c in focus.CHILDREN if c!=changed)
+        original=read._time(suite.demo.OLD_AT)
+        revised=read._time(db.execute("SELECT received_at FROM v6.focus_origin WHERE batch_id=%s",
+                                      (ctx["batches"][case.day],)).fetchone()[0])
+        def window(bound,child=None):
+            selected=overview.Selection(bound["store_id"],bound["release_id"],"ALL",None,child,"orders",True)
+            return overview.Window(db,bound,selected,case.day,case.day)
+        with patch.object(focus,"active",return_value=True),patch.object(focus,"independent",return_value=True), \
+             patch.object(read,"snapshot",return_value=nullcontext()),patch("v6_context.current",return_value=ctx):
+            all_items=window(ctx)
+            self.assertEqual(all_items.source_info(case.day,case.day)["source_kind"],"mixed")
+            raw=overview._detail_csv(all_items,case.day).decode("utf-8-sig")
+            records=list(DictReader(StringIO(raw)))
+            self.assertEqual(len(records),28)
+            for row in records:
+                chosen=row["子 ASIN"]==changed
+                self.assertEqual(row["原件类型"],"lingxing_openapi" if chosen else "response")
+                self.assertEqual(row["最早接收时刻（美西）"],revised if chosen else original)
+                self.assertEqual(row["最后接收时刻（美西）"],revised if chosen else original)
+            for child,stamp,kind in ((changed,revised,"lingxing_openapi"),(sibling,original,"response")):
+                w=window(ctx,child)
+                report=w.overview()
+                data=w.context(report)
+                receipt,=w.receipts(report["series"])
+                self.assertEqual((data["source_kind"],receipt["source_kind"]),(kind,kind))
+                self.assertEqual((data["last_sync_pst"],data["meta"]["oldest_capture"],receipt["captured_at"]),
+                                 (stamp,stamp,stamp))
+            before=window(case.ctx)
+            self.assertEqual(before.manual_sources,{})
+            self.assertEqual(before.source_info(case.day,case.day)["source_kind"],"response")
+
     def test_two_approvals_then_read_a_two_day_window_and_the_pinned_previous_release(self):
         import test_v6_manual_review_worker as suite
         case=suite.ManualRound()

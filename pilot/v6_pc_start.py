@@ -34,6 +34,7 @@ def _signer():
 
 def _application(previous=None):
     import v6_focus
+    v6_focus.require_private_roster()
     v6_focus.enable(independent=True)
     import v6_auth
     import v6_context

@@ -44,6 +44,7 @@ def backend():
                       RUIYI_V6_STORE='GOTONOVO-US',RUIYI_V6_PC_FAST='1')
     os.environ[ENV] = DEPLOYMENT
     import v6_focus
+    v6_focus.require_private_roster()
     v6_focus.enable(independent=True)
     from v6_context import current
     from v6_store import connect
@@ -188,8 +189,8 @@ def client(*,review=False,local_code=False):
     args = _base(cfg)
     host = cfg['user']+'@'+cfg['endpoint']
     local_port=18767 if review else 18766
-    remote = ('cd /data/ruiyi-pc-v771/pilot && exec runuser -u ruiyi-pilot -- '
-              'env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TMPDIR=/data/ruiyi-pc-v771/tmp SSH_CONNECTION="$SSH_CONNECTION" '
+    remote = ('cd /data/ruiyi-pc-v774/pilot && exec runuser -u ruiyi-pilot -- '
+              'env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TMPDIR=/data/ruiyi-pc-v774/tmp SSH_CONNECTION="$SSH_CONNECTION" '
               '/opt/ruiyi-pilot/.venv/bin/python -B v6_pc_test.py --server')
     reconnect=Reconnect(review=review)
     with (_desktop(local_port) if local_code else nullcontext()) as gateway:

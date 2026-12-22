@@ -157,6 +157,9 @@ def host_connection(lane="history"):
     if lane not in _NAMES:
         raise _Stop("invalid_command")
     uid=_runtime()
+    if os.environ.get("RUIYI_FOCUS_OPENAPI"):
+        from v6_focus import require_private_roster
+        require_private_roster()
     host=_host()
     os.environ.update(RUIYI_LX_MCP_CREDENTIAL=_KEY,RUIYI_STORAGE_BACKEND="v6_pg",
                       RUIYI_V6_STAGE="preview",RUIYI_V6_STORE=STORE.upper())

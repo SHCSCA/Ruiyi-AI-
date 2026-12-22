@@ -33,7 +33,7 @@ function release(n,today='2026-12-14'){
   return scope;
 }
 const first=release(1);
-const shell=html.replace('<head>','<head><script>window.RuiyiFocus='+JSON.stringify(marker)+'</script>')
+let shell=html.replace('<head>','<head><script>window.RuiyiFocus='+JSON.stringify(marker)+'</script>')
   .replace('data-v6-release="91"','data-v6-release="'+f(1)+'"')
   .replace(block,JSON.stringify({...boot,scope:first,user:{...boot.user,role:'operator'}}));
 const calls=[],errors=[];
@@ -121,8 +121,9 @@ async function respond(route){
     await atVersion(1);assert.ok(await latest.isVisible());
     assert.match(await stamp.innerText(),/本版商品接收.*08:01:02/);
     assert.match(await stamp.innerText(),/美西 · MCP/);
-    assert.match(await stamp.getAttribute('title'),/2026-12-14 商品来源为领星 MCP.*领星 MCP 接口限流/);
-    assert.equal(await stamp.evaluate(n=>n.classList.contains('mx-stale')),true);
+    assert.match(await stamp.getAttribute('title'),/2026-12-14 商品来源为领星 MCP/);
+    assert.doesNotMatch(await stamp.getAttribute('title'),/限流|重试|滞后/);
+    assert.equal(await stamp.evaluate(n=>n.classList.contains('mx-stale')),false);
     assert.doesNotMatch(await stamp.innerText(),/距接收/);
     assert.deepEqual(await page.evaluate(()=>[window.period,window.installations]),[300000,1]);
     assert.equal(count(stores),0);
@@ -135,6 +136,9 @@ async function respond(route){
     assert.equal((await versionOf()).release_id,f(1));assert.match(await stamp.innerText(),/08:01:02.*距接收 2 小时/);
     assert.match(await stamp.innerText(),/美西 · MCP/);
     assert.doesNotMatch(await stamp.innerText(),/OpenAPI/);
+    assert.match(await stamp.getAttribute('title'),/当前页为较早版本.*新版 F-2.*08:02:02/);
+    assert.doesNotMatch(await stamp.getAttribute('title'),/延迟|滞后|限流/);
+    assert.equal(await stamp.evaluate(n=>n.classList.contains('mx-stale')),false);
     // No polling in background, during manual selection, or in an open editor.
     await page.evaluate(()=>window.simulateHidden=true);await tick();
     await page.evaluate(()=>{window.simulateHidden=false;window.done=PilotV5.beginSelection();});
@@ -207,7 +211,7 @@ async function respond(route){
     assert.deepEqual(new URL(page.url()).searchParams.getAll('release_id'),[String(f(1))]);
     assert.doesNotMatch(await stamp.innerText(),/距接收/);
     assert.match(await stamp.getAttribute('title'),/商品来源为领星 MCP/);
-    assert.doesNotMatch(await stamp.getAttribute('title'),/OpenAPI|限流/);
+    assert.doesNotMatch(await stamp.getAttribute('title'),/OpenAPI|限流|滞后|较早版本/);
     const seen=count(stores);
     await tick();assert.equal(count(stores),seen);assert.equal((await versionOf()).release_id,f(1));
     await latest.click();await atVersion(3);
@@ -241,8 +245,10 @@ async function respond(route){
     const blank=l('#pilotEmptyRange'),prior=l('#pilotRecentDay');
     await prior.waitFor();
     assert.match(await blank.innerText(),/2026-12-15.*待接收/);
-    assert.match(await blank.innerText(),/领星 MCP 接口限流.*00:15:03/);
-    assert.match(await stamp.getAttribute('title'),/2026-12-14 商品来源未标注.*领星 MCP 接口限流/);
+    assert.doesNotMatch(await blank.innerText(),/MCP|限流|00:15:03/);
+    assert.match(await blank.innerText(),/最新商品数据接收滞后/);
+    assert.match(await stamp.getAttribute('title'),/2026-12-14 商品来源未标注.*最新商品数据接收滞后/);
+    assert.equal(await stamp.evaluate(n=>n.classList.contains('mx-stale')),true);
     assert.match(await prior.innerText(),/12\/14.*盘中/);
     assert.ok(!await rows.isVisible());
     await prior.click();await atVersion(3);
@@ -269,6 +275,68 @@ async function respond(route){
     assert.equal(await blank.isVisible(),false);
     assert.equal(count(matrix),beforeRetry+1);
     assert.equal(await page.evaluate(()=>window.installations),1);
+    // A later publication can retain an old product timestamp. Judge freshness
+    // independently from both the edition number and the old MCP cooldown.
+    head=release(5,tomorrow);
+    head.server_time=tomorrow+'T12:00:00-08:00';
+    await tick();
+    assert.match(await stamp.getAttribute('title'),/较早版本.*新版 F-5.*接收滞后/);
+    assert.doesNotMatch(await stamp.getAttribute('title'),/MCP|限流/);
+    assert.equal(await stamp.evaluate(n=>n.classList.contains('mx-stale')),true);
+    head=release(6,tomorrow);
+    head.server_time=tomorrow+'T12:05:00-08:00';
+    head.stores[0].product_received_at=tomorrow+'T12:01:02-08:00';
+    head.stores[0].published_at=tomorrow+'T12:01:15-08:00';
+    await tick();
+    assert.equal((await versionOf()).release_id,f(4));
+    assert.match(await stamp.getAttribute('title'),/较早版本.*新版 F-6.*12:01:02/);
+    assert.doesNotMatch(await stamp.getAttribute('title'),/滞后|延迟|限流|MCP/);
+    assert.equal(await stamp.evaluate(n=>n.classList.contains('mx-stale')),false);
+    await latest.click();await atVersion(6);
+    assert.doesNotMatch(await stamp.getAttribute('title'),/较早版本|滞后|延迟/);
+    // Opening a pinned URL on the next PT day must use the pinned calendar
+    // for the first row, not just re-label the date picker after fetching.
+    const pinned={...release(2),today:tomorrow,server_time:head.server_time};
+    shell=html.replace('<head>','<head><script>window.RuiyiFocus='+JSON.stringify(marker)+'</script>')
+      .replace('data-v6-release="91"','data-v6-pinned="1" data-v6-release="'+f(2)+'"')
+      .replace(/data-server-time="[^"]+"/,'data-server-time="'+pinned.server_time+'"')
+      .replace(/data-pilot-today="[^"]+"/,'data-pilot-today="'+tomorrow+'"')
+      .replace(block,JSON.stringify({...boot,scope:pinned}));
+    for(const [params,from,to] of [['preset=today',first.today,first.today],
+      ['preset=yesterday','2026-12-13','2026-12-13'],['preset=this_month','2026-12-01',first.today],
+      ['preset=7d','2026-12-07','2026-12-13'],
+      ['start_date=2026-12-10&end_date=2026-12-11','2026-12-10','2026-12-11']]){
+      const priorCalls=calls.length;
+      await page.goto(origin+'/workbench?view=asin-matrix&release_id='+f(2)+'&'+params);
+      await atVersion(2);
+      const intent=await versionOf();
+      assert.deepEqual([intent.historyPinned,intent.start_date,intent.end_date],[true,from,to]);
+      assert.equal(await blank.isVisible(),false);
+      assert.equal(await latest.innerText(),'查看最新');
+      assert.doesNotMatch(await stamp.getAttribute('title'),/滞后|延迟|较早版本|限流/);
+      assert.deepEqual(calls.slice(priorCalls).filter(([p])=>p===matrix)
+        .map(([,q])=>[q.start_date,q.end_date,q.release_id]),[[from,to,String(f(2))]]);
+    }
+    // The most recent release can still refer to yesterday. The operator may
+    // leave a historical pin without overriding the explicit selected interval.
+    head=null;
+    await follow();
+    assert.equal((await versionOf()).historyPinned,true);
+    assert.match(await latest.innerText(),/版本待核.*保留本版/);
+    head={...release(4),today:tomorrow,server_time:pinned.server_time,
+      provider_retry_at:tomorrow+'T18:00:00-08:00'};
+    await latest.click();
+    await atVersion(4);
+    assert.equal((await versionOf()).historyPinned,false);
+    assert.equal((await versionOf()).start_date,'2026-12-10');
+    assert.equal((await versionOf()).end_date,'2026-12-11');
+    assert.equal(new URL(page.url()).searchParams.has('release_id'),false);
+    assert.match(await latest.innerText(),/今日待接收/);
+    await l('#lxDatePresets [data-preset=today]').click();
+    await prior.waitFor();
+    assert.match(await stamp.getAttribute('title'),/2026-12-14 商品来源为领星 OpenAPI/);
+    assert.doesNotMatch(await blank.innerText(),/MCP|限流|18:00:00/);
+    assert.doesNotMatch(await stamp.getAttribute('title'),/MCP|限流|18:00:00/);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

@@ -59,25 +59,6 @@ def _focus_info(ctx):
                 legacy_release_id=ctx["legacy_release_id"])
 
 
-def _retry_window(db,ctx,clock):
-    """A live operational notice, independent of the selected product version."""
-    if (ctx.get("release_kind")!="focus" or ctx.get("stage")!="preview"
-            or ctx.get("store_id","").lower()!=STORE):
-        return {}
-    try:
-        with db.transaction():
-            row=db.execute("""SELECT blocked_until FROM lx_source.mcp_rate_window
-                WHERE source=%s AND strikes>0 AND limited_at<=%s AND blocked_until>%s""",
-                (ctx["store_id"],clock,clock)).fetchone()
-            if row and isinstance(row[0],datetime) and row[0].utcoffset() is not None and row[0]>clock:
-                return {"provider_retry_at":row[0]}
-    except Exception:
-        # Older read snapshots predate this optional table. A failed notice
-        # cannot discard the verified version or disclose a driver error.
-        pass
-    return {}
-
-
 def store_data(db,ctx):
     """Public store projection. The caller owns the binding and release snapshot."""
     extra = " AND parent_asin=ANY(%s::text[])" if focus.active() else ""
@@ -103,7 +84,6 @@ def store_data(db,ctx):
             if provider:
                 item["product_provider"]=provider
     return {"status":"ready","stores":[item],"multi_store_enabled":False,"timezone":PT.key,
-          **_retry_window(db,ctx,clock),
           "today":str(today),"server_time":clock,"yesterday":str(today-timedelta(days=1)),"closed_through":ctx["closed_through"],
           "periods":{name:dates(*preset_dates(name,anchor if name in ("7d","30d") else today))
                      for name in get_args(DATE_PRESET) if name!="custom"},

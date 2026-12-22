@@ -7,6 +7,7 @@ Collectors and archive maintenance have no implicit business-view authority.
 import os
 import json
 import hashlib
+import stat
 from pathlib import Path
 import re
 from types import MappingProxyType
@@ -30,30 +31,61 @@ _EXAMPLE=MappingProxyType({
 # The public repository contains synthetic offline fixtures. Install only the
 # approved, immutable roster beside this module on a bound runtime. The release
 # manifest binds these same identities independently via data_scope().
+_ROSTER_DIGEST="b2a7550fcf979219f4c7e306e5be40d7df9b406aff3a0699031ec8307a5c33d8"
+
+
+def _unique_pairs(pairs):
+    value=dict(pairs)
+    if len(value)!=len(pairs):
+        raise RuntimeError("invalid_pilot_membership")
+    return value
+
+
 def _members_file(path):
     if path.is_symlink():
         raise RuntimeError("invalid_pilot_membership")
     if not path.exists():
         return _EXAMPLE
-    if not path.is_file() or path.stat().st_size>4096:
+    if not path.is_file() or path.resolve()!=path.absolute():
         raise RuntimeError("invalid_pilot_membership")
-    value=json.loads(path.read_text("utf8"))
+    try:
+        flags=os.O_RDONLY|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_NONBLOCK",0)|getattr(os,"O_BINARY",0)
+        with os.fdopen(os.open(path,flags),"rb") as stream:
+            info=os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=4096 or
+                    os.name=="posix" and (info.st_uid not in (0,os.geteuid()) or stat.S_IMODE(info.st_mode) & ~0o640)):
+                raise RuntimeError("invalid_pilot_membership")
+            raw=stream.read(4097)
+        if len(raw)!=info.st_size:
+            raise RuntimeError("invalid_pilot_membership")
+        value=json.loads(raw.decode("utf8"),object_pairs_hook=_unique_pairs)
+    except (OSError,ValueError,RecursionError):
+        raise RuntimeError("invalid_pilot_membership") from None
     # Validate against the actual roster, never a caller-controlled allowlist.
     fingerprint=json.dumps(value,sort_keys=True,separators=(",",":"))
-    if hashlib.sha256(fingerprint.encode()).hexdigest()!="b2a7550fcf979219f4c7e306e5be40d7df9b406aff3a0699031ec8307a5c33d8":
+    if hashlib.sha256(fingerprint.encode()).hexdigest()!=_ROSTER_DIGEST:
         raise RuntimeError("invalid_pilot_membership")
     return MappingProxyType({p:frozenset(items) for p,items in value.items()})
 
 
-def _roster():
+def _roster(*,required=False):
     source=Path(__file__).with_name("v6_focus_members.private.json")
-    # A local PC connection enters its deployment context before importing
-    # the app. Never use an offline example for a bound development session.
-    if os.environ.get("RUIYI_V6_DEPLOYMENT") and not source.exists():
-        source=source.parent/"data"/"deployment"/source.name
-        if not source.is_file():
+    # The systemd OpenAPI job imports CHILDREN before host_connection sets
+    # the deployment marker. Its own mode already requires a real roster.
+    selected=_members_file(source)
+    if required or os.environ.get("RUIYI_V6_DEPLOYMENT") or os.environ.get("RUIYI_FOCUS_OPENAPI"):
+        if selected is _EXAMPLE:
+            selected=_members_file(source.parent/"data"/"deployment"/source.name)
+        if selected is _EXAMPLE:
             raise RuntimeError("missing_pilot_membership")
-    return _members_file(source)
+    return selected
+
+
+def require_private_roster():
+    # Other modules import PAIRS or CHILDREN by value. Never swap a cached
+    # example for a live roster in-process, even if a file appeared later.
+    if PAIRS is _EXAMPLE or _roster(required=True)!=PAIRS:
+        raise RuntimeError("missing_pilot_membership")
 
 
 PAIRS=_roster()
@@ -239,6 +271,9 @@ def permits(path,params):
         return key in _V1
     if path.startswith("/api/v2/"):
         key=path[8:]
+        if key=="sync/receipts":
+            return (independent() and set(params)=={"store_id","release_id"} and
+                    len(params.multi_items())==2 and params["store_id"].lower()=="gotonovo-us")
         if re.fullmatch(r"product-review(?:/[0-9a-f]{64}(?:/(?:confirm|cancel))?)?",key):
             return independent() and not params
         if key in ("products/channels","products/coverage"):

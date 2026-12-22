@@ -16,6 +16,7 @@ import product_workbench_routes
 import search_terms_routes
 import v5_workspace
 import v6_data_routes
+import v6_focus_receipts
 import v6_manual_review_routes
 import v6_product_channels
 import v6_capacity
@@ -82,6 +83,7 @@ def mount(app, reject_client_model_keys):
     app.add_middleware(RequestBudget,slots=limit)
     app.include_router(pilot_auth.router)
     app.include_router(v6_data_routes.router)
+    app.include_router(v6_focus_receipts.router)
     app.include_router(v6_manual_review_routes.router)
     app.include_router(v6_product_channels.router)
     app.include_router(v6_capacity.router)
@@ -119,7 +121,7 @@ def mount(app, reject_client_model_keys):
                              "source-period.js","source-ops.js","source-hub.js","source-hub.css",
                              "target-days.js","focus-settings.js","focus-settings.css","native-operations.js","execution.js","execution.css","ad-pulse.js","ad-pulse.css","sp-filters.js","sp-filters.css",
                              "term-report.js","term-report.css","group-compare.js","group-compare.css","matrix-pc.css",
-                             "manual-review.js","manual-review.css"]):
+                             "manual-review.js","manual-review.css","receipt-status.js","receipt-status.css"]):
         return FileResponse(ASSETS/asset,media_type="text/css" if asset.endswith(".css") else "text/javascript",
                             headers={"Cache-Control":"private,no-cache","X-Content-Type-Options":"nosniff"})
 
