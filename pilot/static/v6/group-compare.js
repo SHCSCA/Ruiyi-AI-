@@ -696,7 +696,7 @@
     return {node,load,cancel:()=>{if(!loaded)cancel();},resume:()=>{if(!loaded)load();},get:day=>pageData.get(day)};
   }
 
-  function render(body,d,active,attribution,box,readSources,references,history) {
+  function render(body,d,active,attribution,box,readSources,references,history,focusDay) {
     const hasEmpty=d.days.some(r=>emptyTerms(r.terms));
     const options={...filters};
     if(readSources)Object.assign(options,{matched:'两表一致',different:'两表有差异'});
@@ -853,6 +853,10 @@
           el('td','',strong(r.day),r.shared&&sub('共享组')),
           renderSide(r.product,k),renderSide(r.terms,k),
           el('td','',strong(display(k,r.difference[k]))),cell);
+        if(r.linked&&r.day===focusDay){
+          row.setAttribute('data-cmp-day',r.day);row.setAttribute('aria-current','date');
+          row.firstElementChild.append(sub('所选来源日'));
+        }
         addDetail(r,row,cell);
         return row;
       }));
@@ -874,13 +878,18 @@
         (readSources?'两表仅核对所选指标，原词时间取两份回执中较晚的一份。':'两份回执接收时间可能不同，')+'盘中和缺值日期不比较。'),
       ...(hasEmpty?[sub('定向组空回执表示本组当次查询未返回原词明细，原词金额和差额留空，不计入可比日。')]:[]),
       table,blank,guide,error);
-    show(1);
+    const selected=focusDay?all.findIndex(r=>r.linked&&r.day===focusDay):-1;
+    show(selected>=0?Math.floor(selected/pageSize)+1:1);
+    if(selected>=0){
+      const row=rows.querySelector('[aria-current=date]');
+      if(row)table.scrollTop=Math.max(0,row.offsetTop-table.clientHeight/2);
+    }
     if(index)index.load();
     const close=()=>{index?.cancel();closeDetail();};
     close.resume=()=>index?.resume();
     return close;
   }
-  function create({data,request,current,attribution,windowDays,sources,references,history}){
+  function create({data,request,current,attribution,windowDays,sources,references,history,focusDay}){
     const readSources=windowDays!==undefined&&typeof sources==='function'?sources:null;
     const box=mark('panel',el('details','gc-panel'));
     const heading=mark('open',el('summary','','同组逐日对照 · '+attributionLabel(windowDays)+' · 整组'));
@@ -922,7 +931,7 @@
         state='ready';
         closeDetail=render(body,comparison,live,windowDays===undefined?attribution:null,box,readSources,
           readSources&&typeof references==='function'?references:null,
-          readSources&&typeof history==='function'?history:null);
+          readSources&&typeof history==='function'?history:null,focusDay);
       }catch{
         if(!live())return;
         state='error';

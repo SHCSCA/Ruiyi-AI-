@@ -806,10 +806,11 @@
         store:pin.store_id,release:pin.release_id,stage:pin.stage,product:selected,
         join:pin.canOperate===true?term=>authorized(term)&&join(term,visible,slot):null,exportTerms,groupDay,
         current:()=>valid()&&!controller.signal.aborted,
-        request:async(path,q)=>{
+        request:async(path,q,daySignal)=>{
           if(origin&&(path!=='ads/product-terms'||!authorized(q)||q.ad_type!=='SP'||
              q.start_date<start||q.end_date>end||!slot.isConnected))throw denied();
-          const data=await get(path,{...q,...selected},controller.signal);
+          const signal=daySignal?AbortSignal.any([controller.signal,daySignal]):controller.signal;
+          const data=await get(path,{...q,...selected},signal);
           if(origin){
             if(!authorized(data)||data.published_at!==origin.published||!Array.isArray(data.days))throw denied();
             const verified=origin.item.review.term_dates;

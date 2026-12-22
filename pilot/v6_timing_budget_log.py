@@ -94,12 +94,18 @@ def _logs(db,ctx,scope,cid,approved):
         return {}
     try:
         with db.transaction():
-            result=ledger.read(db,ctx,scope,cid,approved)
+            result=ledger.read(db,ctx,scope,cid,approved,include_states=True)
             _check(set(result)==approved)
             # Only the public fields from the campaign-level reader are needed.
-            return {d:dict(status=row["status"],received_at=row["received_at"],
-                           events=[{k:e[k] for k in ("at","origin","before","after","changed")}
-                                   for e in row["events"]]) for d,row in result.items()}
+            logs={d:dict(status=row["status"],received_at=row["received_at"],
+                         events=[{k:e[k] for k in ("at","origin","before","after","changed")}
+                                 for e in row["events"]]) for d,row in result.items()}
+            for d,row in result.items():
+                if row.get("state_events"):
+                    _check(row["status"]=="received")
+                    logs[d]["state_events"]=[{k:e[k] for k in ("at","origin","before","after")}
+                                             for e in row["state_events"]]
+            return logs
     except directory._BAD:
         return {d:ledger._blank("unverified") for d in approved}
 

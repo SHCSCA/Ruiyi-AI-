@@ -44,18 +44,22 @@ dialog.troster::backdrop{background:#0c193760}
 .troster .tr-template:hover{background:#f1f6fc}
 .troster .tr-template[aria-expanded="true"]{border-color:#b0dfdc;background:#edf9f7;color:#006e62}
 .troster .tr-template[aria-expanded="true"]:after{color:#008677}
-.troster .tr-mark,.troster .tr-spent,.troster .tr-enabled{display:inline-block;padding:2px 6px;border-radius:5px;
+.troster .tr-mark,.troster .tr-spent,.troster .tr-enabled,.troster .tr-paused{display:inline-block;padding:2px 6px;border-radius:5px;
   white-space:nowrap;font-size:11.5px;font-weight:550;line-height:17px}
 .troster .tr-mark{background:#e8f1ff;color:#1359b1;margin-left:7px}
 .troster .tr-spent{background:#fff1dc;color:#914208}
 .troster .tr-enabled{background:#e3f7ef;color:#096b54}
+.troster .tr-paused,.troster .tr-compare-status{color:#554182;background:#f0edf9}
+.troster .tr-template .tr-paused,.troster .tr-fields .tr-paused{margin-top:5px}
+.troster .tr-compare-status{width:fit-content;max-width:100%;margin-top:5px;padding:2px 6px;border-radius:5px;
+  font-size:11.5px;line-height:17px;font-weight:500}
 .troster .tr-sub{display:block;font-size:12px;font-weight:400;color:#526884}
 .troster .tr-right{min-width:0;min-height:0;display:flex;flex-direction:column}
 .troster .tr-detail{justify-content:space-between;padding:4px 4px 14px}
 .troster .tr-detail>div:first-child{min-width:0}
 .troster .tr-detail strong,.troster .tr-campaign{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .troster .tr-detail strong{font-weight:650;font-size:16px;margin:0 0 3px}
-.troster .tr-count{white-space:nowrap;gap:10px;font-weight:600}
+.troster .tr-count{white-space:nowrap;gap:5px 10px;flex-wrap:wrap;font-weight:600}
 .troster .tr-scroll{overflow:auto;min-height:0;flex:1}
 .troster table{width:100%;min-width:752px;text-align:left;border-collapse:separate;border-spacing:0;
   table-layout:fixed;color:#223955;font:inherit;font-size:12.5px}
@@ -110,6 +114,8 @@ dialog.troster::backdrop{background:#0c193760}
 .troster .tr-event{gap:4px 7px;margin-bottom:3px;line-height:19px;overflow-wrap:anywhere}
 .troster .tr-event time{color:#3b5774;white-space:nowrap}
 .troster .tr-event strong{font-weight:600}
+.troster .tr-state-event strong,.troster .tr-state-total{color:#554182}
+.troster .tr-log-table .tr-paused{margin-top:4px}
 .troster .tr-kind{display:inline-block;font-size:11px;padding:0 6px;border-radius:5px;color:#365579;background:#e7eef9}
 .troster .tr-schedule{background:#e1f4ee;color:#006454}
 .troster .tr-manual{color:#86500e;background:#fff1d9}

@@ -24,7 +24,8 @@ from v6_store import canonical, digest
 router = APIRouter()
 _LIMIT_NAMES = ("spend", "orders", "clicks", "acos")
 _EXTRA = {"child_asin", "parent_asin", "category", "unassigned", "shared", "match_type", "search_mode",
-          "traffic", "include_partial","targeted_as_of","compare_group","attribution_date"}
+          "traffic", "include_partial","targeted_as_of","compare_group","attribution_date",
+          "source_groups_day","source_groups_page"}
 _EXTRA.update(f"{k}_{b}" for k in _LIMIT_NAMES for b in ("min", "max"))
 
 
@@ -668,10 +669,20 @@ def terms(request: Request, store_id: str, start_date: date, end_date: date,
           orders_min: str | None=None, orders_max: str | None=None,
           acos_min: str | None=None, acos_max: str | None=None,
           targeted_as_of: str | None=None,compare_group: Literal["1"] | None=None,
-          attribution_date: date | None=None):
+          attribution_date: date | None=None,source_groups_day:date|None=None,
+          source_groups_page:int|None=Query(None,ge=1,le=100000000)):
     from v6_mcp_terms import _KEYS, connect, current, read
     require_focus_product(parent_asin and parent_asin.upper(),child_asin and child_asin.upper(),unassigned)
     params = request.query_params
+    if source_groups_day is not None or source_groups_page is not None:
+        if (not focus.independent() or ad_type!="SP" or params.get("ad_type")!="SP"
+                or source_groups_day is None or source_groups_page is None or not evidence_id
+                or not targeted_as_of or targeted_as_of=="latest" or page!=1
+                or not start_date<=source_groups_day<=end_date or unassigned
+                or set(params)&{"term_id","detail_date","campaign_id","group_id","compare_group","attribution_date"}
+                or params.get("source_groups_day")!=str(source_groups_day)
+                or params.get("source_groups_page")!=str(source_groups_page)):
+            raise HTTPException(422,"请从已核实的商品搜索词列表选择业务日和来源组页码。")
     if (set(params)-_KEYS-_EXTRA or len(params)!=len(params.multi_items())
             or (targeted_as_of is not None or compare_group) and (not focus.independent() or ad_type!="SP")
             or compare_group and (not campaign_id or not group_id or not evidence_id or term_id
@@ -716,6 +727,8 @@ def terms(request: Request, store_id: str, start_date: date, end_date: date,
             extras["compare_group"]=True
         if attribution_date is not None:
             extras["attribution_date"]=attribution_date
+        if source_groups_day is not None:
+            extras.update(source_groups_day=source_groups_day,source_groups_page=source_groups_page)
         return response(read(db,ctx,start_date,end_date,ad_type=ad_type,campaign_id=campaign_id,
                              group_id=group_id,profile_id=profile_id,search=search,page=page,page_size=page_size,
                              evidence_id=evidence_id,term_id=term_id,detail_date=detail_date,product=product,**extras))

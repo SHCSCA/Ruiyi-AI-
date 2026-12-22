@@ -70,6 +70,7 @@ def _group(bindings,members):
     groups={}
     for cid,b in sorted(bindings.items()):
         _check(cid in members and members[cid] and campaigns.ID.fullmatch(cid))
+        _check(b["serving_status"] is None or b["serving_status"] in timing._SERVING)
         children={a for _,_,a in members[cid]}
         _check(children<=focus.CHILDREN)
         key=b["template_key"]

@@ -76,6 +76,28 @@
 .trp .trp-receipts table {min-width:550px}
 .trp .trp-receipts [data-trp=receipts] .trp-sub {margin-top:3px}
 .trp .trp-receipts [data-trp=receipts] th {font-size:11.5px}
+.trp [data-trp=group-day-open],.trp .trp-group-day [data-trp=group-day-select] {
+  color:#086d64;background:#f3faf9;border:1px solid #b3d9d4;border-radius:6px;min-height:24px;padding:3px 9px;
+  font-size:11.5px;white-space:nowrap}
+.trp [data-trp=group-day-open][aria-expanded=true] {background:#097a6e;border-color:#097a6e;color:#fff}
+.trp .trp-group-day {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin-top:12px;
+  border:1px solid #c6e2dd;border-radius:9px;background:#f5fbfa;padding:12px 14px}
+.trp .trp-group-day .trp-bar {gap:6px 9px}
+.trp .trp-group-day [role=alert] {color:#90440b}
+.trp .trp-group-day [data-trp=group-day-export] {background:white;border-color:#acd8d0;color:#046656;font-weight:600}
+.trp .trp-group-day .trp-scroll {margin:0;background:white;max-height:345px}
+.trp .trp-group-day table {min-width:756px;width:100%;table-layout:fixed}
+.trp .trp-group-day table :is(th,td) {padding:8px;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
+.trp .trp-group-day table :is(th,td):first-child {width:18%;padding-left:10px}
+.trp .trp-group-day table :is(th,td):nth-child(2),.trp .trp-group-day table :is(th,td):nth-child(3) {
+  width:14%;text-align:left}
+.trp .trp-group-day table :is(th,td):last-child {width:14%;padding-right:10px}
+.trp .trp-group-day table :is(th,td):nth-child(4),.trp .trp-group-day table :is(th,td):nth-child(6) {width:7%}
+.trp .trp-group-day .trp-receipt-note .trp-sub {margin-top:3px;line-height:1.35}
+.trp .trp-group-day .trp-group-ident strong {font-size:12px}
+.trp .trp-group-day .trp-chip {white-space:normal}
+.trp .trp-group-day .trp-group-value .trp-sub {margin-top:3px}
+.trp .trp-group-day [data-trp=group-day-select] {margin-top:4px}
 .trp .trp-word,.trp .trp-group {max-width:225px;min-width:144px;white-space:normal;overflow-wrap:anywhere}
 .trp .trp-word {max-width:260px}
 .trp .trp-word>.trp-bar {margin-top:4px;gap:5px}

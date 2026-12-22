@@ -95,3 +95,6 @@
 .trp .gc-body .gc-table .gc-version-table tr td.gc-value-changed {background:#fff2d9;color:#874505}
 .trp .gc-body .gc-table .gc-version-table .trp-sub {font-size:11px;margin:1px 0 0}
 .trp .gc-body .gc-table .gc-version-table time {white-space:nowrap}
+.trp .gc-body .gc-table tr[aria-current=date]>td {background:#ecf9f6}
+.trp .gc-body .gc-table tr[aria-current=date]>td:first-child {box-shadow:inset 3px 0 #098177}
+.trp .gc-body .gc-table tr[aria-current=date]>td:first-child .trp-sub {color:#07685f}

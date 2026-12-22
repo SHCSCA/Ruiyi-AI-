@@ -85,7 +85,8 @@ class BudgetLog(TestCase):
         self.assertEqual((q.parent_asin,ids),(OTHER,set(IDS[1:])))
         return {IDS[1]:{START,START+DAY_STEP}}
 
-    def log(self,db,ctx,scope,cid,approved):
+    def log(self,db,ctx,scope,cid,approved,*,include_states):
+        self.assertIs(include_states,True)
         self.assertEqual(scope,sample.SCOPE)
         self.assertEqual(approved,{DAY,START} if cid==IDS[0] else {DAY,START,START+DAY_STEP})
         self.assertNotEqual(cid,IDS[2])
@@ -93,6 +94,8 @@ class BudgetLog(TestCase):
                 received_at=local(bounds(START)[1]),events=[dict(at=local(bounds(START)[0]),origin="schedule",
                 before="1.00",after="20.0001",changed=True,raw="private")],ids=["private"])}
         if cid==IDS[1]:
+            result[START]["state_events"]=[dict(at=local(bounds(START)[0]),origin="manual",
+                                               before="enabled",after="paused",raw="private")]
             result[START+DAY_STEP]=dict(status="empty",received_at=local(bounds(START+DAY_STEP)[1]),events=[])
         return result
 
@@ -127,6 +130,11 @@ class BudgetLog(TestCase):
             self.assertEqual((today["status"],today["rejection"]["code"]),("missing",102))
             closed=item["days"][-1]["log"]
             self.assertEqual((closed["status"],closed["events"][0]["after"]),("received","20.0001"))
+            if i:
+                self.assertEqual(closed["state_events"],[dict(at=local(bounds(START)[0]),origin="manual",
+                                                               before="enabled",after="paused")])
+            else:
+                self.assertNotIn("state_events",closed)
             self.assertIn("latest_failed_refresh",closed)
             self.assertEqual(item["days"][-2]["log"]["status"],"empty" if i else "restricted")
         for value in ("private","base_budget","daily_budget","profile_id",sample.PROFILE,PARENT,OTHER):

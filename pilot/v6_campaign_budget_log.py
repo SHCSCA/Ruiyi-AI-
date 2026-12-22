@@ -55,7 +55,30 @@ def _operation(scope,campaign,entry):
                 before=old,after=new,changed=Decimal(old)!=Decimal(new))
 
 
-def _span(db,ctx,scope,campaign,dates):
+def _state_change(scope,campaign,entry):
+    """Only pair an explicit campaign toggle. The budget ledger proves neither state."""
+    raw=entry[8]
+    if raw.get("change_type")!="update":
+        return None
+    # _operation already checked role, campaign, profile, group and date.
+    for key in ("operate_before","operate_after"):
+        if sum(x.get("code")=="STATUS" for x in raw[key])!=1:
+            return None
+    _,detail=native._event(scope,campaign,None,True,entry)
+    if not detail:
+        return None
+    fields=[x for x in detail["fields"] if x["label"]=="状态"]
+    if len(fields)!=1:
+        return None
+    old,new=(fields[0].get(k) for k in ("before","after"))
+    if not (isinstance(old,str) and isinstance(new,str) and {old.lower(),new.lower()}=={"enabled","paused"}):
+        return None
+    return dict(at=entry[2].astimezone(PT).isoformat(timespec="seconds"),
+                origin={"TimingTactics":"schedule","WebPage":"manual"}.get(raw["function_name"],"other"),
+                before=old.lower(),after=new.lower())
+
+
+def _span(db,ctx,scope,campaign,dates,*,include_states=False):
     withheld=[]
     pending=set()
     calendar,chosen=native._calendar(db,ctx,scope,dates[0],dates[-1],
@@ -70,12 +93,17 @@ def _span(db,ctx,scope,campaign,dates):
     # A NULL group matches no group branches. The only selected shard is
     # campaigns. No repeated reads for neighboring days in the same span.
     ordered=[]
+    states=[]
     for entry in native._originals(db,scope,chosen,campaign,None,True):
         day=entry[0]
         native._check(day in report and report[day]["status"]=="received")
         event=_operation(scope,campaign,entry)
         if event is not None:
             ordered.append((entry[2].astimezone(timezone.utc),day,event))
+        if include_states:
+            change=_state_change(scope,campaign,entry)
+            if change is not None:
+                states.append((entry[2].astimezone(timezone.utc),day,change))
     for _,day,event in sorted(ordered,key=lambda e:e[0]):
         items=report[day]["events"]
         if items and items[-1]["at"]==event["at"]:
@@ -83,10 +111,13 @@ def _span(db,ctx,scope,campaign,dates):
             report[day]=_blank("ambiguous")
         elif report[day]["status"]=="received":
             items.append(event)
+    for _,day,change in sorted(states,key=lambda e:e[0]):
+        if report[day]["status"]=="received":
+            report[day].setdefault("state_events",[]).append(change)
     return report
 
 
-def read(db,ctx,scope,campaign_id,authorized_days):
+def read(db,ctx,scope,campaign_id,authorized_days,*,include_states=False):
     """Return only proved dates; never select receipts across an authorization hole."""
     require(focus.independent() and ctx.get("release_kind")=="focus" and ctx.get("stage")=="preview"
             and type(ctx.get("release_id")) is int and focus.MIN_RELEASE<=ctx["release_id"]<=focus.MAX_RELEASE
@@ -103,7 +134,7 @@ def read(db,ctx,scope,campaign_id,authorized_days):
     for _,run in groupby(enumerate(sorted(authorized_days)),lambda r:r[1].toordinal()-r[0]):
         dates=[d for _,d in run]
         try:
-            result.update(_span(db,ctx,scope,campaign_id,dates))
+            result.update(_span(db,ctx,scope,campaign_id,dates,include_states=include_states))
         except _BAD as exc:
             # Isolate a bad original without exposing it or losing good days.
             # No external fetch, no older receipt substitution.
@@ -112,7 +143,7 @@ def read(db,ctx,scope,campaign_id,authorized_days):
                 continue
             for day in dates:
                 try:
-                    result.update(_span(db,ctx,scope,campaign_id,[day]))
+                    result.update(_span(db,ctx,scope,campaign_id,[day],include_states=include_states))
                 except _BAD as individual:
                     result[day]=_invalid(individual)
     return result

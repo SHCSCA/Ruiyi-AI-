@@ -16,6 +16,13 @@
     return '$'+whole.replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+fraction.replace(/0+$/,'').padEnd(2,'0');
   }
   const name=v=>v===null||typeof v==='string'&&v.trim()!==''&&v.length<=500;
+  const activityStates={
+    CAMPAIGN_STATUS_ENABLED:{label:'可投放',badge:'tr-enabled'},
+    CAMPAIGN_OUT_OF_BUDGET:{label:'预算用尽',badge:'tr-spent'},
+    CAMPAIGN_PAUSED:{label:'已暂停',badge:'tr-paused'}
+  };
+  const activityLabel=c=>activityStates[c?.serving_status]?.label??null;
+  const paused=c=>c?.serving_status==='CAMPAIGN_PAUSED';
   const list=xs=>Array.isArray(xs)&&xs.length>0&&xs.length===new Set(xs).size;
   const same=(a,b)=>a&&b&&['store_id','stage','release_id','published_at'].every(k=>a[k]===b[k]);
   const live=()=>window.PilotV5?.releaseContext?.();
@@ -70,7 +77,7 @@
           c.children.every(id=>owner.has(id)&&c.parents.includes(owner.get(id)))&&
           c.parents.every(p=>c.children.some(id=>owner.get(id)===p))&&amount(c.base_budget)&&
           (c.daily_budget===null||amount(c.daily_budget))&&
-          ['CAMPAIGN_OUT_OF_BUDGET','CAMPAIGN_STATUS_ENABLED',null].includes(c.serving_status)&&
+          (c.serving_status===null||typeof c.serving_status==='string'&&Object.hasOwn(activityStates,c.serving_status))&&
           ['snapshot','hour','refresh'].includes(c.phase)&&instant(c.observed_at)&&c.observed_at.slice(0,10)===when&&
           Date.parse(c.observed_at)<=Date.parse(pin.published_at));
         const date=c.observed_at.slice(0,19).replace('T',' ');
@@ -96,8 +103,8 @@
     const body=el('tbody');
     for(const c of items){
       const current=matches(pin,c),target=c.campaign_id===campaignId;
-      const spent=c.serving_status==='CAMPAIGN_OUT_OF_BUDGET';
-      const state=c.serving_status===null?'—':el('span',spent?'tr-spent':'tr-enabled',spent?'预算用尽':'可投放');
+      const status=activityStates[c.serving_status];
+      const state=status?el('span',status.badge,status.label):'—';
       const view=button('tr-link','查看广告',()=>select(c));
       view.setAttribute('aria-label','查看广告活动 '+c.campaign_id);
       const heading=el('strong','tr-campaign',c.campaign_name||'活动 '+c.campaign_id);
@@ -123,6 +130,7 @@
 
   // A template is a point-in-time selection, never attribution for older events.
   const originText={schedule:'分时调整',manual:'手动修改',other:'其他来源'};
+  const campaignState={enabled:'已启用',paused:'已暂停'};
   const logText={received:'未见预算调整',empty:'接口返回空表',restricted:'未核实当日商品关联',
     missing:'缺操作回执',ambiguous:'时间顺序待核',unverified:'回执待核实',needs_close:'待闭日回执'};
   const received=l=>l.status==='received'||l.status==='empty';
@@ -156,6 +164,19 @@
             Object.hasOwn(originText,e.origin)&&amount(e.before)&&amount(e.after)&&
             e.changed===(normalized(e.before)!==normalized(e.after)));
           last=stamp;
+        }
+        if(Object.hasOwn(l,'state_events')){
+          check(l.status==='received'&&Array.isArray(l.state_events)&&l.state_events.length>0);
+          let previous=-Infinity;
+          for(const e of l.state_events){
+            check(e&&Object.keys(e).length===4&&instant(e.at)&&e.at.slice(0,10)===day&&
+              typeof e.origin==='string'&&Object.hasOwn(originText,e.origin)&&
+              typeof e.before==='string'&&Object.hasOwn(campaignState,e.before)&&
+              typeof e.after==='string'&&Object.hasOwn(campaignState,e.after)&&e.before!==e.after);
+            const at=Date.parse(e.at);
+            check(at>=previous&&at<=Date.parse(l.received_at));
+            previous=at;
+          }
         }
         const r=l.rejection||l.latest_failed_refresh;
         if(r){
@@ -191,15 +212,16 @@
     c.parents.join(' / '),c.children.join(' / '),c.observed_at,c.base_budget,c.daily_budget,...values(c)]:
     Array(csvRoles.length).fill(null);
   function bindingCsv(pin,t,items,observed){
-    saveRows([['版本','活动编号',...csvRoles],...items.map(c=>
-      ['F-'+(pin.release_id-1e9),c.campaign_id,...csvFacts(t,c)])],'分时预算绑定-'+observed,pin);
+    saveRows([['版本','活动编号',...csvRoles,'观测时活动状态'],...items.map(c=>
+      ['F-'+(pin.release_id-1e9),c.campaign_id,...csvFacts(t,c),activityLabel(c)])],'分时预算绑定-'+observed,pin);
   }
   function fieldTable(items){
     const body=el('tbody');
     for(const c of items){
       const label=el('strong','tr-campaign',c.campaign_name||c.campaign_id);
       label.title=label.textContent;
-      const tr=el('tr','',el('td','',label,sub(c.campaign_id)),
+      const tr=el('tr','',el('td','',label,sub(c.campaign_id),
+        paused(c)&&el('span','tr-paused','观测时已暂停')),
         values(c).map((v,i)=>el('td','',v===null?'—':String(v)+(i>3?'%':''))));
       tr.dataset.campaignId=c.campaign_id;
       body.append(tr);
@@ -241,7 +263,11 @@
       const logs=earlier&&inspect&&button('tr-link tr-inspect-log','核对操作',()=>inspect(pairData,logs));
       if(logs)logs.setAttribute('aria-label','核对预算操作 '+c.campaign_id);
       const identity=div('tr-pair-id',sub(c.campaign_id),logs);
-      const line=el('tr','',el('td','',label,identity),el('td','',earlier?old.name||'名称未返回':'—',
+      // Campaign status is observed independently of the template and its budget.
+      const status=(paused(earlier)||paused(c))&&div('tr-compare-status',
+        '活动状态 ',activityLabel(earlier)||'—',' → ',activityLabel(c)||'—');
+      if(status)status.title='上次观测 → 本次观测。活动状态不计入设定变化。';
+      const line=el('tr','',el('td','',label,identity,status),el('td','',earlier?old.name||'名称未返回':'—',
         earlier&&sub(earlier.observed_at.slice(11,19))),pair(earlier?.base_budget,c.base_budget,changed),
         pair(earlier?.daily_budget,c.daily_budget,false),el('td','',
           el('span',edits.length?'tr-update':earlier?'':'tr-missing',setting),
@@ -446,9 +472,10 @@
           exp.onclick=()=>{
             if(!live()||!exp.isConnected||!visible.length)return;
             const grid=[['版本','活动编号','对照日','观测日','设定变化','观测预算对照',
-              ...csvRoles.map(v=>'上次'+v),...csvRoles.map(v=>'本次'+v)]];
+              ...csvRoles.map(v=>'上次'+v),...csvRoles.map(v=>'本次'+v),'上次活动状态','本次活动状态']];
             for(const r of visible)grid.push(['F-'+(pin.release_id-1e9),r.c.campaign_id,previous,now,
-              r.setting,r.price,...csvFacts(r.old,r.earlier),...csvFacts(t,r.c)]);
+              r.setting,r.price,...csvFacts(r.old,r.earlier),...csvFacts(t,r.c),
+              activityLabel(r.earlier),activityLabel(r.c)]);
             saveRows(grid,'分时预算对照-'+previous+'-'+now,pin);
           };
         }
@@ -463,19 +490,32 @@
     return {show,cancel};
   }
 
+  // Only the daily activity log interleaves state and budget operations.
+  // Interval comparisons continue to use the original budget events alone.
+  function dailyOperations(log){
+    const entries=log.events.map(e=>({e,state:false}));
+    if(log.state_events){
+      for(const e of log.state_events)entries.push({e,state:true});
+      entries.sort((a,b)=>Date.parse(a.e.at)-Date.parse(b.e.at));
+    }
+    return entries;
+  }
   function logExport(pin,t,day,rows){
     const entry=[['版本','模板名称（观测时）','模板观测时间（美西）','活动编号','广告活动（观测时）',
       '父 ASIN（观测时）','子 ASIN（观测时）','观测时基准 USD','观测时日预算 USD','日志日期（美西）',
       '业务日状态','操作回执','日志接收时间（美西）','操作时间（美西）','来源','调整前 USD','调整后 USD',
       '是否改额','后续刷新被拒登记（美西）','缺失回执拒绝登记（美西）',
-      ...Object.values(fieldNames).map(label=>'观测时'+label)]];
+      ...Object.values(fieldNames).map(label=>'观测时'+label),'观测时活动状态','调整前活动状态','调整后活动状态']];
     for(const [c,l] of rows){
-      const status=l.status==='received'&&l.events.length?'已收到':logText[l.status];
-      for(const e of l.events.length?l.events:[null]){
+      const actions=dailyOperations(l);
+      const status=actions.length?'已收到':logText[l.status];
+      for(const {e,state} of actions.length?actions:[{}]){
         entry.push(['F-'+(pin.release_id-1e9),t.name,c.observed_at,c.campaign_id,c.campaign_name,
           c.parents.join(' / '),c.children.join(' / '),c.base_budget,c.daily_budget,day,
-          day===pin.day?'盘中':'历史',status,l.received_at,e?.at,e&&originText[e.origin],e?.before,e?.after,
-          e?(e.changed?'是':'否'):null,l.latest_failed_refresh?.at,l.rejection?.at,...values(c)]);
+          day===pin.day?'盘中':'历史',status,l.received_at,e?.at,e&&originText[e.origin],
+          state?null:e?.before,state?null:e?.after,e&&!state?(e.changed?'是':'否'):null,
+          l.latest_failed_refresh?.at,l.rejection?.at,...values(c),activityLabel(c),
+          state?campaignState[e.before]:null,state?campaignState[e.after]:null]);
       }
     }
     saveRows(entry,'分时预算操作-'+day,pin);
@@ -493,16 +533,21 @@
   }
   function logTable(rows,pin,select,campaignId,observed,day){
     const body=el('tbody');
+    const hasStates=rows.some(([,l])=>l.state_events?.length);
     for(const [c,l] of rows){
       const title=el('strong','tr-campaign',c.campaign_name||c.campaign_id);
       title.title=title.textContent;
       const ops=div('tr-ops');
-      for(const e of l.events){
-        ops.append(div('tr-event',logTime(e.at),el('span','tr-kind tr-'+e.origin,originText[e.origin]),
-          el('strong','',money(e.before)+' → '+money(e.after)),
-          !e.changed&&el('span','tr-unchanged','金额未变')));
+      const actions=dailyOperations(l);
+      for(const {e,state} of actions){
+        const detail=state?'活动 '+campaignState[e.before]+' → '+campaignState[e.after]:
+          money(e.before)+' → '+money(e.after);
+        ops.append(div(state?'tr-event tr-state-event':'tr-event',logTime(e.at),
+          el('span','tr-kind tr-'+e.origin,originText[e.origin]),el('strong','',detail),
+          !state&&!e.changed&&el('span','tr-unchanged','金额未变')));
       }
-      if(!l.events.length)ops.append(el('span',received(l)?'tr-sub':'tr-log-gap',logText[l.status]));
+      if(actions.some(({e},i)=>i>0&&actions[i-1].e.at===e.at))ops.append(sub('同秒记录先后顺序未核实。'));
+      if(!actions.length)ops.append(el('span',received(l)?'tr-sub':'tr-log-gap',logText[l.status]));
       if(l.received_at)ops.append(sub('日志接收 ',logTime(l.received_at,true)));
       const r=l.rejection||l.latest_failed_refresh;
       if(r)ops.append(div('tr-log-gap',l.latest_failed_refresh?'刷新被拒，保留上次回执 · ':'',
@@ -513,7 +558,8 @@
       const tr=el('tr',link?'tr-current':'',
         el('td','',title,sub(c.campaign_name&&c.campaign_id,link&&el('span','tr-mark',
           campaignId===c.campaign_id?'当前活动':'当前商品')),sub(c.parents.join(' / '))),
-        el('td','tr-number',el('strong','',money(c.base_budget)),sub(money(c.daily_budget)),sub(logTime(c.observed_at))),
+        el('td','tr-number',el('strong','',money(c.base_budget)),sub(money(c.daily_budget)),sub(logTime(c.observed_at)),
+          paused(c)&&el('span','tr-paused','活动已暂停')),
         el('td','',ops),el('td','',view));
       tr.dataset.campaignId=c.campaign_id;
       if(c.campaign_id===campaignId){tr.classList.add('tr-target');tr.setAttribute('aria-current','true');}
@@ -521,20 +567,22 @@
     }
     return el('table','tr-log-table',el('thead','',el('tr','',el('th','','广告活动 / 归属父体'),
       el('th','tr-number',md(observed)+' 观测',sub('基准 / 日预算')),
-      el('th','',md(day)+' 预算操作 · 美西'+(day===pin.day?' · 盘中':'')),el('th','',''))),body);
+      el('th','',md(day)+(hasStates?' 预算与活动启停':' 预算操作')+' · 美西'+(day===pin.day?' · 盘中':'')),el('th','',''))),body);
   }
   function logSummary(rows){
-    const stats={schedule:0,manual:0,other:0,same:0};
+    const stats={schedule:0,manual:0,other:0,same:0,states:0};
     let covered=0;
     for(const [,l] of rows){
       if(received(l))covered++;
+      stats.states+=l.state_events?.length??0;
       for(const e of l.events)stats[e.changed?e.origin:'same']++;
     }
     return div('tr-log-summary',el('span',covered<rows.length?'tr-log-gap':'',
       '已收回执 '+covered+' / '+rows.length+' 个活动'),
       !covered?'暂无可核实的操作记录':[
         el('span','','分时改额 '+stats.schedule+' 次'),el('span','','手动改额 '+stats.manual+' 次'),
-        stats.other>0&&el('span','','其他改额 '+stats.other+' 次'),el('span','','金额未变 '+stats.same+' 次')]);
+        stats.other>0&&el('span','','其他改额 '+stats.other+' 次'),el('span','','金额未变 '+stats.same+' 次'),
+        stats.states>0&&el('span','tr-state-total','活动启停 '+stats.states+' 条')]);
   }
 
   // Bounded, per-dialog memory. Changes to the observation, product, role or
@@ -706,7 +754,7 @@
         const items=t.campaigns.filter(c=>(!focused||matches(pin,c))&&
           (!q||match(t.name)||[c.campaign_id,c.campaign_name,...c.parents,...c.children].some(match)))
           .sort((a,b)=>rank(b)-rank(a));
-        return {t,items};
+        return {t,items,pausedCount:items.filter(paused).length};
       }).filter(g=>g.items.length).sort((a,b)=>Number(b.t===target)-Number(a.t===target));
       const count=groups.reduce((n,g)=>n+g.items.length,0);
       tally.textContent=(filtered?'匹配 '+summary(groups.length,count)+' / ':'')+
@@ -729,14 +777,15 @@
           active=null;right.replaceChildren(div('tr-empty','选择左侧模板查看应用活动。'));return;
         }
         active=g;g.control.setAttribute('aria-expanded','true');
-        const {t,items}=g;
+        const {t,items,pausedCount}=g;
         selectedKey=t.template_key;
         const name=el('strong','',t.name||'未返回模板名称');
         name.title=name.textContent;
         const used=items.filter(c=>c.serving_status==='CAMPAIGN_OUT_OF_BUDGET').length;
         const countLabel=filtered?'当前匹配 '+items.length+' / 试点已核实 '+t.campaigns.length:'应用活动 '+items.length;
         const header=div('tr-detail',div('',name,sub('有效期 ',t.start_date,' 至 ',t.end_date,' · 美西')),
-          div('tr-count',countLabel,used>0&&el('span','tr-spent',(filtered?'匹配中 ':'本模板 ')+used+' 个预算用尽')));
+          div('tr-count',countLabel,used>0&&el('span','tr-spent',(filtered?'匹配中 ':'本模板 ')+used+' 个预算用尽'),
+            pausedCount>0&&el('span','tr-paused',pausedCount+' 个已暂停')));
         const bindings=button('tr-show-bindings','应用广告',()=>switchMode('bindings'));
         const operations=button('tr-show-logs','操作日志',()=>switchMode('logs'));
         const compare=button('tr-compare-bindings','观测对照',()=>switchMode('compare'));
@@ -763,6 +812,7 @@
               fields.setAttribute('aria-pressed',String(showFields));
               fields.textContent=showFields?'返回活动':'模板原值';
               foot.textContent=showFields?'按活动展示领星模板原值，代码不推断含义。— 表示未返回或无法核实。零值不代表投放出价或广告位调幅。':bindingNote;
+              if(pausedCount)foot.textContent+='已暂停的广告活动在观测时仍有模板绑定记录。';
               area.replaceChildren(showFields?fieldTable(items):table(items,pin,select,campaignId));
             }
             if(!logSource){header.append(counts);right.replaceChildren(header,area);}
@@ -788,7 +838,8 @@
         const includesTarget=g.items.some(c=>c.campaign_id===campaignId);
         const size=filtered?g.items.length+' / '+g.t.campaigns.length:g.items.length;
         const label=div('',el('strong','',g.t.name||'未返回模板名称'),
-          sub(size+' 个活动',current&&el('span','tr-mark',includesTarget?'含当前活动':'含当前商品')));
+          sub(size+' 个活动',current&&el('span','tr-mark',includesTarget?'含当前活动':'含当前商品')),
+          g.pausedCount>0&&el('span','tr-paused',g.pausedCount+' 个已暂停'));
         const b=g.control=button('tr-template',label,()=>show(g));
         b.setAttribute('aria-expanded','false');b.setAttribute('aria-controls',right.id);
         left.append(b);

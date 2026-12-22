@@ -84,6 +84,37 @@ class TestCampaignBudget(unittest.TestCase):
         self.assertNotIn(SCOPE[2],str(found))
         self.assertTrue(all(set(r)=={"at","origin","changed","before","after"} for r in found["events"]))
 
+    def test_explicit_campaign_toggles_do_not_change_the_budget_feed(self):
+        def state(at,old,new):
+            return fixture.operation(operate_time=f"{DAY} {at}",function_name="WebPage",
+                operate_before=[fixture.field("STATUS",old)],operate_after=[fixture.field("STATUS",new)])
+        both=event("07:12:09")
+        both["operate_before"].append(fixture.field("STATUS","PAUSED"))
+        both["operate_after"].append(fixture.field("STATUS","ENABLED"))
+        rows=[state("18:23:56","enabled","paused"),both,event("23:02:11",old="10",new="1"),
+              state("14:00:00","enabled","enabled"),state("15:00:00","paused","archived")]
+        for i,x in enumerate(rows,1):
+            self.rows.extend(fixture.projected(x,row=i))
+        ordinary=self.read()[DAY]
+        self.assertNotIn("state_events",ordinary)
+        self.queries.clear()
+        checked=log.read(self.db,self.ctx,SCOPE,CID,{DAY},include_states=True)[DAY]
+        self.assertEqual(self.queries,[(DAY,DAY)])
+        self.assertEqual(checked.pop("state_events"),[
+            dict(at=f"{DAY}T07:12:09-08:00",origin="schedule",before="paused",after="enabled"),
+            dict(at=f"{DAY}T18:23:56-08:00",origin="manual",before="enabled",after="paused")])
+        self.assertEqual(checked,ordinary)
+        self.assertEqual(len(checked["events"]),2)
+
+    def test_status_without_a_unique_pair_or_outside_an_update_is_not_a_toggle(self):
+        x=fixture.operation(operate_before=[fixture.field("STATUS","enabled")],
+                            operate_after=[fixture.field("STATUS","paused")])
+        for op in ("create","archive","update"):
+            x["change_type"]=op
+            if op=="update":
+                x["operate_before"].append(fixture.field("STATUS","enabled"))
+            self.assertIsNone(log._state_change(SCOPE,CID,(None,)*8+(x,[])))
+
     def test_missing_empty_selected_and_unverified_days_no_unauthorized_holes(self):
         dates={DAY,DAY-D,DAY-3*D,DAY-4*D}
         self.refs.update(fixture.batches(DAY-D,empty=True))

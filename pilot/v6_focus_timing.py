@@ -394,18 +394,19 @@ def _directory_capture(db,ctx,scope,day):
     return capture,last,None,None,(verified,base,published,first)
 
 
-def _directory_card(observation):
-    """Expose only active budget evidence at the original Pacific page time."""
+def _directory_card(observation, *, allow_paused=False):
+    """An enabled budget template can remain bound to a paused campaign."""
     spec,=observation["templates"]
     at=observation["observed_at"]
     stamp=at[:19].replace("T"," ")
-    _check(observation["budget_type"]=="daily" and observation["campaign_state"]=="enabled"
+    serving=observation["serving_status"]
+    paused=allow_paused and observation["campaign_state"]=="paused" and serving=="CAMPAIGN_PAUSED"
+    _check(observation["budget_type"]=="daily" and (observation["campaign_state"]=="enabled" or paused)
            and observation["base_budget"] is not None and spec["template_type"]==2
            and spec["status"]==1 and spec["is_valid"]==1 and spec["timezone"]==PT.key
            and spec["start_date"]<=stamp<=spec["end_date"])
-    serving=observation["serving_status"]
     return dict(source="lingxing-mcp",observed_at=at,phase=observation["phase"],
-                serving_status=serving if serving in ("CAMPAIGN_OUT_OF_BUDGET","CAMPAIGN_STATUS_ENABLED") else None,
+                serving_status=serving if paused or serving in ("CAMPAIGN_OUT_OF_BUDGET","CAMPAIGN_STATUS_ENABLED") else None,
                 base_budget=observation["base_budget"])
 
 
@@ -505,7 +506,11 @@ def _directory(db,ctx,scope,day,campaign_ids,*,bindings):
                     observation=_standalone_observation(scope,cid,ref,projected)
                 else:
                     _,observation=_observation(scope,cid,run,records,projected)
-                card=_directory_card(observation)
+                # Only the template roster can retain a paused association.
+                # Require the explicit source field as well as _snapshot's
+                # agreement check against the provider's service_status alias.
+                card=_directory_card(observation,allow_paused=bindings and
+                                     fields.get("serving_status")=="CAMPAIGN_PAUSED")
                 result[cid]=_binding(scope,fields,observation,card) if bindings else card
             except _BAD:
                 continue

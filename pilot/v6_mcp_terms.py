@@ -339,8 +339,21 @@ def _focus_counts(db,shop,selected,links):
 
 def read(db,ctx,start_date,end_date,*,ad_type="ALL",campaign_id=None,group_id=None,profile_id=None,
          search="",page=1,page_size=25,evidence_id=None,term_id=None,detail_date=None,product=None,
-         filters=None,through=None,compare_group=False,attribution_date=None):
+         filters=None,through=None,compare_group=False,attribution_date=None,
+         source_groups_day=None,source_groups_page=None):
     """Read sealed customer terms inside a caller-owned read-only repeatable snapshot."""
+    group_page=source_groups_day is not None or source_groups_page is not None
+    if group_page:
+        if (not focus.independent() or ctx.get("release_kind")!="focus" or ad_type!="SP"
+                or type(start_date) is not date or type(end_date) is not date
+                or type(source_groups_day) is not date or not start_date<=source_groups_day<=end_date
+                or type(source_groups_page) is not int or not 1<=source_groups_page<=100000000
+                or product is None or campaign_id is not None or group_id is not None
+                or product.get("campaign_id") is not None or product.get("ad_group_id") is not None
+                or product.get("unassigned") or not evidence_id or through is None
+                or page!=1 or term_id is not None or detail_date is not None or filters
+                or compare_group or attribution_date is not None):
+            raise HTTPException(422,"来源组只能按已核实的试点商品和业务日查询。")
     if (type(start_date) is not date or type(end_date) is not date or not 0<=(end_date-start_date).days<_MAX_DAYS
             or ad_type not in ("ALL",*_CHANNELS) or type(page) is not int or not 1<=page<=100000000
             or type(page_size) is not int or not 1<=page_size<=100
@@ -406,14 +419,18 @@ def read(db,ctx,start_date,end_date,*,ad_type="ALL",campaign_id=None,group_id=No
                 pin=digest(canonical(["openapi-default-terms/1",pin,proof]))
             if through is not None:
                 pin=digest(canonical(["group-receipt-cutoff/1",pin,through.isoformat(timespec="microseconds")]))
-                if group_id and campaign_id:
+                if group_id and campaign_id or group_page:
                     # Authorized native report rows include their default values.
                     # Never replace these by a second capture or fixed window.
                     batches=dict(products["supplemental"])
                     products["comparison_batches"]=batches
                     products["common_terms"]=dict(selected)
-                    pin=digest(canonical(["group-amount-evidence/1",pin,[
-                        [str(d),r["capture_id"],r["manifest_sha256"]] for d,r in sorted(batches.items())]]))
+                    # Keep the parent list pin unchanged when opening its
+                    # independent daily coverage. The product signature
+                    # already includes the exact supplemental captures.
+                    if not group_page:
+                        pin=digest(canonical(["group-amount-evidence/1",pin,[
+                            [str(d),r["capture_id"],r["manifest_sha256"]] for d,r in sorted(batches.items())]]))
         elif filters:
             pin = digest(canonical(["store-term-filters/1",pin,filters]))
         if focus.active():
@@ -454,7 +471,11 @@ def read(db,ctx,start_date,end_date,*,ad_type="ALL",campaign_id=None,group_id=No
         if product is not None:
             if through is not None:
                 result["targeted_as_of"]=through.isoformat(timespec="microseconds")
-            if attribution_date is not None:
+            if group_page:
+                from v6_term_group_day import read as source_groups
+                result["group_day"]=source_groups(db,ctx,scope,products,selected,result,
+                                                 source_groups_day,source_groups_page)
+            elif attribution_date is not None:
                 from v6_group_attribution import breakdown
                 result["group_attribution"]=breakdown(db,ctx,scope,products,selected,result,attribution_date)
             elif compare_group:
