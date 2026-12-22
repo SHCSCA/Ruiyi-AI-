@@ -2333,6 +2333,13 @@
             {signal,cache:'no-store',credentials:'same-origin',redirect:'error'});
           if(!r.ok||!valid())throw Object.assign(Error('timing_roster_unavailable'),{status:r.status});
           return r.json();
+        },readPrior:async (signal,beforeDay)=>{
+          if(!valid())throw Error('expired');
+          const params=new URLSearchParams({store_id:pin.store_id,release_id:pin.release_id,before_day:beforeDay});
+          const r=await fetch('/api/v2/ads/timing-roster?'+params,
+            {signal,cache:'no-store',credentials:'same-origin',redirect:'error'});
+          if(!r.ok||!valid())throw Object.assign(Error('previous_roster_unavailable'),{status:r.status});
+          return r.json();
         },readLogs:async (signal,query)=>{
           if(!valid()||query.release_id!==pin.release_id||query.store_id!==pin.store_id)throw Error('expired');
           const r=await fetch('/api/v2/ads/timing-budget-log?'+new URLSearchParams(query),

@@ -64,6 +64,7 @@
         wall(t.start_date)&&wall(t.end_date)&&t.start_date<=t.end_date&&Array.isArray(t.campaigns)&&t.campaigns.length);
       templates.add(t.template_key);
       for(const c of t.campaigns){
+        checkFields(c);
         check(typeof c.campaign_id==='string'&&/^[1-9]\d{0,30}$/.test(c.campaign_id)&&!campaigns.has(c.campaign_id)&&
           name(c.campaign_name)&&list(c.parents)&&list(c.children)&&
           c.children.every(id=>owner.has(id)&&c.parents.includes(owner.get(id)))&&
@@ -167,20 +168,319 @@
       });
     });
   }
+  const codes={base_value_type:'基准类型码',range_type:'范围码',base_strategy:'基准策略码'};
+  const amounts={base_bid:'基准竞价 USD',base_top_percentage:'搜索首页顶部 %',
+    base_product_page_percentage:'商品页面 %',base_rest_search_percentage:'其余搜索位置 %'};
+  const fieldNames={...codes,...amounts};
+  const fieldKeys=Object.keys(fieldNames);
+  const values=c=>fieldKeys.map(k=>c?.template_fields?.[k]??null);
+  function checkFields(c){
+    if(!Object.hasOwn(c,'template_fields'))return; // older publications without the extra projection
+    const f=c.template_fields;
+    check(f&&typeof f==='object'&&!Array.isArray(f)&&Object.keys(f).length===fieldKeys.length);
+    for(const k of fieldKeys){
+      check(Object.hasOwn(f,k));
+      if(f[k]!==null)check(Object.hasOwn(codes,k)?
+        Number.isSafeInteger(f[k])&&f[k]>=0&&f[k]<=999:
+        typeof f[k]==='string'&&/^\d{1,24}(?:\.\d{1,18})?$/.test(f[k]));
+    }
+  }
+  const csvRoles=['模板名称','有效期起（美西）','有效期止（美西）','模板类型码','状态码','有效性码',
+    '活动名称','父 ASIN','子 ASIN','观测时间（美西）','模板基准 USD','观测日预算 USD',...Object.values(fieldNames)];
+  const csvFacts=(t,c)=>c?[t.name,t.start_date,t.end_date,t.template_type,t.status,t.is_valid,c.campaign_name,
+    c.parents.join(' / '),c.children.join(' / '),c.observed_at,c.base_budget,c.daily_budget,...values(c)]:
+    Array(csvRoles.length).fill(null);
+  function bindingCsv(pin,t,items,observed){
+    saveRows([['版本','活动编号',...csvRoles],...items.map(c=>
+      ['F-'+(pin.release_id-1e9),c.campaign_id,...csvFacts(t,c)])],'分时预算绑定-'+observed,pin);
+  }
+  function fieldTable(items){
+    const body=el('tbody');
+    for(const c of items){
+      const label=el('strong','tr-campaign',c.campaign_name||c.campaign_id);
+      label.title=label.textContent;
+      const tr=el('tr','',el('td','',label,sub(c.campaign_id)),
+        values(c).map((v,i)=>el('td','',v===null?'—':String(v)+(i>3?'%':''))));
+      tr.dataset.campaignId=c.campaign_id;
+      body.append(tr);
+    }
+    return el('table','tr-fields',el('thead','',el('tr','',
+      ['广告活动','基准类型码','范围码','基准策略码','基准竞价 USD','首页顶部','商品页面','其余搜索位置']
+        .map(s=>el('th','',s)))),body);
+  }
+  function changes(t,c,prior){
+    const {template:old,receipt:earlier}=prior||{};
+    const edits=[];
+    const unknown=[];
+    if(earlier){
+      if(old.template_key!==t.template_key)edits.push('模板关联改变');
+      if(old.start_date!==t.start_date||old.end_date!==t.end_date)edits.push('有效期改变');
+      if(normalized(earlier.base_budget)!==normalized(c.base_budget))edits.push('基准预算改变');
+      for(const k of fieldKeys){
+        const a=earlier.template_fields?.[k],b=c.template_fields?.[k];
+        if(a==null||b==null){unknown.push(fieldNames[k]);continue;}
+        if(normalized(String(a))!==normalized(String(b)))edits.push(fieldNames[k]+'改变');
+      }
+    }
+    const daily=earlier?.daily_budget==null||c.daily_budget===null?null:
+      normalized(earlier.daily_budget)!==normalized(c.daily_budget);
+    const setting=edits.length?edits.join('、'):!earlier?'上次无绑定证据':
+      unknown.length?'可比项未见变化':'所列设定相同';
+    const price=daily===null?'观测预算待核':daily?'观测预算不同':'观测预算相同';
+    return {t,c,old,earlier,edits,unknown,daily,setting,price};
+  }
+  function pairTable(rows,oldDay,nowDay,inspect){
+    const body=el('tbody');
+    const pair=(previous,current,diff)=>el('td','tr-number'+(diff?' tr-new-value':''),
+      el('span','',previous==null?'—':money(previous)),el('span','tr-arrow',' → '),el('strong','',money(current)));
+    for(const pairData of rows){
+      const {c,old,earlier,edits,unknown,setting,price}=pairData;
+      const label=el('strong','tr-campaign',c.campaign_name||c.campaign_id);
+      label.title=label.textContent;
+      const changed=!!earlier&&normalized(earlier.base_budget)!==normalized(c.base_budget);
+      const logs=earlier&&inspect&&button('tr-link tr-inspect-log','核对操作',()=>inspect(pairData,logs));
+      if(logs)logs.setAttribute('aria-label','核对预算操作 '+c.campaign_id);
+      const identity=div('tr-pair-id',sub(c.campaign_id),logs);
+      const line=el('tr','',el('td','',label,identity),el('td','',earlier?old.name||'名称未返回':'—',
+        earlier&&sub(earlier.observed_at.slice(11,19))),pair(earlier?.base_budget,c.base_budget,changed),
+        pair(earlier?.daily_budget,c.daily_budget,false),el('td','',
+          el('span',edits.length?'tr-update':earlier?'':'tr-missing',setting),
+          earlier&&sub(price,unknown.length?' · '+unknown.length+' 项缺值':'')));
+      if(unknown.length)line.lastElementChild.title='未能对照 '+unknown.join('、');
+      line.dataset.campaignId=c.campaign_id;
+      body.append(line);
+    }
+    const period=md(oldDay)+' → '+md(nowDay);
+    return el('table','tr-deltas',el('thead','',el('tr','',el('th','','广告活动'),el('th','','之前的模板'),
+      el('th','tr-number','基准预算',sub(period)),el('th','tr-number','观测日预算',sub(period)),el('th','','对照结果'))),body);
+  }
+  function intervalView(host,pin,pair,source,close,cache){
+    const {t,c,old,earlier}=pair;
+    const first=earlier.observed_at.slice(0,10),last=c.observed_at.slice(0,10);
+    const start=Date.parse(earlier.observed_at),end=Date.parse(c.observed_at);
+    const period=el('span','tr-interval-range',earlier.observed_at.slice(0,19).replace('T',' ')+' → '+
+      c.observed_at.slice(0,19).replace('T',' ')+' 美西');
+    const back=button('tr-link tr-interval-back','‹ 返回对照',()=>{if(live()){dispose();close();}});
+    const save=button('tr-link tr-interval-export','导出本页');
+    const earlierWeek=button('tr-link tr-interval-older','更早',()=>show(shiftDay(week,-7)));
+    const laterWeek=button('tr-link tr-interval-newer','较近',()=>show(shiftDay(week,7)));
+    const title=el('strong','tr-campaign',c.campaign_name||c.campaign_id);
+    title.title=title.textContent;
+    const top=div('tr-evidence-bar',back,title,sub('活动 '+c.campaign_id));
+    const summary=div('tr-log-stats');
+    summary.setAttribute('aria-live','polite');
+    const area=div('tr-scroll');
+    const hint=sub('仅列两次观测时刻之间的活动预算日志，不能证明模板修改时间。');
+    host.replaceChildren(top,div('tr-evidence-bar',period,earlierWeek,laterWeek,save),summary,area,hint);
+    let week=last,call=null;
+    const live=()=>host.isConnected&&source.valid()&&!source.signal.aborted;
+    function dispose(){call?.abort();call=null;}
+    function render(records){
+      const header=['版本','活动编号','广告活动','上次模板','本次模板','观测开始（美西）','观测截止（美西）',
+        '上次基准 USD','本次基准 USD','美西业务日','日志状态','日志接收时间（美西）','边界同秒待核条数',
+        '操作时间（美西）','来源','调整前 USD','调整后 USD','是否改额'];
+      const lines=[header],body=el('tbody');
+      let changed=0,same=0,boundary=0,receivedDays=0;
+      for(const {day,log:l} of records){
+        const observed=l.events.filter(e=>Date.parse(e.at)>start&&Date.parse(e.at)<end);
+        const ambiguous=l.events.filter(e=>[start,end].includes(Date.parse(e.at))).length;
+        boundary+=ambiguous;
+        if(received(l))receivedDays++;
+        const label=l.status==='received'?(observed.length?'已收回执':'区间内未见预算记录'):logText[l.status];
+        const cells=div('tr-ops');
+        for(const e of observed){
+          if(e.changed)changed++;else same++;
+          cells.append(div('tr-event tr-interval-event',logTime(e.at),el('span','tr-kind tr-'+e.origin,originText[e.origin]),
+            el('strong','',money(e.before)+' → '+money(e.after)),!e.changed&&el('span','tr-unchanged','金额未变')));
+        }
+        if(!observed.length)cells.append(el('span',received(l)?'tr-sub':'tr-log-gap',label));
+        if(ambiguous)cells.append(div('tr-log-gap','边界同秒待核 '+ambiguous+' 条，不计入区间'));
+        const evidence=l.latest_failed_refresh||l.rejection;
+        if(evidence)cells.append(div('tr-log-gap',l.latest_failed_refresh?'刷新被拒，保留上次回执 · ':'',
+          '领星返回 102 · ',logTime(evidence.at,true)));
+        body.append(el('tr','',el('th','',day),el('td','',cells),
+          el('td','',l.received_at?logTime(l.received_at,true):'—')));
+        // Count the day's unresolved boundary records once even when
+        // there are several confirmed events on the same CSV date.
+        for(const [index,e] of (observed.length?observed:[null]).entries()){
+          lines.push(['F-'+(pin.release_id-1e9),c.campaign_id,c.campaign_name,old.name,t.name,earlier.observed_at,c.observed_at,
+            earlier.base_budget,c.base_budget,day,label,l.received_at,index===0?ambiguous:null,e?.at,e&&originText[e.origin],e?.before,e?.after,
+            e?(e.changed?'是':'否'):null]);
+        }
+      }
+      summary.textContent='本页 '+receivedDays+' / '+records.length+' 天有回执　·　'+
+        (receivedDays?'预算变化 '+changed+' 次　·　金额未变 '+same+' 条':'暂无可核实的操作')+
+        (boundary?'　·　边界同秒待核 '+boundary+' 条':'');
+      area.replaceChildren(el('table','tr-interval-table',el('thead','',el('tr','',
+        el('th','','美西日期'),el('th','','实际预算记录'),el('th','','接收时间（美西）'))),body));
+      save.disabled=false;
+      save.onclick=()=>{
+        if(live()&&save.isConnected&&!save.disabled)saveRows(lines,'期间预算-'+c.campaign_id+'-'+week,pin);
+      };
+    }
+    async function show(stop){
+      if(!live()||stop<first||stop>last)return;
+      call?.abort();
+      const ctl=call=new AbortController();
+      week=stop;
+      const dates=Array.from({length:7},(_,i)=>shiftDay(stop,-i)).filter(day=>day>=first);
+      earlierWeek.disabled=dates.at(-1)===first;
+      laterWeek.disabled=week===last;
+      earlierWeek.hidden=laterWeek.hidden=shiftDay(last,-6)<=first;
+      save.disabled=true;save.onclick=null;
+      summary.textContent='正在核对所选活动的日期归属和预算记录…';
+      area.replaceChildren();
+      const q={store_id:pin.store_id,release_id:pin.release_id,observed_day:last,template_key:t.template_key,
+        start_date:dates.at(-1),end_date:week,campaign_ids:c.campaign_id};
+      const key=JSON.stringify(q);
+      const timer=setTimeout(()=>ctl.abort(),40000);
+      try{
+        const result=cache.get(key)??await source.readLogs(ctl.signal,{...q});
+        if(!live()||ctl!==call)return;
+        check(!ctl.signal.aborted);
+        verifyLogs(result,pin,q,[c.campaign_id],dates);
+        if(cache.size>=20&&!cache.has(key))cache.delete(cache.keys().next().value);
+        cache.set(key,result);
+        render(result.items[0].days);
+      }catch{
+        if(!live()||ctl!==call)return;
+        const fail=div('tr-log-gap','暂时无法核实该活动的预算日志。',button('tr-link','重新读取',()=>show(week)));
+        fail.setAttribute('role','alert');summary.replaceChildren(fail);
+      }finally{clearTimeout(timer);}
+    }
+    show(last);back.focus({preventScroll:true});
+    return dispose;
+  }
+
+  function priorPanel(pin,data,source){
+    const now=data.observed_day;
+    const earliest=data.first_day,latest=shiftDay(now,-1);
+    let request,selectedDay=null,onlyChanges=false;
+    const saved=new Map(),logCache=new Map();
+    let closeInterval;
+    function cancel(){closeInterval?.();closeInterval=null;request?.abort();request=null;}
+    source.signal.addEventListener('abort',cancel,{once:true});
+    function verifyPrior(snapshot,day){
+      check(snapshot?.first_day===earliest);
+      if(day){
+        check(!Object.hasOwn(snapshot,'before_day')&&!Object.hasOwn(snapshot,'search_first_day'));
+        verify(snapshot,pin,day);
+      }else{
+        const floor=shiftDay(now,-30)<earliest?earliest:shiftDay(now,-30);
+        check(snapshot.before_day===now&&snapshot.search_first_day===floor);
+        if(snapshot.status==='ready'){
+          check(calendarDay(snapshot.observed_day)&&snapshot.observed_day>=floor&&snapshot.observed_day<now);
+          verify(snapshot,pin,snapshot.observed_day);
+        }else{
+          check(snapshot.requested_day===undefined&&snapshot.observed_day===undefined);
+          verify(snapshot,pin);
+        }
+      }
+    }
+    async function show(host,t,items){
+      cancel();
+      const ctl=request=new AbortController();
+      const live=()=>host.isConnected&&source.valid()&&request===ctl&&!source.signal.aborted;
+      const day=selectedDay;
+      const key=day||'prior';
+      const choose=el('input','tr-date tr-compare-date');
+      choose.type='date';choose.min=earliest;choose.max=latest;
+      choose.setAttribute('aria-label','选择较早的美西观测日');
+      choose.value=day||'';
+      const prev=button('tr-link tr-prev-verified','上次观测',()=>{
+        if(live()){selectedDay=null;show(host,t,items);}
+      });
+      prev.disabled=!day;prev.title='在本次观测日之前 30 天内查找最近有绑定记录的一天';
+      const bar=div('tr-evidence-bar',el('label','','对照日',choose),prev,sub('→ '+now+' · 美西'));
+      const message=div('tr-log-stats','正在核对两次观测…');
+      host.replaceChildren(bar,message);
+      choose.onchange=()=>{
+        if(!live())return;
+        if(!calendarDay(choose.value)||!choose.validity.valid){choose.value=day||saved.get(key)?.observed_day||'';return;}
+        selectedDay=choose.value;show(host,t,items);
+      };
+      const timer=setTimeout(()=>ctl.abort(),30000);
+      try{
+        const result=saved.get(key)??await (day?source.read(ctl.signal,day):source.readPrior(ctl.signal,now));
+        if(!live())return;
+        check(!ctl.signal.aborted);
+        verifyPrior(result,day);
+        if(saved.size>=5&&!saved.has(key))saved.delete(saved.keys().next().value);
+        saved.set(key,result);
+        if(result.status!=='ready'){
+          message.textContent=(day?day:result.search_first_day+' 至 '+latest)+' 无可核实的绑定记录。可选择其他日期，不能据此判断广告启停。';
+          return;
+        }
+        const previous=result.observed_day;
+        choose.value=previous;
+        const map=new Map();
+        for(const template of result.templates){
+          for(const receipt of template.campaigns)map.set(receipt.campaign_id,{template,receipt});
+        }
+        const rows=items.map(c=>changes(t,c,map.get(c.campaign_id)));
+        const changed=rows.filter(r=>r.edits.length);
+        const only=el('input','tr-compare-changed');
+        only.type='checkbox';only.checked=onlyChanges;
+        const exp=button('tr-link tr-comparison-export','导出对照');
+        bar.append(el('label','',only,'只看设定变化'),exp);
+        message.textContent=previous+' → '+now+'　·　'+rows.length+' 个活动　·　设定变化 '+changed.length+
+          ' 个　·　观测预算不同 '+rows.filter(x=>x.daily).length+' 个　·　上次无证据 '+rows.filter(x=>!x.earlier).length+' 个';
+        const area=div('tr-scroll');host.append(area);
+        function inspect(row,origin){
+          if(!live()||!origin.isConnected||!row.earlier)return;
+          const scroll=area.scrollTop,slot=div('tr-interval');
+          host.replaceChildren(slot);
+          closeInterval=intervalView(slot,pin,row,source,()=>{
+            if(!live()||!slot.isConnected)return;
+            closeInterval=null;
+            host.replaceChildren(bar,message,area);
+            area.scrollTop=scroll;
+            if(origin.isConnected)origin.focus({preventScroll:true});
+          },logCache);
+        }
+        function draw(){
+          const visible=only.checked?changed:rows;
+          exp.disabled=!visible.length;
+          area.replaceChildren(visible.length?pairTable(visible,previous,now,source.readLogs?inspect:null):
+            div('tr-empty','没有可核实的设定变化。'));
+          exp.onclick=()=>{
+            if(!live()||!exp.isConnected||!visible.length)return;
+            const grid=[['版本','活动编号','对照日','观测日','设定变化','观测预算对照',
+              ...csvRoles.map(v=>'上次'+v),...csvRoles.map(v=>'本次'+v)]];
+            for(const r of visible)grid.push(['F-'+(pin.release_id-1e9),r.c.campaign_id,previous,now,
+              r.setting,r.price,...csvFacts(r.old,r.earlier),...csvFacts(t,r.c)]);
+            saveRows(grid,'分时预算对照-'+previous+'-'+now,pin);
+          };
+        }
+        only.onchange=()=>{if(live()){onlyChanges=only.checked;draw();}};
+        draw();
+      }catch{
+        if(!live())return;
+        message.setAttribute('role','alert');
+        message.replaceChildren('无法核实该次观测。',button('tr-link','重新读取',()=>{if(live())show(host,t,items);}));
+      }finally{clearTimeout(timer);}
+    }
+    return {show,cancel};
+  }
+
   function logExport(pin,t,day,rows){
     const entry=[['版本','模板名称（观测时）','模板观测时间（美西）','活动编号','广告活动（观测时）',
       '父 ASIN（观测时）','子 ASIN（观测时）','观测时基准 USD','观测时日预算 USD','日志日期（美西）',
       '业务日状态','操作回执','日志接收时间（美西）','操作时间（美西）','来源','调整前 USD','调整后 USD',
-      '是否改额','后续刷新被拒登记（美西）','缺失回执拒绝登记（美西）']];
+      '是否改额','后续刷新被拒登记（美西）','缺失回执拒绝登记（美西）',
+      ...Object.values(fieldNames).map(label=>'观测时'+label)]];
     for(const [c,l] of rows){
       const status=l.status==='received'&&l.events.length?'已收到':logText[l.status];
       for(const e of l.events.length?l.events:[null]){
         entry.push(['F-'+(pin.release_id-1e9),t.name,c.observed_at,c.campaign_id,c.campaign_name,
           c.parents.join(' / '),c.children.join(' / '),c.base_budget,c.daily_budget,day,
           day===pin.day?'盘中':'历史',status,l.received_at,e?.at,e&&originText[e.origin],e?.before,e?.after,
-          e?(e.changed?'是':'否'):null,l.latest_failed_refresh?.at,l.rejection?.at]);
+          e?(e.changed?'是':'否'):null,l.latest_failed_refresh?.at,l.rejection?.at,...values(c)]);
       }
     }
+    saveRows(entry,'分时预算操作-'+day,pin);
+  }
+  function saveRows(entry,name,pin){
     const cell=v=>{
       let s=String(v??'');
       if(/^[\s\u0000-\u001f]*[=+@\-\t\r]/.test(s)||/^\d{14,}$/.test(s))s="'"+s;
@@ -188,7 +488,7 @@
     };
     const csv=entry.map(row=>row.map(cell).join(',')).join('\r\n');
     const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
-    const a=el('a','');a.href=url;a.download='分时预算操作-'+day+'-F'+(pin.release_id-1e9)+'.csv';
+    const a=el('a','');a.href=url;a.download=name+'-F'+(pin.release_id-1e9)+'.csv';
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   function logTable(rows,pin,select,campaignId,observed,day){
@@ -385,9 +685,11 @@
     const foot=div('tr-foot',data.membership_basis==='daily_product_report'?
       '历史关联按当日推广商品报表，仅列已核实的商品，不代表全部投放设置。':'仅显示已核实的模板绑定和观测时点预算。',
       '未取得完整分时排期，模板名称不能证明执行时段。');
-    const logs=logSource&&logPanel(pin,data,select,campaignId,logSource);
+    const logs=logSource?.readLogs&&logPanel(pin,data,select,campaignId,logSource);
+    const prior=logSource?.readPrior&&calendarDay(data.first_day)&&calendarDay(data.observed_day)&&
+      data.first_day<data.observed_day?priorPanel(pin,data,logSource):null;
     const bindingNote=foot.textContent;
-    let focused=false,logging=false,selectedKey;
+    let focused=false,mode='bindings',selectedKey,showFields=false;
     function scope(next){
       focused=filters.mine=next;
       all.setAttribute('aria-pressed',String(!next));mine.setAttribute('aria-pressed',String(next));
@@ -395,6 +697,7 @@
     }
     function update(){
       logs?.cancel();
+      prior?.cancel();
       filters.query=input.value;
       const q=input.value.trim().toLowerCase();
       const filtered=focused||q!=='';
@@ -420,6 +723,7 @@
       let active;
       function show(g){
         logs?.cancel();
+        prior?.cancel();
         if(active)active.control.setAttribute('aria-expanded','false');
         if(active===g){
           active=null;right.replaceChildren(div('tr-empty','选择左侧模板查看应用活动。'));return;
@@ -433,26 +737,51 @@
         const countLabel=filtered?'当前匹配 '+items.length+' / 试点已核实 '+t.campaigns.length:'应用活动 '+items.length;
         const header=div('tr-detail',div('',name,sub('有效期 ',t.start_date,' 至 ',t.end_date,' · 美西')),
           div('tr-count',countLabel,used>0&&el('span','tr-spent',(filtered?'匹配中 ':'本模板 ')+used+' 个预算用尽')));
-        const bindings=button('tr-show-bindings','应用广告',()=>switchMode(false));
-        const operations=button('tr-show-logs','操作日志',()=>switchMode(true));
-        if(logs)header.append(div('tr-switch tr-log-mode',bindings,operations));
+        const bindings=button('tr-show-bindings','应用广告',()=>switchMode('bindings'));
+        const operations=button('tr-show-logs','操作日志',()=>switchMode('logs'));
+        const compare=button('tr-compare-bindings','观测对照',()=>switchMode('compare'));
+        if(logs||prior)header.append(div('tr-switch tr-log-mode',bindings,prior&&compare,logs&&operations));
+        const counts=header.querySelector('.tr-count');
         function switchMode(next){
           if(active!==g||!right.isConnected)return;
-          logs?.cancel();
-          logging=next;
-          bindings.setAttribute('aria-pressed',String(!next));
-          operations.setAttribute('aria-pressed',String(next));
-          header.querySelector('.tr-count').hidden=next;
-          foot.textContent=next?'按观测日选取活动，日志按活动编号和美西业务日核对。操作时间不能证明计划时段或当日模板归属。':bindingNote;
-          if(!next){
-            right.replaceChildren(header,div('tr-scroll',table(items,pin,select,campaignId)));
+          logs?.cancel();prior?.cancel();
+          mode=next;
+          bindings.setAttribute('aria-pressed',String(next==='bindings'));
+          operations.setAttribute('aria-pressed',String(next==='logs'));
+          compare.setAttribute('aria-pressed',String(next==='compare'));
+          foot.textContent=bindingNote;
+          if(next==='bindings'){
+            const observed=data.observed_day||pin.day;
+            const area=div('tr-scroll');
+            const fields=button('tr-link tr-binding-fields','模板原值',()=>{showFields=!showFields;draw();});
+            const save=button('tr-link tr-binding-export','导出绑定',()=>{
+              if(!save.isConnected||!logSource?.valid()||logSource.signal.aborted)return;
+              bindingCsv(pin,t,items,observed);
+            });
+            const toolbar=div('tr-evidence-bar',counts,fields,save);
+            function draw(){
+              fields.setAttribute('aria-pressed',String(showFields));
+              fields.textContent=showFields?'返回活动':'模板原值';
+              foot.textContent=showFields?'按活动展示领星模板原值，代码不推断含义。— 表示未返回或无法核实。零值不代表投放出价或广告位调幅。':bindingNote;
+              area.replaceChildren(showFields?fieldTable(items):table(items,pin,select,campaignId));
+            }
+            if(!logSource){header.append(counts);right.replaceChildren(header,area);}
+            else right.replaceChildren(header,toolbar,area);
+            draw();
             return;
           }
+          if(next==='compare'){
+            const host=div('tr-comparison');
+            foot.textContent='按本次筛选的活动编号对照。上次观测在此前 30 天内查找，实际变更时刻应查看日志。两次预算不同不能证明策略有变。';
+            right.replaceChildren(header,host);prior.show(host,t,items);
+            return;
+          }
+          foot.textContent='按观测日选取活动，日志按活动编号和美西业务日核对。操作时间不能证明计划时段或当日模板归属。';
           const host=div('tr-log-view');
           right.replaceChildren(header,host);
           logs.show(host,t,items);
         }
-        switchMode(logging);
+        switchMode(mode);
       }
       for(const g of groups){
         const current=g.items.some(c=>matches(pin,c));
@@ -468,20 +797,17 @@
       show(groups.find(g=>g.t.template_key===selectedKey)||groups[0]);
     }
     input.addEventListener('input',update);
-    input.addEventListener('keydown',e=>{
-      if(e.key==='Escape'){e.preventDefault();box.closest('dialog').close();}
-    });
     box.replaceChildren(tools,stage,foot);
     scope(filters.mine);
     if(!data.requested_day)input.focus({preventScroll:true});
   }
 
-  function open({pin:source,origin,read,readLogs,onSelect,campaignId}){
+  function open({pin:source,origin,read,readLogs,readPrior,onSelect,campaignId}){
     if(document.querySelector('dialog.troster[open]'))return;
     const pin={...source},initial=live();
     const modal=el('dialog','troster');
     const content=div('tr-content');
-    const close=button('tr-close','×',()=>modal.close());
+    const close=button('tr-close','×',finish);
     close.setAttribute('aria-label','关闭分时策略');
     const heading=el('h2','','分时策略',el('span','','SP 分时预算'));
     modal.setAttribute('aria-label','分时策略');
@@ -510,6 +836,13 @@
       modal.remove();
       if(origin?.isConnected)origin.focus({preventScroll:true});
     }
+    // The browser posts the dialog close event later. Cancel both evidence
+    // readers synchronously, before an old reply or a new dialog can win.
+    function finish(){
+      if(disposed)return;
+      if(modal.open)modal.close();
+      dispose();
+    }
     function valid(){
       const ctx=live();
       return !disposed&&modal.open&&same(ctx,pin)&&ctx.release_kind==='focus'&&ctx.role===initial?.role&&
@@ -519,11 +852,11 @@
         (!ctx.operating_window||ctx.operating_window.end_date===pin.day);
     }
     function changed(){
-      if(!valid()){modal.close();dispose();}
+      if(!valid())finish();
     }
     function choose(c){
       if(!valid())return changed();
-      modal.close();dispose();onSelect(c);
+      finish();onSelect(c);
     }
     async function load(requested){
       if(!valid())return changed();
@@ -549,8 +882,9 @@
         input.value=shown=requested||day||'';
         stamp.textContent=(day?(day===pin.day?'本版观测日 ':'历史观测 ')+day:
           requested?'查询 '+requested:'本版暂无可核实观测')+suffix;
-        const logSource=period&&typeof readLogs==='function'&&(!d.first_day||pin.start_date>=d.first_day)?
-          {readLogs,signal:ctl.signal,valid:()=>ctl===request&&valid()}:null;
+        const canLog=period&&typeof readLogs==='function'&&(!d.first_day||pin.start_date>=d.first_day);
+        const logSource=canLog||typeof readPrior==='function'?{read,readLogs:canLog?readLogs:null,
+          readPrior:typeof readPrior==='function'?readPrior:null,signal:ctl.signal,valid:()=>ctl===request&&valid()}:null;
         render(content,pin,d,c=>{if(ctl===request&&!ctl.signal.aborted)choose(c);},campaignId,filters,logSource);
       }catch(e){
         if(!valid()||ctl!==request)return;
@@ -564,7 +898,13 @@
       }
     }
     modal.onclose=dispose;
-    modal.addEventListener('click',e=>{if(e.target===modal)modal.close();});
+    modal.oncancel=e=>{e.preventDefault();finish();};
+    modal.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!e.isComposing){
+        e.preventDefault();e.stopPropagation();finish();
+      }
+    },true);
+    modal.addEventListener('click',e=>{if(e.target===modal)finish();});
     window.addEventListener('pilot-v6-context',changed);
     document.body.append(modal);modal.showModal();load();
   }

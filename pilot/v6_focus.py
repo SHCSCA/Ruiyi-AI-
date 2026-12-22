@@ -299,10 +299,11 @@ def permits(path,params):
             return (1<=len(ids)<=20 and ids==sorted(set(ids)) and
                     all(re.fullmatch("[1-9][0-9]{0,30}",cid) for cid in ids))
         if key=="ads/timing-roster":
-            return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","observed_day"}
+            return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","observed_day","before_day"}
+                    and not {"observed_day","before_day"}<=set(params)
                     and len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us"
-                    and ("observed_day" not in params or
-                         re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",params["observed_day"]) is not None))
+                    and all(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",params[k])
+                            for k in ("observed_day","before_day") if k in params))
         if key=="sync/receipts":
             return (independent() and set(params)=={"store_id","release_id"} and
                     len(params.multi_items())==2 and params["store_id"].lower()=="gotonovo-us")

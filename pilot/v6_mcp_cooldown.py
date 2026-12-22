@@ -63,27 +63,38 @@ def using(factory):
 
 
 @contextmanager
-def timing_ticket(proof,profile,day):
-    """One fixed discovery sequence and at most two pages of the same read."""
-    from v6_lingxing_read import CAMPAIGN,request
+def _fixed_ticket(proof,profile,day,*,catalog):
     from v6_store import canonical
     if (_SESSION.get() is None or _TICKET.get() is not None
             or not isinstance(proof,str) or not re.fullmatch("[a-f0-9]{64}",proof)):
         raise InvalidEvidence("mcp_supplement_required")
-    args=request(CAMPAIGN,profile,day,day,ads_strategy=["TimingTactics"])
-    def call(tool,**kwargs):
-        return ("tools/call",canonical(dict(name=tool,arguments=kwargs)),False)
+    if catalog:
+        requests=[("help",dict(query="分时",limit=50))]
+    else:
+        from v6_lingxing_read import CAMPAIGN,request
+        args=request(CAMPAIGN,profile,day,day,ads_strategy=["TimingTactics"])
+        requests=[("help",dict(query=CAMPAIGN,limit=50)),("search",dict(toolId=CAMPAIGN)),
+                  *(("action",dict(toolId=CAMPAIGN,params=dict(args,page=n))) for n in (1,2))]
     sequence=[
         ("initialize",canonical(dict(protocolVersion="2025-03-26",capabilities={},
             clientInfo=dict(name="Ruiyi Ads",version="1.0"))),False),
         ("notifications/initialized","{}",True),("tools/list","{}",False),
-        call("help",query=CAMPAIGN,limit=50),call("search",toolId=CAMPAIGN),
-        *(call("action",toolId=CAMPAIGN,params=dict(args,page=n)) for n in (1,2))]
+        *(("tools/call",canonical(dict(name=name,arguments=params)),False) for name,params in requests)]
     token=_TICKET.set((proof,secrets.token_hex(16),iter(enumerate(sequence,1))))
     try:
         yield
     finally:
         _TICKET.reset(token)
+
+
+def timing_ticket(proof,profile,day):
+    """One fixed discovery sequence and at most two pages of the same read."""
+    return _fixed_ticket(proof,profile,day,catalog=False)
+
+
+def catalog_ticket(proof):
+    """Use the same reserved quota as the existing one-off report. No action."""
+    return _fixed_ticket(proof,None,None,catalog=True)
 
 
 def _reserve(db,rpc):

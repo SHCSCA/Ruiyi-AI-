@@ -115,3 +115,52 @@ dialog.troster::backdrop{background:#0c193760}
 .troster .tr-manual{color:#86500e;background:#fff1d9}
 .troster .tr-log-gap{color:#875012;font-size:12px}
 .troster .tr-unchanged{color:#587089;font-size:11.5px}
+.troster .tr-evidence-bar,.troster .tr-evidence-bar label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.troster .tr-evidence-bar{padding:0 0 10px;color:#3a556c;font-size:12px}
+.troster .tr-evidence-bar .tr-count{margin-right:auto;font-weight:550}
+.troster .tr-evidence-bar .tr-link{line-height:18px;padding:4px 10px}
+.troster .tr-evidence-bar .tr-link:disabled{cursor:default;color:#8394ab;border-color:#d9e1e9}
+.troster .tr-evidence-bar input[type=checkbox]{accent-color:#007d73}
+.troster .tr-evidence-bar .tr-compare-date{font:inherit;line-height:18px;padding:4px 6px;
+  border-radius:6px;border:1px solid #c1d3e8;color:#153963}
+.troster .tr-evidence-bar .tr-binding-fields[aria-pressed=true],
+.troster .tr-evidence-bar .tr-comparison-export:not(:disabled),
+.troster .tr-evidence-bar .tr-binding-export{border-color:#a3d6cf;background:#f1f9f8;color:#086c60}
+.troster .tr-comparison{display:flex;flex-direction:column;flex:1;min-height:0}
+.troster .tr-comparison .tr-log-stats{min-height:26px}
+.troster .tr-comparison .tr-evidence-bar label:nth-of-type(2){margin-left:auto}
+.troster .tr-comparison [role=alert]{color:#8d4206}
+.troster .tr-deltas th,.troster .tr-fields th{font-size:12px;line-height:1.35}
+.troster .tr-fields tr :is(th,td),.troster .tr-deltas tr :is(th,td){
+  font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
+.troster .tr-fields tr :is(th,td):not(:first-child){width:11%;text-align:right}
+.troster .tr-fields tr :is(th,td):first-child{width:23%}
+.troster .tr-fields tr :is(th,td):nth-child(2),.troster .tr-fields tr :is(th,td):nth-child(4){width:9%}
+.troster .tr-fields td:nth-child(3){font-weight:400}
+.troster .tr-deltas tr :is(th,td):nth-child(2){width:17%}
+.troster .tr-deltas tr :is(th,td):nth-child(3),.troster .tr-deltas tr :is(th,td):nth-child(4){
+  width:18%;text-align:right;font-weight:400;padding-right:11px}
+.troster .tr-deltas tr :is(th,td):last-child{width:21%}
+.troster .tr-deltas .tr-new-value,.troster .tr-deltas .tr-update{color:#8a4405;background:#fff5dc}
+.troster .tr-deltas .tr-update{display:inline-block;padding:2px 5px;font-weight:550;border-radius:5px}
+.troster .tr-deltas .tr-missing{color:#775423}
+.troster .tr-deltas .tr-arrow{color:#70829b}
+.troster .tr-deltas tr:hover td,.troster .tr-fields tr:hover td{background:#eef7f6}
+.troster .tr-deltas td .tr-sub{margin-top:3px}
+.troster .tr-pair-id{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.troster .tr-pair-id .tr-inspect-log{padding:1px 6px;line-height:17px;font-size:11px;
+  color:#04665e;border-color:#c3ddd8;background:#f3fbf9}
+.troster .tr-interval{flex:1;min-height:0;display:flex;flex-direction:column}
+.troster .tr-interval .tr-campaign{font-size:13px;max-width:55%;font-weight:600}
+.troster .tr-interval .tr-evidence-bar .tr-sub{margin-left:auto}
+.troster .tr-interval-range{font-weight:550;margin-right:auto}
+.troster .tr-interval-export{border-color:#aadad5;color:#06665e;background:#effbf8}
+.troster .tr-interval>.tr-sub{padding-top:7px}
+.troster .tr-interval-table th:first-child{width:118px}
+.troster .tr-interval-table th:nth-child(2){width:auto}
+.troster .tr-interval-table th:nth-child(3){width:156px}
+.troster .tr-interval-table tbody th{position:static;background:none;color:#3c5370;font-weight:550}
+.troster .tr-interval-table tbody tr td{text-align:left;white-space:normal;font-weight:400;font-size:12px}
+.troster .tr-interval-table tr td:nth-child(3){color:#526884}
+.troster .tr-interval-table .tr-event strong{overflow-wrap:anywhere}
+.troster .tr-interval-table tbody tr:hover{background:#f3faf9}

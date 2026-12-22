@@ -104,6 +104,9 @@ class DirectoryTiming(TestCase):
             template_key=key,name="工作时段",campaign_name="广告乙",base_budget="5.00",daily_budget="3.05",
             observed_at="2026-12-15T01:00:02-08:00",serving_status="CAMPAIGN_STATUS_ENABLED",phase="snapshot",
             start_date="2026-11-01 00:00:00",end_date="2026-12-31 23:59:59",timezone="America/Los_Angeles",
+            template_fields=dict(base_value_type=1,range_type=1,base_strategy=0,base_bid="0.33",
+                                  base_top_percentage="32",base_product_page_percentage="21",
+                                  base_rest_search_percentage=None),
             template_type=2,status=1,is_valid=1))
         self.assertEqual(result[SIBLING]["daily_budget"],"1.00")
         self.assertEqual(result[SIBLING]["observed_at"],"2026-12-15T01:00:01-08:00")

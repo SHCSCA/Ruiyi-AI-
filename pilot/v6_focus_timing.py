@@ -113,7 +113,8 @@ _SUPPLEMENT_DAY="""
 _PREDICATES={"placementTop":"top","placementProductPage":"product",
              "placementRestOfSearch":"rest","siteAmazonBusiness":"business"}
 _SERVING=("CAMPAIGN_OUT_OF_BUDGET","CAMPAIGN_PAUSED","CAMPAIGN_STATUS_ENABLED")
-_TEMPLATE_CODES=("is_valid","base_value_type","range_type","base_strategy")
+_BINDING_CODES=("base_value_type","range_type","base_strategy")
+_TEMPLATE_CODES=("is_valid",*_BINDING_CODES)
 _TEMPLATE_NUMBERS=("base_bid","base_top_percentage","base_product_page_percentage",
                    "base_rest_search_percentage")
 _BASIC_TEMPLATE=("name","template_type","status","timezone","start_date","end_date","base_budget")
@@ -408,6 +409,15 @@ def _directory_card(observation):
                 base_budget=observation["base_budget"])
 
 
+def binding_fields(spec,private=()):
+    """Only the seven verified, campaign-specific template values. Never infer a missing base."""
+    values={k:timing._code(spec.get(k)) for k in _BINDING_CODES}
+    for k in _TEMPLATE_NUMBERS:
+        v=spec.get(k)
+        values[k]=v if isinstance(v,str) and v not in private and timing._amount(v) is not None else None
+    return values
+
+
 def _binding(scope,fields,observation,card):
     """Keep template identity stable when names change. Never publish its original ID."""
     template,=fields["templates"]
@@ -432,6 +442,7 @@ def _binding(scope,fields,observation,card):
         value=observation["daily_budget"] if daily not in (None,"") else observation["budget"]
     return dict(template_key=digest(canonical(["sp-budget-template/1",*scope,uid])),
                 name=label(spec["name"]),campaign_name=campaign,daily_budget=value if value not in private else None,
+                template_fields=binding_fields(spec,private),
                 **{k:card[k] for k in ("observed_at","phase","serving_status","base_budget")},
                 **{k:spec[k] for k in ("start_date","end_date","timezone","template_type","status","is_valid")})
 

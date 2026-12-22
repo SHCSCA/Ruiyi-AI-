@@ -216,6 +216,15 @@ class Reader:
         self._retry_after=None
         self._response_ids=(None,None)
         before=_BEFORE_RPC.get()
+        # A provider request can start later than its database reservation
+        # after a slow preflight. Pace actual sends too, then recheck the
+        # shared quota and release scope, even after a local pause.
+        sent=getattr(self,"_sent_monotonic",None)
+        if before is not None and sent is not None:
+            wait=15.0-(time.monotonic()-sent)
+            if wait>0:
+                time.sleep(wait+0.025)
+            require(time.monotonic()-sent>=15.0,"mcp_supplement_denied")
         check(reserve=True,rpc=(method,params,notify))
         if before is not None:
             # A database failure must not be reported or retried as an MCP fault.
@@ -225,6 +234,8 @@ class Reader:
         if not notify:req['id']=self._seq
         try:
             request=urllib.request.Request(URL,data=canonical(req).encode(),headers=self._headers)
+            if before is not None:
+                self._sent_monotonic=time.monotonic()
             with self._client.open(request,timeout=38) as stream:
                 self._retry_after=retry_after_seconds(stream.headers.get("Retry-After"))
                 if getattr(stream,"status",None)==429:
@@ -281,6 +292,10 @@ class Reader:
                             header_ids=ids)
         require(doc.get("success") is True and doc.get("code")==1,'mcp_query_rejected')
         return raw,doc["data"]
+
+    def catalog_timing(self):
+        """One metadata response only. No schema lookup or business read."""
+        return self._tool("help",dict(query="分时",limit=50))
 
     def schema(self,tool):
         require(tool in TOOLS or tool in (AD_PRODUCT,PRODUCT_ASIN),'mcp_read_only')

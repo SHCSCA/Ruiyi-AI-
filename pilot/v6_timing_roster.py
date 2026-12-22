@@ -28,7 +28,7 @@ _FIELDS=("campaign_name","daily_budget","base_budget","observed_at","serving_sta
 _ABSENT="""SELECT NOT EXISTS (
     SELECT FROM v6.sys_batch WHERE store_id=%s AND sid=%s AND endpoint=ANY(%s::text[])
       AND received_at<=%s AND (first_day=%s OR (received_at>=%s AND received_at<%s)))"""
-_LATEST="""SELECT max(c.first_day) FROM lx_source.ad_capture c
+_SOURCES="""FROM lx_source.ad_capture c
     WHERE c.store_id=%(store)s AND c.sid=%(sid)s AND c.profile_id=%(profile)s
       AND c.tool_id='ad_campaign_report' AND c.first_day=c.last_day
       AND c.first_day BETWEEN %(first)s AND %(last)s AND c.first_seen<=c.last_seen
@@ -43,6 +43,10 @@ _LATEST="""SELECT max(c.first_day) FROM lx_source.ad_capture c
                       AND t.started_at<=c.first_seen AND c.last_seen<=t.received_at AND c.reviewed_at<=t.finished_at
                       AND t.received_at<=t.finished_at AND t.finished_at<=%(cutoff)s)
            {supplement})"""
+_LATEST="SELECT max(c.first_day) "+_SOURCES
+_PRIOR="SELECT DISTINCT c.first_day "+_SOURCES+"""
+      AND c.status='checked' AND c.expected>0
+    ORDER BY c.first_day DESC LIMIT 30"""
 _SUPPLEMENT="""OR EXISTS (
     SELECT FROM lx_source.mcp_timing_supplement s JOIN v6.focus_manifest m
       ON m.store_id=s.store_id AND m.sid=s.sid AND m.scope_id=%(scope)s AND m.release_id=s.release_id
@@ -73,8 +77,13 @@ def _group(bindings,members):
         prior=groups.setdefault(key,dict(template_key=key,campaigns=[],**facts))
         # Do not combine different definitions under the same ID.
         _check(all(prior[k]==v for k,v in facts.items()))
+        # A shared template need not have the same bases on two campaigns.
+        # Older binding readers did not carry these fields. Keep them unknown.
+        fields=b.get("template_fields",{})
+        _check(isinstance(fields,dict))
         prior["campaigns"].append(dict(campaign_id=cid,parents=sorted({parents[a] for a in children}),
-                                    children=sorted(children),**{k:b[k] for k in _FIELDS}))
+                                    children=sorted(children),template_fields=timing.binding_fields(fields),
+                                    **{k:b[k] for k in _FIELDS}))
     return sorted(groups.values(),key=lambda t:(-len(t["campaigns"]),t["name"] or "",t["template_key"]))
 
 
@@ -130,7 +139,27 @@ def _reported(db,ctx,scope,day):
     return members
 
 
-def read(db,ctx,observed_day=None):
+def _on_date(db,ctx,scope,latest,*,historical):
+    """Require the chosen date's own permissions and original page evidence."""
+    members=confirmed(db,ctx,scope,latest)
+    result={}
+    if not members and historical and latest<ctx["last"]:
+        members=_reported(db,ctx,scope,latest)
+        if members:
+            result["membership_basis"]="daily_product_report"
+    ids=sorted(members)
+    bindings={}
+    for n in range(0,len(ids),200):
+        page=set(ids[n:n+200])
+        found=timing.directory_bindings(db,ctx,scope,latest,page)
+        _check(found.keys()<=page and all(b["observed_at"][:10]==str(latest) for b in found.values()))
+        bindings.update(found)
+    if bindings:
+        result.update(status="ready",observed_day=latest,templates=_group(bindings,members))
+    return result
+
+
+def read(db,ctx,observed_day=None,*,before_day=None):
     scope=bound(db)
     _verified(ctx)
     day=ctx["last"]
@@ -138,8 +167,10 @@ def read(db,ctx,observed_day=None):
           scope[:2]==(ctx["store_id"],ctx["sid"]) and ctx["scope_id"]==focus.data_scope(scope[1])
           and ctx["published"].astimezone(PT).date()==day and day in ctx["batches"]
           and focus.MIN_RELEASE<=ctx["release_id"]<=focus.MAX_RELEASE)
-    if observed_day is not None and not (type(observed_day) is date and
-            ctx["first"]<=observed_day<=day and observed_day in ctx["batches"]):
+    requested=before_day if before_day is not None else observed_day
+    if ((observed_day is not None and before_day is not None) or
+            requested is not None and not (type(requested) is date and
+            ctx["first"]<=requested<=day and requested in ctx["batches"])):
         raise HTTPException(422,"所选观测日不在本版可查日期内。")
     result=dict(store_id=ctx["store_id"],release_id=ctx["release_id"],stage="preview",
                 published_at=ctx["published"],day=day,first_day=ctx["first"],timezone=PT.key,currency="USD",
@@ -152,40 +183,52 @@ def read(db,ctx,observed_day=None):
     # manual supplement. A sealed campaign is not permission to list siblings.
     # A first page arriving before publication is insufficient. Require the
     # completed source association too, even to choose an observation date.
+    if before_day is not None:
+        first=max(ctx["first"],before_day-timedelta(days=30))
+        result.update(before_day=before_day,search_first_day=first)
+        if first==before_day:
+            return result
     extra=_SUPPLEMENT if db.execute(timing._INSTALLED).fetchone()==(True,) else ""
-    latest,=db.execute(_LATEST.format(supplement=extra),dict(store=scope[0],sid=scope[1],profile=scope[2],
-                       first=observed_day or ctx["first"],last=observed_day or day,
-                       scope=ctx["scope_id"],version=ctx["release_id"],
-                       cutoff=ctx["published"])).fetchone()
+    args=dict(store=scope[0],sid=scope[1],profile=scope[2],scope=ctx["scope_id"],
+              version=ctx["release_id"],cutoff=ctx["published"])
+    if before_day is not None:
+        # Search only for an earlier verified observation. The explicit-day
+        # and latest-day APIs must never backfill a missing roster.
+        dates=db.execute(_PRIOR.format(supplement=extra),dict(args,first=first,
+                         last=before_day-timedelta(days=1))).fetchall()
+        _check(len(dates)<=30)
+        upper=before_day
+        for (candidate,) in dates:
+            _check(type(candidate) is date and first<=candidate<upper and candidate in ctx["batches"])
+            upper=candidate
+            try:
+                with db.transaction():
+                    evidence=_on_date(db,ctx,scope,candidate,historical=True)
+            except InvalidEvidence as exc:
+                if str(exc) in ("store_not_authorized","focus_release_unavailable"):
+                    raise
+                continue
+            if evidence.get("templates"):
+                return campaigns.focus_public(dict(result,requested_day=candidate,**evidence))
+        return result
+    latest,=db.execute(_LATEST.format(supplement=extra),dict(args,first=observed_day or ctx["first"],
+                       last=observed_day or day)).fetchone()
     if latest is None:
         return result
     _check(ctx["first"]<=latest<=day and latest in ctx["batches"] and
            (observed_day is None or observed_day==latest))
-    members=confirmed(db,ctx,scope,latest)
-    if not members and observed_day is not None and latest<day:
-        members=_reported(db,ctx,scope,latest)
-        if members:
-            result["membership_basis"]="daily_product_report"
-    if not members:
-        return result
-    ids=sorted(members)
-    bindings={}
-    for n in range(0,len(ids),200):
-        page=set(ids[n:n+200])
-        found=timing.directory_bindings(db,ctx,scope,latest,page)
-        _check(found.keys()<=page and all(b["observed_at"][:10]==str(latest) for b in found.values()))
-        bindings.update(found)
-    if bindings:
-        result.update(status="ready",observed_day=latest,templates=_group(bindings,members))
+    result.update(_on_date(db,ctx,scope,latest,historical=observed_day is not None))
     return campaigns.focus_public(result)
 
 
 @router.get("/api/v2/ads/timing-roster")
-def roster(request:Request,store_id:str,release_id:int,observed_day:date|None=None):
+def roster(request:Request,store_id:str,release_id:int,observed_day:date|None=None,before_day:date|None=None):
     params=request.query_params
-    if (set(params)-{"store_id","release_id","observed_day"} or len(params.multi_items())!=len(params)
+    if (set(params)-{"store_id","release_id","observed_day","before_day"} or len(params.multi_items())!=len(params)
+            or observed_day is not None and before_day is not None
             or params["release_id"]!=str(release_id)
-            or params.get("observed_day")!=(str(observed_day) if observed_day else None)):
+            or params.get("observed_day")!=(str(observed_day) if observed_day else None)
+            or params.get("before_day")!=(str(before_day) if before_day else None)):
         raise HTTPException(422,"请核对店铺、发布版本和观测日。")
     if not focus.independent() or store_id.lower()!=STORE or not focus.MIN_RELEASE<=release_id<=focus.MAX_RELEASE:
         raise HTTPException(403,"仅开放本店试点范围。")
@@ -194,7 +237,7 @@ def roster(request:Request,store_id:str,release_id:int,observed_day:date|None=No
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             ctx=current(db,store_id,release_id=release_id)
             _check(ctx["release_id"]==release_id)
-            return response(read(db,ctx,observed_day))
+            return response(read(db,ctx,observed_day,before_day=before_day))
     except InvalidEvidence as exc:
         if str(exc)=="focus_release_unavailable":
             raise HTTPException(409,"此发布版本不可用。") from None
