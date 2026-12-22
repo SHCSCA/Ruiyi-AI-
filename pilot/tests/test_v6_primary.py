@@ -68,6 +68,34 @@ class Priority(TestCase):
             self.reader._read(*self.args)
         self.mcp.assert_not_called()
 
+    def test_openapi_is_independent_of_stopped_mcp_sessions_but_still_respects_locks(self):
+        from datetime import datetime
+        inactive=dict(connections=0,lock_holders=0,matching_holders=0,exclusive=False)
+        services=dict(timing=dict(inactive),reports=dict(inactive))
+        work=dict(timing="idle",terms="idle",sp="idle",brand="idle")
+        point=dict(now=datetime.fromisoformat("2026-12-21T22:22:03-08:00"),scope=("fixture",1,"2"))
+        with primary.session(),patch.object(job,"_services",return_value=(services,work)), \
+             patch.object(job,"pulse") as pulse,patch.object(job,"_reservation") as old:
+            self.assertIsNone(job._reserved(None,point))
+            old.assert_not_called()
+            pulse.assert_not_called()
+            for minute in [0,9,54,59]:
+                self.assertEqual(job._reserved(None,dict(point,now=point["now"].replace(minute=minute))),"hourly_priority")
+            work["terms"]="unexpected_holder"
+            self.assertEqual(job._reserved(None,point),"unexpected_holder")
+            work["terms"]="held"
+            self.assertEqual(job._reserved(None,point),"collector_busy")
+            work["terms"]="idle"
+            services["reports"]["connections"]=1
+            self.assertEqual(job._reserved(None,point),"services_unavailable")
+            services["reports"]=inactive
+            services["timing"]=dict(exclusive=True,connections=1,matching_holders=1,lock_holders=1)
+            pulse.return_value=SimpleNamespace(online=True,pending=True)
+            self.assertEqual(job._reserved(None,point),"timing_priority")
+            pulse.return_value=SimpleNamespace(online=True,pending=False)
+            self.assertIsNone(job._reserved(None,point))
+        self.mcp.assert_not_called()
+
     def test_no_downgrade_on_rejection_or_unverified_data(self):
         for exc in (GrantRejected("hidden"),RateLimitError("hidden"),ProbeError("hidden"),
                     InvalidEvidence("invalid_focus_response"),InvalidEvidence("invalid_relay_config")):

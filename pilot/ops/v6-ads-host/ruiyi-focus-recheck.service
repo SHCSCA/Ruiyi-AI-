@@ -10,7 +10,7 @@ AssertPathIsDirectory=/data/PgSQL/data
 Type=oneshot
 User=ruiyi-pilot
 Group=ruiyi-pilot
-WorkingDirectory=/data/ruiyi-pc-v758/pilot
+WorkingDirectory=/data/ruiyi-pc-v772/pilot
 EnvironmentFile=/etc/ruiyi-pilot/ads-host.env
 Environment=RUIYI_FOCUS_OPENAPI=relay
 EnvironmentFile=/etc/ruiyi-pilot/lingxing-openapi.env

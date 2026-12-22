@@ -38,6 +38,28 @@ _OWNED="""SELECT count(DISTINCT k.name)=2 FROM unnest(%s::text[]) AS k(name)
 
 def _reserved(db,p):
     """The shared guard groups unknown lock owners and expected work together."""
+    if v6_primary.current_primary() is not None:
+        if not 10<=p["now"].astimezone(PT).minute<54:
+            return "hourly_priority"
+        services,locks=_services(db)
+        # MCP is optional. Only a fully absent service has no scheduling
+        # claim. A partial registration or an unrecognised holder still vetoes.
+        if (set(services)!={"timing","reports"} or set(locks)!={"timing","terms","sp","brand"}
+                or any(not s["exclusive"] and not
+                       (s.get("connections")==s.get("lock_holders")==s.get("matching_holders")==0)
+                       for s in services.values())):
+            return "services_unavailable"
+        if any(status not in {"idle","held"} for status in locks.values()):
+            return "unexpected_holder"
+        if "held" in locks.values():
+            return "collector_busy"
+        if services["timing"]["exclusive"]:
+            timing=pulse(db,p["scope"])
+            if not timing.online:
+                return "timing_offline"
+            if timing.pending:
+                return "timing_priority"
+        return None
     reason=_reservation(db,p)
     if reason=="collector_busy":
         services,locks=_services(db)

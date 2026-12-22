@@ -7,7 +7,7 @@
 - 每小时第 06 分钟由 `ruiyi-openapi-ads.timer` 触发 `ruiyi-openapi-ads.service`。加载 `ruiyi-openapi-ads.service.d/reuse.conf` 后工作目录是 `/data/ruiyi-ads-api-v3/pilot`。按美西自然日取当日 37 项，含 5 类 SP 设置。前两天各有 32 项可复核。投放设置只取当下快照，不倒推历史。昨天的完整闭日回执会复用，到前天再做一次修订检查。已在本个美西日复核的日期不重复发起。更早日期保留历史。
 - 三天共 101 个查询范围，主任务每次预算 660 秒。每份日报必须核实账号、契约、分页和归属。只有合格的回执才可参与相应业务页面。品牌分摊以原分摊行作对照，禁止将品牌活动金额重复叠加到商品表现。
 - 相同设置的行级复用由 `v6_settings_reuse.sql` 和 `openapi-settings-grants.sql` 在同一事务加装。完成读入口升级后才为采集服务启用 `RUIYI_REUSE_SP_SETTINGS=1`。每次请求时间、原始压缩页和校验信息仍独立保存。同一美西日、范围、版本、页序、行内容和嵌套字段全部相同的 SP 设置可引用同一份明细。查询通过 `v6.ods_record_resolved` 读取。若需停止写入引用，关闭该环境开关，保留视图和兼容读取代码。PC 至少使用 v709，禁止回退到仅读物理行的版本。
-- 第 22 分钟由 `ruiyi-focus-product.timer` 触发商品发布。加载 `ruiyi-focus-product.service.d/openapi.conf`，从 `/data/ruiyi-focus-api-v2/pilot` 定向读取试点商品。自动任务只通过 OpenAPI 取数，不加载 MCP 凭据。遇网络故障、拒绝授权、限流或原件冲突时停止本次发布，保留上一版及原接收时间。下一轮重新核验。商品与广告分别记录接收时点。
+- 第 22 分钟由 `ruiyi-focus-product.timer` 触发商品发布。加载 `ruiyi-focus-product.service.d/openapi.conf`，从 `/data/ruiyi-focus-api-v3/pilot` 定向读取试点商品。自动任务只通过 OpenAPI 取数，不加载 MCP 凭据。两条辅助通道完全停止时不依赖其心跳。遇未知锁持有者、网络故障、拒绝授权、限流或原件冲突时停止本次发布，保留上一版及原接收时间。下一轮重新核验。商品与广告分别记录接收时点。
 - 每小时第 54 分钟，`ruiyi-focus-group-hours.timer` 在测试服触发单店 SP 广告组小时报表。核实同一版本、同日推广商品报表与配置后再按活动打包请求。时点数据进入下一发布版本。日志中的 `missing_evidence` 或退出码 4 表示有日期缺少归属证据，查看具体原因后再判断覆盖范围。
 - 两项 MCP 辅助服务已按用户决定暂停。保留历史数据及限流记录，用户通知恢复之前不得启用或主动试探。以下旧版 MCP 部署和恢复说明仅作维护参考。
 - 测试服通过已核验的固定出口调用领星。密文 `pg_api_password` 与 `lx-relay` 由 systemd 提供，OpenAPI 应用授权只放在主机受限文件。专用 PostgreSQL 角色 `ruiyi_api_collector` 的权限见 `openapi-collector-grants.sql`。未开放领星广告写接口。按月检查四个广告事实表的后续分区，由库所有者提前建立，采集角色无建表权限。
