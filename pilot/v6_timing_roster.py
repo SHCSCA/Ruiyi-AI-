@@ -1,5 +1,7 @@
 """Reverse index of witnessed template bindings. Never infer an account template library."""
-from datetime import timedelta
+from collections import defaultdict
+from dataclasses import replace
+from datetime import date,timedelta
 
 from fastapi import APIRouter,HTTPException,Request
 from psycopg import Error as DatabaseError
@@ -13,7 +15,7 @@ from v6_data_routes import response
 from v6_deployment import STORE,DATABASE
 from v6_group_sources import _verified
 from v6_lingxing_pg import bound
-from v6_metrics import PT,InvalidEvidence
+from v6_metrics import PT,InvalidEvidence,bounds
 from v6_release import require,days
 from v6_store import connect
 
@@ -21,6 +23,11 @@ from v6_store import connect
 router=APIRouter()
 _TEMPLATE=("name","start_date","end_date","timezone","template_type","status","is_valid")
 _FIELDS=("campaign_name","daily_budget","base_budget","observed_at","serving_status","phase")
+# Only a true absence of both settings feeds qualifies. Even a partial,
+# unverified or rejected header prevents a weaker proof from taking its place.
+_ABSENT="""SELECT NOT EXISTS (
+    SELECT FROM v6.sys_batch WHERE store_id=%s AND sid=%s AND endpoint=ANY(%s::text[])
+      AND received_at<=%s AND (first_day=%s OR (received_at>=%s AND received_at<%s)))"""
 _LATEST="""SELECT max(c.first_day) FROM lx_source.ad_capture c
     WHERE c.store_id=%(store)s AND c.sid=%(sid)s AND c.profile_id=%(profile)s
       AND c.tool_id='ad_campaign_report' AND c.first_day=c.last_day
@@ -85,7 +92,45 @@ def confirmed(db,ctx,scope,day):
     return {cid:members[cid] for cid in active}
 
 
-def read(db,ctx):
+def _reported(db,ctx,scope,day):
+    """For old dates without settings, use only active, dated product links.
+
+    The discovery pass grants no campaign access. Recheck all sibling groups,
+    including inactive and non-pilot rows, in batches per participating parent.
+    """
+    from v6_focus_settings import focus_links,_link_proof
+    _check(ctx["first"]<=day<ctx["last"] and day in ctx["batches"])
+    paths=[campaigns.PATHS[ep] for ep in (48,50)]
+    if db.execute(_ABSENT,(*scope[:2],paths,ctx["published"],day,*bounds(day))).fetchone()!=(True,):
+        return {}
+    period=[day]
+    q=campaigns.Options(store_id=scope[0],release_id=ctx["release_id"],profile_id=scope[2],
+                        start_date=day,end_date=day,ad_type="SP")
+    links,_,_=focus_links(db,ctx,scope[2],period,q)
+    parents={a:p for p in focus.PARENTS for a in focus.members(p)}
+    candidates=defaultdict(set)
+    for (d,cid,gid),(advertised,chosen) in links.items():
+        _check(d==day and campaigns.ID.fullmatch(cid) and campaigns.ID.fullmatch(gid)
+               and chosen and set(chosen)<=set(advertised)<=focus.CHILDREN)
+        for child in chosen:
+            candidates[parents[child]].add(cid)
+    members=defaultdict(set)
+    for parent,ids in candidates.items():
+        query=replace(q,parent_asin=parent)
+        ordered=sorted(ids)
+        for n in range(0,len(ordered),200):
+            page=set(ordered[n:n+200])
+            checked,refs,extra=focus_links(db,ctx,scope[2],period,query,campaign_wide=True,campaign_ids=page)
+            for key,(advertised,chosen) in checked.items():
+                d,cid,gid=key
+                _check(d==day and cid in page and key in links and
+                       set(advertised)==set(links[key][0]) and set(chosen)<=set(links[key][1]))
+                if _link_proof(ctx,replace(query,campaign_id=cid),period,refs,extra,d,cid,gid,advertised,chosen):
+                    members[cid].update((gid,None,a) for a in chosen)
+    return members
+
+
+def read(db,ctx,observed_day=None):
     scope=bound(db)
     _verified(ctx)
     day=ctx["last"]
@@ -93,21 +138,34 @@ def read(db,ctx):
           scope[:2]==(ctx["store_id"],ctx["sid"]) and ctx["scope_id"]==focus.data_scope(scope[1])
           and ctx["published"].astimezone(PT).date()==day and day in ctx["batches"]
           and focus.MIN_RELEASE<=ctx["release_id"]<=focus.MAX_RELEASE)
+    if observed_day is not None and not (type(observed_day) is date and
+            ctx["first"]<=observed_day<=day and observed_day in ctx["batches"]):
+        raise HTTPException(422,"所选观测日不在本版可查日期内。")
     result=dict(store_id=ctx["store_id"],release_id=ctx["release_id"],stage="preview",
-                published_at=ctx["published"],day=day,timezone=PT.key,currency="USD",
+                published_at=ctx["published"],day=day,first_day=ctx["first"],timezone=PT.key,currency="USD",
                 basis="observed_bindings",rule_definition=None,status="unavailable",templates=[])
+    if observed_day is not None:
+        # A missing observation is not a date of observation. Keep the
+        # requested day distinct even if the roster has no verified rows.
+        result["requested_day"]=observed_day
     # Use the same complete configuration + dated promotion evidence as the
     # manual supplement. A sealed campaign is not permission to list siblings.
     # A first page arriving before publication is insufficient. Require the
     # completed source association too, even to choose an observation date.
     extra=_SUPPLEMENT if db.execute(timing._INSTALLED).fetchone()==(True,) else ""
     latest,=db.execute(_LATEST.format(supplement=extra),dict(store=scope[0],sid=scope[1],profile=scope[2],
-                       first=ctx["first"],last=day,scope=ctx["scope_id"],version=ctx["release_id"],
+                       first=observed_day or ctx["first"],last=observed_day or day,
+                       scope=ctx["scope_id"],version=ctx["release_id"],
                        cutoff=ctx["published"])).fetchone()
     if latest is None:
         return result
-    _check(ctx["first"]<=latest<=day and latest in ctx["batches"])
+    _check(ctx["first"]<=latest<=day and latest in ctx["batches"] and
+           (observed_day is None or observed_day==latest))
     members=confirmed(db,ctx,scope,latest)
+    if not members and observed_day is not None and latest<day:
+        members=_reported(db,ctx,scope,latest)
+        if members:
+            result["membership_basis"]="daily_product_report"
     if not members:
         return result
     ids=sorted(members)
@@ -115,7 +173,7 @@ def read(db,ctx):
     for n in range(0,len(ids),200):
         page=set(ids[n:n+200])
         found=timing.directory_bindings(db,ctx,scope,latest,page)
-        _check(found.keys()<=page)
+        _check(found.keys()<=page and all(b["observed_at"][:10]==str(latest) for b in found.values()))
         bindings.update(found)
     if bindings:
         result.update(status="ready",observed_day=latest,templates=_group(bindings,members))
@@ -123,11 +181,12 @@ def read(db,ctx):
 
 
 @router.get("/api/v2/ads/timing-roster")
-def roster(request:Request,store_id:str,release_id:int):
+def roster(request:Request,store_id:str,release_id:int,observed_day:date|None=None):
     params=request.query_params
-    if (set(params)!={"store_id","release_id"} or len(params.multi_items())!=2
-            or params["release_id"]!=str(release_id)):
-        raise HTTPException(422,"请核对店铺和发布版本。")
+    if (set(params)-{"store_id","release_id","observed_day"} or len(params.multi_items())!=len(params)
+            or params["release_id"]!=str(release_id)
+            or params.get("observed_day")!=(str(observed_day) if observed_day else None)):
+        raise HTTPException(422,"请核对店铺、发布版本和观测日。")
     if not focus.independent() or store_id.lower()!=STORE or not focus.MIN_RELEASE<=release_id<=focus.MAX_RELEASE:
         raise HTTPException(403,"仅开放本店试点范围。")
     try:
@@ -135,7 +194,7 @@ def roster(request:Request,store_id:str,release_id:int):
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             ctx=current(db,store_id,release_id=release_id)
             _check(ctx["release_id"]==release_id)
-            return response(read(db,ctx))
+            return response(read(db,ctx,observed_day))
     except InvalidEvidence as exc:
         if str(exc)=="focus_release_unavailable":
             raise HTTPException(409,"此发布版本不可用。") from None

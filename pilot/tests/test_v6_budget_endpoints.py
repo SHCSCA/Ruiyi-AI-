@@ -78,6 +78,51 @@ class BudgetEndpoints(TestCase):
             self.assertEqual(self.client.get(HISTORY,params=ARGS).status_code,200)
             log.assert_not_called()
 
+    def test_observations_require_the_exact_published_day_and_approval(self):
+        self.ctx["published"]=self.ctx["published"].replace(microsecond=282019)
+        cutoff=self.ctx["published"].astimezone(PT).isoformat(timespec="microseconds")
+        point=dict(observed_at=s.EARLIER.astimezone(PT).isoformat(timespec="microseconds"),
+                   roster_at=s.STAMP.astimezone(PT).isoformat(timespec="microseconds"),daily_budget="2.013")
+        trace=dict(status="partial",observations=[point],evidence_id="a"*64)
+        with patch.object(history.directory,"_active",return_value={s.CID:{s.DAY}}) as active, \
+             patch.object(history,"_candidate_days",return_value=[str(s.DAY)]) as hints, \
+             patch.object(history.ledger,"read",return_value={s.DAY:dict(status="missing",received_at=None,events=[])}) as log, \
+             patch.object(history,"_metrics",return_value={}) as metrics, \
+             patch("v6_campaign_budget_observations.read",return_value=trace) as evidence:
+            head=self.client.get(HISTORY,params=ARGS).json()
+            self.assertEqual(head["observation_days"],[str(s.DAY)])
+            self.assertEqual(head["observation_cutoff"],cutoff)
+            self.assertEqual(hints.call_args.args[-1],{s.DAY})
+            evidence.assert_not_called()
+            opts=dict(ARGS,observation_day=str(s.DAY),observation_cutoff=cutoff)
+            self.assertTrue(focus.permits(HISTORY,QueryParams(opts)))
+            r=self.client.get(HISTORY,params=opts)
+            self.assertEqual(r.status_code,200,r.text)
+            self.assertEqual(r.headers["cache-control"],"no-store")
+            data=r.json()
+            self.assertEqual(data["observation"],trace)
+            self.assertNotIn("days",data)
+            self.assertEqual((data["source"],data["basis"]),("lingxing-openapi","campaign_snapshot"))
+            self.assertEqual(active.call_args.args[2].start_date,s.DAY)
+            self.assertEqual(active.call_args.args[2].end_date,s.DAY)
+            self.assertEqual(evidence.call_args.args[-1],s.DAY)
+            self.assertEqual(evidence.call_args.args[-2].child_asin,s.CHILD)
+            stale=dict(opts,observation_cutoff=cutoff.replace(".282019",".282018"))
+            self.assertEqual(self.client.get(HISTORY,params=stale).status_code,409)
+            active.return_value={}
+            self.assertEqual(self.client.get(HISTORY,params=opts).status_code,403)
+            self.assertEqual((log.call_count,metrics.call_count,hints.call_count,evidence.call_count),(1,1,1,1))
+
+    def test_bad_observation_parameters_are_rejected_before_queries(self):
+        cut=self.ctx["published"].astimezone(PT).isoformat(timespec="microseconds")
+        opts=dict(ARGS,observation_cutoff=cut,observation_day=str(s.DAY))
+        for params in (dict(ARGS,observation_day=str(s.DAY)),dict(ARGS,observation_cutoff=cut),
+                       dict(opts,observation_day="2026-12-21"),dict(opts,observation_day="20261220"),
+                       dict(opts,observation_cutoff=""),dict(opts,observation_day="2026-12-31T00:00:00"),
+                       [*opts.items(),("observation_day",str(s.DAY))]):
+            self.assertEqual(self.client.get(HISTORY,params=params).status_code,422)
+        self.connect.assert_not_called()
+
     def test_group_by_template_identity_and_hide_unapproved_activities(self):
         members={k:{(s.GID,"1",s.CHILD)} for k in ("44","45","46")}
         def sample(k,v):

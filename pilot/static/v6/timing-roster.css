@@ -15,6 +15,14 @@ dialog.troster::backdrop{background:#0c193760}
 .troster .tr-close{padding:4px 8px;font-size:22px;line-height:1;border-radius:6px}
 .troster .tr-close:hover{background:#34425c}
 .troster .tr-content{padding:0 22px}
+.troster .tr-dates,.troster .tr-dates label{display:flex;align-items:center;gap:10px}
+.troster .tr-dates{padding:11px 22px;background:#f7fafd;border-bottom:1px solid #e4ecf3}
+.troster .tr-dates label{font-weight:600}
+.troster .tr-dates .tr-date{border:1px solid #c6d6ea;border-radius:6px;padding:4px 9px;color:#18334f;
+  background:#fff;font-weight:400;height:31px}
+.troster .tr-dates .tr-link{height:31px;padding-inline:12px}
+.troster .tr-dates .tr-link:disabled{cursor:default;color:#096b62;border-color:#bfdfdc;background:#e6f6f3}
+.troster .tr-dates .tr-sub{margin-left:auto}
 .troster .tr-empty{justify-content:center;min-height:210px;color:#526780}
 .troster .tr-tools{padding:16px 0}
 .troster .tr-query{border:1px solid #c6d6ea;border-radius:7px;padding:6px 12px;width:315px;height:35px;background:#fff}
@@ -24,7 +32,7 @@ dialog.troster::backdrop{background:#0c193760}
 .troster .tr-switch button{padding:4px 14px;font-size:13px;line-height:20px;color:#405672;border-radius:6px}
 .troster .tr-switch [aria-pressed="true"]{background:white;color:#075f59;font-weight:650;box-shadow:0 1px 4px #1c42601c}
 .troster .tr-stage:not([hidden]){display:grid;grid-template-columns:clamp(188px,19vw,243px) minmax(0,1fr);gap:20px;
-  height:min(546px,calc(90vh - 191px));min-height:258px}
+  height:min(546px,calc(90vh - 244px));min-height:258px}
 .troster .tr-left{padding:2px 12px 2px 2px;overflow:auto;border-right:1px solid #dee7f2}
 .troster .tr-caption{display:block;color:#435875;font-size:13px;font-weight:600;margin:5px 0 13px 9px}
 .troster .tr-template{display:flex;align-items:center;justify-content:space-between;text-align:left;padding:12px;

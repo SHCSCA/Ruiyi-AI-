@@ -1097,7 +1097,7 @@
       control.setAttribute('aria-expanded',String(!panel.hidden));
       control.textContent=panel.hidden?'预算与操作':'收起预算与操作';
       if(panel.hidden){
-        loading.get(area)?.abort();area.replaceChildren();
+        loading.get(area)?.abort();area.replaceChildren();prune();
       }else read(1);
     }));
     control.setAttribute('aria-expanded','false');
@@ -1130,6 +1130,98 @@
       const age=(Date.parse(r.at.slice(0,10))-Date.parse(day))/86400000;
       if(day===cutoff.slice(0,10)?age!==0:age!==1&&age!==2)return null;
       return sub('领星返回 102 · ',reasons[r.reason],' · 美西 ',clock(r.at,true),' · 第 ',String(r.page),' 页');
+    }
+    // Read one day only on request. An observation shows a setting, never the
+    // time a strategy executed. UTC slots distinguish the two Pacific 01s.
+    const precise=at=>figures.pacificStamp(at)&&/\.\d{6}-0[78]:00$/.test(at);
+    const micros=at=>BigInt(Date.parse(at.slice(0,19)+at.slice(-6)))*1000n+BigInt(at.slice(20,26));
+    function traceBox(day,d,q,record){
+      if(record.log.status==='restricted'||!Array.isArray(d.observation_days)||!d.observation_days.includes(day))return;
+      const toggle=mark('budget-snapshots',link('日内预算',()=>{
+        const expand=trace.hidden;
+        trace.hidden=!expand;
+        toggle.textContent=expand?'收起快照':'日内预算';
+        toggle.setAttribute('aria-expanded',String(expand));
+        if(!expand){loading.get(trace)?.abort();trace.replaceChildren();return;}
+        if(!live())return;
+        const request={...q,observation_day:day,observation_cutoff:d.observation_cutoff};
+        fill(trace,signal=>get('ads/campaign-budget-days',request,signal),value=>{
+          if(!live())return;
+          const cutoff=d.observation_cutoff;
+          require(precise(cutoff)&&cutoff.slice(0,19)+cutoff.slice(-6)===d.published_at&&
+            (!precise(m.published_at)||m.published_at===cutoff)&&
+            ['store_id','stage','release_id','published_at','observation_cutoff','ad_type','currency','timezone',
+              'profile_id','campaign_id','category','parent_asin','child_asin','window','page',
+              'start_date','end_date','total_days','page_size'].every(k=>(value[k]??null)===(d[k]??null))&&
+            value.observation_day===day&&value.source==='lingxing-openapi'&&value.basis==='campaign_snapshot');
+          const proof=value.observation;
+          require(proof&&Array.isArray(proof.observations));
+          if(!proof.observations.length){
+            require(proof.status==='unavailable'&&proof.evidence_id===null);
+            trace.replaceChildren(sub('该日未取得可核实的活动预算快照，无法判断预算是否调整。'));
+            return;
+          }
+          const start=v=>Date.parse(['-07:00','-08:00'].map(z=>v+'T00:00:00'+z).find(figures.pacificStamp));
+          const first=start(day),next=start(new Date(Date.parse(day)+86400000).toISOString().slice(0,10));
+          const span=(next-first)/3600000;
+          const expected=Math.min(span,Math.floor((Date.parse(cutoff)-first)/3600000)+1);
+          const slots=new Map(),observations=proof.observations;
+          require([23,24,25].includes(span)&&expected>=1&&observations.length<=expected&&
+            proof.status===(observations.length===expected?'ready':'partial')&&
+            typeof proof.evidence_id==='string'&&/^[a-f0-9]{64}$/.test(proof.evidence_id));
+          let last=-1;
+          for(const item of observations){
+            const at=item.observed_at,roster=item.roster_at;
+            require([at,roster].every(t=>precise(t)&&t.slice(0,10)===day&&micros(t)<=micros(cutoff))&&
+              numeric(item.daily_budget));
+            const slot=Math.floor((Date.parse(at)-first)/3600000);
+            require(slot>last&&slot<expected&&slot===Math.floor((Date.parse(roster)-first)/3600000));
+            slots.set(slot,item);last=slot;
+          }
+          const cells=div('vp-observation-grid');
+          const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',hour:'2-digit',
+            minute:'2-digit',hourCycle:'h23'});
+          let prior=null;
+          let hasChanges=false;
+          for(let i=0;i<expected;i++){
+            const item=slots.get(i);
+            if(!item){
+              const instant=first+i*3600000;
+              const local=formatter.format(instant);
+              const other=span===25&&local==='01:00';
+              const hour=local+(other?' '+(formatter.format(instant-3600000)===local?'-08:00':'-07:00'):'');
+              cells.append(div('vp-no-point',sub(hour),strong('未取得')));
+              prior=null;
+              continue;
+            }
+            const changed=prior!==null&&normal(prior)!==normal(item.daily_budget);
+            const point=mark('budget-point',div(changed?'vp-point-changed':'',
+              clock(item.observed_at,false),strong(budgetPrice(item.daily_budget))));
+            point.title='活动快照 '+item.observed_at+' · 商品清单 '+item.roster_at;
+            if(changed)hasChanges=true;
+            cells.append(point);
+            prior=item.daily_budget;
+          }
+          const save=mark('budget-snapshot-export',action('导出当日快照',()=>{
+            if(!live()||!save.isConnected)return;
+            const page={page:1,page_size:observations.length,total:observations.length,items:observations};
+            download(save,'SP活动日内预算-'+day,['美西业务日','活动 ID','父 ASIN','子 ASIN','活动快照（美西）',
+              '商品清单接收（美西）','观测日预算 USD','版本','版本截止（美西）','来源','统计范围','回执标识'],
+              page,null,v=>v.observed_at,v=>[day,ad.campaign_id,q.parent_asin,q.child_asin,v.observed_at,
+                v.roster_at,v.daily_budget,d.release_id,cutoff,'领星 OpenAPI','活动预算快照，不累计',proof.evidence_id]);
+          },'vp-soft'));
+          trace.replaceChildren(row(strong(day+' · 活动日预算快照'),chip(observations.length+' / '+expected+' 小时有记录',
+            proof.status==='ready'?'vp-green':'vp-warn'),sub('领星 OpenAPI · 美西'+(record.intraday?' · 盘中':'')),space(),save),
+            cells,sub((hasChanges?'高亮表示与相邻前一小时的观测金额不同。':'')+
+              '时间为快照接收时刻，无法据此确定调整时间或原因。日预算不按小时累加。'));
+        });
+      }));
+      const trace=mark('budget-trace',div('vp-budget-trace'));
+      const live=()=>ctx===pin&&area.isConnected&&toggle.isConnected&&!trace.hidden&&!panel.hidden&&trace.isConnected;
+      toggle.setAttribute('aria-expanded','false');
+      toggle.setAttribute('aria-label',day+' 日内预算快照');
+      trace.hidden=true;
+      return {toggle,trace};
     }
     function read(page){
       const q={...binding(ad),parent_asin:scope.parent_asin,child_asin:scope.child_asin,
@@ -1174,12 +1266,13 @@
             require(['impressions','clicks','orders'].every(k=>p[k]===null||/^\d+(\.0+)?$/.test(String(p[k])))&&
               ['spend','ad_sales','acos'].every(k=>p[k]===null||numeric(p[k])));
           }
-          return div('vp-op-line',div('',strong(md(day)),r.intraday&&sub('盘中')),
+          const detail=traceBox(day,d,q,r);
+          return div('vp-op-line',div('',strong(md(day)),r.intraday&&sub('盘中'),detail?.toggle),
             div('vp-op-changes',events.length?events:label,
               received?sub('日志接收 · 美西 ',clock(l.received_at,true)):rejection(l,day,d.published_at)),
             p?div('vp-op-metrics',sub('曝光 / 点击'),strong(num(p.impressions)+' / '+num(p.clicks)),
               sub('花费 / 归因销售额'),strong(money(p.spend)+' / '+money(p.ad_sales)),sub('订单 / ACOS'),
-              strong(num(p.orders)+' / '+(p.acos==null?'—':fmt.format(p.acos)+'%'))):sub('当日表现未取得'));
+              strong(num(p.orders)+' / '+(p.acos==null?'—':fmt.format(p.acos)+'%'))):sub('当日表现未取得'),detail?.trace);
         });
         area.replaceChildren(row(strong('活动预算与操作'),sub('美西 · 记录时间来自领星操作日志'),space(),
           sub('所选商品表现 · '+windowDays+' 天归因'),pages),...ledger,
@@ -2227,8 +2320,9 @@
         if(!valid())return;
         const source={...pin,parent_asin:scope.parent_asin,child_asin:scope.child_asin,
           day:pin.published_at.slice(0,10)};
-        module.open({pin:source,origin:button,campaignId,read:async signal=>{
+        module.open({pin:source,origin:button,campaignId,read:async (signal,observedDay)=>{
           const params=new URLSearchParams({store_id:pin.store_id,release_id:pin.release_id});
+          if(observedDay)params.set('observed_day',observedDay);
           const r=await fetch('/api/v2/ads/timing-roster?'+params,
             {signal,cache:'no-store',credentials:'same-origin',redirect:'error'});
           if(!r.ok||!valid())throw Object.assign(Error('timing_roster_unavailable'),{status:r.status});

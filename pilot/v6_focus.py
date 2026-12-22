@@ -274,7 +274,12 @@ def permits(path,params):
         if key=="sync/reviews":
             return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","run_day"}
                     and len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us")
-        if key in ("sync/receipts","ads/timing-roster"):
+        if key=="ads/timing-roster":
+            return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","observed_day"}
+                    and len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us"
+                    and ("observed_day" not in params or
+                         re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",params["observed_day"]) is not None))
+        if key=="sync/receipts":
             return (independent() and set(params)=={"store_id","release_id"} and
                     len(params.multi_items())==2 and params["store_id"].lower()=="gotonovo-us")
         if re.fullmatch(r"product-review(?:/[0-9a-f]{64}(?:/(?:confirm|cancel))?)?",key):

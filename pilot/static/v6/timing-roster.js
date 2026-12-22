@@ -40,13 +40,23 @@
       (!child||!parent||owner.get(child)===parent));
     return owner;
   }
-  function verify(data,pin){
+  const calendarDay=value=>typeof value==='string'&&wall(value+' 12:00:00');
+  function verify(data,pin,requested){
     const owner=membership(pin);
     const when=data.observed_day??pin.day;
-    check(typeof when==='string'&&wall(when+' 12:00:00')&&when<=pin.day);
+    const first=pin.operating_window?.start_date;
+    check(calendarDay(when)&&when<=pin.day&&(!first||when>=first)&&
+      (data.first_day===undefined||calendarDay(data.first_day)&&data.first_day<=when&&(!first||data.first_day===first)));
+    if(requested!==undefined){
+      check(data.requested_day===requested&&calendarDay(requested)&&requested<=pin.day&&
+        (!data.first_day||data.first_day<=requested)&&(!first||requested>=first)&&
+        (data.status==='ready'?data.observed_day===requested:data.observed_day==null));
+    }else check(data.requested_day==null);
+    if(data.membership_basis!==undefined)check(data.membership_basis==='daily_product_report'&&
+      requested!==undefined&&requested<pin.day);
     check(same(data,pin)&&data.day===pin.day&&data.timezone===zone&&data.currency==='USD'&&
       data.basis==='observed_bindings'&&data.rule_definition===null&&Array.isArray(data.templates)&&
-      (data.status==='ready'||data.status==='unavailable'&&!data.templates.length));
+      (data.status==='ready'&&data.templates.length||data.status==='unavailable'&&!data.templates.length));
     const templates=new Set(),campaigns=new Set();
     for(const t of data.templates){
       check(typeof t.template_key==='string'&&/^[0-9a-f]{64}$/.test(t.template_key)&&!templates.has(t.template_key)&&
@@ -110,17 +120,24 @@
       el('th',[2,3].includes(i)?'tr-number':'',s)))),body);
   }
 
-  function render(box,pin,data,select,campaignId){
+  function render(box,pin,data,select,campaignId,filters){
     if(!data.templates.length){
-      box.replaceChildren(div('tr-empty','本版暂无可核实的模板绑定记录，无法判断是否已启用分时预算。'));
+      const label=data.requested_day?data.requested_day+' 当日':'本版';
+      box.replaceChildren(div('tr-empty',label+'暂无可核实的模板绑定记录，无法判断使用了哪个模板。'+
+        '请在对应广告的「预算与操作」查看已收到的调整记录和快照。'));
       return;
     }
     // A campaign link is exact and product-scoped. Free-text search is not proof of a binding.
     const target=campaignId===undefined?null:data.templates.find(t=>
       t.campaigns.some(c=>c.campaign_id===campaignId&&matches(pin,c)));
     if(campaignId!==undefined&&!target){
-      const reset=button('tr-link','查看全部',()=>render(box,pin,data,select));
-      box.replaceChildren(div('tr-empty','本版无可核实绑定，无法确认当前商品的这条广告是否已启用分时预算。',reset));
+      const reset=button('tr-link','查看全部',()=>{
+        if(!reset.isConnected)return;
+        filters.mine=false;filters.query='';
+        render(box,pin,data,select,undefined,filters);
+      });
+      const label=data.requested_day?data.requested_day+' 当日':'本版';
+      box.replaceChildren(div('tr-empty',label+'无可核实绑定。请在该广告的「预算与操作」查看已收到的调整记录和快照。',reset));
       reset.focus({preventScroll:true});
       return;
     }
@@ -130,6 +147,7 @@
     const product=selected(pin.child_asin)||selected(pin.parent_asin);
     const input=el('input','tr-query');
     input.type='search';input.placeholder='模板名、活动名、活动 ID 或 ASIN';
+    input.value=filters.query;
     input.setAttribute('aria-label','搜索模板、活动或 ASIN');
     const tally=div('tr-tally');tally.setAttribute('aria-live','polite');
     const left=div('tr-left'),right=div('tr-right');
@@ -138,14 +156,17 @@
     const mine=button('', '当前商品',()=>scope(true));
     const tools=div('tr-tools',product&&div('tr-switch',all,mine),input,tally);
     const stage=div('tr-stage',left,right);
-    const foot=div('tr-foot','仅显示已核实的模板绑定和观测时点预算。未取得完整分时排期，模板名称不能证明执行时段。');
+    const foot=div('tr-foot',data.membership_basis==='daily_product_report'?
+      '历史关联按当日推广商品报表，仅列已核实的商品，不代表全部投放设置。':'仅显示已核实的模板绑定和观测时点预算。',
+      '未取得完整分时排期，模板名称不能证明执行时段。');
     let focused=false;
     function scope(next){
-      focused=next;
+      focused=filters.mine=next;
       all.setAttribute('aria-pressed',String(!next));mine.setAttribute('aria-pressed',String(next));
       update();
     }
     function update(){
+      filters.query=input.value;
       const q=input.value.trim().toLowerCase();
       const filtered=focused||q!=='';
       const match=s=>typeof s==='string'&&s.toLowerCase().includes(q);
@@ -201,7 +222,8 @@
       if(e.key==='Escape'){e.preventDefault();box.closest('dialog').close();}
     });
     box.replaceChildren(tools,stage,foot);
-    scope(false);input.focus({preventScroll:true});
+    scope(filters.mine);
+    if(!data.requested_day)input.focus({preventScroll:true});
   }
 
   function open({pin:source,origin,read,onSelect,campaignId}){
@@ -213,9 +235,24 @@
     close.setAttribute('aria-label','关闭分时策略');
     const heading=el('h2','','分时策略',el('span','','SP 分时预算'));
     modal.setAttribute('aria-label','分时策略');
-    const header=div('tr-head',heading,sub('本版观测日 ',pin.day,' · 美西 · F-'+(pin.release_id-1e9)),close);
-    modal.append(header,content);
-    let request,disposed=false;
+    const stamp=sub();
+    const header=div('tr-head',heading,stamp,close);
+    const filters={query:'',mine:false};
+    const input=el('input','tr-date');
+    input.type='date';input.max=pin.day;input.min=pin.operating_window?.start_date||'';
+    input.setAttribute('aria-label','美西观测日');
+    const latest=button('tr-link tr-latest','本版最近',()=>load());
+    const period=calendarDay(pin.start_date)&&calendarDay(pin.end_date)&&pin.start_date<=pin.end_date&&
+      pin.end_date<=pin.day&&pin.start_date>=input.min;
+    const end=period&&button('tr-link tr-period','区间末日',()=>load(pin.end_date));
+    const caption=period?sub('查看广告仍按原表现区间 ',pin.start_date,' 至 ',pin.end_date):null;
+    const dates=div('tr-dates',el('label','','美西观测日',input),latest,end,caption);
+    modal.append(header,dates,content);
+    let request,disposed=false,shown='';
+    input.onchange=()=>{
+      if(!calendarDay(input.value)||!input.validity.valid){input.value=shown;return;}
+      load(input.value);
+    };
     function dispose(){
       if(disposed)return;
       disposed=true;request?.abort();
@@ -238,29 +275,36 @@
       if(!valid())return changed();
       modal.close();dispose();onSelect(c);
     }
-    async function load(){
+    async function load(requested){
       if(!valid())return changed();
       request?.abort();
       const ctl=request=new AbortController();
+      const suffix=' · 美西 · F-'+(pin.release_id-1e9);
+      input.value=shown=requested||'';
+      stamp.textContent=(requested?'查询 '+requested:'本版最近')+suffix;
+      latest.disabled=!requested;
+      if(end)end.disabled=requested===pin.end_date;
       content.setAttribute('aria-busy','true');
       const loading=div('tr-empty','正在读取本版分时预算模板…');loading.setAttribute('role','status');
       content.replaceChildren(loading);
       const timer=setTimeout(()=>ctl.abort(),25000);
       try{
         membership(pin);
-        const d=await read(ctl.signal);
+        const d=await read(ctl.signal,requested);
         if(!valid()||ctl!==request)return;
         check(!ctl.signal.aborted);
-        verify(d,pin);
-        if(d.observed_day&&d.observed_day!==pin.day){
-          header.querySelector('.tr-sub').textContent='历史观测 '+d.observed_day+' · 美西 · F-'+(pin.release_id-1e9)+' · 当日绑定可能已变更';
-        }
-        render(content,pin,d,choose,campaignId);
+        verify(d,pin,requested);
+        if(d.first_day)input.min=d.first_day;
+        const day=d.observed_day||(d.status==='ready'?pin.day:null);
+        input.value=shown=requested||day||'';
+        stamp.textContent=(day?(day===pin.day?'本版观测日 ':'历史观测 ')+day:
+          requested?'查询 '+requested:'本版暂无可核实观测')+suffix;
+        render(content,pin,d,c=>{if(ctl===request&&!ctl.signal.aborted)choose(c);},campaignId,filters);
       }catch(e){
         if(!valid()||ctl!==request)return;
         const refresh=[401,403,409].includes(e?.status);
         const alert=div('tr-empty',refresh?'本版暂无访问权限，请关闭后核对当前版本。':'本版分时策略暂时无法核实。',
-          !refresh&&button('tr-link','重新读取',load));
+          !refresh&&button('tr-link','重新读取',()=>{if(ctl===request)load(requested);}));
         alert.setAttribute('role','alert');content.replaceChildren(alert);
       }finally{
         clearTimeout(timer);
