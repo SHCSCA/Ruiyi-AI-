@@ -272,8 +272,11 @@ def permits(path,params):
     if path.startswith("/api/v2/"):
         key=path[8:]
         if key=="sync/reviews":
-            return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","run_day"}
-                    and len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us")
+            return (independent() and {"store_id","release_id"}<=set(params)<={"store_id","release_id","run_day","report_date"}
+                    and not {"run_day","report_date"}<=set(params)
+                    and len(params.multi_items())==len(params) and params["store_id"].lower()=="gotonovo-us"
+                    and all(re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}",params[k])
+                            for k in ("run_day","report_date") if k in params))
         if key in ("sync/product-reviews","sync/product-traffic"):
             keys={"store_id","release_id","child_asin","start_date","end_date"}
             permitted=keys|{"report_date"} if key=="sync/product-reviews" else keys

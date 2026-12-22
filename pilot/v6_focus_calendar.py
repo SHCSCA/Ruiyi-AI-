@@ -49,6 +49,7 @@ _LEDGER="""
         SELECT r.* FROM v6.focus_recheck r
         WHERE r.store_id=%(store)s AND r.sid=%(sid)s AND r.scope_id=%(scope)s
           AND r.checkpoint=ANY(%(points)s::int[]) AND r.run_day BETWEEN %(first)s AND %(last)s
+          AND (%(report)s::date IS NULL OR r.report_date=%(report)s::date)
           AND r.checked_at<=%(cutoff)s AND r.release_id<=%(release)s
     ), chain(id,prev,stamp,last_day,earliest) AS (
         SELECT m.release_id,m.previous_id,m.published_at,m.last_day,x.lo
@@ -64,8 +65,8 @@ _LEDGER="""
     )
     SELECT r.run_day,r.checkpoint,r.report_date,r.checked_at,r.prior_release_id,r.release_id,
            r.prior_batch_id,r.batch_id,
-           CASE WHEN r.run_day=%(day)s THEN r.changes END,
-           CASE WHEN r.run_day=%(day)s THEN r.source_sha256 END
+           CASE WHEN r.run_day=%(day)s::date OR r.report_date=%(report)s::date THEN r.changes END,
+           CASE WHEN r.run_day=%(day)s::date OR r.report_date=%(report)s::date THEN r.source_sha256 END
       FROM relevant r JOIN chain c ON c.id=r.release_id
       JOIN chain p ON p.id=r.prior_release_id
      WHERE (c.prev=p.id AND r.checked_at<=c.stamp OR
@@ -166,20 +167,40 @@ def _proof(db,ctx,versions,record):
                 before_published_at=left["published"],after_published_at=right["published"],products=products)
 
 
-def read(db,ctx,run_day=None):
+def _calendar_scope(db,ctx):
     _verified(ctx)
     _check(db.info.dbname==DATABASE and ctx["store_id"].lower()==STORE and
            bound(db)[:2]==(ctx["store_id"],ctx["sid"]) and ctx["scope_id"]==focus.data_scope(ctx["sid"])
            and focus.MIN_RELEASE<=ctx["release_id"]<=focus.MAX_RELEASE
            and ctx["last"]==ctx["published"].astimezone(PT).date())
+
+
+def _ledger(db,ctx,first,last,*,run=None,report=None):
+    # In execution view the other dates are used only for the run-day index.
+    # Business view reads all five points of one date in one ancestry walk.
+    return db.execute(_LEDGER,dict(store=ctx["store_id"],sid=ctx["sid"],scope=ctx["scope_id"],
+                      points=list(CHECKPOINTS),first=first,last=last,day=run,report=report,
+                      cutoff=ctx["published"],release=ctx["release_id"],
+                      signature=ctx["manifest_sha256"])).fetchall()
+
+
+def _checked_item(db,ctx,versions,k,business,record):
+    try:
+        with db.transaction():
+            _check(record[1:3]==(k,business))
+            return _proof(db,ctx,versions,record)
+    except (DatabaseError,InvalidEvidence,ValueError,TypeError,KeyError,IndexError,ArithmeticError):
+        return _blank(k,business,"unverified")
+
+
+def read(db,ctx,run_day=None):
+    _calendar_scope(db,ctx)
     last=ctx["last"]
     first=max(ctx["first"]+3*DAY,last-364*DAY)
     run=run_day if run_day is not None else last
     if type(run) is not date or not first<=run<=last:
         raise HTTPException(422,"核对日超出本版可查范围。")
-    rows=db.execute(_LEDGER,dict(store=ctx["store_id"],sid=ctx["sid"],scope=ctx["scope_id"],
-                    points=list(CHECKPOINTS),first=first,last=last,day=run,cutoff=ctx["published"],
-                    release=ctx["release_id"],signature=ctx["manifest_sha256"])).fetchall()
+    rows=_ledger(db,ctx,first,last,run=run)
     by_point={}
     run_days=set()
     for record in rows:
@@ -199,11 +220,7 @@ def read(db,ctx,run_day=None):
             status="scheduled" if ctx["published"]<datetime.combine(run,time(18,35),tzinfo=PT) else "pending"
             item=_blank(k,business,status)
         else:
-            try:
-                with db.transaction():
-                    item=_proof(db,ctx,versions,by_point[k])
-            except (DatabaseError,InvalidEvidence,ValueError,TypeError,KeyError,IndexError,ArithmeticError):
-                item=_blank(k,business,"unverified")
+            item=_checked_item(db,ctx,versions,k,business,by_point[k])
         items.append(item)
     return dict(store_id=ctx["store_id"],release_id=ctx["release_id"],stage="preview",
                 release_kind="focus",timezone=PT.key,published_at=ctx["published"],
@@ -211,11 +228,48 @@ def read(db,ctx,run_day=None):
                 run_day=run,last_day=last,first_day=first,run_days=sorted(run_days,reverse=True),items=items)
 
 
+def read_business(db,ctx,report_date):
+    """Show one business day's scheduled checks relative to this release only."""
+    _calendar_scope(db,ctx)
+    first,last=ctx["first"],ctx["last"]
+    if type(report_date) is not date or not first<=report_date<=last:
+        raise HTTPException(422,"业务日超出本版可查范围。")
+    _check(report_date in ctx["batches"])
+    by_point={}
+    for row in _ledger(db,ctx,report_date+CHECKPOINTS[0]*DAY,
+                       min(last,report_date+CHECKPOINTS[-1]*DAY),report=report_date):
+        k=row[1]
+        _check(k in CHECKPOINTS)
+        # No choice between conflicting receipts, even when the amounts agree.
+        by_point[k]=row if k not in by_point else None
+    versions={ctx["release_id"]:ctx}
+    items=[]
+    for k in CHECKPOINTS:
+        run=report_date+k*DAY
+        planned=datetime.combine(run,time(18,35),tzinfo=PT)
+        if k not in by_point:
+            # Absence at publication is not evidence of a failed request.
+            status=("scheduled" if planned>ctx["published"] else
+                    "pending" if run==last else "no_record")
+            item=_blank(k,report_date,status)
+        elif by_point[k] is None:
+            item=_blank(k,report_date,"unverified")
+        else:
+            item=_checked_item(db,ctx,versions,k,report_date,by_point[k])
+        items.append(dict(item,run_day=run,planned_at=planned))
+    return dict(store_id=ctx["store_id"],release_id=ctx["release_id"],stage="preview",
+                release_kind="focus",timezone=PT.key,published_at=ctx["published"],
+                child_count=len(focus.CHILDREN),parent_count=len(focus.PARENTS),
+                report_date=report_date,last_day=last,first_day=first,items=items)
+
+
 @router.get("/api/v2/sync/reviews")
-def reviews(request:Request,store_id:str,release_id:int,run_day:date|None=None):
+def reviews(request:Request,store_id:str,release_id:int,run_day:date|None=None,report_date:date|None=None):
     params=request.query_params
-    if (set(params)-{"store_id","release_id","run_day"} or len(params.multi_items())!=len(params)
-            or params["release_id"]!=str(release_id) or params.get("run_day")!=(str(run_day) if run_day else None)):
+    if (set(params)-{"store_id","release_id","run_day","report_date"} or len(params.multi_items())!=len(params)
+            or run_day is not None and report_date is not None
+            or params["release_id"]!=str(release_id) or params.get("run_day")!=(str(run_day) if run_day else None)
+            or params.get("report_date")!=(str(report_date) if report_date else None)):
         raise HTTPException(422,"请核对店铺、版本和复核日期。")
     if not focus.independent() or store_id.lower()!=STORE or not focus.MIN_RELEASE<=release_id<=focus.MAX_RELEASE:
         raise HTTPException(403,"仅允许查看本店试点复核记录。")
@@ -224,6 +278,8 @@ def reviews(request:Request,store_id:str,release_id:int,run_day:date|None=None):
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             ctx=current(db,store_id,release_id=release_id)
             _check(ctx["release_id"]==release_id)
+            if report_date is not None:
+                return response(read_business(db,ctx,report_date))
             return response(read(db,ctx,run_day))
     except InvalidEvidence as exc:
         if str(exc)=="store_not_authorized":

@@ -72,6 +72,27 @@
 .rs-dialog .rs-review-grid>tbody>tr[data-checkpoint]>td:nth-child(3){white-space:normal}
 .rs-dialog .rs-review-grid .rs-num{text-align:right;white-space:normal;overflow-wrap:anywhere;max-width:132px}
 .rs-dialog .rs-review-grid>tbody>tr[data-checkpoint]:hover{background:#f7fbff}
+.rs-dialog .rs-toggle,.rs-dialog .rs-picker{display:flex;gap:12px;align-items:center}
+.rs-dialog .rs-toggle{margin-bottom:15px}
+.rs-dialog .rs-picker{gap:2px;border:1px solid #d6e4ee;border-radius:8px;background:#eff4f9;padding:2px}
+.rs-dialog .rs-mode{border:none;font:inherit;color:#415a75;background:transparent;border-radius:6px;
+  font-weight:550;padding:6px 14px;cursor:pointer}
+.rs-dialog .rs-mode[aria-pressed=true]{background:#fff;color:#006e66;box-shadow:0 1px 5px #182a471c}
+.rs-dialog .rs-business-grid>thead th:nth-child(1){width:10%}
+.rs-dialog .rs-business-grid>thead th:nth-child(2){width:17.5%}
+.rs-dialog .rs-business-grid>thead th:nth-child(3){width:15%}
+.rs-dialog .rs-business-grid>thead th:nth-child(7){width:15%}
+.rs-dialog .rs-business-grid>thead th:last-child{width:14%}
+.rs-dialog .rs-business-grid td:nth-child(2){font-variant-numeric:tabular-nums}
+.rs-dialog .rs-business-grid th .rs-sub{font-size:11px;margin-top:1px}
+.rs-dialog .rs-business-grid .rs-upcoming{background:#eef9f7}
+.rs-dialog .rs-business-grid .rs-upcoming>th:first-child{box-shadow:inset 3px 0 #07877b;color:#04665e}
+.rs-dialog .rs-business-grid .rs-upcoming .rs-empty{color:#075e58;background:#d5f1ec}
+.rs-dialog .rs-business-grid tr[data-checkpoint] td:nth-child(3) .rs-sub{font-size:11px;line-height:1.5}
+.rs-dialog .rs-tools button:disabled{color:#8192a6;border-color:#dee6ee;cursor:default;background:#f9fbfc}
+#pilotMetricBasis .rs-day-link{font-size:11.5px;line-height:20px;padding:0;margin-top:4px;border:0;color:#0764b5;
+  background:none;cursor:pointer}
+#pilotMetricBasis .rs-day-link:hover{text-decoration:underline}
 .rs-dialog .rs-change-list{overflow:auto;max-height:235px;border:1px solid #dfe8f4;border-radius:7px}
 .rs-dialog .rs-change-list table{table-layout:fixed;background:#fff}
 .rs-dialog .rs-change-list thead th{position:sticky;top:0;background:#eaf2fb}

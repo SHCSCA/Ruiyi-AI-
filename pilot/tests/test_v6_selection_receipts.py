@@ -10,13 +10,13 @@ class ReceiptTimes(unittest.TestCase):
     def test_real_adapter_selection_and_card_rules(self):
         source = (Path(__file__).parents[1] / "static/v5-workbench.js").read_text("utf8")
         source = source.split("PilotV5.start();")[0].replace(
-            "return {start, openProducts,", "return {selectionReceiptTime, trendChange, reviewNote, reviewFields, amountReview,")
+            "return {start, openProducts,", "return {selectionReceiptTime, trendChange, reviewNote, reviewFields, amountReview, reviewAnchor,")
         harness = """
 const document={documentElement:{dataset:{v6Pg:'1'}}};
 const assert=require('node:assert/strict');
 const fmtFixed=(n,d,s)=>n.toFixed(2)+s;
 """
-        checks = """
+        checks = r"""
 const make=(day,stamp)=>({day,captured_at:stamp,child_count:28});
 const dates=Array.from({length:12},(_,i)=>'2026-12-'+String(i+1).padStart(2,'0'));
 const rows=dates.map(d=>make(d,'2026-12-14T18:51:01-08:00'));
@@ -61,6 +61,19 @@ const sibling={...mixed,child_count:1,review:{...mixed.review,changed_children:0
 assert.equal(PilotV5.reviewNote(sibling),'');
 assert.equal(times([sibling],dates[0],dates[0],1).full,'2026-12-14 18:51:01');
 assert.equal(times([{...sibling,review:{...sibling.review,oldest_at:'bogus'}}],dates[0],dates[0],1),null);
+// Navigate by Pacific version clock, never the current machine clock.
+const plan=(rows,at='2026-12-22T10:22:21-08:00')=>PilotV5.reviewAnchor(rows[0].day,rows.at(-1).day,at,rows);
+assert.equal(plan(rows).date,'2026-12-07');
+assert.match(plan(rows).note,/D\+15.*2026-12-22 18:35/);
+assert.match(plan(rows,'2026-12-23T02:35:00Z').label,/到期/);
+assert.equal(plan([{day:'2026-12-09'}]).date,'2026-12-09');
+assert.match(plan([{day:'2026-12-09'}]).note,/D\+15.*2026-12-24/);
+assert.match(plan([{day:'2026-12-19'}]).note,/D\+3.*2026-12-22 18:35/);
+assert.match(plan([{day:'2026-10-22'}]).label,/已过/);
+assert.match(plan([{day:'2026-10-23'}]).note,/D\+60/);
+assert.match(plan([{...checked,day:'2026-12-13'}],'2026-12-21T18:20:00-08:00').note,/D\+15/);
+assert.equal(plan([{day:'2026-12-23'}]),null);
+assert.equal(plan(rows,'broken'),null);
 """
         result = subprocess.run(["node","-"],input=harness+source+checks,encoding="utf8",
                                 capture_output=True,timeout=15)

@@ -760,6 +760,36 @@ const PilotV5 = (() => {
     return {label,full:start+' 至 '+(sameDay?end.slice(11):end)};
   }
 
+  // The receipt identifies an observation. Only the release ledger can
+  // certify an automatic check. Use dates here exclusively for navigation.
+  function reviewAnchor(first,last,published,receipts) {
+    const stamp=pacificTime(published),day=stamp.slice(0,10);
+    if(!validDay(first)||!validDay(last)||!validDay(day)||first>last||last>day||
+       !Array.isArray(receipts)||receipts.length<1)return null;
+    const points=[3,8,15,30,60];
+    let chosen=null;
+    for(const row of receipts){
+      if(!validDay(row.day)||row.day<first||row.day>last)return null;
+      for(const checkpoint of points){
+        const run=offsetDate(row.day,checkpoint);
+        if(run<day)continue;
+        if(run===day&&row.review?.checkpoint===checkpoint&&reviewNote(row)&&
+           pacificTime(row.review.reviewed_at).slice(0,10)===run&&
+           Date.parse(row.review.reviewed_at)<=Date.parse(published))continue;
+        if(!chosen||run<chosen.run||run===chosen.run&&row.day<chosen.date){
+          chosen={date:row.day,run,checkpoint};
+        }
+        break;
+      }
+    }
+    if(!chosen)return {date:last,label:'已过自动复核期',note:'选择业务日，查看本版内可核实的复核回执。'};
+    const {date,run,checkpoint}=chosen;
+    const due=run===day&&stamp.slice(11,19)>='18:35:00';
+    const what=checkpoint===3?'固化':'复核';
+    return {date,label:due?'本版日有到期节点':checkpoint===3?'待固化':'仍在复核期',
+      note:date+' 的 D+'+checkpoint+' '+what+'计划为美西 '+run+' 18:35。实际结果请查看复核日历。'};
+  }
+
   function paintReleasedBasis(id, basis) {
     const {data, daily, period, receipts, warning, intraday, days, scope} = basis;
     const host = $(id);
@@ -768,12 +798,18 @@ const PilotV5 = (() => {
     const detail = document.createElement('details'), summary = document.createElement('summary');
     const rolling = receipts.some(r=>r.is_rolling);
     const times = selectionReceiptTime(basis);
+    const plan=directed&&times&&data.status==='ready'&&data.release_id===store?.release_id&&
+      reviewAnchor(period.start_date,period.end_date,store.published_at,receipts);
     const phase = intraday ? days === 1 ? '盘中观察 · 未日结' : '含盘中观察'
       : rolling ? days===1 ? '已结束 · 仍可回补' : '含可回补日期' :
-        receipts.some(r=>r.is_carried) ? '含盘中留存记录' : directed&&times ? '历史已固化' : '历史数据';
+        receipts.some(r=>r.is_carried) ? '含盘中留存记录' : plan ? '已入库 · '+plan.label : '历史数据';
     const count = days === 1 ? receipts[0]?.child_count : daily ? null : data.child_count;
     const revised=receipts.filter(r=>reviewNote(r)&&r.review.changed_children>0);
-    const record=days===1?reviewNote(receipts[0]):revised.length?'含 '+revised.length+' 个修订日':'';
+    const monetary=revised.filter(r=>r.review.changed_amount_children>0).length;
+    const revisedAmounts=revised.length&&revised.every(amountReview)?
+      (monetary?'，最近核对有 '+monetary+' 天主要金额变动':'，最近核对主要金额未变'):'';
+    const record=days===1?[reviewNote(receipts[0]),amountReview(receipts[0])].filter(Boolean).join(' · '):
+      revised.length?'含 '+revised.length+' 个修订日'+revisedAmounts:'';
     const caption = data.status === 'ready' ? [phase, daily && periodText(period),
       `${scope}${count == null ? '' : ' / ' + fmtQuantity(count) + ' 个 ASIN'}`,
       times ? '区间采集于 '+times.label+' 美西' : '区间采集时间不完整',record,releaseLabel(data)] : [];
@@ -784,6 +820,7 @@ const PilotV5 = (() => {
         (times?' 本区间采集时间为美西 '+times.full+'。':'')+
         (directed?' 页顶显示本版最新商品批次。美西第 3 天固化，第 8、15、30、60 天复核。点「指标口径」查看逐日记录。':'')
       : `当前版本覆盖 ${data.sales_start_date ?? '—'} 至 ${data.sales_end_date ?? '—'} 美西。请调整筛选或检查同步记录。`;
+    if(plan)note.append(' '+plan.note);
     detail.append(summary, note);
     const info = document.createElement('button');
     info.type = 'button';
@@ -795,6 +832,14 @@ const PilotV5 = (() => {
     audit.textContent = '对账与修订 →';
     audit.onclick = () => switchTab('sync');
     strip.append(detail, info);
+    if(plan&&window.PilotReviewCalendar){
+      const button=document.createElement('button');
+      button.type='button';button.textContent='复核日历';
+      button.dataset.reviewDate=plan.date;button.title=plan.note;
+      button.setAttribute('aria-haspopup','dialog');
+      button.onclick=()=>window.PilotReviewCalendar.open(plan.date,data.release_id,button);
+      strip.append(button);
+    }
     if(!focusScope)strip.append(audit);
     host.replaceChildren(strip);
   }
@@ -916,8 +961,10 @@ const PilotV5 = (() => {
     const breakdown = [['SP','ads_sp_cost'],['SD','ads_sd_cost'],['SB 分摊','shared_ads_sb_cost'],['SBV 分摊','shared_ads_sbv_cost']]
       .map(([name,k]) => `<span>${name}　<strong>${basisAmount(num(costs?.[k]))}</strong></span>`).join('');
     const times=selectionReceiptTime(basis);
+    const canOpenDay=directed&&typeof window!=='undefined'&&!!window.PilotReviewCalendar&&data.release_id===store?.release_id;
     const stamps = [...receipts].reverse().map(r => `<tr>
-      <td>${esc(r.day)}<small>${fmtQuantity(r.child_count)} 个 ASIN</small></td>
+      <td>${esc(r.day)}<small>${fmtQuantity(r.child_count)} 个 ASIN</small>
+        ${canOpenDay&&validDay(r.day)?'<button type="button" class="rs-day-link" data-review-date="'+r.day+'">查看复核</button>':''}</td>
       <td>${esc(pacificTime(productStamp(r)))}${r.review?.mixed_source?'<small>最早 '+esc(pacificTime(r.review.oldest_at))+'</small>':''}
         <small>${reviewNote(r)?(r.review.reviewed_at===productStamp(r)?'采集时已核对':'核对 '+esc(pacificTime(r.review.reviewed_at))):'源端 '+esc(pacificTime(r.source_updated_at))}</small></td>
       <td>${esc(reviewNote(r)||receiptStatus(r))}${reviewNote(r)&&r.review.changed_children?'<small class="ov-review-fields">'+esc(reviewFields(r))+'</small>':''}
@@ -940,6 +987,9 @@ const PilotV5 = (() => {
       ${period?.reference_batch ? `<dt>区间参考批次</dt><dd>${esc(period.reference_batch)}</dd>` : ''}</dl>
       ${focusScope?'':'<button type="button" class="released-audit">对账与修订 →</button>'}`;
     const dialog = $('pilotMetricBasis');
+    if(canOpenDay)for(const button of dialog.querySelectorAll('button[data-review-date]')){
+      button.onclick=()=>window.PilotReviewCalendar.open(button.dataset.reviewDate,data.release_id,button);
+    }
     if(!focusScope)dialog.querySelector('.released-audit').onclick = () => { dialog.close(); switchTab('sync'); };
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;

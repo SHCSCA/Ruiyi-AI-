@@ -173,7 +173,10 @@
         div('','空表表示接口返回零行。缺回执、待核实和待闭日回执均不计为已收，金额不补零。'))];
   }
   const stages=[3,8,15,30,60];
+  const beijing=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',
+    day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const reviewStates={
+    no_record:['本版无回执','empty'],
     scheduled:['未到计划时间','empty'],pending:['本版暂无结果','gap'],unverified:['待核实','gap'],
     unchanged:['核对无变化','good'],revised:['已修订','revised'],outside:['超出入库范围','empty']
   };
@@ -268,7 +271,7 @@
         return [name+'（前）',name+'（后）',...(amountKeys.has(k)?[name+'净变化']:[])];
       }),'修订前发布时间（美西）','修订后发布时间（美西）','核对时间（美西）','查看版本','币种'];
     const changes=new Map(r.changes.map(c=>[c.child_asin,c.fields.map(f=>f.label).join('、')]));
-    const items=r.products.map(p=>[d.store_id,r.day,d.run_day,'D+'+r.checkpoint,r.from_id,r.to_id,
+    const items=r.products.map(p=>[d.store_id,r.day,r.run_day??d.run_day,'D+'+r.checkpoint,r.from_id,r.to_id,
       p.parent_asin,p.child_asin,changes.get(p.child_asin)||'无变化',
       ...pairKeys.flatMap(k=>[p.before[k],p.after[k],...(amountKeys.has(k)?[difference(p.before[k],p.after[k])]:[])]),
       r.before_published_at,r.after_published_at,r.checked_at,d.release_id,'USD']);
@@ -279,14 +282,20 @@
     link.download=['商品复核',r.day,'D+'+r.checkpoint,edition(r.from_id),edition(r.to_id),'28款'].join('-')+'.csv';
     try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1500);}
   }
-  function verifyReviews(d,pin,asked){
+  function verifyReviews(d,pin,asked,business=false){
     const end=pin.operating_window?.end_date;
     ok(valid(pin)&&d?.store_id===pin.store_id&&d.stage===pin.stage&&d.release_id===pin.release_id&&
       d.release_kind==='focus'&&d.timezone===zone&&d.published_at===pin.published_at&&
       d.parent_count===4&&d.child_count===28&&d.last_day===end&&end===pin.published_at.slice(0,10)&&
-      isDay(d.first_day)&&isDay(d.run_day)&&d.first_day>=closed(end,364)&&d.first_day<=d.run_day&&d.run_day<=end&&
-      d.run_day===(asked||end)&&Array.isArray(d.items)&&d.items.length===stages.length&&Array.isArray(d.run_days)&&
-      d.run_days.every((v,i,a)=>isDay(v)&&v>=d.first_day&&v<=end&&(!i||v<a[i-1])));
+      isDay(d.first_day)&&Array.isArray(d.items)&&d.items.length===stages.length);
+    if(business){
+      ok(!has(d,'run_day')&&!has(d,'run_days')&&isDay(asked)&&d.report_date===asked&&
+        d.first_day===pin.operating_window.start_date&&asked>=d.first_day&&asked<=end);
+    }else{
+      ok(!has(d,'report_date')&&isDay(d.run_day)&&d.first_day>=closed(end,364)&&d.first_day<=d.run_day&&d.run_day<=end&&
+        d.run_day===(asked||end)&&Array.isArray(d.run_days)&&
+        d.run_days.every((v,i,a)=>isDay(v)&&v>=d.first_day&&v<=end&&(!i||v<a[i-1])));
+    }
     const m=window.RuiyiFocus;
     const owners=new Map();
     ok(m.enabled===true&&m.pairs&&Array.isArray(m.parents)&&new Set(m.parents).size===4&&m.parents.length===4&&
@@ -301,9 +310,17 @@
     }
     ok(owners.size===m.children.length);
     for(const [index,r] of d.items.entries()){
-      ok(r?.checkpoint===stages[index]&&r.day===closed(d.run_day,r.checkpoint)&&typeof r.status==='string'&&
+      const run=business?closed(asked,-stages[index]):d.run_day;
+      ok(r?.checkpoint===stages[index]&&r.day===closed(run,r.checkpoint)&&typeof r.status==='string'&&
         has(reviewStates,r.status)&&Array.isArray(r.changes)&&r.changes.length<=owners.size);
-      if(r.status==='scheduled'||r.status==='pending'){
+      if(business){
+        ok(r.run_day===run&&clock(r.planned_at)&&r.planned_at.slice(0,19)===run+'T18:35:00'&&r.status!=='outside');
+        const planned=Date.parse(r.planned_at)>Date.parse(d.published_at);
+        if(['scheduled','pending','no_record'].includes(r.status)){
+          ok(r.status===(planned?'scheduled':run===end?'pending':'no_record'));
+        }else ok(run<=end);
+      }else ok(!has(r,'planned_at')&&!has(r,'run_day')&&r.status!=='no_record');
+      if(!business&&(r.status==='scheduled'||r.status==='pending')){
         const early=d.run_day===end&&d.published_at.slice(11,19)<'18:35:00';
         ok((r.status==='scheduled')===early);
       }
@@ -313,7 +330,7 @@
           !['products','before_published_at','after_published_at'].some(k=>has(r,k)));
         continue;
       }
-      ok(d.run_days.includes(d.run_day)&&clock(r.checked_at)&&r.checked_at.slice(0,10)===d.run_day&&
+      ok((business||d.run_days.includes(run))&&clock(r.checked_at)&&r.checked_at.slice(0,10)===run&&
         Date.parse(r.checked_at)<=Date.parse(d.published_at)&&
         version(r.from_id)&&version(r.to_id)&&r.from_id<=r.to_id&&r.to_id<=pin.release_id&&
         revised===(r.changes.length>0)&&(!revised||r.to_id>r.from_id));
@@ -366,10 +383,12 @@
   }
   function reviewTable(d,live){
     const body=el('tbody');
+    const business=has(d,'report_date');
     let collapse;
-    const amounts=totals.map(k=>el('th','rs-num',labels[k]));
+    const amounts=totals.map(k=>el('th','rs-num',labels[k],business&&sub('净变化')));
     const grid=el('table','rs-review-grid',el('thead','',el('tr','',el('th','','复核节点'),
-      el('th','','业务日'),el('th','','本版结果'),...amounts,el('th','','核对时间 / 版本'),el('th','',''))),body);
+      el('th','',business?'现行计划 · 美西':'业务日'),el('th','','本版结果'),...amounts,el('th','','核对时间 / 版本'),el('th','',''))),body);
+    if(business)grid.classList.add('rs-business-grid');
     for(const r of d.items){
       const action=el('td');
       const node='D+'+r.checkpoint+(r.checkpoint===3?' 固化':r.checkpoint===60?' 末次':'');
@@ -377,11 +396,15 @@
       const kind=fields.every(k=>k==='seller_skus')?'仅 MSKU':
         fields.some(k=>totals.includes(k))?'主要金额变动':'主要金额未变';
       const status=el('td','',chip(...reviewStates[r.status]),r.changes.length?sub(r.changes.length+' 个子体 · '+kind):null);
-      const row=el('tr','',el('th','',node),el('td','',r.day),status,
+      const planned=business?el('td','',text(r.planned_at).slice(0,16),sub('北京 '+beijing.format(Date.parse(r.planned_at)))):el('td','',r.day);
+      const row=el('tr','',el('th','',node),planned,status,
         totals.map(k=>el('td','rs-num',r.net?viewValue(r.net[k],'USD',true):'—')),
         el('td','',r.checked_at?short(r.checked_at):'—',r.checked_at&&sub(edition(r.from_id)+
           (r.from_id===r.to_id?'':' → '+edition(r.to_id)))),action);
       row.dataset.checkpoint=String(r.checkpoint);
+      if(business&&r===d.items.find(v=>v.status==='scheduled'||v.status==='pending')){
+        row.classList.add('rs-upcoming');
+      }
       body.append(row);
       if(r.products){
         const save=button('导出对照',()=>{
@@ -391,7 +414,7 @@
         },'rs-export');
         save.dataset.rs='export-pairs';
         save.title=r.day+' · 导出 28 款商品核对前后的金额、订单和比率';
-        save.setAttribute('aria-label',r.day+' 导出对照');
+        save.setAttribute('aria-label',r.day+(business?' D+'+r.checkpoint:'')+' 导出对照');
         action.append(save);
       }
       if(!r.changes.length)continue;
@@ -408,9 +431,32 @@
         }
       },'rs-link');
       control.setAttribute('aria-expanded','false');control.setAttribute('aria-controls',detail.id);
-      control.setAttribute('aria-label',r.day+' 修订明细');action.append(control);
+      control.setAttribute('aria-label',r.day+(business?' D+'+r.checkpoint:'')+' 修订明细');action.append(control);
     }
     return grid;
+  }
+  function renderBusiness(d,load,live){
+    const input=tagged('business-date',el('input','rs-date'));
+    input.type='date';input.min=d.first_day;input.max=d.last_day;input.value=d.report_date;
+    input.setAttribute('aria-label','业务日（美西）');
+    input.onchange=()=>{
+      if(!isDay(input.value)||!input.validity.valid){input.value=d.report_date;return;}
+      if(input.value!==d.report_date)load(input.value);
+    };
+    const prev=button('前一天',()=>load(closed(d.report_date,1)));
+    const next=button('后一天',()=>load(closed(d.report_date,-1)));
+    prev.disabled=input.value===input.min;next.disabled=input.value===input.max;
+    const tools=div('rs-tools',el('label','','业务日（美西）',input),prev,next);
+    const done=d.items.filter(r=>r.checked_at).length;
+    const due=d.items.find(r=>['pending','scheduled'].includes(r.status));
+    const label=due?(due.status==='pending'?'本版尚无结果 · ':'下一计划 · ')+
+      'D+'+due.checkpoint+'　美西 '+text(due.planned_at).slice(0,16):
+      d.items.at(-1).checked_at?'已核实 D+60 末次复核':d.items.at(-1).run_day<d.last_day?'自动复核期已过':'请查看各节点回执';
+    const later=d.items.filter(r=>r.status==='scheduled').length;
+    const caption=div('rs-caption',el('strong','',label),sub(edition(d.release_id)+' · 已核实 '+done+' 项 · 未到期 '+later+' 项'));
+    return [tools,caption,reviewTable(d,live),div('rs-foot',
+      div('','金额为四个父体下 28 款商品的合计净变化（美元）。计划栏按现行规则推算，实际核对以回执为准。'),
+      div('','本版无回执表示截至本版发布时没有可核实的自动复核记录。超过 D+60 停止自动复核，管理员仍可按商品复核近一年。'))];
   }
   function renderReviews(d,load,live){
     const input=el('input','rs-date');
@@ -863,9 +909,14 @@
     trigger.title='点击查看本版最近三天的商品和广告回执、历史复核记录';
     const icon=node.nextElementSibling;
     if(icon?.textContent.trim()==='i'){icon.textContent='⌄';icon.setAttribute('aria-hidden','true');}
-    function open(){
+    function open(requestedDate=null,origin=trigger){
       const pin=actual();
       if(!valid(pin)||document.querySelector('.rs-dialog[open]'))return;
+      const first=pin.operating_window?.start_date,last=pin.operating_window?.end_date;
+      const within=day=>isDay(day)&&isDay(first)&&day>=first&&day<=last;
+      if(requestedDate!==null&&!within(requestedDate))return;
+      let business=requestedDate!==null;
+      let selected=business?requestedDate:within(pin.end_date)?pin.end_date:last,run;
       const modal=el('dialog','rs-dialog');
       const title=el('h2','','商品和广告收件情况');
       modal.setAttribute('aria-label',title.textContent);
@@ -889,16 +940,35 @@
         };
         tabs.push(tab);panels.push(panel);nav.append(tab);
       });
+      const byRun=tagged('by-run',button('按执行日',()=>mode(false),'rs-mode'));
+      const byBusiness=tagged('by-business',button('按业务日',()=>mode(true),'rs-mode'));
+      const reviewBody=div('rs-results');
+      const switcher=div('rs-picker',byRun,byBusiness);
+      const modeHelp=sub();
+      panels[1].append(div('rs-toggle',switcher,modeHelp),reviewBody);
+      const setMode=()=>{
+        byRun.setAttribute('aria-pressed',String(!business));
+        byBusiness.setAttribute('aria-pressed',String(business));
+        modeHelp.textContent=business?'查看一天的数据何时固化、复核和修订':'查看同一执行日的五个业务日';
+      };
+      setMode();
       modal.append(head,nav,...panels);
       const check=()=>{
         const ctx=actual();
         if(!valid(ctx)||ctx.release_id!==pin.release_id||ctx.published_at!==pin.published_at||
-          ctx.store_id!==pin.store_id||ctx.historyPinned!==pin.historyPinned||ctx.role!==pin.role){
+          ctx.store_id!==pin.store_id||ctx.historyPinned!==pin.historyPinned||ctx.role!==pin.role||
+          ctx.operating_window?.start_date!==first||ctx.operating_window?.end_date!==last||
+          ctx.start_date!==pin.start_date||ctx.end_date!==pin.end_date){
+          active?.abort();
           if(modal.open)modal.close();
           return false;
         }
         return modal.open;
       };
+      function mode(next){
+        if(!check()||current!==1||business===next)return;
+        business=next;setMode();load();
+      }
       function select(index){
         if(!check())return;
         if(current!==index){
@@ -916,31 +986,35 @@
         modal.scrollTop=0;
         if(!panels[index].dataset.ready&&(!active||active.signal.aborted))load();
       }
-      const load=async day=>{
+      const load=async requested=>{
         if(!check())return;
         active?.abort();
         const ctl=active=new AbortController();
-        const index=current,content=panels[index];
+        const index=current,content=panels[index],body=index?reviewBody:content;
+        const byDay=index===1&&business;
+        const day=index?(requested??(byDay?selected:run)):undefined;
+        if(index&&byDay)selected=day;
+        else if(index)run=day;
         const fresh=()=>check()&&current===index&&active===ctl;
         delete content.dataset.ready;
         content.setAttribute('aria-busy','true');
         const msg=div('rs-loading',index?'正在读取本版复核记录…':'正在核对本版回执…');msg.setAttribute('role','status');
-        content.replaceChildren(msg);
+        body.replaceChildren(msg);
         const timer=setTimeout(()=>ctl.abort(),20000);
         try{
           const q=new URLSearchParams({store_id:pin.store_id,release_id:pin.release_id});
-          if(index&&day)q.set('run_day',day);
+          if(index&&day)q.set(byDay?'report_date':'run_day',day);
           const reply=await fetch('/api/v2/sync/'+(index?'reviews':'receipts')+'?'+q,
             {cache:'no-store',credentials:'same-origin',redirect:'error',signal:ctl.signal});
           if(!reply.ok)throw reply.status;
           const d=await reply.json();
           if(!fresh())return;
           ok(!ctl.signal.aborted);
-          if(index)verifyReviews(d,pin,day);else verify(d,pin);
+          if(index)verifyReviews(d,pin,day,byDay);else verify(d,pin);
           const live=node=>node.isConnected&&content.contains(node)&&!content.hidden&&
             current===index&&content.dataset.ready==='1'&&check();
-          content.replaceChildren(...(index?renderReviews(d,load,live):render(d,pin)));
-          if(index&&day)content.querySelector('.rs-date').focus({preventScroll:true});
+          body.replaceChildren(...(byDay?renderBusiness(d,load,live):index?renderReviews(d,load,live):render(d,pin)));
+          if(index&&day)body.querySelector('.rs-date').focus({preventScroll:true});
           content.dataset.ready='1';
         }catch(e){
           if(!fresh())return;
@@ -948,7 +1022,7 @@
             e===403?'无权查看该版本。':e===401?'登录已过期，请重新登录。':
             index?'无法核实本版的复核记录，请重新读取。':'无法核实本版的回执，请重新读取。';
           const notice=div('rs-loading',message,![401,403,409].includes(e)&&button('重新读取',()=>load(day)));
-          notice.setAttribute('role','alert');content.replaceChildren(notice);
+          notice.setAttribute('role','alert');body.replaceChildren(notice);
         }finally{
           clearTimeout(timer);
           if(ctl===active){content.removeAttribute('aria-busy');active=null;}
@@ -958,13 +1032,18 @@
       window.addEventListener('pilot-v6-context',changed);
       modal.onclose=()=>{
         window.removeEventListener('pilot-v6-context',changed);active?.abort();modal.remove();
-        if(trigger.isConnected)trigger.focus({preventScroll:true});
+        if(origin.isConnected)origin.focus({preventScroll:true});
       };
       modal.onclick=e=>{if(e.target===modal)modal.close();};
       document.body.append(modal);
-      modal.showModal();select(0);
+      modal.showModal();select(business?1:0);
     }
-    trigger.addEventListener('click',open);
+    window.PilotReviewCalendar=Object.freeze({
+      open:(day,release,from)=>{
+        if(from?.isConnected&&isDay(day)&&actual()?.release_id===release)open(day,from);
+      }
+    });
+    trigger.addEventListener('click',()=>open());
     trigger.addEventListener('keydown',e=>{
       if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}
     });
