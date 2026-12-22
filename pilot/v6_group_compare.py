@@ -3,8 +3,10 @@
 Product selection authorizes a group. Neither side is allocated to a child,
 filtered by a search phrase, or reconstructed from a page of displayed rows.
 """
+from collections import defaultdict
 from datetime import date,datetime
 from decimal import Decimal,localcontext
+from itertools import groupby
 
 import v6_focus as focus
 import v6_group_archive as archive
@@ -146,11 +148,38 @@ def _summed(day,stamp,total,records):
     return _side(day,"openapi",stamp,total,len(records),amounts)
 
 
+def _native_products(db,ctx,scope,native,links,cid,gid):
+    """Batch adjacent authorized dates without selecting any intervening receipts."""
+    from v6_native_product import build
+    _check(len({ref.batch_id for ref in native.values()})==len(native))
+    owners={a:p for p in focus.PARENTS for a in focus.members(p)}
+    result={}
+    for _,run in groupby(enumerate(sorted(native)),lambda pair:pair[1].toordinal()-pair[0]):
+        span=[d for _,d in run]
+        members={(d,a):owners[a] for d in span for a in links[d,cid,gid][0]}
+        selected,facts,costs=build(db,ctx,scope,span,members)
+        _check(selected.keys()==set(span))
+        presented=defaultdict(set)
+        for (d,a),entries in costs.items():
+            _check((d,a) in members)
+            if any(i[2:4]==(cid,gid) for i in entries):
+                presented[d].add(a)
+        items=defaultdict(list)
+        for day,c,g,_,_,metrics in facts:
+            _check(day in selected)
+            if (c,g)==(cid,gid):
+                items[day].append(metrics)
+        for d in span:
+            r=native[d]
+            _check(selected[d]["capture_id"]==r.batch_id and selected[d]["last_seen"]==r.received_at
+                   and presented[d].intersection(links[d,cid,gid][1]) and items[d])
+            result[d]=_summed(d,r.received_at,r.rows,items[d])
+    return result
+
+
 def _originals(db,ctx,scope,products,dates,cid,gid):
     """Use the same authorized whole group and the same default values as the list."""
-    from collections import defaultdict
     from v6_ad_routes import PRODUCT
-    from v6_native_product import build
     refs=products.get("refs",{})
     native={}
     term_ids={}
@@ -182,26 +211,7 @@ def _originals(db,ctx,scope,products,dates,cid,gid):
     for d,(stamp,n,total) in word_days.items():
         _check(n==len(words[d]))
         series[d]=_summed(d,stamp,total,words[d])
-    if not native:
-        return {},series
-    owners={a:p for p in focus.PARENTS for a in focus.members(p)}
-    members={(d,a):owners[a] for d in native for a in products["links"][d,cid,gid][0]}
-    spans=days(min(native),max(native))
-    selected,facts,costs=build(db,ctx,scope,spans,members)
-    presented=defaultdict(set)
-    for (d,a),entries in costs.items():
-        if any(i[2:4]==(cid,gid) for i in entries):
-            presented[d].add(a)
-    items=defaultdict(list)
-    for day,c,g,_,_,metrics in facts:
-        if (c,g)==(cid,gid):
-            items[day].append(metrics)
-    result={}
-    for d,r in native.items():
-        _check(selected[d]["capture_id"]==r.batch_id and selected[d]["last_seen"]==r.received_at
-               and presented[d] and presented[d].intersection(products["links"][d,cid,gid][1]))
-        result[d]=_summed(d,r.received_at,r.rows,items[d])
-    return result,series
+    return _native_products(db,ctx,scope,native,products["links"],cid,gid),series
 
 
 def compare(db,ctx,profile,dates,products,selected,cid,gid):
@@ -220,8 +230,7 @@ def compare(db,ctx,profile,dates,products,selected,cid,gid):
     common=products["common_terms"]
     rosters=products.get("group_roster",{})
     words=products.get("group_words",{})
-    promotion,terms=_originals(db,ctx,scope,products,dates,cid,gid)
-    product_ids,term_ids={},{}
+    # Check every membership before reading product facts for any linked day.
     for day in dates:
         key=day,cid,gid
         if key not in links:
@@ -229,6 +238,12 @@ def compare(db,ctx,profile,dates,products,selected,cid,gid):
         advertised,choices=links[key]
         _check(choices and set(choices)<=set(advertised)<=focus.CHILDREN
                and (not child or set(choices)=={child}) and (not parent or set(choices)<=focus.members(parent)))
+    promotion,terms=_originals(db,ctx,scope,products,dates,cid,gid)
+    product_ids,term_ids={},{}
+    for day in dates:
+        key=day,cid,gid
+        if key not in links:
+            continue
         if day in promotion:
             _check(day not in batches and key not in rosters)
         elif day in batches:

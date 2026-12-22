@@ -5,10 +5,11 @@
   const metrics={cost:'花费',sales:'广告销售额',orders:'订单',units:'件数',clicks:'点击',impressions:'曝光'};
   const fields=Object.keys(metrics);
   const filters={all:'全部日期',different:'有差异',matched:'一致',comparable:'可比日期',
-    missing:'回执或指标不足',intraday:'盘中',unlinked:'未核关联',shared:'共享组日期',empty:'定向组空回执'};
+    missing:'回执或指标不足',receipt:'缺回执或未核实',report_empty:'源报表为空',no_record:'本组无匹配',
+    metric:'指标未返回',intraday:'盘中',unlinked:'未核关联',shared:'共享组日期',empty:'定向组空回执'};
   const status={ready:'有记录',intraday:'盘中',no_record:'无匹配',empty:'空回执',
     missing:'缺回执',unlinked:'未核关联',unavailable:'未核实'};
-  const sources={openapi:'OpenAPI',account:'共用回执',group:'定向组回执'};
+  const sources={openapi:'OpenAPI',account:'共用回执 · MCP',group:'定向组回执'};
   const pinned=['store_id','stage','release_id','campaign_id','group_id','ad_type',
     'start_date','end_date','timezone','currency','evidence_id','targeted_as_of'];
   const pt=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',
@@ -23,6 +24,7 @@
     Number.isFinite(Date.parse(s))&&pt.format(Date.parse(s))===s.slice(0,19).replace('T',' ');
   const check=ok=>{if(!ok)throw Error('group_comparison_not_verified');};
   const emptyTerms=side=>side.status==='empty'&&side.source==='group';
+  const attributionLabel=n=>n===undefined?'领星默认归因':'OpenAPI '+n+' 天归因';
 
   // Use the same maximum decimal scale as the term ledger. No rounding or
   // coercion of money, including sub-cent differences that cancel across days.
@@ -43,7 +45,7 @@
     const sign=String(value).startsWith('-')&&units(k,value,true)!==0n?'−':'';
     return sign+(money(k)?'$'+digits+'.'+part.replace(/0+$/,'').padEnd(2,'0'):digits);
   }
-  function verifyPin(data){
+  function verifyPin(data,windowDays){
     check(data&&data.ad_type==='SP'&&id(data.campaign_id)&&id(data.group_id)&&
       typeof data.store_id==='string'&&data.store_id&&['preview','verified'].includes(data.stage)&&
       integer(data.release_id)&&data.release_id>0&&typeof data.evidence_id==='string'&&
@@ -52,6 +54,12 @@
       /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{6}\+00:00$/.test(data.targeted_as_of)&&
       iso(data.targeted_as_of.slice(0,10))&&Number.isFinite(Date.parse(data.targeted_as_of))&&
       iso(data.start_date)&&iso(data.end_date)&&Array.isArray(data.days));
+    if(windowDays!==undefined){
+      check([1,7,14,30].includes(windowDays)&&time(data.published_at)&&
+        (data.window===undefined||data.window===windowDays)&&
+        (data.attribution===undefined||data.attribution==='openapi_window'));
+    }else check(data.window===undefined&&(data.attribution===undefined||data.attribution==='provider_default'));
+    if(data.published_at!=null)check(time(data.published_at));
     const days=(Date.parse(data.end_date)-Date.parse(data.start_date))/dayMS+1;
     check(days>=1&&days<=365&&data.days.length===days&&
       (data.expected_days===undefined||data.expected_days===days));
@@ -76,16 +84,29 @@
       for(const k of fields)units(k,side.values[k]);
     }
   }
-  function verify(data,d){
-    verifyPin(data);
+  function verify(data,d,windowDays){
+    verifyPin(data,windowDays);
     check(d&&d.basis==='whole_group'&&pinned.every(k=>d[k]===data[k])&&
       Array.isArray(d.days)&&d.days.length===data.days.length&&d.summary&&Object.keys(d.summary).length===fields.length);
+    const native=windowDays!==undefined;
+    if(native)check(d.window===windowDays&&d.attribution==='openapi_window');
+    else check(d.window===undefined&&(d.attribution===undefined||d.attribution==='provider_default'));
+    if(d.published_at!=null)check(d.published_at===data.published_at);
     const sums=Object.fromEntries(fields.map(k=>[k,{n:0,changes:0,left:0n,right:0n}]));
     for(const [i,r] of d.days.entries()){
       const card=data.days[i];
       check(r&&r.day===card.day&&r.linked===card.product_matched&&typeof r.shared==='boolean'&&
         r.difference&&Object.keys(r.difference).length===fields.length);
       verifySide(r.product,r);verifySide(r.terms,r);
+      for(const side of [r.product,r.terms]){
+        if(native)check(side.source===null||side.source==='openapi');
+        if(side.source==='openapi')check(time(data.published_at)&&Date.parse(side.received_at)<=Date.parse(data.published_at));
+      }
+      if(r.product.received_at!==null){
+        if(card.product_observed_at!==undefined)check(card.product_observed_at===r.product.received_at);
+        if(card.product_source!==undefined)check(({openapi:'openapi',mcp:'account',group:'group'})[card.product_source]===r.product.source);
+      }
+      if(native&&r.product.source&&r.terms.source)check((r.product.status==='intraday')===(r.terms.status==='intraday'));
       if(r.linked&&card.term_provider!=null)check((r.terms.source==='openapi')===(card.term_provider==='openapi'));
       if(emptyTerms(r.terms)||Object.hasOwn(card,'term_empty_groups')){
         check(emptyTerms(r.terms)&&r.linked&&card.term_source==='group'&&card.term_empty_groups===1&&
@@ -94,9 +115,9 @@
       if(!r.linked)check(!r.shared&&r.product.status==='unlinked'&&r.terms.status==='unlinked');
       else check(r.product.status!=='unlinked'&&r.terms.status!=='unlinked');
       if(r.terms.received_at!==null){
-        check(r.terms.received_at===card.received_at&&card.status!=='missing'&&
+        check((card.received_at===undefined||r.terms.received_at===card.received_at)&&card.status!=='missing'&&
           (card.rows===undefined||card.rows===r.terms.rows)&&
-          (r.terms.status==='intraday')===(card.status==='intraday'));
+          (card.status===undefined||(r.terms.status==='intraday')===(card.status==='intraday')));
       }
       for(const k of fields){
         const delta=units(k,r.difference[k],true);
@@ -123,7 +144,12 @@
     if(!r.linked)return 'unlinked';
     if(r.product.status==='intraday'||r.terms.status==='intraday')return 'intraday';
     if(emptyTerms(r.terms))return 'empty';
-    if(r.difference[k]===null)return 'missing';
+    if(r.difference[k]===null){
+      if([r.product,r.terms].some(s=>s.status==='empty'))return 'report_empty';
+      if([r.product,r.terms].some(s=>s.status==='no_record'))return 'no_record';
+      if([r.product,r.terms].some(s=>s.status==='missing'||s.status==='unavailable'))return 'receipt';
+      return 'metric';
+    }
     return units(k,r.difference[k],true)===0n?'matched':'different';
   }
   const el=(tag,cls,...parts)=>{
@@ -153,6 +179,8 @@
   }
   function sideLabel(side,k){
     if(emptyTerms(side))return filters.empty;
+    if(side.status==='empty')return '源报表为空 · 空回执';
+    if(side.status==='no_record')return '有报表 · 本组无匹配';
     return side.status==='ready'&&side.values[k]===null?'指标未返回':status[side.status];
   }
   function renderSide(side,k){
@@ -178,13 +206,16 @@
   function saveCsv(grid,name,data){
     // A group receipt can be added without publishing a product revision.
     // Reception time alone cannot reproduce the original query boundary.
-    grid[0].push('查询开始美西日','查询截止美西日','定向回执截止（UTC）','证据标识');
-    for(const row of grid.slice(1))row.push(data.start_date,data.end_date,data.targeted_as_of,"'"+data.evidence_id);
+    const label=attributionLabel(data.window);
+    grid[0].push('查询开始美西日','查询截止美西日',data.window===undefined?'定向回执截止（UTC）':'版本回执截止（UTC）',
+      '证据标识','归因口径','统计范围');
+    for(const row of grid.slice(1))row.push(data.start_date,data.end_date,data.targeted_as_of,"'"+data.evidence_id,
+      label,'同一广告组全部记录，不按商品分摊');
     const csv=grid.map(line=>line.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
     const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
     const link=el('a','');
     link.href=url;
-    link.download=[name[0],data.evidence_id.slice(0,12),...name.slice(1)].join('-')+'.csv';
+    link.download=[name[0],data.evidence_id.slice(0,12),label,...name.slice(1)].join('-')+'.csv';
     try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1500);}
   }
   const parts={direct_sales:'直接销售额',indirect_sales:'间接销售额',direct_orders:'直接订单',indirect_orders:'间接订单'};
@@ -253,6 +284,39 @@
         saveCsv(grid,['SP同组归因拆分',d.group_id,r.day],d);
       }catch{error.textContent='导出未完成，请重新读取拆分。';}
     };
+  }
+  function knownOutside(rows){
+    // Missing metrics in real term rows are not the same as a missing
+    // term report. Never attribute a group's known spend to a query.
+    const affected=rows.filter(r=>r.linked&&r.product.status==='ready'&&
+      ['empty','no_record','missing','unavailable'].includes(r.terms.status));
+    if(!affected.length)return null;
+    const known=k=>{
+      const available=affected.filter(r=>r.product.values[k]!==null);
+      if(!available.length)return '—';
+      const n=available.reduce((s,r)=>s+units(k,r.product.values[k]),0n);
+      let value=n;
+      if(money(k)){
+        const digits=(n<0n?-n:n).toString().padStart(scale+1,'0');
+        value=(n<0n?'-':'')+digits.slice(0,-scale)+'.'+digits.slice(-scale);
+      }
+      return display(k,value)+(available.length===affected.length?'':'（已知 '+available.length+' 天）');
+    };
+    const provenance=Object.entries(sources).flatMap(([key,label])=>{
+      const n=affected.filter(r=>r.product.source===key).length;
+      return n?[label+' '+n+' 天']:[];
+    });
+    const gaps=Object.entries({empty:'原词空回执',no_record:'本组无匹配',missing:'缺原词回执',unavailable:'原词待核实'})
+      .flatMap(([key,label])=>{
+        const n=affected.filter(r=>r.terms.status===key).length;
+        return n?[label+' '+n+' 天']:[];
+      });
+    const shared=affected.filter(r=>r.shared).length;
+    return mark('known-outside',el('div','gc-outside',
+      bar(tag('原词缺口 '+affected.length+' 天','warn'),el('span','','已结束日 · 整组推广商品'),
+        el('span','','点击 ',strong(known('clicks'))),el('span','','花费 ',strong(known('cost')))),
+      sub(gaps.join(' · ')+'。推广来源　'+provenance.join(' · ')+(shared?' · 含 '+shared+' 天共享组':'')+
+        '。上方数值不计入可比日或差额。')));
   }
   function render(body,d,active,attribution,box) {
     const hasEmpty=d.days.some(r=>emptyTerms(r.terms));
@@ -374,8 +438,11 @@
         tag(stats.comparable_days?'有差异 '+stats.different_days+' 天':'暂无可比日期',stats.different_days?'warn':''),
         sub('仅可比日　推广 ',strong(display(k,stats.product)),'　原词 ',strong(display(k,stats.terms)),
           '　差额 ',strong(display(k,stats.difference))),...(offset?[tag('跨日差额相抵','warn')]:[]));
-      filtered=all.filter(r=>state==='all'||state==='shared'&&r.shared||
-        state==='comparable'&&r.difference[k]!==null||classification(r,k)===state);
+      filtered=all.filter(r=>{
+        const reason=classification(r,k);
+        return state==='all'||state==='shared'&&r.shared||state==='comparable'&&r.difference[k]!==null||
+          state==='missing'&&['receipt','report_empty','no_record','metric'].includes(reason)||reason===state;
+      });
       const pages=Math.max(1,Math.ceil(filtered.length/pageSize));
       page=Math.max(1,Math.min(wanted,pages));
       prev.disabled=page<=1;next.disabled=page>=pages;
@@ -406,40 +473,59 @@
       ...(jumps.size?[strip]:[]),
       bar(metric,filter,pageText,el('span','trp-space'),prev,next,exp),
       summary,
-      sub('按同一广告组的全部记录核对，不随原词筛选变化。共享组金额不能归给当前子体。两份回执接收时间可能不同，盘中和缺值日期不比较。'),
+      ...[knownOutside(all)].filter(Boolean),
+      sub(attributionLabel(d.window)+' · 按同一广告组的全部记录核对，不随原词筛选变化。共享组金额不能归给当前子体。两份回执接收时间可能不同，盘中和缺值日期不比较。'),
       ...(hasEmpty?[sub('定向组空回执表示本组当次查询未返回原词明细，原词金额和差额留空，不计入可比日。')]:[]),
       table,blank,guide,error);
     show(1);
     return closeDetail;
   }
-  function create({data,request,current,attribution}){
+  function create({data,request,current,attribution,windowDays}){
     const box=mark('panel',el('details','gc-panel'));
-    const heading=mark('open',el('summary','','同组逐日对照'));
+    const heading=mark('open',el('summary','','同组逐日对照 · '+attributionLabel(windowDays)+' · 整组'));
     const body=mark('body',el('div','gc-body'));
     box.append(heading,body);
     const key=pinned.map(k=>data?.[k]);
-    const active=()=>box.isConnected&&current()&&pinned.every((k,i)=>data?.[k]===key[i]);
-    let state='idle',closeDetail;
+    let state='idle',closeDetail,dirty=false,generation=0;
+    const active=()=>!dirty&&box.isConnected&&current()&&pinned.every((k,i)=>data?.[k]===key[i]);
+    // The outer product filter is edited independently. Hide old controls,
+    // invalidate in-flight replies, and restore only on an explicit reopen.
+    box.setDraftPending=value=>{
+      if(!!value===dirty)return;
+      dirty=!!value;
+      box.hidden=dirty;
+      if(!dirty)return;
+      box.open=false;
+      closeDetail?.();
+      if(state==='loading'){
+        generation++;
+        state='idle';
+        body.replaceChildren();
+        body.removeAttribute('aria-busy');
+      }
+    };
     async function load(){
       if(!active()||!box.open||state==='loading'||state==='ready')return;
+      const which=++generation;
+      const live=()=>generation===which&&active();
       state='loading';
       body.setAttribute('aria-busy','true');
       body.replaceChildren(sub('正在核对整组的两份日报…'));
       try{
-        verifyPin(data);
+        verifyPin(data,windowDays);
         const comparison=await request();
-        if(!active()){state='idle';return;}
-        verify(data,comparison);
+        if(!live())return;
+        verify(data,comparison,windowDays);
         state='ready';
-        closeDetail=render(body,comparison,active,attribution,box);
+        closeDetail=render(body,comparison,live,windowDays===undefined?attribution:null,box);
       }catch{
-        if(!active()){state='idle';return;}
+        if(!live())return;
         state='error';
-        const retry=button('retry','重新读取');retry.onclick=load;
+        const retry=button('retry','重新读取');retry.onclick=()=>{if(retry.isConnected&&live())return load();};
         const message=mark('error',el('div','trp-note trp-warning','同组对照未能核实，请重试。若回执已更新，请重新查询原词。 ',retry));
         message.setAttribute('role','alert');
         body.replaceChildren(message);
-      }finally{if(active())body.removeAttribute('aria-busy');}
+      }finally{if(live())body.removeAttribute('aria-busy');}
     }
     box.ontoggle=()=>{
       if(!box.open)closeDetail?.();

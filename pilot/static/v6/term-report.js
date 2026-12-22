@@ -957,11 +957,13 @@
         }
       },'trp-monitor');
       const locked=[];
+      let comparison;
       checkDraft=()=>{
         if(!current(n))return false;
         const changed=draftKey()!==applied;
         if(changed&&!dirty)revision++;
         dirty=changed;
+        comparison?.setDraftPending?.(dirty);
         if(download)download.disabled=dirty||exporting;
         for(const [node,disabled] of locked)node.disabled=disabled||dirty;
         return draftNotice(dirty);
@@ -994,7 +996,7 @@
       const join=opts.join&&(term=>canLeave()&&opts.join(term));
       const basis=hasMetrics(q)&&!data.metric_filter_blocked&&q.include_partial&&data.status==='partial'?
         key(note('回执未齐或仍在盘中，仅按已取得的小计筛选。缺失值不参与匹配。',true),'metric-partial'):null;
-      const comparison=opts.product&&data.ad_type==='SP'&&data.campaign_id&&data.group_id&&
+      comparison=opts.product&&data.ad_type==='SP'&&data.campaign_id&&data.group_id&&
         data.targeted_as_of&&window.PilotGroupCompare?.create&&window.PilotGroupCompare.create({
           data,current:()=>current(n),request:async()=>{
             check(current(n));

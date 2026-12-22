@@ -409,6 +409,8 @@ html[data-v6-pg] #parentMatrixBody .vp-msku {max-width:220px}
 .vp .vp-standard [data-vp=product-daily] {font-weight:600}
 .vp .vp-attr-picker {display:flex;align-items:center;gap:7px;white-space:nowrap}
 .vp .vp-attr-picker .vp-tabs {flex-wrap:nowrap}
+.vp .vp-window-compare {margin-top:10px}
+.vp .vp-window-compare .gc-panel {margin:0}
 @media(min-width:1100px) and (max-width:1520px) {
   .vp .vp-attr-picker .vp-tabs button {padding-inline:7px}
   .vp .vp-standard>.vp-pad>.vp-row:first-child :is(select,button) {padding-inline:6px}

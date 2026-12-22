@@ -1,15 +1,18 @@
 """Pinned whole-group SP comparisons over synthetic receipts. No database or provider."""
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal as D
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock,patch
 
 from test_v6_group_archive import (BATCH,CHILD,CID,DAY,GID,KEY,NOW,OTHER,OUTSIDE,PROFILE,
                                    RID,SCOPE,ad,make,sample)
 import v6_focus as focus
+import v6_ad_routes as ads
 import v6_group_archive as archive
 import v6_group_compare as comparison
+import v6_native_product as native
 from v6_metrics import InvalidEvidence,bounds
 from v6_release import manifest_hash
 from v6_store import digest
@@ -177,6 +180,97 @@ class GroupCompare(TestCase):
         self.assertTrue(all(dates==[DAY] for _,dates in self.sql))
         self.assertEqual(last,dict(day=DAY2,linked=False,shared=False,
                                   product=dict(EMPTY,status="unlinked"),terms=dict(EMPTY,status="unlinked")))
+
+    def native_gap(self):
+        dates=[DAY+timedelta(days=i) for i in range(4)]
+        batches={day:digest("product"+str(day)) for day in dates}
+        self.ctx.update(batches=batches,last=dates[-1],closed_through=dates[-1],published=NOW,
+                        manifest_sha256=manifest_hash("preview",SCOPE[0],self.ctx["scope_id"],batches))
+        refs={day:ads.Batch(day,ads.PRODUCT,"","captured",digest("ad"+str(day)),digest("scope"),
+                            bounds(day)[1],"v3","response",None,2,bounds(day)[1]) for day in dates}
+        self.products["refs"]=refs
+        for day in dates[2:]:
+            self.products["links"][day,CID,GID]=([CHILD,OTHER],[CHILD])
+        self.products["links"][DAY2,CID,"888"]=([CHILD],[CHILD])
+        self.picked=dict(refs)
+        self.picked[DAY2]=replace(refs[DAY2],state="conflict")
+        self.spans=[]
+        self.read_dates=[]
+        def select(db,ctx,first,last,profile,endpoints):
+            self.assertEqual((db,ctx,profile,endpoints),(self.db,self.ctx,PROFILE,[ads.PRODUCT]))
+            self.spans.append((first,last))
+            return {(d,ads.PRODUCT,""):r for d,r in self.picked.items() if first<=d<=last}
+        def execute(sql,args):
+            if sql!=native._ROWS:
+                return self.execute(sql,args)
+            days,bids,scopes,children,*scope,lo,hi=args
+            self.assertEqual((tuple(scope),lo,hi),(SCOPE,min(days),max(days)))
+            self.read_dates.append(sorted(set(days)))
+            rows=[]
+            for day,bid,key,child in zip(days,bids,scopes,children,strict=True):
+                ref=self.picked[day]
+                self.assertEqual((bid,key),(ref.batch_id,ref.scope_id))
+                values=(11,1,D("1.192310000000000001") if child==CHILD else D("0.08"),1,D("3.14"),2)
+                rows.append((day,bid,key,child,CID,GID,"11" if child==CHILD else "12","sku",
+                             ref.received_at,*values,*map(str,values),None,None,True))
+            return rows
+        self.enterContext(patch.object(native,"bound",return_value=SCOPE))
+        self.enterContext(patch.object(ads,"select_batches",side_effect=select))
+        self.db.execute=Mock(side_effect=execute)
+        return dates
+
+    def test_native_conflict_in_unlinked_hole_is_never_selected_or_aggregated(self):
+        dates=self.native_gap()
+        rows=self.compare(dates)["days"]
+        self.assertEqual(self.spans,[(DAY,DAY),(dates[2],dates[3])])
+        self.assertEqual(self.read_dates,[[DAY],dates[2:]])
+        self.assertEqual([r["day"] for r in rows],dates)
+        for i,row in enumerate(rows):
+            if i==1:
+                self.assertFalse(row["linked"])
+                self.assertEqual(row["product"],dict(EMPTY,status="unlinked"))
+                continue
+            self.assertTrue(row["linked"] and row["shared"])
+            self.assertEqual(row["product"],dict(status="ready",source="openapi",rows=2,
+                received_at=bounds(dates[i])[1],values=dict(impressions=22,clicks=2,
+                cost=D("1.272310000000000001"),orders=2,units=4,sales=D("6.28"))))
+
+    def test_non_native_linked_day_keeps_its_separate_receipt_and_clock(self):
+        dates=self.native_gap()
+        self.products["links"][DAY2,CID,GID]=([CHILD],[CHILD])
+        del self.products["refs"][DAY2]
+        self.account(True,day=DAY2,children=[CHILD])
+        rows=self.compare(dates)["days"]
+        self.assertEqual(self.spans,[(DAY,DAY),(dates[2],dates[3])])
+        self.assertEqual(self.read_dates,[[DAY],dates[2:]])
+        self.assertEqual(rows[1]["product"]["source"],"account")
+        self.assertEqual(rows[1]["product"]["received_at"],NOW)
+        self.assertEqual(rows[1]["product"]["values"]["cost"],D("3.6001"))
+
+    def test_conflicting_or_replaced_authorized_receipt_in_second_span_still_rejected(self):
+        dates=self.native_gap()
+        day=dates[-1]
+        ref=self.picked[day]
+        for changes in (dict(state="conflict"),dict(state="missing"),dict(batch_id=digest("other")),
+                        dict(received_at=ref.received_at+timedelta(seconds=1))):
+            with self.subTest(changes=changes),self.assertRaises(InvalidEvidence):
+                self.picked[day]=replace(ref,**changes)
+                self.compare(dates)
+
+    def test_cross_span_duplicate_and_wrong_child_fail_before_any_read(self):
+        dates=self.native_gap()
+        day=dates[-1]
+        refs=self.products["refs"]
+        saved=refs[day]
+        refs[day]=replace(saved,batch_id=refs[DAY].batch_id)
+        with self.assertRaises(InvalidEvidence):
+            self.compare(dates)
+        refs[day]=saved
+        self.products["links"][day,CID,GID]=([CHILD,OTHER],[OTHER])
+        with self.assertRaises(InvalidEvidence):
+            self.compare(dates)
+        self.assertEqual(self.spans,[])
+        self.db.execute.assert_not_called()
 
     def test_other_group_on_a_synthetic_day_never_supplies_this_groups_terms(self):
         self.exact()

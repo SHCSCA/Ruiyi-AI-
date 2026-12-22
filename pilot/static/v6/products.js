@@ -2885,7 +2885,7 @@
       if(scopedNegatives){
         negatives(slot,state,data,reload);
         if(data.total)slot.append(pager(data,turn));
-      } else if (!held&&['unavailable','missing','unverified','conflict','quarantine'].includes(data.status) &&
+      } else if (!held&&!(state.mode==='terms'&&data.window_compare_at)&&['unavailable','missing','unverified','conflict','quarantine'].includes(data.status) &&
           !data.items?.length && !data.targets?.length && state.mode !== 'archive-plan') {
         slot.append(empty('所选日期缺少可用报表，无法确认实际数量。请展开取数依据，或改选有回执的日期。'));
       } else if (data.status !== 'unsupported') {
@@ -3977,11 +3977,36 @@
   function terms(slot, state, data, reload) {
     const type = selector('投放类型', [['','全部投放'], ['keyword','关键词'], ['target','商品定位']],
       state.kind || '', kind => reload({kind}));
+    const searchBar=search('搜索客户搜索词',state.search,search=>reload({search}));
+    const input=searchBar.querySelector('input');
+    let comparison=null;
+    if(trial()&&window.RuiyiFocus?.release_kind==='focus'&&data.ad_type==='SP'&&
+      data.window_compare_at&&window.PilotGroupCompare?.create){
+      const pin=ctx;
+      const current=()=>ctx===pin&&slot.isConnected&&modal?.open&&frames.at(-1)===state&&
+        data.evidence_id===state.evidence_id&&input.value===(state.search||'')&&type.value===(state.kind||'');
+      const control={...data,group_id:data.ad_group_id,attribution:'openapi_window',
+        targeted_as_of:data.window_compare_at,days:data.coverage.map(v=>({day:v.day,product_matched:true}))};
+      comparison=window.PilotGroupCompare.create({data:control,windowDays:data.window,current,
+        request:async()=>{
+          if(!current())throw Error('stale_group');
+          const request={...binding(state.ad),evidence_id:data.evidence_id,page:1,page_size:size,
+            window:data.window,search:state.search,target_type:state.kind,
+            start_date:data.start_date,end_date:data.end_date,compare_group:'1'};
+          const d=await get('ads/terms',request);
+          if(!current()||d.window_compare_at!==data.window_compare_at||d.evidence_id!==data.evidence_id||
+             d.profile_id!==data.profile_id||d.campaign_id!==data.campaign_id||d.ad_group_id!==data.ad_group_id||
+             d.published_at!==data.published_at||d.window!==data.window||d.ad_type!=='SP'||
+             !/^[a-f0-9]{64}$/.test(d.comparison?.source_digest||''))throw Error('stale_evidence');
+          return d.comparison;
+        }});
+      for(const evt of ['input','change','search'])input.addEventListener(evt,()=>comparison.setDraftPending?.(!current()));
+    }
     const blank=data.status==='empty'||(data.intraday_empty_days&&data.start_date===data.end_date)
       ?'本次搜索词报表为空，未返回原词明细。':data.status==='partial'
         ?'已收到的回执中没有匹配的搜索词，暂不能判断完整区间。':'没有返回匹配的搜索词。可调整投放类型与检索内容。';
     slot.append(div('vp-pad', row(strong('客户搜索词'), sub(num(data.total), ' 条 · 整组范围'), space(),
-      search('搜索客户搜索词', state.search, search => reload({search})), type)),
+      searchBar, type), comparison&&div('trp vp-window-compare',comparison)),
       table(['客户搜索原词', '投放数', '点击 / 花费', '订单 / 件数', '广告销售额', 'ACOS / ROAS', '操作'],
         data.items.map(item => {
           const m = measures(item);

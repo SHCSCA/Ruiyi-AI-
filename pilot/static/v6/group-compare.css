@@ -7,6 +7,11 @@
 .trp .gc-body {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin-top:8px}
 .trp .gc-body .gc-summary {display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 10px}
 .trp .gc-body .gc-summary strong {font-weight:650;color:#173a50}
+.trp .gc-body .gc-outside {border-left:3px solid #d39b41;border-radius:4px;
+  background:#fffbef;color:#704514;padding:7px 10px;font-variant-numeric:tabular-nums}
+.trp .gc-outside .trp-bar {gap:6px 14px;align-items:baseline}
+.trp .gc-outside .trp-sub {margin-top:3px;color:#795d38;line-height:1.55}
+.trp .gc-outside strong {font-weight:650;color:#664110}
 .trp .gc-differences {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;
   padding-bottom:8px;margin-bottom:2px;border-bottom:1px solid #dce7ee}
 .trp .gc-differences>strong {color:#18364e;margin-right:4px}

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, localcontext
 import re
 import json
@@ -28,7 +28,7 @@ _MODE_KEYS = {
     "daypart": set(), "group": set(), "archive-plan": set(),
     "timeline": _PAGE_KEYS | {"action_type", "object_type", "include_campaign", "include_configuration",
                               "placement_before"},
-    "terms": _TERM_KEYS | {"search"},
+    "terms": _TERM_KEYS | {"search","compare_group"},
     "term-days": _TERM_KEYS | {"detail_date"},
     "negatives": _PAGE_KEYS | {"search", "include_campaign"},
     "negative-days": _PAGE_KEYS | {"search", "include_campaign", "detail_date"},
@@ -812,6 +812,13 @@ MODES = {"group": (PRODUCT, PLACEMENT), "daypart": (LOG,), "timeline": (LOG,), "
 
 def _read(db, ctx, mode, q, page=1, size=50, **filters):
     campaign_wide=False
+    compare_requested=filters.pop("compare_group",None)
+    window_terms=(mode=="terms" and focus.independent() and ctx.get("release_kind")=="focus"
+                  and q.ad_type=="SP" and q.store_id and q.release_id==ctx["release_id"]
+                  and q.campaign_id and q.ad_group_id and (q.end-q.start).days<365)
+    if compare_requested is not None and (compare_requested!="1" or not window_terms or page!=1
+                                          or not q.evidence_id):
+        raise HTTPException(422,"请从已核实的 SP 广告组搜索词报表打开对照。")
     if mode=="negative-days":
         if not focus.independent() or q.ad_type!="SP" or not q.store_id or not q.release_id:
             raise HTTPException(403,"仅可查看已发布的试点 SP 广告组历史快照。")
@@ -826,8 +833,8 @@ def _read(db, ctx, mode, q, page=1, size=50, **filters):
         campaign_wide=(mode in ("group","daypart") or
                        mode in ("timeline","negatives") and filters.get("include_campaign",True)
                        or filters.get("placement_before",False))
-        require_focus_group(db,ctx,q.profile_id,q.campaign_id,q.ad_group_id,q.start,q.end,
-                            ad_type=q.ad_type,campaign_wide=campaign_wide)
+        approval=require_focus_group(db,ctx,q.profile_id,q.campaign_id,q.ad_group_id,q.start,q.end,
+                            ad_type=q.ad_type,campaign_wide=campaign_wide,**({"return_links":True} if window_terms else {}))
     if not ctx["first"] <= q.start <= q.end <= ctx["last"]:
         raise HTTPException(409, "outside_release_scope")
     if mode == "daypart" and q.ad_type != "SP":
@@ -852,6 +859,17 @@ def _read(db, ctx, mode, q, page=1, size=50, **filters):
             and (filters.get("include_campaign", True) or b.variant != "campaigns")]
     refs.sort(key=lambda b: (b.day, b.endpoint, b.variant))
     pinned = {k: str(v) if isinstance(v, date) else v for k, v in filters.items()}
+    if window_terms:
+        # Pin both product and search-term sources, including the shard not
+        # displayed by a filtered list. Never recalculate a group from the page.
+        profile,links,product_refs=approval
+        calendar=days(q.start,q.end)
+        if profile!=q.profile_id or any((d,q.campaign_id,q.ad_group_id) not in links for d in calendar):
+            raise HTTPException(403,"未核实完整广告组归属。")
+        proof={**selected,**{(d,PRODUCT,""):product_refs[d] for d in calendar}}
+        identities=[[str(d),*map(sorted,links[d,q.campaign_id,q.ad_group_id])] for d in calendar]
+        pinned["window_sources"]=digest(canonical(["openapi-group-window/1",ctx["manifest_sha256"],
+              identities,[proof[key].evidence() for key in sorted(proof)]]))
     if placement_before:
         pinned["placement_before"]=True
     # A configuration has a different time basis from an event. Pin it across
@@ -864,6 +882,21 @@ def _read(db, ctx, mode, q, page=1, size=50, **filters):
         pinned["keyword_configuration"] = snapshot.evidence()
         snapshot = _negative_in_period(ctx, q, snapshot)
     result = _headers(ctx, q, refs, mode, dict(size=size, **pinned))
+    if window_terms:
+        cutoff=ctx["published"].astimezone(timezone.utc).isoformat(timespec="microseconds")
+        result.update(window_compare_at=cutoff)
+        if compare_requested:
+            from v6_native_group_window import compare
+            from v6_compare_totals import summarize
+            scope=(ctx["store_id"],ctx["sid"],q.profile_id)
+            group=compare(db,ctx,scope,q.campaign_id,q.ad_group_id,calendar,q.window,links,refs=proof)
+            # The public ID is bound to the exact list, filter and three
+            # inputs. Keep the row verification digest separate.
+            signature=group.pop("evidence_id")
+            report=dict(result,group_id=q.ad_group_id,targeted_as_of=cutoff,start_date=q.start,end_date=q.end)
+            comparison=summarize(group,report)
+            comparison.update(window=q.window,attribution="openapi_window",source_digest=signature)
+            return {**result,"comparison":comparison}
     if placement_before:
         body=_placement_before(db,ctx,q,refs,page,size,filters.get("include_campaign",True))
     elif mode == "daypart":
@@ -970,9 +1003,9 @@ def timeline(q: Scope = Depends(_scope), action_type: str | None = None, object_
 @router.get("/terms")
 def terms(q: Scope = Depends(_scope), search: str = "", query: str | None = None,
           target_type: str | None = None, target_id: str | None = None,
-          page: int = 1, page_size: int = 50):
+          page: int = 1, page_size: int = 50, compare_group: str | None = None):
     return _serve("terms", q, page, page_size, search=search, query=query,
-                  target_type=target_type, target_id=target_id)
+                  target_type=target_type, target_id=target_id,compare_group=compare_group)
 
 
 @router.get("/term-days")

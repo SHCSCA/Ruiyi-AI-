@@ -182,9 +182,11 @@ def _focus_profile(db,ctx,profile):
 
 
 def require_focus_group(db,ctx,profile,campaign_id,group_id,first,last,*,ad_type="SP",campaign_wide=False,
-                        product=None):
+                        product=None,return_links=False):
     """Whole-group numbers require exclusive, dated proof, even for direct URL requests."""
     if not focus.active():
+        if return_links:
+            raise HTTPException(403,"仅可核对试点范围内的广告组。")
         return profile
     from v6_product_terms import focus_links
     from v6_release import days
@@ -206,6 +208,8 @@ def require_focus_group(db,ctx,profile,campaign_id,group_id,first,last,*,ad_type
             extend(db,ctx,profile,dates,opts,links,refs,extra)
         if any((day,campaign_id,group_id) not in links for day in dates):
             raise HTTPException(403,error)
+        if return_links:
+            return profile,links,refs
         return profile
     except (InvalidEvidence,ValueError,KeyError,TypeError,AttributeError,IndexError):
         raise HTTPException(403,error) from None
