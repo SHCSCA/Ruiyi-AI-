@@ -465,39 +465,69 @@
         (r.from_id===r.to_id?before===after&&!manual:checked<=after)&&
         (manual?r.after_published_at.slice(0,10)===r.run_day:
           before<=checked&&r.checked_at.slice(0,10)===r.run_day));
-      const seen=new Set();
-      for(const f of r.fields){
-        ok(typeof f.key==='string'&&has(labels,f.key)&&f.label===labels[f.key]&&!seen.has(f.key)&&
-          f.unit===fieldUnit(f.key)&&[f.before,f.after].every(v=>v===null||decimal(v)));
-        if(f.unit==='msku')ok([f.before,f.after].every(v=>typeof v==='string'&&/^\d+$/.test(v)));
-        else ok(!sameValue(f.before,f.after));
-        seen.add(f.key);
-      }
-      for(const side of [r.before,r.after]){
-        ok(side&&Object.keys(side).length===trailKeys.length&&trailKeys.every(key=>has(side,key)&&
-          (decimal(side[key])||!amountKeys.has(key)&&side[key]===null)));
-      }
-      for(const key of trailKeys){
-        const a=r.before[key],b=r.after[key],f=r.fields.find(v=>v.key===key);
-        ok(f?sameValue(a,f.before)&&sameValue(b,f.after):sameValue(a,b));
-        if(newer)ok(sameValue(newer.before[key],b));
-      }
-      if(newer)ok(r.to_id<=newer.from_id);
+      verifyTrailValues(r,newer);
       newer=r;
     }
+  }
+  function verifyTrailValues(r,newer){
+    const seen=new Set();
+    for(const f of r.fields){
+      ok(typeof f.key==='string'&&has(labels,f.key)&&f.label===labels[f.key]&&!seen.has(f.key)&&
+        f.unit===fieldUnit(f.key)&&[f.before,f.after].every(v=>v===null||decimal(v)));
+      if(f.unit==='msku')ok([f.before,f.after].every(v=>typeof v==='string'&&/^\d+$/.test(v)));
+      else ok(!sameValue(f.before,f.after));
+      seen.add(f.key);
+    }
+    for(const side of [r.before,r.after]){
+      ok(side&&Object.keys(side).length===trailKeys.length&&trailKeys.every(key=>has(side,key)&&
+        (decimal(side[key])||!amountKeys.has(key)&&side[key]===null)));
+    }
+    for(const key of trailKeys){
+      const a=r.before[key],b=r.after[key],f=r.fields.find(v=>v.key===key);
+      ok(f?sameValue(a,f.before)&&sameValue(b,f.after):sameValue(a,b));
+      if(newer)ok(sameValue(newer.before[key],b));
+    }
+    if(newer)ok(r.to_id<=newer.from_id);
+  }
+  function rollingTrail(d){
+    if(!has(d,'rolling')&&!has(d,'rolling_dates'))return {items:[],dates:[]};
+    try{
+      const {rolling_dates:dates,rolling:{status,items}}=d;
+      const inside=s=>clock(s)&&s.slice(0,10)>=d.report_date&&s.slice(0,10)<=closed(d.report_date,-2)&&
+        Date.parse(s)<=Date.parse(d.published_at);
+      ok(Array.isArray(dates)&&dates.length<=366&&dates.every((v,i)=>isDay(v)&&v>=d.start_date&&v<=d.end_date&&
+        (!i||v<dates[i-1]))&&['empty','ready','unverified'].includes(status)&&Array.isArray(items)&&
+        (status==='ready')===!!items.length&&(status==='unverified'||dates.includes(d.report_date)===!!items.length));
+      let newer;
+      for(const r of items){
+        ok(!has(r,'checkpoint')&&!has(r,'checked_at')&&version(r.from_id)&&version(r.to_id)&&
+          r.from_id<r.to_id&&r.to_id<=d.release_id&&Array.isArray(r.fields)&&r.fields.length>0&&
+          r.fields.length<=Object.keys(labels).length&&r.fields.every(f=>f.key!=='seller_skus')&&
+          [r.before_published_at,r.after_published_at,r.before_received_at,r.after_received_at].every(inside));
+        const early=Date.parse(r.before_received_at),late=Date.parse(r.after_received_at);
+        ok(early<late&&early<=Date.parse(r.before_published_at)&&Date.parse(r.before_published_at)<=late&&
+          late<=Date.parse(r.after_published_at)&&(!newer||late<=Date.parse(newer.before_received_at)));
+        verifyTrailValues(r,newer);
+        newer=r;
+      }
+      return {items,dates,failed:status==='unverified'};
+    }catch{return {items:[],dates:[],failed:true};}
   }
   function trailFields(r){
     return [...trailKeys.map(key=>({key,label:labels[key],unit:fieldUnit(key),before:r.before[key],after:r.after[key]})),
       ...r.fields.filter(f=>!trailKeys.includes(f.key))];
   }
-  function exportTrail(d){
+  function exportTrail(d,recent){
     const lines=[['店铺','子 ASIN','美西业务日','查看版本','复核类型','执行日（美西）','实际核对时间（美西）',
-      '前版','后版','前版发布时间（美西）','后版发布时间（美西）','字段','单位','核对前','核对后','字段有变化']];
-    for(const r of d.items){
+      '前版','后版','前版发布时间（美西）','后版发布时间（美西）','字段','单位','核对前','核对后','字段有变化',
+      '滚动更新前接收（美西）','滚动更新后接收（美西）']];
+    for(const r of [...d.items,...recent.items]){
+      const rolling=!has(r,'checkpoint');
       for(const f of trailFields(r)){
-        lines.push([d.store_id,d.child_asin,d.report_date,d.release_id,trailKind(r.checkpoint),r.run_day,
+        lines.push([d.store_id,d.child_asin,d.report_date,d.release_id,rolling?'滚动更新':trailKind(r.checkpoint),r.run_day,
           r.checked_at,r.from_id,r.to_id,r.before_published_at,r.after_published_at,f.label,
-          f.unit==='msku'?'MSKU 数量':f.unit,f.before,f.after,r.fields.some(item=>item.key===f.key)?'是':'否']);
+          f.unit==='msku'?'MSKU 数量':f.unit,f.before,f.after,r.fields.some(item=>item.key===f.key)?'是':'否',
+          rolling?r.before_received_at:null,rolling?r.after_received_at:null]);
       }
     }
     const csv=lines.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
@@ -505,12 +535,12 @@
     a.href=url;a.download=['单品复核',d.child_asin,d.report_date,edition(d.release_id)].join('-')+'.csv';
     try{a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1500);}
   }
-  function trailEntry(r,first){
-    const entry=tagged('trail-entry',el('details','rs-trail-entry'));
+  function trailEntry(r,first,rolling=false){
+    const entry=tagged(rolling?'rolling-entry':'trail-entry',el('details','rs-trail-entry'));
     const changed=!!r.fields.length;
     const status=changed?r.fields.length+' 项变动':'本款未变';
     const table=el('table','',el('thead','',el('tr','',el('th','','指标'),
-      el('th','','核对前'),el('th','','核对后'))));
+      el('th','',rolling?'更新前':'核对前'),el('th','',rolling?'更新后':'核对后'))));
     const body=el('tbody');
     for(const f of trailFields(r)){
       const keyChanged=r.fields.some(v=>v.key===f.key);
@@ -522,11 +552,16 @@
     const from=edition(r.from_id),to=edition(r.to_id);
     const release=r.from_id===r.to_id?from:from+' → '+to;
     const stamp=s=>s.slice(0,19).replace('T',' ')+' '+s.slice(-6);
-    const info=div('rs-clock',div('','核对　'+stamp(r.checked_at)),
+    const info=rolling?div('rs-clock',div('','前次接收　'+stamp(r.before_received_at)),
+      div('','本次接收　'+stamp(r.after_received_at)),div('','本次发布　'+stamp(r.after_published_at))):
+      div('rs-clock',div('','核对　'+stamp(r.checked_at)),
       r.from_id===r.to_id?div('','沿用 '+from+'，本次未发新版'):
         div('','发布　'+stamp(r.after_published_at)));
-    entry.append(el('summary','',el('strong','',trailKind(r.checkpoint)),el('span','',release),
-      el('span',changed?'rs-touched':'rs-same',status)),info,table);
+    const key=rolling&&['spend','ad_sales_amount','amount'].find(k=>!sameValue(r.before[k],r.after[k]));
+    const badge=key?({spend:'花费',ad_sales_amount:'广告销售',amount:'销售额'})[key]+' '+
+      viewValue(difference(r.before[key],r.after[key]),'USD',true):status;
+    entry.append(el('summary','',el('strong','',rolling?'滚动更新':trailKind(r.checkpoint)),
+      el('span','',release),el('span',changed?'rs-touched':'rs-same',badge)),info,table);
     entry.open=first;
     return entry;
   }
@@ -534,7 +569,7 @@
     if(!valid(pin)||!isDay(pin.start_date)||!isDay(pin.end_date)||pin.start_date>pin.end_date||
       !window.RuiyiFocus.children?.includes(child)||typeof active!=='function')return null;
     const box=el('details','rs-product-trail'),body=tagged('trail-body',div('rs-trail-body'));
-    const trigger=tagged('product-trail',el('summary','','本款复核记录',sub('按美西业务日查看')));
+    const trigger=tagged('product-trail',el('summary','','本款复核记录',sub('含业务日及随后两日的滚动变化')));
     box.append(trigger,body);
     let request=null,selected;
     const live=ctl=>ctl===request&&box.isConnected&&box.open&&active();
@@ -544,8 +579,10 @@
       const input=tagged('trail-date',el('input',''));
       input.type='date';input.min=pin.start_date;input.max=pin.end_date;input.value=d.report_date;
       input.setAttribute('aria-label','本款复核业务日（美西）');
-      const last=d.review_dates.filter(day=>day<d.report_date)[0];
-      const next=d.review_dates.filter(day=>day>d.report_date).at(-1);
+      const recent=rollingTrail(d);
+      const dates=[...new Set([...d.review_dates,...recent.dates])].sort().reverse();
+      const last=dates.filter(day=>day<d.report_date)[0];
+      const next=dates.filter(day=>day>d.report_date).at(-1);
       const choose=day=>{if(day&&live(ctl)&&input.isConnected)load(day);};
       input.onchange=()=>{
         if(!isDay(input.value)||!input.validity.valid){input.value=d.report_date;return;}
@@ -558,20 +595,39 @@
         return b;
       };
       const toolbar=div('rs-trail-actions',el('label','','业务日 ',input),jump(last,'上次'),jump(next,'下次'));
-      if(d.status==='ready'){
-        const save=tagged('trail-export',button('导出',()=>{
+      if(d.items.length||recent.items.length){
+        const save=tagged('trail-export',button('导出全部',()=>{
           if(!live(ctl)||!save.isConnected||input.value!==d.report_date)return;
-          try{exportTrail(d);}catch{save.textContent='重试导出';}
+          try{exportTrail(d,recent);}catch{save.textContent='重试导出';}
         },'rs-trail-link'));
-        save.setAttribute('aria-label','导出本款当日复核记录');toolbar.append(save);
+        save.setAttribute('aria-label','导出本款当日复核记录');
+        save.title='包含该款当日已核实的全部复核与滚动变化';
+        toolbar.append(save);
       }
       body.replaceChildren(toolbar);
-      if(d.status!=='ready'){
-        body.append(hint(d.status==='empty'?'本版没有该款当日的生效复核记录。':'该日记录未通过核验，暂不展示金额。'));
-        return;
+      if(d.status==='unverified')body.append(hint('该日复核记录未通过核验。'));
+      if(d.items.length)body.append(...d.items.map((r,i)=>trailEntry(r,i===0)));
+      if(recent.failed)body.append(hint('该日滚动更新未通过核验，暂不展示。'));
+      if(recent.items.length){
+        const monetary=recent.items.filter(r=>r.fields.some(f=>amountKeys.has(f.key)));
+        const entries=div('rs-roll-list');
+        let only=recent.items.length>6&&monetary.length>0&&monetary.length<recent.items.length;
+        const change=tagged('rolling-filter',button('',()=>{
+          if(!live(ctl)||!change.isConnected)return;
+          only=!only;showUpdates();
+        },'rs-trail-link'));
+        function showUpdates(){
+          const rows=only?monetary:recent.items;
+          change.textContent=only?'显示全部变化':'仅金额变化';
+          entries.replaceChildren(...rows.map((r,i)=>trailEntry(r,!d.items.length&&!i,true)));
+        }
+        body.append(div('rs-rolling-caption',el('span','','滚动更新 '+recent.items.length+' 次 · 金额变化 '+monetary.length+' 次'),
+          monetary.length>0&&monetary.length<recent.items.length&&change),entries);
+        showUpdates();
       }
-      body.append(...d.items.map((r,i)=>trailEntry(r,i===0)),
-        hint('仅显示本款已核实的记录。渠道明细已包含在总额中，预览和取消的任务不计入。'));
+      if(!d.items.length&&!recent.items.length){
+        if(d.status==='empty'&&!recent.failed)body.append(hint('本版没有该款当日的生效复核记录或已核实滚动变化。'));
+      }else body.append(hint('仅列本款已核实的记录。滚动更新按该业务日及随后两日的发布版本对照。渠道明细不重复加总。'));
     }
     async function load(day){
       if(!box.isConnected||!box.open||!active())return;

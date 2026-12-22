@@ -257,7 +257,67 @@ def _review_dates(db,ctx,child,first,last):
         dates.add(day)
         if child in changes:
             changed.add(day)
-    return sorted(dates,reverse=True),max(changed or dates,default=last)
+    return sorted(dates,reverse=True),max(changed,default=None)
+
+
+# An index of changed dates, not proof of any value. Compare only the
+# selected child on successive published days of the rolling window.
+# Older releases may have no observation at all for the same business day.
+_CHANGE_COLUMNS=COLUMNS
+_ROLLING_INDEX=f"""
+    WITH RECURSIVE chain(id,prev,stamp,tail) AS (
+        SELECT release_id,previous_id,published_at,last_day FROM v6.focus_manifest
+        WHERE release_id=%(version)s AND published_at=%(cut)s AND manifest_sha256=%(sha)s
+          AND store_id=%(store)s AND sid=%(sid)s AND scope_id=%(scope)s
+        UNION ALL
+        SELECT m.release_id,m.previous_id,m.published_at,m.last_day
+        FROM chain c JOIN v6.focus_manifest m ON m.release_id=c.prev
+        WHERE m.release_id<c.id AND m.published_at<=c.stamp AND m.last_day<=c.tail
+          AND m.last_day>=%(first)s AND m.store_id=%(store)s AND m.sid=%(sid)s
+          AND m.scope_id=%(scope)s AND m.effective_day=%(effective)s AND m.first_day=%(anchor)s
+          AND m.legacy_release_id=%(legacy)s
+    ), candidates AS MATERIALIZED (
+        SELECT c.id,c.prev,c.stamp,c.tail-i AS day,m.batches->>(c.tail-i)::text AS bid
+        FROM chain c JOIN v6.focus_manifest m ON m.release_id=c.id
+        CROSS JOIN generate_series(0,2) AS i
+        WHERE c.tail-i BETWEEN %(first)s AND %(last)s
+    ), seen AS MATERIALIZED (
+        SELECT z.*,i.parent_asin,{','.join('i.'+k for k in _CHANGE_COLUMNS)}
+        FROM candidates z JOIN v6.focus_origin o ON o.batch_id=z.bid AND o.store_id=%(store)s
+            AND o.sid=%(sid)s AND o.scope_id=%(scope)s AND o.report_date=z.day
+            AND o.receipt_id=z.bid AND o.verified_at<=z.stamp
+        JOIN v6.focus_item i ON i.fact_key=o.fact_key AND i.child_asin=%(child)s
+    )
+    SELECT DISTINCT a.day FROM seen a JOIN seen b ON b.id=a.prev AND b.day=a.day
+    WHERE a.bid<>b.bid AND a.parent_asin=b.parent_asin
+      AND ROW({','.join('a.'+k for k in _CHANGE_COLUMNS)})
+          IS DISTINCT FROM ROW({','.join('b.'+k for k in _CHANGE_COLUMNS)})
+    ORDER BY a.day DESC
+"""
+
+
+def _rolling_dates(db,ctx,child,first,last):
+    begin=max(first,ctx["effective_day"])
+    if last<begin:
+        return []
+    args=dict(store=ctx["store_id"],sid=ctx["sid"],scope=ctx["scope_id"],child=child,
+              version=ctx["release_id"],cut=ctx["published"],sha=ctx["manifest_sha256"],
+              first=begin,last=last,effective=ctx["effective_day"],anchor=ctx["first"],legacy=ctx["legacy_release_id"])
+    result=[d for d, in db.execute(_ROLLING_INDEX,args)]
+    _check(result==sorted(set(result),reverse=True) and all(type(d) is date and begin<=d<=last for d in result))
+    return result
+
+
+def _rolling_day(db,ctx,child,day,hints):
+    from v6_product_rolling_trail import read as rolling
+    if day<ctx["effective_day"]:
+        return dict(status="empty",items=[])
+    data=rolling(db,ctx,day,child)
+    _check(data["status"] in ("ready","empty","unverified") and isinstance(data["items"],list)
+           and (data["status"]=="ready")==bool(data["items"]))
+    if data["status"]!="unverified" and (day in hints)!=bool(data["items"]):
+        return dict(status="unverified",items=[])
+    return data
 
 
 @router.get("/api/v2/sync/product-reviews")
@@ -287,17 +347,34 @@ def product_reviews(request:Request,store_id:str,release_id:int,child_asin:str,
             if not ctx["first"]<=start_date<=end_date<=ctx["last"]:
                 raise HTTPException(409,"该范围不在当前商品版本内。")
             index,latest=_review_dates(db,ctx,child_asin,start_date,end_date)
-            day=report_date or latest
+            roll_index=[]
+            available=ctx.get("effective_day") is not None
+            if available:
+                try:
+                    with db.transaction():
+                        roll_index=_rolling_dates(db,ctx,child_asin,start_date,end_date)
+                except (DatabaseError,InvalidEvidence,TypeError,ValueError,KeyError):
+                    available=False
+            # Prefer a confirmed correction, then the most recent rolling
+            # change. An explicit business date always wins.
+            day=report_date or latest or next(iter(roll_index or index),end_date)
             record=trail(db,ctx,day,child_asin)
             status,items=record["status"],record["items"]
             _check(status in ("ready","empty","unverified") and isinstance(items,list)
                    and (status=="ready")==bool(items))
             if (status=="ready" and day not in index) or (status=="empty" and day in index):
                 status,items="unverified",[]
+            recent=dict(status="unverified",items=[])
+            if available:
+                try:
+                    with db.transaction():
+                        recent=_rolling_day(db,ctx,child_asin,day,roll_index)
+                except (DatabaseError,InvalidEvidence,TypeError,ValueError,KeyError):
+                    pass
             return response(dict(store_id=ctx["store_id"],release_id=release_id,stage="preview",
                 release_kind="focus",timezone=PT.key,currency="USD",published_at=ctx["published"],
                 child_asin=child_asin,start_date=start_date,end_date=end_date,report_date=day,
-                review_dates=index,status=status,items=items))
+                review_dates=index,status=status,items=items,rolling_dates=roll_index,rolling=recent))
     except InvalidEvidence as exc:
         if str(exc)=="store_not_authorized":
             raise HTTPException(403,"无法核实店铺授权。") from None
