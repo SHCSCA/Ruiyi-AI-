@@ -88,7 +88,7 @@ def read(db,ctx):
             "incomplete_product_receipts")
     from v6_sp_log_rejection import attach
     attach(db,ctx,profile,{(item["day"],part["part"]):part
-                           for item in days for part in item["feeds"]["operations"]})
+                           for item in days for part in item["feeds"]["operations"]},include_recovery=True)
     return dict(store_id=shop,release_id=ctx["release_id"],timezone=_TIMEZONE,stage=ctx["stage"],
                 release_kind="focus",published_at=ctx["published"],server_time=clock,days=days,
                 child_count=len(focus.CHILDREN),parent_count=len(focus.PARENTS))

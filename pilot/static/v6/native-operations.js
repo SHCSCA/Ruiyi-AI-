@@ -9,6 +9,10 @@
     new Date(s).toISOString().slice(0,10)===s;
   const clock=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?-0[78]:00$/.test(s)&&
     Number.isFinite(Date.parse(s))&&local.format(Date.parse(s))===display(s);
+  // Both 01:xx labels exist on the autumn transition. Only show the offset
+  // when the same wall time is also valid with the other Pacific offset.
+  const foldOffset=s=>s.slice(11,13)==='01'&&clock(s.slice(0,-6)+(s.endsWith('-07:00')?'-08:00':'-07:00'))?
+    ' '+s.slice(-6):'';
   const id=s=>typeof s==='string'&&/^[1-9]\d{0,30}$/.test(s);
   const hash=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
   const natural=n=>Number.isSafeInteger(n)&&n>=0;
@@ -395,7 +399,7 @@
     if(kinds.includes('unknown')&&e.log_note!=='sp_history_no_action')labels.push('前后值待核');
     if(!labels.length)labels.push('变动待核');
     const head=el('summary','exe-line',
-      div('exe-when',title(e.local_time.slice(11)),sub(e.day)),
+      div('exe-when',title(e.local_time.slice(11)+foldOffset(e.occurred_at)),sub(e.day)),
       div('exe-action',line(...labels.map(s=>chip(s,kinds.includes('negative')?'warn':'blue'))),sub(e.source,peer?' · 同秒同额':'')),
       div('exe-target',title(target),sub([campaignNegative(e)?'活动级 · 否定关键词':owner(e)?'所属活动':'组内 · '+objectName,match].filter(Boolean).join(' · '))),
       div('exe-target',primary),
@@ -498,15 +502,19 @@
           known.push(p.received_at);
           if(p.status==='empty')empty++;
         }else check(p.received_at===null&&!(live&&p.status==='needs_close'));
-        check((has?p.rejection:p.latest_failed_refresh)==null);
-        const failure=has?p.latest_failed_refresh:p.rejection;
+        const recovery=p.recovered_after_rejection;
+        check((has?p.rejection:p.latest_failed_refresh)==null&&
+          (recovery==null||has&&p.latest_failed_refresh==null));
+        const failure=recovery??(has?p.latest_failed_refresh:p.rejection);
         if(failure==null)continue;
         check(failure.code===102&&typeof failure.reason==='string'&&Object.hasOwn(rejectionReasons,failure.reason)&&
           natural(failure.page)&&failure.page>=1&&failure.page<=1000000&&seconds(failure.at)&&
-          Date.parse(failure.at)<=cutoff&&(!has||Date.parse(failure.at)>Date.parse(p.received_at)));
+          Date.parse(failure.at)<=cutoff&&(!has||(recovery!=null?
+            Date.parse(failure.at)<Date.parse(p.received_at):Date.parse(failure.at)>Date.parse(p.received_at))));
         const age=(Date.parse(failure.at.slice(0,10))-Date.parse(r.day))/86400000;
         check(live?age===0:age===1||age===2);
-        if(has)stale++;else rejected++;
+        if(!has)rejected++;
+        else if(recovery==null)stale++;
       }
       const current=dates.get(r.day);
       const latest=known.sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
@@ -526,10 +534,15 @@
   function receiptDetail(info){
     const rows=info.parts.map(p=>{
       const failure=p.latest_failed_refresh||p.rejection;
+      const recovery=p.recovered_after_rejection;
       const stamp=t=>el('time','',display(t)+' '+t.slice(-6));
+      const recovered=recovery&&key('receipt-recovered',div('',
+        line(title(p.status==='empty'?'曾返回 102，后续已收空表':'曾返回 102，后续已收'),
+          rejectionReasons[recovery.reason]+' · 第 '+recovery.page+' 页'),
+        sub('拒绝登记 ',stamp(recovery.at))));
       const problem=failure?div('exe-receipt-issue',
         line(title((p.latest_failed_refresh?'刷新被拒':'返回')+' 102'),
-          rejectionReasons[failure.reason]+' · 第 '+failure.page+' 页'),sub('拒绝登记 ',stamp(failure.at))):'—';
+          rejectionReasons[failure.reason]+' · 第 '+failure.page+' 页'),sub('拒绝登记 ',stamp(failure.at))):recovered||'—';
       const tr=key('receipt-part',el('tr','',el('th','',receiptRoles[p.part]),
         el('td','',chip(receiptStates[p.status],!p.received_at?'warn':p.status==='empty'?'':'ok')),
         el('td','',p.received_at?stamp(p.received_at):'—'),el('td','',problem)));
@@ -538,7 +551,7 @@
     });
     return div('exe-receipt-proof',line(title(info.day+' · OpenAPI 七类操作回执'),
       sub('美西时间，拒绝时间按本库登记。')),
-      el('table','',el('thead','',el('tr','',['类别','回执状态','接收时刻','最近一次拒绝'].map(s=>el('th','',s)))),
+      el('table','',el('thead','',el('tr','',['类别','回执状态','接收时刻','拒绝与补收记录'].map(s=>el('th','',s)))),
         el('tbody','',rows)));
   }
   function operationCalendar({n,dates,span,truncated},held,proof,active,pickDay){
@@ -593,7 +606,7 @@
           info.stale?' · '+info.stale+' 类刷新被拒':''));
         controls=line(toggle,pick);
       }
-      const values=[d,name,at?display(at):'—',
+      const values=[d,name,at?display(at)+foldOffset(at):'—',
         r&&(!truncated||r.rows)?count(r.rows):'—',r&&(!truncated||r.timed)?count(r.timed):'—',controls];
       return key('date-row',el('tr',proof&&attention(d)?'exe-receipt-gap':'',values.map(x=>el('td','',x))));
     });
@@ -707,7 +720,8 @@
         !absent&&paired>0&&chip('同秒同额 '+count(paired)+' 对','warn'),
         compare||false,
         when.value&&chip(when.value+' 美西'),
-        dayProof&&(absent||!!dayProof.stale)&&button('inspect-day',dayProof.stale?'核对刷新时间':'查看缺失类别',()=>{
+        dayProof&&(absent||!!dayProof.stale)&&button('inspect-day',ambiguous?'核对回拨日回执':
+          dayProof.stale?'核对刷新时间':'查看缺失类别',()=>{
           if(summary.isConnected)coverage.showDay(dayProof.day);
         }),space(),
         ...(pages>1?[prev,key('page',sub(page+' / '+pages)),next]:[])));

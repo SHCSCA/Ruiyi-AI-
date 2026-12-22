@@ -109,8 +109,8 @@ def _matches(ctx,profile,day,variant,scope,key,slot):
     return key==task.task_key
 
 
-def attach(db,ctx,profile,parts):
-    """Keep valid receipts, disclosing a later rejected refresh separately."""
+def attach(db,ctx,profile,parts,*,include_recovery=False):
+    """Separate a later rejected refresh from a verified receipt after a rejection."""
     try:
         if (db.info.dbname!=DATABASE or ctx["store_id"].lower()!=STORE or ctx["release_kind"]!="focus"
                 or not _stamp(ctx["published"])):
@@ -123,6 +123,7 @@ def attach(db,ctx,profile,parts):
             # part must not carry a warning from an earlier publication.
             part.pop("rejection",None)
             part.pop("latest_failed_refresh",None)
+            part.pop("recovered_after_rejection",None)
             if part["status"] in ("missing","unverified","needs_close"):
                 needed[key]=part
             elif part["status"] in ("captured","received","empty"):
@@ -168,6 +169,10 @@ def attach(db,ctx,profile,parts):
             # establish whether the refresh failed after the visible receipt.
             elif value["at"].replace(microsecond=0)>received[k].replace(microsecond=0):
                 needed[k]["latest_failed_refresh"]=value
+            elif include_recovery and value["at"].replace(microsecond=0)<received[k].replace(microsecond=0):
+                # This records order, not a claim that this was the first
+                # success or that the provider has a fixed daily outage.
+                needed[k]["recovered_after_rejection"]=value
     except Exception:
         # The receipt status is authoritative even before this optional
         # relation is installed or when its evidence cannot be verified.

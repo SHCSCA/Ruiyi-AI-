@@ -99,6 +99,78 @@ active=false;
 const before=text('receipt-parts');press('receipt-toggle',0);assert.equal(text('receipt-parts'),before);
 """)
 
+    def test_recovered_parts_do_not_increase_gaps_or_hide_successful_empty_reports(self):
+        self.scene(r"""
+const parts=mixed();
+delete parts[1].parts[2].latest_failed_refresh;
+Object.assign(parts[2].parts[0],{recovered_after_rejection:{...issue(),private:'PRIVATE'}});
+Object.assign(parts[2].parts[1],{status:'empty',recovered_after_rejection:{...issue(),page:2}});
+render(source(),{native_receipt_days:parts});
+assert.match(text('date-row'),/盘中.*已收 7 \/ 7 类.*空表 1 类/);
+assert.doesNotMatch(text('date-row'),/102|刷新被拒/);
+assert.equal(ids().length,4);
+press('receipt-gaps');
+assert.ok(at('date-row').hidden&&at('date-row',1).hidden&&!at('date-row',2).hidden);
+press('receipt-gaps');press('receipt-toggle',0);
+assert.equal(host.all('receipt-recovered').length,2);
+assert.match(text('receipt-part'),/已收.*12:00:00 -08:00.*曾返回 102，后续已收.*参数错误.*拒绝登记.*11:57:31 -08:00/);
+assert.match(at('receipt-part',1).textContent,/空表.*曾返回 102，后续已收空表.*第 2 页/);
+assert.doesNotMatch(text('receipt-parts'),/PRIVATE|刷新被拒/);
+change('day',real.end_date);
+assert.equal(ids().length,2);
+assert.ok(!at('inspect-day'));
+""")
+
+    def test_repeated_hour_displays_offsets_and_a_held_day_is_not_a_missing_day(self):
+        self.scene(r"""
+const n=source(),d='2026-11-01',parts=mixed();
+render(n);
+assert.match(at('event',2).nodes[0].textContent,/01:10:01 -08:00/);
+assert.match(at('event',3).nodes[0].textContent,/01:50:01 -07:00/);
+for(const section of [n,n.operations]){
+  section.days=section.days.filter(x=>x!==d);
+  section.receipts=section.receipts.filter(x=>x.day!==d);
+  section.items=section.items.filter(x=>x.day!==d);
+  section.total=section.items.length;
+}
+n.unique_events=2;n.first_day=n.days[0];
+parts[1].parts[0]={part:'campaigns',status:'unverified',received_at:null};
+delete parts[1].parts[2].latest_failed_refresh;
+render(n,{native_withheld_days:[d],native_receipt_days:parts});
+change('day',d);
+assert.match(text('summary'),/时区待核.*核对回拨日回执/);
+assert.doesNotMatch(text('summary'),/查看缺失类别|缺完整回执|0 条/);
+press('inspect-day');assert.match(text('receipt-parts'),/11-01.*广告活动.*待核实/);
+change('day',real.start_date);
+assert.match(text('summary'),/缺完整回执.*查看缺失类别/);
+""")
+
+    def test_recovered_refresh_order_is_absolute_and_only_validated_fields_are_accepted(self):
+        self.scene(r"""
+const d=standalone([absent('2026-11-01')],{published_at:'2026-11-01T02:40:00-08:00'});
+const item=d.native_receipt_days[0].parts[0];
+Object.assign(item,{status:'captured',received_at:'2026-11-01T01:02:00-08:00',
+  recovered_after_rejection:issue('2026-11-01T01:51:00-07:00')});
+show(d);
+assert.match(text('receipt-part'),/01:02:00 -08:00.*后续已收.*01:51:00 -07:00/);
+assert.match(text('date-row'),/01:02:00 -08:00/);
+for(const patch of [
+  {rejection:issue()},{latest_failed_refresh:issue()},{status:'missing',received_at:null},
+  {recovered_after_rejection:issue(item.received_at)},
+  {recovered_after_rejection:issue('2026-11-01T01:50:00-08:00')},
+  {recovered_after_rejection:issue('2026-10-31T23:30:00-07:00')},
+  {recovered_after_rejection:{...item.recovered_after_rejection,reason:'PRIVATE'}}
+]){
+  const changed=structuredClone(d);
+  Object.assign(changed.native_receipt_days[0].parts[0],patch);
+  show(changed);
+  assert.ok(at('receipt-error')&&!at('receipt-recovered'));
+  assert.doesNotMatch(host.textContent,/PRIVATE|后续已收/);
+}
+d.campaign_access=false;
+show(d);assert.ok(!at('coverage')&&!at('receipt-recovered'));
+""")
+
     def test_empty_report_no_matching_event_and_missing_day_are_distinct(self):
         self.scene(r"""
 const n=none(source()),r=mixed();

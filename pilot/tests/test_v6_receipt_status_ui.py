@@ -182,6 +182,52 @@ class ReceiptStatusUI(unittest.TestCase):
             self.page.keyboard.press("Escape")
             self.page.locator(".rs-dialog").wait_for(state="detached")
 
+    def test_recovered_logs_are_only_a_history_note_and_preserve_empty_status(self):
+        logs=self.payload["days"][0]["feeds"]["operations"]
+        for index,item in enumerate(logs):
+            item.update(recovered_after_rejection=rejection(
+                at=f"2026-12-22T07:05:{index:02d}-08:00", extra="PRIVATE"))
+        logs[2]["status"]="empty"
+        self.trigger.click()
+        day=self.dialog.locator('[data-receipt-day="2026-12-22"]')
+        self.assertIn("已收 7 / 7 · 空 1",day.inner_text())
+        self.assertNotIn("102",self.dialog.inner_text())
+        self.assertEqual(self.dialog.locator(".rs-rejected-count,.rs-rejection-note").count(),0)
+        day.get_by_role("button").click()
+        panel=self.dialog.locator("#rs-2026-12-22")
+        notes=panel.locator(".rs-recovered")
+        self.assertEqual(notes.count(),7)
+        self.assertIn("曾返回 102，后续已收空表",notes.nth(2).inner_text())
+        self.assertIn("已收",notes.first.inner_text())
+        self.assertIn("参数错误 · 第 1 页",notes.first.inner_text())
+        self.assertIn("拒绝登记 12-22 07:05:00 -08:00",notes.first.inner_text())
+        self.assertIn("12-22 08:05:16 -08:00",panel.inner_text())
+        self.assertNotIn("刷新被拒",self.dialog.inner_text())
+        self.assertNotIn("PRIVATE",self.page.content())
+        self.assertEqual(len(self.calls),1)
+        self.assertTrue(self.dialog.evaluate("""n=>[n,...n.querySelectorAll('.rs-recovered,.rs-parts')]
+          .every(row=>row.scrollWidth<=row.clientWidth+1)"""))
+
+    def test_recovery_requires_one_earlier_valid_rejection_and_a_verified_receipt(self):
+        logs=self.payload["days"][0]["feeds"]["operations"]
+        prior=rejection(at="2026-12-22T07:30:00-08:00")
+        for item in logs:
+            item["recovered_after_rejection"]=prior.copy()
+        logs[0]["recovered_after_rejection"]=rejection(at=STAMP)
+        logs[1]["recovered_after_rejection"]=rejection(at="2026-12-22T08:05:17-08:00")
+        logs[2]["recovered_after_rejection"]=rejection(at="2026-12-21T07:30:00-08:00")
+        logs[3]["recovered_after_rejection"].update(reason="PRIVATE")
+        logs[4]["rejection"]=prior
+        logs[5]["latest_failed_refresh"]=rejection(at=PIN["published_at"])
+        logs[6].update(status="missing",received_at=None)
+        self.trigger.click()
+        self.dialog.get_by_role("button",name="2026-12-22 回执明细").click()
+        self.assertIn("已收 6 / 7",self.dialog.inner_text())
+        self.assertFalse(self.dialog.locator(".rs-recovered").count())
+        self.assertNotIn("102",self.dialog.inner_text())
+        self.assertNotIn("PRIVATE",self.page.content())
+        self.assertEqual(len(self.calls),1)
+
     def test_rejected_refresh_does_not_erase_a_verified_receipt_or_add_an_empty_one(self):
         logs=self.payload["days"][0]["feeds"]["operations"]
         logs[0].update(status="empty",latest_failed_refresh=rejection(at=PIN["published_at"],token="PRIVATE"))

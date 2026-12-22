@@ -186,7 +186,7 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
                 key=day,ads.LOG,role
                 parts[day,role]=_status(refs[key],key,ctx)
             _check((day in approved)==all(parts[day,role]["status"] in ads.OK for role in roles))
-        attach(db,ctx,scope[2],parts)
+        attach(db,ctx,scope[2],parts,include_recovery=True)
         receipt_days.extend(dict(day=str(day),parts=[parts[day,role] for role in roles]) for day in dates)
     return calendar,chosen
 

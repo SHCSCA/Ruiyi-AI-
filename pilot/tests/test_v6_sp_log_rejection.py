@@ -108,6 +108,22 @@ class PublishedReasons(TestCase):
         note.attach(self.db,Q,PROFILE,{KEY:part})
         self.assertEqual(part,dict(status="empty",received_at=CLOCK+timedelta(seconds=1)))
 
+    def test_recovery_is_pinned_to_the_matching_rejection_and_a_strictly_later_second(self):
+        for state in ("captured","empty"):
+            part=dict(status=state,received_at=CLOCK+timedelta(seconds=2))
+            note.attach(self.db,Q,PROFILE,{KEY:part},include_recovery=True)
+            self.assertEqual(part,dict(status=state,received_at=CLOCK+timedelta(seconds=2),
+                             recovered_after_rejection=dict(code=102,at=CLOCK,page=1,reason="parameter")))
+            note.attach(self.db,Q,"13",{KEY:part},include_recovery=True)
+            self.assertNotIn("recovered_after_rejection",part)
+            part["received_at"]=CLOCK+timedelta(microseconds=1000)
+            note.attach(self.db,Q,PROFILE,{KEY:part},include_recovery=True)
+            self.assertEqual(set(part),{"status","received_at"})
+            for ctx in (dict(Q,published=CLOCK),dict(Q,last=DAY+timedelta(days=1))):
+                part["received_at"]=CLOCK+timedelta(seconds=2)
+                note.attach(self.db,ctx,PROFILE,{KEY:part},include_recovery=True)
+                self.assertEqual(set(part),{"status","received_at"})
+
     def test_november_repeated_hour_compares_instants_and_keeps_hourly_guard(self):
         day=date(2026,11,1)
         job=next(lane._jobs(1,SID,PROFILE,day))

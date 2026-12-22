@@ -126,7 +126,7 @@
     {name:'FocusDenied'});
   function checkTrial(path,args) {
     if(!trial())return;
-    if(path==='ads/focus-group-hours'){
+    if(path==='ads/focus-group-hours'||path==='ads/focus-group-observations'){
       const {iso,id}=window.PilotTermReport.figures;
       const {parent_asin:p,child_asin:c,category}=args;
       if(window.RuiyiFocus.release_kind!=='focus'||args.ad_type!=='SP'||
@@ -1294,9 +1294,12 @@
           slot.replaceChildren(head,metrics);
           if(fields.length)slot.append(mark('budget-source-gap',note('所选商品的'+fields.join('、')+
             '高于活动日报。两份报表的原值均已保留，请核对接收时间。')));
-          slot.append(info,chart);
+          const config=div('vp-config-host');
+          slot.append(info,config,chart);
           function loadHours(id){
             if(!active()||!chart.isConnected)return;
+            info.querySelector('[data-vp=config-history]')?.remove();
+            config.replaceChildren();prune();
             const g=groups.find(x=>x.ad_group_id===id);
             if(!g){
               loading.get(chart)?.abort();chart.removeAttribute('aria-busy');
@@ -1305,6 +1308,8 @@
             const args={ad_type:'SP',profile_id:q.profile_id,campaign_id:q.campaign_id,ad_group_id:id,
               start_date:day,end_date:day,parent_asin:q.parent_asin,child_asin:q.child_asin,category:q.category};
             const current=()=>active()&&chart.isConnected&&pick.value===id;
+            const settings=configurationControl(args,d.published_at,current);
+            info.append(settings.trigger);config.append(settings.panel);
             fill(chart,signal=>get('ads/focus-group-hours',args,signal),hour=>{
               if(!current())return;
               checkGroupHours(hour,args,d.published_at,true);
@@ -2919,9 +2924,10 @@
     }
     const win=['terms','group'].includes(state.mode)&&row(sub('归因窗'),windows(state.window,window=>reload({window})));
     const hourly=groupHourControl(state);
-    meta.append(row(groupDayPicker(state,reload),hourly?.trigger,space(),change,win));
+    meta.append(row(groupDayPicker(state,reload),hourly?.trigger,hourly?.settings?.trigger,space(),change,win));
     meta.append(groupDayNote(proof,period));
     if(hourly?.panel)meta.append(hourly.panel);
+    if(hourly?.settings)meta.append(hourly.settings.panel);
     if(state.mode==='timeline'&&state.action!==placementBefore){
       meta.append(sub('字段明细不列前后值相同的操作。一条操作涉及多个变更字段时，会分行显示。',state.fieldNote||''));
     }
@@ -3581,7 +3587,7 @@
     if(!trial()||window.RuiyiFocus.release_kind!=='focus'||ad.ad_type!=='SP'||
        !['execution','group'].includes(mode)||!proof?.native.length)return null;
     const day=period||(ctx.start_date===ctx.end_date?ctx.start_date:null);
-    if(!day)return {trigger:sub('选定单日可查本组小时表现')};
+    if(!day)return {trigger:sub('选定单日可查本组小时表现和配置快照')};
     if(!proof.native.includes(day))return null;
     const query={...binding(ad),start_date:day,end_date:day,category:product.category||'ALL',
       parent_asin:product.parent_asin,child_asin:product.child_asin};
@@ -3611,7 +3617,245 @@
     },'vp-soft'));
     trigger.setAttribute('aria-controls',panel.id);
     trigger.setAttribute('aria-expanded','false');
+    const settings=configurationControl(query,proof.published,
+      ()=>ctx===pin&&modal?.open&&frames.at(-1)===state);
+    return {trigger,panel,settings};
+  }
+
+  const configKinds={campaign:'活动',group:'广告组',products:'推广商品',keywords:'关键词',targets:'商品定向'};
+  const configPlaces={top:'搜索顶部',rest:'其余搜索',product:'商品页面',business:'企业购'};
+  const configState={enabled:'已启用',active:'已启用',paused:'已暂停',archived:'已归档',disabled:'已停用'};
+  const configServing={CAMPAIGN_OUT_OF_BUDGET:'活动预算已用尽',CAMPAIGN_STATUS_ENABLED:'活动已启用',
+    CAMPAIGN_PAUSED:'活动已暂停',CAMPAIGN_ARCHIVED:'活动已归档',AD_GROUP_PAUSED:'广告组已暂停',
+    AD_GROUP_STATUS_ENABLED:'广告组已启用',TARGETING_CLAUSE_ARCHIVED:'投放已归档',
+    TARGETING_CLAUSE_PAUSED:'投放已暂停',TARGETING_CLAUSE_STATUS_LIVE:'可投放',ELIGIBLE:'符合投放条件',
+    AD_STATUS_LIVE:'推广商品可投放',AD_PAUSED:'推广商品已暂停',ENDED:'已结束'};
+  const budgetReceiptStates={received:'活动日志已收',empty:'活动日志为空表',missing:'缺活动日志',
+    ambiguous:'活动日志时间待核',needs_close:'待闭日回执',unverified:'活动日志待核实'};
+  const budgetReceiptKinds={manual:'手动修改',schedule:'分时调整',other:'其他来源'};
+  const settingDecimal=v=>v.replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'').replace(/^0+(?=\d)/,'');
+  const configStrategy={manual:'固定竞价',MANUAL:'固定竞价',legacyForSales:'动态 · 只降低',
+    LEGACY_FOR_SALES:'动态 · 只降低',autoForSales:'动态 · 提高和降低',AUTO_FOR_SALES:'动态 · 提高和降低'};
+  const configMatch={broad:'广泛',exact:'精准',phrase:'词组',manual:'手动',auto:'自动'};
+  const configLabel=(map,x)=>x==null?'—':Object.hasOwn(map,x)?map[x]:x;
+
+  // Actual elapsed slots retain the offset on both occurrences of a repeated
+  // Pacific hour. A day can have 23, 24 or 25 of them, including unobserved ones.
+  function checkConfig(d,q,published){
+    const f=window.PilotTermReport.figures;
+    const check=ok=>{if(!ok)throw Error('配置快照与所选日期、版本或广告组不一致，请重新读取。');};
+    const at=v=>f.pacificStamp(v)&&v.length===25;
+    const midnight=day=>Date.parse(['-07:00','-08:00'].map(offset=>day+'T00:00:00'+offset).find(at));
+    const day=q.start_date,first=midnight(day);
+    const end=midnight(new Date(Date.parse(day)+86400000).toISOString().slice(0,10));
+    const release=Date.parse(d.published_at);
+    check(d.basis==='group_settings'&&d.source==='lingxing-openapi'&&d.currency==='USD'&&
+      d.timezone==='America/Los_Angeles'&&f.hash(d.evidence_id)&&
+      at(d.published_at)&&f.pacificStamp(published)&&d.published_at.slice(0,19)===published.slice(0,19)&&
+      d.published_at.slice(-6)===published.slice(-6)&&first<=release&&
+      Object.entries(q).every(([k,v])=>(v??null)===(d[k]??null))&&Array.isArray(d.slots)&&
+      d.slots.length===Math.min((end-first)/3600000,Math.floor((release-first)/3600000)+1));
+    const numeric=v=>v===null||typeof v==='string'&&/^\d{1,24}(?:\.\d{1,18})?$/.test(v);
+    const named=(obj,v)=>v===null||typeof v==='string'&&Object.hasOwn(obj,v);
+    const log=d.budget_log;
+    if(log!=null){
+      const has=log.status==='received'||log.status==='empty';
+      check(typeof log.status==='string'&&Object.hasOwn(budgetReceiptStates,log.status)&&Array.isArray(log.events)&&
+        (log.status==='received'||!log.events.length)&&
+        (has?at(log.received_at)&&Date.parse(log.received_at)<=release&&
+          (d.published_at.startsWith(day)?log.received_at.startsWith(day):log.received_at.slice(0,10)>day):
+          log.received_at===null));
+      let prior=-Infinity;
+      for(const e of log.events){
+        check(at(e.at)&&e.at.startsWith(day)&&Date.parse(e.at)>prior&&Date.parse(e.at)<=Date.parse(log.received_at)&&
+          typeof e.origin==='string'&&Object.hasOwn(budgetReceiptKinds,e.origin)&&
+          [e.before,e.after].every(x=>typeof x==='string'&&numeric(x))&&
+          e.changed===(settingDecimal(e.before)!==settingDecimal(e.after)));
+        prior=Date.parse(e.at);
+      }
+    }
+    for(const [n,s] of d.slots.entries()){
+      const start=first+n*3600000;
+      check(at(s.start)&&Date.parse(s.start)===start&&s.start.slice(0,10)===day);
+      if(s.products===null){check(Object.keys(configKinds).every(k=>s[k]===null));continue;}
+      check(Array.isArray(s.products)&&s.products.length);
+      for(const kind of Object.keys(configKinds)){
+        const rows=s[kind];
+        if(rows===null)continue;
+        check(Array.isArray(rows)&&(!['campaign','group'].includes(kind)||rows.length<=1));
+        const ids=new Set();
+        for(const r of rows){
+          const time=Date.parse(r.at);
+          check(f.id(r.id)&&r.id!==q.profile_id&&!ids.has(r.id)&&at(r.at)&&
+            time>=start&&time<start+3600000&&time<=release&&named(configState,r.state)&&
+            (r.serving===null||typeof r.serving==='string'&&/^[A-Z][A-Z_]{0,63}$/.test(r.serving)));
+          ids.add(r.id);
+          if(kind==='campaign')check(r.id===q.campaign_id&&numeric(r.budget)&&named(configStrategy,r.strategy)&&
+            r.placements&&Object.keys(r.placements).length===4&&Object.keys(configPlaces).every(k=>numeric(r.placements[k])));
+          else if(kind==='group')check(r.id===q.ad_group_id&&numeric(r.bid));
+          else if(kind==='products')check(allowed(r.asin,'child'));
+          else check(numeric(r.bid)&&named(configMatch,r.match)&&(r.text===null||typeof r.text==='string'&&r.text.length<=500));
+        }
+      }
+      check(q.child_asin?s.products.some(r=>r.asin===q.child_asin):
+        s.products.some(r=>window.RuiyiFocus.pairs?.[q.parent_asin]?.includes(r.asin)));
+    }
+    const full=d.slots.every(s=>s.campaign?.length&&s.group?.length&&s.products?.length&&s.keywords&&s.targets);
+    check(d.status===(full?'ready':d.slots.some(s=>s.products)?'partial':'unavailable'));
+  }
+
+  function configurationControl(q,published,active){
+    const panel=mark('config-panel',div('vp-config'));
+    const day=q.start_date;
+    panel.hidden=true;
+    panel.setAttribute('role','region');
+    panel.setAttribute('aria-label',day+' 广告组配置快照');
+    const live=()=>active()&&panel.isConnected&&!panel.hidden;
+    const trigger=mark('config-history',action('配置快照',()=>{
+      if(!trigger.isConnected||!active())return;
+      panel.hidden=!panel.hidden;
+      trigger.setAttribute('aria-expanded',String(!panel.hidden));
+      trigger.textContent=panel.hidden?'配置快照':'收起快照';
+      if(panel.hidden){
+        loading.get(panel)?.abort();panel.replaceChildren();panel.removeAttribute('aria-busy');prune();return;
+      }
+      fill(panel,signal=>get('ads/focus-group-observations',q,signal),data=>{
+        if(!live())return;
+        checkConfig(data,q,published);
+        renderConfig(panel,data,live);
+      });
+    },'vp-soft'));
+    trigger.title='按美西业务日核对活动、广告组、推广商品和投放配置';
+    trigger.setAttribute('aria-expanded','false');
     return {trigger,panel};
+  }
+
+  function renderConfig(root,d,live){
+    const seen=d.slots.filter(s=>s.products);
+    if(!seen.length){
+      root.replaceChildren(sub(d.start_date+' 未取得可核实的同组配置快照，不能推断当日配置或操作。'));return;
+    }
+    const time=t=>t.slice(11,19)+(t.slice(11,13)==='01'?' '+t.slice(-6):'');
+    const fmtSlot=s=>s.start.slice(11,16)+(s.start.slice(11,13)==='01'?' '+s.start.slice(-6):'');
+    const identify=(kind,r)=>kind==='products'?r.asin:['keywords','targets'].includes(kind)?
+      (r.text||r.id)+' · '+configLabel(configMatch,r.match):configKinds[kind];
+    const size=Object.keys(configKinds).length;
+    const count=s=>Object.keys(configKinds).filter(k=>s[k]!==null).length;
+    const log=d.budget_log;
+    const numText=settingDecimal;
+    function budgetMatch(before,after){
+      if(!before||!after||before.budget==null||after.budget==null||log?.status!=='received')return null;
+      // Only one change strictly inside the interval may be marked.
+      // Same-second boundaries or multiple changes are not a causal proof.
+      const lo=Date.parse(before.at),hi=Date.parse(after.at);
+      const candidates=log.events.filter(e=>e.changed&&lo<=Date.parse(e.at)&&Date.parse(e.at)<=hi);
+      if(candidates.length!==1)return null;
+      const e=candidates[0];
+      return lo<Date.parse(e.at)&&Date.parse(e.at)<hi&&numText(before.budget)===numText(e.before)&&
+        numText(after.budget)===numText(e.after)?e:null;
+    }
+    const compare=[],service=[];
+    const all=[];
+    for(const [i,s] of d.slots.entries()){
+      for(const kind of Object.keys(configKinds)){
+        const previous=new Map((d.slots[i-1]?.[kind]||[]).map(r=>[r.id,r]));
+        const list=s[kind];
+        if(!list?.length)all.push({s,kind,row:null,status:list?'无匹配':'未核实'});
+        for(const r of list||[]){
+          const prior=previous.get(r.id);
+          const logEvent=kind==='campaign'?budgetMatch(prior,r):null;
+          all.push({s,kind,row:r,status:'有记录',logEvent});
+          if(!prior||kind==='products'&&r.asin!==prior.asin)continue;
+          const change=(field,a,b,format,decimal=false,feed=compare)=>{
+            if(a==null||b==null||(decimal?numText(a)===numText(b):a===b))return;
+            const left=format(a),right=format(b);
+            if(left!==right)feed.push({s,kind,r,field,start:prior.at,left,right,
+              event:field==='日预算'?logEvent:null});
+          };
+          change('启停',prior.state,r.state,v=>configLabel(configState,v));
+          change('投放反馈',prior.serving,r.serving,v=>configLabel(configServing,v),false,service);
+          if(kind==='campaign'){
+            change('日预算',prior.budget,r.budget,budgetPrice,true);
+            change('竞价策略',prior.strategy,r.strategy,v=>configLabel(configStrategy,v));
+            for(const [k,name] of Object.entries(configPlaces))
+              change(name,prior.placements[k],r.placements[k],v=>v+'%',true);
+          }else if(kind!=='products'){
+            change(kind==='group'?'默认竞价':'竞价',prior.bid,r.bid,budgetPrice,true);
+            change('匹配方式',prior.match,r.match,v=>configLabel(configMatch,v));
+          }
+        }
+      }
+    }
+    const snapshot=mark('config-snapshot',div('vp-config-now'));
+    const changes=mark('config-changes',div('vp-config-deltas'));
+    const options=d.slots.map(s=>[s.start,fmtSlot(s)+' · '+(s.products?count(s)+'/'+size+' 类':'未核实')]);
+    const picker=mark('config-hour',selector('配置观测轮次（美西）',options,seen.at(-1).start,draw));
+    const save=mark('config-export',action('导出当日快照',()=>{
+      if(!live()||!save.isConnected)return;
+      const page={page:1,page_size:all.length,total:all.length,items:all};
+      download(save,'SP配置快照-'+d.start_date+'-'+d.ad_group_id,
+        ['店铺','版本','版本发布（美西）','业务日','观测轮次（美西）','原件接收（美西）','活动 ID','广告组 ID',
+          '父 ASIN','所选子 ASIN','对象类型','回执','对象 ID','推广 ASIN','投放内容','匹配方式','启停','投放反馈',
+            '活动日预算 USD','竞价 USD','竞价策略','搜索顶部 %','其余搜索 %','商品页面 %','企业购 %','证据编号',
+            '期间同额预算日志（美西）','操作来源','日志调整前 USD','日志调整后 USD','活动日志接收（美西）'],
+        page,null,x=>[x.s.start,x.kind,x.row?.id].join('/'),({s,kind,row:r,status,logEvent:e})=>
+          [d.store_id,d.release_id,d.published_at,d.start_date,s.start,r?.at,d.campaign_id,d.ad_group_id,
+            d.parent_asin,d.child_asin,configKinds[kind],status,r?.id,r?.asin,r?.text,r?.match,r?.state,r?.serving,
+            r?.budget,r?.bid,r?.strategy,...Object.keys(configPlaces).map(k=>r?.placements?.[k]),"'"+d.evidence_id,
+            e?.at,e&&budgetReceiptKinds[e.origin],e?.before,e?.after,e&&log.received_at]);
+    },'vp-soft'));
+    function draw(start){
+      if(!live())return;
+      const s=d.slots.find(v=>v.start===start);
+      snapshot.replaceChildren();
+      if(!s?.products){snapshot.append(sub('该轮缺少可核实的商品归属，不展示配置。'));return;}
+      for(const [kind,name] of Object.entries(configKinds)){
+        const parts=s[kind];
+        if(!parts?.length){
+          snapshot.append(div('vp-cfg-gap',strong(name),sub(parts?'无本组匹配记录':'该类回执未核实')));continue;
+        }
+        for(const r of parts){
+          const c=kind==='campaign',bid=c?r.budget:r.bid;
+          const amounts=c?div('vp-cfg-bid',strong(budgetPrice(bid)),sub('日预算')):kind==='products'?sub('—'):
+            div('vp-cfg-bid',strong(budgetPrice(bid)),sub(kind==='group'?'默认竞价':'竞价'));
+          const hint=kind==='products'||c||kind==='group'?r.id:name+' · '+r.id;
+          const object=div('vp-cfg-obj',strong(identify(kind,r)),sub(hint));
+          const line=div('vp-cfg-row',object,amounts,div('',configLabel(configState,r.state),
+            sub(configLabel(configServing,r.serving))),el('time','',time(r.at)));
+          if(c){
+            const places=Object.entries(configPlaces).map(([k,name])=>name+' '+
+              (r.placements[k]===null?'—':r.placements[k]+'%'));
+            line.append(sub('竞价策略 '+configLabel(configStrategy,r.strategy)+'　·　'+places.join('　')));
+          }
+          snapshot.append(line);
+        }
+      }
+    }
+    function deltas(list){
+      return list.map(v=>{
+        const btn=link('看本轮',()=>{
+          if(!live()||!btn.isConnected)return;
+          picker.value=v.s.start;draw(v.s.start);picker.focus({preventScroll:true});
+          picker.scrollIntoView({block:'nearest'});
+        });
+        const times=div('',sub(time(v.start)+' 至 '+time(v.r.at)));
+        if(v.event)times.append(mark('config-match',el('span','vp-cfg-linked',
+          '日志同额 · '+time(v.event.at)+' '+budgetReceiptKinds[v.event.origin])));
+        return div('vp-cfg-delta',div('',strong(identify(v.kind,v.r)+' · '+v.field),sub(v.r.id)),
+          times,strong(v.left+' → '+v.right),btn);
+      });
+    }
+    const feedback=service.length?el('details','vp-cfg-service',el('summary','','投放反馈变化 '+service.length+' 项'),
+      div('vp-cfg-scroll',deltas(service))):null;
+    changes.append(row(strong('相邻快照 · 设置变化 '+compare.length+' 项'),space(),
+      sub(log?budgetReceiptStates[log.status]+(log.received_at?' · 美西接收 '+log.received_at.slice(5,10)+' '+time(log.received_at):''):
+          '同一对象，两次接收之间')),
+      compare.length?div('vp-cfg-scroll',deltas(compare)):sub('可比较的相邻快照未见设置变化。'),...(feedback?[feedback]:[]));
+    root.replaceChildren(row(strong(d.start_date+' · 本组配置'),chip(seen.length+' / '+d.slots.length+' 轮已核归属',
+      d.status==='ready'?'vp-green':'vp-warn'),space(),save),
+      sub('领星 OpenAPI · 美西时间。只比较相邻轮次的已知值。日志同额表示期间有一条前后金额一致的预算调整，快照不能证明计划时刻。'),
+      changes,row(strong('每小时快照'),picker,space(),sub('右列为接收时间 · 横线表示无可核实的值')),snapshot);
+    draw(picker.value);
   }
 
   const groupHourMetrics={cost:'花费',clicks:'点击',impressions:'曝光',orders:'订单',sales:'广告销售额'};

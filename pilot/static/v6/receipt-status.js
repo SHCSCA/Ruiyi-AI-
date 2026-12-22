@@ -21,6 +21,8 @@
   const clock=t=>typeof t==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d-0[78]:00$/.test(t)&&
     Number.isFinite(Date.parse(t))&&pacific.format(Date.parse(t))===t.slice(0,19).replace('T',' ');
   const text=t=>t.slice(0,19).replace('T',' '),short=t=>text(t).slice(5);
+  const receiptTime=t=>short(t)+(t.slice(11,13)==='01'&&clock(t.slice(0,-6)+
+    (t.endsWith('-07:00')?'-08:00':'-07:00'))?' '+t.slice(-6):'');
   const closed=(day,n)=>new Date(Date.parse(day)-n*86400000).toISOString().slice(0,10);
   const ok=x=>{if(!x)throw Error('unverified_receipts');};
   const el=(name,klass,...parts)=>{
@@ -66,21 +68,25 @@
   // A rejection is optional, and never substitutes for a successful receipt.
   // Nothing from its envelope is rendered except the approved fields below.
   function rejectedLogs(r,cutoff){
-    const byPart=new Map();
+    const byPart=new Map(),recovered=new Map();
     for(const item of r.feeds.operations){
       const retained=!!item.received_at;
-      const v=retained?item.latest_failed_refresh:item.rejection;
+      const recovery=item.recovered_after_rejection;
+      if(recovery!=null&&(!retained||item.rejection!=null||item.latest_failed_refresh!=null))continue;
+      const v=recovery??(retained?item.latest_failed_refresh:item.rejection);
       if(!v||v.code!==102||
         typeof v.reason!=='string'||!has(reasons,v.reason)||!Number.isSafeInteger(v.page)||
         v.page<1||v.page>1000000||!clock(v.at)||
-        (r.intraday?v.at.slice(0,10)!==r.day:v.at.slice(0,10)<=r.day)||
-        (retained&&Date.parse(v.at)<=Date.parse(item.received_at))||
+        (r.intraday?v.at.slice(0,10)!==r.day:![closed(r.day,-1),closed(r.day,-2)].includes(v.at.slice(0,10)))||
+        (retained&&(recovery!=null?Date.parse(v.at)>=Date.parse(item.received_at):
+          Date.parse(v.at)<=Date.parse(item.received_at)))||
         Date.parse(v.at)>Date.parse(cutoff))continue;
-      byPart.set(item.part,{at:v.at,retained,label:reasons[v.reason]+' · 第 '+v.page+' 页'});
+      const target=recovery!=null?recovered:byPart;
+      target.set(item.part,{at:v.at,retained,label:reasons[v.reason]+' · 第 '+v.page+' 页'});
     }
     const labels=new Set([...byPart.values()].map(v=>v.label));
     const retained=[...byPart.values()].filter(v=>v.retained).length;
-    return {byPart,count:byPart.size,retained,common:labels.size===1?[...labels][0]:null};
+    return {byPart,recovered,count:byPart.size,retained,common:labels.size===1?[...labels][0]:null};
   }
   function receiptCell(items,rejected,retained){
     const known=items.filter(i=>i.received_at);
@@ -95,7 +101,7 @@
       kind=known.length!==items.length?'gap':empty===known.length?'empty':'good';
     }
     const latest=known.map(i=>i.received_at).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
-    return el('td','',chip(label,kind),latest?sub(short(latest)):!rejected&&sub('—'),
+    return el('td','',chip(label,kind),latest?sub(receiptTime(latest)):!rejected&&sub('—'),
       rejected>retained&&el('span','rs-rejected-count',(rejected-retained)+' 项返回 102'),
       retained>0&&el('span','rs-rejected-count',retained+' 项刷新被拒'));
   }
@@ -124,7 +130,7 @@
         key==='operations'?failures.retained:0));
       const row=el('tr','',
         el('th','',r.day,sub(r.intraday?'发布时盘中':'发布时可回补')),
-        el('td','',chip(r.product.rows+' 款 · '+source[r.product.source],'product'),sub(short(r.product.received_at))),
+        el('td','',chip(r.product.rows+' 款 · '+source[r.product.source],'product'),sub(receiptTime(r.product.received_at))),
         cells,el('td','',control));
       row.dataset.receiptDay=r.day;
       const inner=div('rs-parts',feeds.map(([key,label,names])=>div('rs-part',el('strong','',label),
@@ -146,7 +152,11 @@
               !failures.common&&el('span','rs-rejected-reason',rejected.label));
           }
           const stamp=s.received_at?short(s.received_at)+' '+s.received_at.slice(-6):'—';
-          return div('rs-line',el('span','',name),el('span',s.received_at?'':'rs-problem',state[s.status]),sub(stamp));
+          const recovery=key==='operations'&&failures.recovered.get(code);
+          const note=recovery&&div('rs-recovered',
+            el('span','',s.status==='empty'?'曾返回 102，后续已收空表':'曾返回 102，后续已收'),
+            el('span','',recovery.label),el('span','','拒绝登记 '+short(recovery.at)+' '+recovery.at.slice(-6)));
+          return div('rs-line',el('span','',name),el('span',s.received_at?'':'rs-problem',state[s.status]),sub(stamp),note);
         }))));
       const data=el('td','',inner);data.colSpan=titles.length;detail.append(data);
       body.append(row,detail);

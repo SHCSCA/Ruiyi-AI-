@@ -42,6 +42,7 @@ import v6_audit_routes
 import v6_ad_routes
 import v6_ad_hours
 import v6_focus_group_hours
+import v6_group_observations
 import v6_campaigns
 import v6_chat
 import v6_overview_routes
@@ -114,6 +115,7 @@ def mount(app, reject_client_model_keys):
     app.include_router(v6_ad_routes.router)
     app.include_router(v6_ad_hours.router)
     app.include_router(v6_focus_group_hours.router)
+    app.include_router(v6_group_observations.router)
     app.include_router(v6_campaigns.router)
     app.include_router(v6_chat.router, dependencies=[Depends(reject_client_model_keys)])
     app.include_router(v6_overview_routes.router)

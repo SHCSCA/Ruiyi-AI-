@@ -39,13 +39,13 @@ _HEADERS = """
 """
 # Aggregate page integrity for the account. Only the requested campaign's
 # original rows can cross the SQL boundary, including paused/archived siblings.
-_PAGES = """
+_PAGE_SQL = """
     SELECT p.batch_id,p.page_no,p.request,p.row_count,p.total,
            v.n,v.last_ordinal,v.profile_ok,p.observed_at,v.picked
       FROM v6.ods_response p
       CROSS JOIN LATERAL (
           SELECT count(*) AS n,coalesce(max(o.row_no),0) AS last_ordinal,
-                 coalesce(bool_and(coalesce(o.raw_payload->>'profile_id','')=%(profile)s),true) AS profile_ok,
+                 coalesce(bool_and(coalesce(o.raw_payload->>'profile_id','')=%(profile)s{group_guard}),true) AS profile_ok,
                  jsonb_agg(jsonb_build_array(o.row_no,o.raw_payload::text) ORDER BY o.row_no)
                    FILTER (WHERE o.raw_payload->>'campaign_id'=%(campaign)s
                               OR o.raw_payload->>'campaignId'=%(campaign)s) AS picked
@@ -54,6 +54,14 @@ _PAGES = """
      WHERE p.batch_id=ANY(%(batches)s::text[])
      ORDER BY p.batch_id,p.page_no
 """
+_PAGES = _PAGE_SQL.format(group_guard="")
+# Only the group reader needs this additional veto. Check every page row,
+# including rows excluded by the campaign-only JSON aggregate below. SQL IN
+# may be NULL when an alias is absent, so reject only an actual group match.
+_GROUP_PAGES = _PAGE_SQL.format(group_guard="""
+                     AND (o.raw_payload->>'campaign_id' IS NOT DISTINCT FROM %(campaign)s
+                          OR (%(group)s IN (o.raw_payload->>'ad_group_id',o.raw_payload->>'adGroupId',
+                                            o.raw_payload->>'group_id',o.raw_payload->>'groupId')) IS NOT TRUE)""")
 
 
 def _utc(stamp):

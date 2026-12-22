@@ -311,7 +311,7 @@ def permits(path,params):
             return independent() and not params
         if key in ("products/channels","products/coverage"):
             return independent() and bool(parent or child)
-        if key=="ads/focus-group-hours":
+        if key in ("ads/focus-group-hours","ads/focus-group-observations"):
             return (independent() and bool(parent or child) and params.get("ad_type")=="SP"
                     and all(params.get(k) for k in ("store_id","release_id","campaign_id","ad_group_id",
                                                     "profile_id","start_date","end_date"))
