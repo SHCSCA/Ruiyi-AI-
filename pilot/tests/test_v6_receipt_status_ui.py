@@ -182,6 +182,25 @@ class ReceiptStatusUI(unittest.TestCase):
             self.page.keyboard.press("Escape")
             self.page.locator(".rs-dialog").wait_for(state="detached")
 
+    def test_rejected_refresh_does_not_erase_a_verified_receipt_or_add_an_empty_one(self):
+        logs=self.payload["days"][0]["feeds"]["operations"]
+        logs[0].update(status="empty",latest_failed_refresh=rejection(at=PIN["published_at"],token="PRIVATE"))
+        logs[1].update(latest_failed_refresh=rejection(at=STAMP))
+        logs[2].update(latest_failed_refresh=rejection(at="2026-12-22T08:06:18-08:00"))
+        self.trigger.click()
+        day=self.dialog.locator('[data-receipt-day="2026-12-22"]')
+        self.assertIn("已收 7 / 7 · 空 1",day.inner_text())
+        self.assertIn("1 项刷新被拒",day.inner_text())
+        self.assertIn("此前有效回执",self.dialog.inner_text())
+        day.get_by_role("button").click()
+        panel=self.dialog.locator("#rs-2026-12-22")
+        self.assertIn("12-22 08:05:16 -08:00",panel.inner_text())
+        self.assertIn("刷新被拒 · 12-22 08:06:17 -08:00",panel.inner_text())
+        self.assertIn("领星返回 102 · 参数错误",panel.inner_text())
+        self.assertEqual(panel.locator(".rs-rejected-reason").count(),1)
+        self.assertNotIn("PRIVATE",self.page.content())
+        self.assertTrue(self.dialog.evaluate("d=>d.clientWidth+1>=d.scrollWidth"))
+
     def test_rejection_may_be_after_close_up_to_exact_cutoff(self):
         logs=self.payload["days"][1]["feeds"]["operations"]
         logs[0].update(status="needs_close",received_at=None,

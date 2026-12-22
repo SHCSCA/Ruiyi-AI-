@@ -74,6 +74,25 @@ def _stamp(v):
     return isinstance(v,datetime) and v.utcoffset() is not None
 
 
+def _received(value,day,last):
+    """The receipt calendar has datetimes; the budget ledger has Pacific ISO seconds."""
+    if isinstance(value,str):
+        try:
+            at=datetime.fromisoformat(value)
+            if not _stamp(at) or at.astimezone(PT).isoformat(timespec="seconds")!=value:
+                return None
+            value=at
+        except (ValueError,OverflowError):
+            return None
+    if not _stamp(value):
+        return None
+    at=value.astimezone(timezone.utc)
+    local=at.astimezone(PT).date()
+    if day<=local<=last and (day==last)==(local==day):
+        return at
+    return None
+
+
 def _matches(ctx,profile,day,variant,scope,key,slot):
     job=Job(1,ctx["sid"],str(day),profile,sponsored_type="sp",operate_type=variant)
     if _scope(job)!=scope:
@@ -91,14 +110,28 @@ def _matches(ctx,profile,day,variant,scope,key,slot):
 
 
 def attach(db,ctx,profile,parts):
-    """Only add the bounded, version-visible reason to an independently proved gap."""
-    needed={k:r for k,r in parts.items() if r["status"] in ("missing","unverified","needs_close")}
-    if not needed:
-        return
+    """Keep valid receipts, disclosing a later rejected refresh separately."""
     try:
-        if db.info.dbname!=DATABASE or ctx["store_id"].lower()!=STORE or ctx["release_kind"]!="focus":
+        if (db.info.dbname!=DATABASE or ctx["store_id"].lower()!=STORE or ctx["release_kind"]!="focus"
+                or not _stamp(ctx["published"])):
             return
-        cutoff=ctx["published"]
+        cutoff=ctx["published"].astimezone(timezone.utc)
+        needed={}
+        received={}
+        for key,part in parts.items():
+            # Diagnostics belong only to this read. Re-grading a recovered
+            # part must not carry a warning from an earlier publication.
+            part.pop("rejection",None)
+            part.pop("latest_failed_refresh",None)
+            if part["status"] in ("missing","unverified","needs_close"):
+                needed[key]=part
+            elif part["status"] in ("captured","received","empty"):
+                stamp=_received(part.get("received_at"),key[0],ctx["last"])
+                if stamp is not None and stamp<=cutoff:
+                    needed[key]=part
+                    received[key]=stamp
+        if not needed:
+            return
         with db.transaction():
             if db.execute("SELECT to_regclass('lx_source.sp_log_rejection') IS NOT NULL").fetchone()!=(True,):
                 return
@@ -111,19 +144,30 @@ def attach(db,ctx,profile,parts):
                 continue
             if not _matches(ctx,profile,day,variant,scope,key,slot):
                 continue
+            # Compare instants, never Pacific wall times: on the November
+            # transition the second 01:xx may look earlier than the first.
+            start,failed,recorded=(v.astimezone(timezone.utc) for v in (slot,at,saved))
             if pair in graded:
-                if graded[pair] and at==graded[pair]["at"]:
+                if graded[pair] and failed==graded[pair]["at"]:
                     graded[pair]=None
                 continue
             graded[pair]=None
+            # D0 has an hourly key. D+1 and D+2 each have a single fixed
+            # local-midnight key reused by all later attempts on that PT day.
             if (code==102 and type(page) is int and 0<page<=1000000 and _valid_note(reason,field)
-                    and slot<=at<=saved<=cutoff
-                    and at.astimezone(PT).date()==slot.astimezone(PT).date()
-                    and at-slot<timedelta(hours=1)):
-                graded[pair]=dict(code=102,reason=reason,at=at,page=page)
+                    and start<=failed<=recorded<=cutoff
+                    and failed.astimezone(PT).date()==start.astimezone(PT).date()
+                    and (day!=ctx["last"] or failed-start<timedelta(hours=1))):
+                graded[pair]=dict(code=102,reason=reason,at=failed,page=page)
         for k,value in graded.items():
-            if value:
+            if not value:
+                continue
+            if k not in received:
                 needed[k]["rejection"]=value
+            # Both screens display whole seconds. An equal second cannot
+            # establish whether the refresh failed after the visible receipt.
+            elif value["at"].replace(microsecond=0)>received[k].replace(microsecond=0):
+                needed[k]["latest_failed_refresh"]=value
     except Exception:
         # The receipt status is authoritative even before this optional
         # relation is installed or when its evidence cannot be verified.

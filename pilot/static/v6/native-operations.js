@@ -358,20 +358,185 @@
         ok>changed+same?'，金额待核 '+count(ok-changed-same)+' 条':''),
       data.after_release===true&&chip('版本后采集','warn')));
   }
-  function history({n,dates,span,rows,truncated},mcp,active,data,held,onScope){
-    const root=key('panel',div('lsh-section exe-group-log'));
+  const receiptRoles={campaigns:'广告活动',adGroups:'广告组',productAds:'推广商品',keywords:'关键词',
+    targets:'商品定向',negativeKeywords:'否定关键词',negativeTargets:'否定投放'};
+  const receiptStates={captured:'已收',empty:'空表',missing:'缺回执',needs_close:'待闭日回执',unverified:'待核实'};
+  const rejectionReasons={day_not_ready:'当日数据尚未就绪',today_excluded:'暂不支持当日查询',
+    date_range:'日期范围错误',date_argument:'日期参数错误',permission:'权限不足',
+    authentication:'认证失败',rate_limit:'请求频率受限',quota:'额度受限',parameter:'参数错误',
+    unclassified:'原因待核实',conflicting:'返回原因不一致'};
+  const seconds=t=>clock(t)&&t.length===25;
+  // This is account receipt coverage, not a second event source. A missing
+  // shard must never create a zero, authorize fields or erase MCP evidence.
+  function receiptDays(data,dates,held){
+    if(!Object.hasOwn(data,'native_receipt_days')||data.campaign_access!==true)return null;
+    const all=data.native_receipt_days;
+    check(data.store_id==='GOTONOVO-US'&&data.stage==='preview'&&data.ad_type==='SP'&&data.timezone===pt&&
+      natural(data.release_id)&&data.release_id>1e9&&data.release_id<2e9&&
+      id(data.campaign_id)&&id(data.group_id)&&clock(data.published_at)&&
+      day(data.start_date)&&day(data.end_date)&&data.end_date<=data.published_at.slice(0,10)&&
+      Array.isArray(all)&&all.length>=1&&all.length<=365&&dayAt(data.start_date,all.length-1)===data.end_date);
+    const roles=Object.keys(receiptRoles),cutoff=Date.parse(data.published_at),proof=new Map();
+    for(const [i,r] of all.entries()){
+      check(r?.day===dayAt(data.start_date,i)&&Array.isArray(r.parts)&&r.parts.length===roles.length);
+      const live=r.day===data.published_at.slice(0,10);
+      const known=[];
+      let rejected=0,stale=0,empty=0;
+      for(const [j,p] of r.parts.entries()){
+        check(p?.part===roles[j]&&typeof p.status==='string'&&Object.hasOwn(receiptStates,p.status));
+        const has=p.status==='captured'||p.status==='empty';
+        if(has){
+          check(seconds(p.received_at)&&Date.parse(p.received_at)<=cutoff&&
+            (live?p.received_at.slice(0,10)===r.day:p.received_at.slice(0,10)>r.day));
+          known.push(p.received_at);
+          if(p.status==='empty')empty++;
+        }else check(p.received_at===null&&!(live&&p.status==='needs_close'));
+        check((has?p.rejection:p.latest_failed_refresh)==null);
+        const failure=has?p.latest_failed_refresh:p.rejection;
+        if(failure==null)continue;
+        check(failure.code===102&&typeof failure.reason==='string'&&Object.hasOwn(rejectionReasons,failure.reason)&&
+          natural(failure.page)&&failure.page>=1&&failure.page<=1000000&&seconds(failure.at)&&
+          Date.parse(failure.at)<=cutoff&&(!has||Date.parse(failure.at)>Date.parse(p.received_at)));
+        const age=(Date.parse(failure.at.slice(0,10))-Date.parse(r.day))/86400000;
+        check(live?age===0:age===1||age===2);
+        if(has)stale++;else rejected++;
+      }
+      const current=dates.get(r.day);
+      const latest=known.sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
+      check(!!current===(known.length===roles.length&&!held.has(r.day)));
+      if(current)check(latest===current.received_at&&current.intraday===live&&
+        (!current.basis||current.basis!=='daily'||current.empty===(empty===roles.length)));
+      proof.set(r.day,{day:r.day,parts:r.parts,received:known.length,latest,rejected,stale,empty});
+    }
+    return proof;
+  }
+  function optionalProof(data,dates,held){
+    // The independently checked event ledger still stands if only the
+    // supplementary receipt metadata is malformed.
+    try{return {proof:receiptDays(data,dates,held)};}
+    catch{return {proof:null,warning:key('receipt-error',div('lsh-note lsh-warning','分项回执未能核实。'))};}
+  }
+  function receiptDetail(info){
+    const rows=info.parts.map(p=>{
+      const failure=p.latest_failed_refresh||p.rejection;
+      const stamp=t=>el('time','',display(t)+' '+t.slice(-6));
+      const problem=failure?div('exe-receipt-issue',
+        line(title((p.latest_failed_refresh?'刷新被拒':'返回')+' 102'),
+          rejectionReasons[failure.reason]+' · 第 '+failure.page+' 页'),sub('拒绝登记 ',stamp(failure.at))):'—';
+      const tr=key('receipt-part',el('tr','',el('th','',receiptRoles[p.part]),
+        el('td','',chip(receiptStates[p.status],!p.received_at?'warn':p.status==='empty'?'':'ok')),
+        el('td','',p.received_at?stamp(p.received_at):'—'),el('td','',problem)));
+      tr.setAttribute('data-part',p.part);
+      return tr;
+    });
+    return div('exe-receipt-proof',line(title(info.day+' · OpenAPI 七类操作回执'),
+      sub('美西时间，拒绝时间按本库登记。')),
+      el('table','',el('thead','',el('tr','',['类别','回执状态','接收时刻','最近一次拒绝'].map(s=>el('th','',s)))),
+        el('tbody','',rows)));
+  }
+  function operationCalendar({n,dates,span,truncated},held,proof,active,pickDay){
     const days=Array.from({length:span},(_,i)=>dayAt(n.end_date,-i));
     const missing=span-dates.size-held.size,live=n.intraday_days.length;
     const rangeDays=n.receipts.filter(r=>r.basis==='range'||r.basis==='mixed').length;
-    function receiptState(r){
-      if(!r)return '缺完整回执';
-      if(!r.basis)return r.intraday?'盘中':'已核回执';
-      const basis=r.empty?'单日原件为空':bases[r.basis];
-      return [r.intraday&&'盘中',basis,!r.empty&&!r.rows&&(truncated?'未载入当日明细':'当日无匹配')]
-        .filter(Boolean).join(' · ');
+    const stale=proof?days.filter(d=>proof.get(d).stale):[];
+    const rejected=proof?days.filter(d=>proof.get(d).rejected):[];
+    const attention=d=>!dates.has(d)||!!proof?.get(d).stale;
+    const coverage=key('coverage',el('details','exe-coverage',el('summary','',line(
+      title('OpenAPI 操作日志'),chip('已核回执 '+dates.size+' / '+span+' 天',missing||live||held.size||stale.length?'warn':'ok'),
+      !!live&&chip('盘中 '+live+' 天','warn'),!!missing&&chip('缺完整回执 '+missing+' 天','warn'),
+      !!held.size&&chip('时区待核 '+held.size+' 天','warn'),
+      !!rangeDays&&chip('含区间回执 '+rangeDays+' 天','blue'),
+      !n.campaign_access&&chip('仅组内'),
+      !!rejected.length&&chip('返回 102 · '+rejected.length+' 天','warn'),
+      !!stale.length&&chip('刷新被拒 · '+stale.length+' 天','warn'),space(),sub('逐日来源')))));
+    const heads=['美西日','OpenAPI',proof?'最晚接收（美西）':'美西接收','已载入操作','其中分时',''];
+    const detail=key('receipt-parts',div(''));
+    const toggles=new Map();
+    let selected;
+    function expand(d){
+      const choice=toggles.get(d);
+      if(selected)selected.setAttribute('aria-expanded','false');
+      if(choice===selected){
+        selected=null;detail.replaceChildren();return;
+      }
+      selected=choice;
+      selected.setAttribute('aria-expanded','true');
+      detail.replaceChildren(receiptDetail(proof.get(d)));
     }
+    const daily=days.map(d=>{
+      const r=dates.get(d),info=proof?.get(d);
+      const pick=span>1&&r&&button('pick-day','查看当日',()=>{
+        if(!active())return;
+        coverage.open=false;pickDay(d);
+      });
+      const state=held.has(d)?'美西回拨 · 时区待核':receiptState(r,truncated);
+      const at=info?info.latest:r?.received_at;
+      let name=state,controls=pick;
+      if(info){
+        const toggle=button('receipt-toggle','七类明细',()=>{
+          if(active()&&toggle.isConnected)expand(d);
+        });
+        toggle.setAttribute('data-day',d);
+        toggle.setAttribute('aria-expanded','false');
+        toggle.setAttribute('aria-label',d+' 七类操作回执');
+        toggles.set(d,toggle);
+        name=div('exe-receipt-state',state,sub('已收 '+info.received+' / 7 类',
+          info.empty?' · 空表 '+info.empty+' 类':'',
+          info.rejected?' · '+info.rejected+' 类返回 102':'',
+          info.stale?' · '+info.stale+' 类刷新被拒':''));
+        controls=line(toggle,pick);
+      }
+      const values=[d,name,at?display(at):'—',
+        r&&(!truncated||r.rows)?count(r.rows):'—',r&&(!truncated||r.timed)?count(r.timed):'—',controls];
+      return key('date-row',el('tr',proof&&attention(d)?'exe-receipt-gap':'',values.map(x=>el('td','',x))));
+    });
+    const list=div('exe-calendar',el('table','',el('thead','',el('tr','',heads.map(h=>el('th','',h)))),el('tbody','',daily)));
+    const focus=proof&&days.find(attention);
+    if(focus&&days.some(d=>!attention(d))){
+      let only=false;
+      const toggle=button('receipt-gaps','只看待核日',()=>{
+        if(!active()||!toggle.isConnected)return;
+        only=!only;
+        toggle.setAttribute('aria-pressed',String(only));
+        toggle.textContent=only?'查看全部日期':'只看待核日';
+        daily.forEach((row,i)=>{row.hidden=only&&!attention(days[i]);});
+        list.scrollTop=0;
+        if(only&&selected!==toggles.get(focus))expand(focus);
+      });
+      toggle.setAttribute('aria-pressed','false');
+      coverage.append(toggle);
+    }
+    coverage.append(list);
+    if(proof){
+      coverage.append(detail);
+      if(focus||span===1)expand(focus||days[0]);
+      if(!dates.size||span===1&&focus)coverage.open=true;
+      coverage.append(sub('七类回执齐全才列入当日操作。空表和缺回执均不能证明当天没有操作。',
+        stale.length?'刷新被拒的类别仍显示上次已收记录。':''));
+      coverage.showDay=d=>{
+        if(!active()||!coverage.isConnected||!proof.has(d))return;
+        if(selected!==toggles.get(d))expand(d);
+        coverage.open=true;
+        toggles.get(d).scrollIntoView?.({block:'nearest'});
+      };
+    }else coverage.append(sub('按美西业务日列出当前范围的回执。盘中数据会更新，缺少回执不能判断当天是否有操作。'));
+    if(rangeDays)coverage.append(sub('区间回执覆盖多个日期。每条记录只计入实际操作日，当日无匹配不能说明整份原件为空。'));
+    return coverage;
+  }
+  function receiptState(r,truncated){
+    if(!r)return '缺完整回执';
+    if(!r.basis)return r.intraday?'盘中':'已核回执';
+    const basis=r.empty?'单日原件为空':bases[r.basis];
+    return [r.intraday&&'盘中',basis,!r.empty&&!r.rows&&(truncated?'未载入当日明细':'当日无匹配')]
+      .filter(Boolean).join(' · ');
+  }
+  function history({n,dates,span,rows,truncated},mcp,active,data,held,onScope){
+    const root=key('panel',div('lsh-section exe-group-log'));
+    const days=Array.from({length:span},(_,i)=>dayAt(n.end_date,-i));
+    const missing=span-dates.size-held.size;
+    const {proof,warning}=optionalProof(data,dates,held);
     const when=select('day','美西操作日',[['','全部日期'],...days.map(d=>[d,d+(held.has(d)?' · 时区待核':!dates.has(d)?' · 缺回执':
-      dates.get(d).intraday?' · 盘中':'')])]);
+      dates.get(d).intraday?' · 盘中':'')+(proof?.get(d).stale?' · 刷新被拒':'')])]);
     const kind=select('kind','操作类型',[['','全部操作'],...Object.entries(filters)
       .filter(([k])=>n.campaign_access||!['budget','budget_state','placement'].includes(k))]);
     const source=select('source','操作来源',[['','全部来源'],...sources.map(s=>[s,s])]);
@@ -379,27 +544,9 @@
     const query=key('search',el('input',''));
     query.type='search';query.value='';query.placeholder='对象、否定词或 ID';query.setAttribute('aria-label',query.placeholder);
     const list=key('results',div('lsh-records'));
-    const coverage=key('coverage',el('details','exe-coverage',el('summary','',line(
-      title('OpenAPI 操作日志'),chip('已核回执 '+dates.size+' / '+span+' 天',missing||live||held.size?'warn':'ok'),
-      !!live&&chip('盘中 '+live+' 天','warn'),!!missing&&chip('缺完整回执 '+missing+' 天','warn'),
-      !!held.size&&chip('时区待核 '+held.size+' 天','warn'),
-      !!rangeDays&&chip('含区间回执 '+rangeDays+' 天','blue'),
-      !n.campaign_access&&chip('仅组内'),space(),sub('逐日来源')))));
-    const heads=['美西日','OpenAPI','美西接收','已载入操作','其中分时',''];
-    const daily=days.map(d=>{
-      const r=dates.get(d);
-      const pick=button('pick-day','查看当日',()=>{
-        if(!active())return;
-        when.value=d;coverage.open=false;draw();
-        when.focus?.({preventScroll:true});
-      });
-      const values=[d,held.has(d)?'美西回拨 · 时区待核':receiptState(r),r?display(r.received_at):'—',
-        r&&(!truncated||r.rows)?count(r.rows):'—',r&&(!truncated||r.timed)?count(r.timed):'—',span>1&&r&&pick];
-      return key('date-row',el('tr','',values.map(x=>el('td','',x))));
+    const coverage=operationCalendar({n,dates,span,truncated},held,proof,active,d=>{
+      when.value=d;draw();when.focus?.({preventScroll:true});
     });
-    coverage.append(div('exe-calendar',el('table','',el('thead','',el('tr','',heads.map(h=>el('th','',h)))),
-      el('tbody','',daily))),sub('按美西业务日列出当前范围的回执。盘中数据会更新，缺少回执不能判断当天是否有操作。'),
-      !!rangeDays&&sub('区间回执覆盖多个日期。每条记录只计入实际操作日，当日无匹配不能说明整份原件为空。'));
     const reset=button('reset','重置',()=>{
       if(!active())return;
       for(const ctrl of [when,kind,source,level,query])ctrl.value='';
@@ -419,8 +566,9 @@
            ...(d?.fields.flatMap(f=>[f.before,f.after])||[])].some(s=>s?.toLowerCase().includes(q))));
       const absent=when.value&&!dates.has(when.value);
       const ambiguous=held.has(when.value);
+      const dayProof=proof?.get(when.value);
       const receipt=dates.get(when.value||(span===1?n.start_date:''));
-      const dayNote=receipt?.basis&&!receipt.rows?receiptState(receipt):null;
+      const dayNote=receipt?.basis&&!receipt.rows?receiptState(receipt,truncated):null;
       const total=found.length,pages=Math.ceil(total/25);
       const prev=button('prev','上一页',()=>draw(page-1)),next=button('next','下一页',()=>draw(page+1));
       prev.disabled=page<=1;next.disabled=page>=pages;
@@ -437,7 +585,10 @@
         !absent&&chip('其中分时 '+count(found.filter(r=>r.event.source==='分时策略').length)+' 条','blue'),
         !absent&&unchanged>0&&chip('前后值相同 '+count(unchanged)+' 条'),
         !absent&&paired>0&&chip('同秒同额 '+count(paired)+' 对','warn'),
-        when.value&&chip(when.value+' 美西'),space(),
+        when.value&&chip(when.value+' 美西'),
+        dayProof&&(absent||!!dayProof.stale)&&button('inspect-day',dayProof.stale?'核对刷新时间':'查看缺失类别',()=>{
+          if(summary.isConnected)coverage.showDay(dayProof.day);
+        }),space(),
         ...(pages>1?[prev,key('page',sub(page+' / '+pages)),next]:[])));
       const header=['美西操作时间','类型与来源','操作对象','前值 → 后值','执行结果','依据'];
       const content=total?div('exe-list',div('exe-line exe-heading',header.map(v=>el('span','',v))),
@@ -454,7 +605,7 @@
     const results=independentResults(data);
     const extra=key('mcp',el('details','exe-timing',
       el('summary','exe-timing-head',line(title('MCP 补充记录'),sub('分时与其他操作独立筛选，两处记录可能重叠，次数不相加。')),results),mcp));
-    root.append(coverage,...(held.size?[wallNote(held)]:[]),
+    root.append(coverage,...(warning?[warning]:[]),...(held.size?[wallNote(held)]:[]),
       sub('按原始日志计数，一条日志的多个字段只计一次。',pairs.size?'同秒同额的预算日志来自两个来源，执行次数待核。':'',
         results?'OpenAPI 未提供逐条执行结果。分时预算的独立回执见下方。':'OpenAPI 未提供逐条执行结果。'),
       ...(truncated?[key('truncated',div('lsh-note lsh-warning','仅载入 '+count(rows.length)+' / '+count(n.unique_events)+
@@ -479,8 +630,15 @@
         // A day-only notice is not a complete OpenAPI receipt. Preserve
         // independent MCP visibility without widening field selection.
         const access=data.campaign_access===true;
+        const dates=new Map(),{proof,warning}=optionalProof(data,dates,held);
         selections.set(data,()=>active()&&mcpPanel.isConnected&&{native:false,campaign:access});
-        return held.size?div('lsh-section',wallNote(held),mcpPanel):mcpPanel;
+        if(proof){
+          const calendar=operationCalendar({n:{...data,intraday_days:[],receipts:[]},dates,span:proof.size},
+            held,proof,active);
+          return div('lsh-section exe-group-log',calendar,!!held.size&&wallNote(held),
+            sub('投放快照只说明当时的设置。MCP 补充记录单独列出，不计入 OpenAPI 操作次数。'),mcpPanel);
+        }
+        return warning||held.size?div('lsh-section',warning,!!held.size&&wallNote(held),mcpPanel):mcpPanel;
       }
       return history(ledger(data),mcpPanel,active,data,held,onScope);
     }catch{

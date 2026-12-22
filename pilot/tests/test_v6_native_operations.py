@@ -82,6 +82,43 @@ def page(role,entries,*,first=DAY,last=DAY):
 
 
 class NativeOperations(unittest.TestCase):
+    def test_incomplete_authorized_day_keeps_only_seven_receipt_states(self):
+        db=Mock()
+        refs=batches(empty=True)
+        missing=NEXT,ads.LOG,"negativeTargets"
+        refs.update(batches(NEXT))
+        refs[missing]=ads.Batch(*missing)
+        role=NEXT,ads.LOG,"campaigns"
+        first=STAMP-timedelta(hours=1)
+        refs[role]=replace(refs[role],first_received_at=first,received_at=first)
+        db.execute.return_value=[(r.batch_id,r.scope_id,r.variant,DAY,DAY,r.state,r.received_at,r.contract_version)
+                                 for r in refs.values() if r.day==DAY]
+        with patch.object(focus,"independent",return_value=True),patch.object(native,"bound",return_value=SCOPE), \
+             patch.object(ads,"select_batches",return_value=refs) as read, \
+             patch.object(native,"_originals",return_value=[]) as originals:
+            for start in (DAY,NEXT):
+                coverage=[]
+                data=native.read(db,CTX,SCOPE,start,NEXT,CAMPAIGN,GROUP,campaign_access=True,
+                                 withheld_days=[],receipt_days=coverage)
+                if start==DAY:
+                    self.assertEqual(data["days"],[str(DAY)])
+                    self.assertTrue(data["receipts"][0]["empty"])
+                    self.assertTrue(all(p["status"]=="empty" for p in coverage[0]["parts"]))
+                else:
+                    self.assertIsNone(data)
+                self.assertEqual(coverage[-1]["day"],str(NEXT))
+                parts=coverage[-1]["parts"]
+                self.assertEqual([p["part"] for p in parts],list(ROLES))
+                self.assertEqual(parts[-1],dict(status="missing",part="negativeTargets",received_at=None))
+                self.assertEqual(parts[0]["received_at"],first)
+                self.assertEqual(sum(p["status"]=="captured" for p in parts),6)
+                self.assertNotRegex(str(parts),"batch_id|scope_id|profile_id|rows|private")
+            self.assertEqual(read.call_count,2)
+            self.assertEqual(originals.call_count,1)
+            self.assertEqual(originals.call_args.args[2],{})
+            with self.assertRaises(InvalidEvidence):
+                native.read(db,CTX,SCOPE,DAY,NEXT,CAMPAIGN,GROUP,campaign_access=False,receipt_days=[])
+
     def read(self,rows=(),*,refs=None,start=DAY,end=DAY,wide=True,ctx=CTX,group=GROUP,periods=None,alter=None):
         self.db=Mock()
         refs=refs if refs is not None else batches()
@@ -498,6 +535,12 @@ class LedgerPostgres(unittest.TestCase):
                 def read(wide):
                     return native.read(db,ctx,SCOPE,DAY,DAY,CAMPAIGN,GROUP,campaign_access=wide)
                 self.assertEqual(read(True)["unique_events"],7)
+                coverage=[]
+                result=native.read(db,ctx,SCOPE,DAY,DAY,CAMPAIGN,GROUP,campaign_access=True,
+                                   receipt_days=coverage,withheld_days=[])
+                self.assertEqual(result["unique_events"],7)
+                self.assertEqual(coverage,[dict(day=str(DAY),parts=[
+                    dict(part=role,status="captured",received_at=STAMP) for role in ROLES])])
                 result=read(False)
                 self.assertEqual(result["unique_events"],6)
                 self.assertTrue(all(x["group_id"]==GROUP for x in result["items"]+result["operations"]["items"]))

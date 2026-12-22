@@ -971,6 +971,11 @@
           receipt_too_large:'单批回执超过可核验的明细上限，暂不显示。'
         };
         const message=Object.hasOwn(reason,data.reason)?reason[data.reason]:'当前暂时无法核实领星操作回执。';
+        if(data.reason==='missing_source_schema'&&initial.group_id&&initial.ad_type==='SP'&&
+            window.RuiyiFocus?.release_kind==='focus'&&typeof data.campaign_access==='boolean'&&
+            (data.native_operations||data.campaign_access&&data.native_receipt_days?.length))
+          return shell.replaceChildren(view(data,initial,active,opts.executionLevel,
+            errorBox('当前库尚未提供 MCP 补充记录。'),opts.fromReport,opts));
         if(['missing_execution_receipts','invalid_execution_receipt','receipt_too_large'].includes(data.reason)&&
             (Object.hasOwn(data,'operations')||data.operations_error||Object.hasOwn(data,'campaign_access')))
           return shell.replaceChildren(view(data,initial,active,opts.executionLevel,errorBox(message),opts.fromReport,opts));

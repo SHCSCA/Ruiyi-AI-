@@ -1123,13 +1123,19 @@
       return t;
     }
     function rejection(log,day,cutoff){
-      const r=log.rejection;
-      if(!['missing','needs_close','unverified'].includes(log.status)||!r||r.code!==102||
+      const retained=['received','empty'].includes(log.status);
+      const r=retained?log.latest_failed_refresh:log.rejection;
+      if((!retained&&!['missing','needs_close','unverified'].includes(log.status))||!r||r.code!==102||
         typeof r.reason!=='string'||!Object.hasOwn(reasons,r.reason)||!Number.isSafeInteger(r.page)||r.page<1||
-        r.page>1000000||!validTime(r.at)||Date.parse(r.at)>Date.parse(cutoff))return null;
+        r.page>1000000||!validTime(r.at)||Date.parse(r.at)>Date.parse(cutoff)||
+        retained&&Date.parse(r.at)<=Date.parse(log.received_at))return null;
       const age=(Date.parse(r.at.slice(0,10))-Date.parse(day))/86400000;
       if(day===cutoff.slice(0,10)?age!==0:age!==1&&age!==2)return null;
-      return sub('领星返回 102 · ',reasons[r.reason],' · 美西 ',clock(r.at,true),' · 第 ',String(r.page),' 页');
+      const note=sub(retained?'刷新被拒，保留上次回执 · ':null,'领星返回 102 · ',reasons[r.reason],
+        ' · 美西 ',clock(r.at,true),' · 第 ',String(r.page),' 页');
+      note.title='时间为本库登记时刻';
+      if(retained)note.classList.add('vp-op-wait');
+      return note;
     }
     // Read one day only on request. An observation shows a setting, never the
     // time a strategy executed. UTC slots distinguish the two Pacific 01s.
@@ -1269,7 +1275,7 @@
           const detail=traceBox(day,d,q,r);
           return div('vp-op-line',div('',strong(md(day)),r.intraday&&sub('盘中'),detail?.toggle),
             div('vp-op-changes',events.length?events:label,
-              received?sub('日志接收 · 美西 ',clock(l.received_at,true)):rejection(l,day,d.published_at)),
+              received&&sub('日志接收 · 美西 ',clock(l.received_at,true)),rejection(l,day,d.published_at)),
             p?div('vp-op-metrics',sub('曝光 / 点击'),strong(num(p.impressions)+' / '+num(p.clicks)),
               sub('花费 / 归因销售额'),strong(money(p.spend)+' / '+money(p.ad_sales)),sub('订单 / ACOS'),
               strong(num(p.orders)+' / '+(p.acos==null?'—':fmt.format(p.acos)+'%'))):sub('当日表现未取得'),detail?.trace);

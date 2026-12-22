@@ -446,9 +446,18 @@ def _attach_native(db,ctx,profile,data):
             # Pacific hour affects this campaign. Do not query the registry
             # again or disclose account-wide days to a group-only reader.
             withheld=[]
+            receipt_days=[]
             response=native(db,ctx,scope,start,end,campaign,group,campaign_access=access,
-                            **({"withheld_days":withheld} if access else {}))
+                            **({"withheld_days":withheld,"receipt_days":receipt_days} if access else {}))
             extra={}
+            if receipt_days:
+                _check(access and len(receipt_days)==(end-start).days+1 and
+                       all(v["day"]==str(start+timedelta(days=i)) and len(v["parts"])==7
+                           for i,v in enumerate(receipt_days)))
+                complete=[v["day"] for v in receipt_days
+                          if all(p["status"] in ("captured","empty") for p in v["parts"])]
+                _check(complete==([] if response is None else response["days"]))
+                extra["native_receipt_days"]=receipt_days
             if withheld:
                 _check(access and len(withheld)<=(end-start).days+1 and
                        all(isinstance(v,str) for v in withheld) and withheld==sorted(set(withheld)))

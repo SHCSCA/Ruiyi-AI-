@@ -73,6 +73,26 @@
 .exe-group-log .exe-calendar :is(th,td) {text-align:left;padding:5px 8px;font-size:11.5px}
 .exe-group-log .exe-calendar th {position:sticky;top:0;background:#f0f5f9}
 .exe-group-log .exe-calendar td {background:white;border-top:1px solid #e1e6ec}
+.exe-group-log .exe-calendar tr[hidden] {display:none}
+.exe-group-log .exe-calendar .exe-receipt-gap .lsh-sub {color:#92450e}
+.exe-group-log .exe-coverage [data-native-op=receipt-gaps] {margin-top:6px;font-size:12px}
+.exe-group-log .exe-coverage [data-native-op=receipt-toggle] {border:1px solid #c6dded;
+  color:#126391;border-radius:5px;padding:2px 7px;font-size:12px;white-space:nowrap}
+.exe-group-log .exe-coverage [data-native-op=receipt-toggle][aria-expanded=true] {
+  background:#e4f7f4;border-color:#9fd9cf;color:#006c61}
+.exe-group-log .exe-receipt-proof {border:1px solid #d6e4ed;border-radius:6px;
+  background:white;margin:8px 0;overflow:auto;font-variant-numeric:tabular-nums}
+.exe-group-log .exe-receipt-proof>.lsh-line {padding:7px 10px}
+.exe-group-log .exe-receipt-proof table {width:100%;border-collapse:collapse}
+.exe-group-log .exe-receipt-proof :is(td,th) {text-align:left;vertical-align:middle;
+  padding:5px 10px;font-size:12px;line-height:1.4;border-top:1px solid #e3ebf2}
+.exe-group-log .exe-receipt-proof thead th {background:#eaf2f7;color:#385270}
+.exe-group-log .exe-receipt-proof tbody th {font-weight:600}
+.exe-group-log .exe-receipt-proof time {white-space:nowrap;font-size:11.5px}
+.exe-group-log .exe-receipt-issue {color:#914407}
+.exe-group-log .exe-receipt-issue .lsh-sub {color:#6a4a30}
+.exe-group-log .exe-receipt-proof :is(th,td) {position:static;white-space:normal;background:#fff}
+.exe-group-log .exe-receipt-proof tbody tr:hover :is(th,td) {background:#f5fafb}
 .exe-group-log [data-exec=export] {border-color:#bcdedb;color:#0f766e;font-weight:600}
 .exe-group-log .exe-line {grid-template-columns:98px 127px minmax(168px,1fr) minmax(180px,25%) 74px 52px}
 .exe-group-log .exe-row .exe-line>div:nth-child(4) .lsh-line {justify-content:center}

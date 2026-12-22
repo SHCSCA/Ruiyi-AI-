@@ -82,11 +82,13 @@ def _periods(db,ctx,scope,approved):
 
 
 def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=None,campaign_only=False,
-              needs_close=None):
+              needs_close=None,receipt_days=None):
     # A campaign budget receipt never certifies the group ledger. Keep the
     # default seven-shard requirement for every existing operations consumer.
     if campaign_only:
         _check(authorized_campaign and withheld_days is not None)
+    if receipt_days is not None:
+        _check(authorized_campaign and not campaign_only and type(receipt_days) is list and not receipt_days)
     roles=("campaigns",) if campaign_only else ads.VARIANTS[ads.LOG]
     dates=days(start,end)
     refs=ads.select_batches(db,ctx,start,end,scope[2],[ads.LOG])
@@ -168,6 +170,19 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
         stamp=max(r.received_at for r in valid)
         calendar.append(dict(day=str(day),received_at=stamp,intraday=stamp.astimezone(PT).date()==day,
                              basis=basis,empty=basis=="daily" and all(r.state=="empty" for r in valid)))
+    if receipt_days is not None:
+        # Reuse exactly the already scoped seven feeds. An incomplete day
+        # contributes no operation or count, even when six parts are present.
+        from v6_focus_receipts import _status
+        from v6_sp_log_rejection import attach
+        parts={}
+        for day in dates:
+            for role in roles:
+                key=day,ads.LOG,role
+                parts[day,role]=_status(refs[key],key,ctx)
+            _check((day in approved)==all(parts[day,role]["status"] in ads.OK for role in roles))
+        attach(db,ctx,scope[2],parts)
+        receipt_days.extend(dict(day=str(day),parts=[parts[day,role] for role in roles]) for day in dates)
     return calendar,chosen
 
 
@@ -406,7 +421,7 @@ def _event(scope,campaign,group,wide,entry):
     return primary,detail
 
 
-def read(db,ctx,scope,start,end,campaign,group,*,campaign_access,withheld_days=None):
+def read(db,ctx,scope,start,end,campaign,group,*,campaign_access,withheld_days=None,receipt_days=None):
     """Read only the already-authorized group. No incomplete day borrows another source."""
     _check(focus.independent() and ctx.get("release_kind")=="focus" and ctx["stage"]=="preview"
            and ctx["store_id"].lower()==STORE and ctx["scope_id"]==focus.data_scope(ctx["sid"])
@@ -416,7 +431,7 @@ def read(db,ctx,scope,start,end,campaign,group,*,campaign_access,withheld_days=N
            and scope[2] not in (campaign,group) and type(campaign_access) is bool)
     try:
         calendar,chosen=_calendar(db,ctx,scope,start,end,authorized_campaign=campaign if campaign_access else None,
-                                  withheld_days=withheld_days)
+                                  withheld_days=withheld_days,receipt_days=receipt_days)
         if not calendar:
             return None
         events=[]

@@ -68,18 +68,21 @@
   function rejectedLogs(r,cutoff){
     const byPart=new Map();
     for(const item of r.feeds.operations){
-      const v=item.rejection;
-      if(!['missing','unverified','needs_close'].includes(item.status)||!v||v.code!==102||
+      const retained=!!item.received_at;
+      const v=retained?item.latest_failed_refresh:item.rejection;
+      if(!v||v.code!==102||
         typeof v.reason!=='string'||!has(reasons,v.reason)||!Number.isSafeInteger(v.page)||
         v.page<1||v.page>1000000||!clock(v.at)||
         (r.intraday?v.at.slice(0,10)!==r.day:v.at.slice(0,10)<=r.day)||
+        (retained&&Date.parse(v.at)<=Date.parse(item.received_at))||
         Date.parse(v.at)>Date.parse(cutoff))continue;
-      byPart.set(item.part,{at:v.at,label:reasons[v.reason]+' · 第 '+v.page+' 页'});
+      byPart.set(item.part,{at:v.at,retained,label:reasons[v.reason]+' · 第 '+v.page+' 页'});
     }
     const labels=new Set([...byPart.values()].map(v=>v.label));
-    return {byPart,count:byPart.size,common:labels.size===1?[...labels][0]:null};
+    const retained=[...byPart.values()].filter(v=>v.retained).length;
+    return {byPart,count:byPart.size,retained,common:labels.size===1?[...labels][0]:null};
   }
-  function receiptCell(items,rejected){
+  function receiptCell(items,rejected,retained){
     const known=items.filter(i=>i.received_at);
     const empty=known.filter(i=>i.status==='empty').length;
     let label,kind;
@@ -93,7 +96,8 @@
     }
     const latest=known.map(i=>i.received_at).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
     return el('td','',chip(label,kind),latest?sub(short(latest)):!rejected&&sub('—'),
-      rejected>0&&el('span','rs-rejected-count',rejected+' 项返回 102'));
+      rejected>retained&&el('span','rs-rejected-count',(rejected-retained)+' 项返回 102'),
+      retained>0&&el('span','rs-rejected-count',retained+' 项刷新被拒'));
   }
   function table(d){
     const body=el('tbody');
@@ -116,7 +120,8 @@
       control.setAttribute('aria-controls',id);
       control.setAttribute('aria-label',r.day+' 回执明细');
       const failures=rejectedLogs(r,d.published_at);
-      const cells=feeds.map(([key])=>receiptCell(r.feeds[key],key==='operations'?failures.count:0));
+      const cells=feeds.map(([key])=>receiptCell(r.feeds[key],key==='operations'?failures.count:0,
+        key==='operations'?failures.retained:0));
       const row=el('tr','',
         el('th','',r.day,sub(r.intraday?'发布时盘中':'发布时可回补')),
         el('td','',chip(r.product.rows+' 款 · '+source[r.product.source],'product'),sub(short(r.product.received_at))),
@@ -124,13 +129,19 @@
       row.dataset.receiptDay=r.day;
       const inner=div('rs-parts',feeds.map(([key,label,names])=>div('rs-part',el('strong','',label),
         key==='operations'&&failures.count>0&&div('rs-rejection-note','领星返回 102 · ',
-          failures.common||'按分项查看原因和页码'),
+          failures.common||'按分项查看原因和页码',failures.retained>0&&sub('刷新被拒的分项保留上次回执。')),
         names.map(([code,name],j)=>{
           const s=r.feeds[key][j];
           const rejected=key==='operations'&&failures.byPart.get(code);
           if(rejected){
             const t=el('time','rs-rejected-time','拒绝 '+short(rejected.at)+' '+rejected.at.slice(-6));
-            t.dateTime=rejected.at;t.title='美西 '+text(rejected.at)+' '+rejected.at.slice(-6);
+            t.dateTime=rejected.at;t.title='本库登记 · 美西 '+text(rejected.at)+' '+rejected.at.slice(-6);
+            if(rejected.retained){
+              const old=short(s.received_at)+' '+s.received_at.slice(-6);
+              return div('rs-line',el('span','',name),el('span','',state[s.status]),sub(old),
+                el('span','rs-rejected-reason','刷新被拒 · '+short(rejected.at)+' '+rejected.at.slice(-6),
+                  !failures.common&&sub(rejected.label)));
+            }
             return div('rs-line',el('span','',name),el('span','rs-problem',state[s.status]),t,
               !failures.common&&el('span','rs-rejected-reason',rejected.label));
           }
@@ -147,6 +158,7 @@
     const receipt=d.days.flatMap(r=>feeds.flatMap(([k])=>r.feeds[k]));
     const n=receipt.filter(v=>v.received_at).length,empty=receipt.filter(v=>v.status==='empty').length;
     const alert=n<total;
+    const stale=d.days.reduce((sum,r)=>sum+rejectedLogs(r,d.published_at).retained,0);
     const summary=div('rs-summary',div('',el('b','',pin.historyPinned?'历史版本':'本页版本'),
       el('strong','','F-'+(d.release_id-1e9))),div('',el('b','','商品表现'),el('strong','',d.child_count+' 款 × 3 天')),
       div('',el('b','','SP 每日分项覆盖'),el('strong',alert?'rs-problem':'',n+' / '+total)),
@@ -154,6 +166,8 @@
     const line=div('rs-caption',el('strong','','截至本版发布日的 3 天'),sub('每格显示该类已收回执的最晚接收时间'));
     return [summary,line,table(d),
       div('rs-foot',alert&&div('rs-problem','部分回执尚未核实。展开明细查看涉及的类型。'),
+        stale>0&&div('rs-problem','有 '+stale+' 个分项后续刷新被拒。已收数量包含此前有效回执，金额与操作按实际接收时点查看。'),
+        d.days.some(r=>rejectedLogs(r,d.published_at).count)&&div('','拒绝时间为本库登记时刻，按美西时间显示。'),
         div('','商品表现按试点范围核对。SP 每天核对 11 项，同一份跨日报表可覆盖多天。'),
         div('','SP 共用报表仅说明接收情况，不能据此判断某款商品有投放。'),
         div('','空表表示接口返回零行。缺回执、待核实和待闭日回执均不计为已收，金额不补零。'))];

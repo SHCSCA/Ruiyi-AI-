@@ -150,6 +150,21 @@ class BudgetHistory(unittest.TestCase):
         self.assertIn('日志接收 · 美西 11/01 02:24:01',first.inner_text())
         self.assertEqual(first.locator('time').last.get_attribute('datetime'),'2026-11-01T02:24:01-08:00')
 
+    def test_later_rejected_refresh_preserves_last_operation_and_its_own_clock(self):
+        self.page.evaluate("""()=>window.editHistory=d=>{
+          d.days[1].log.latest_failed_refresh={code:102,reason:'parameter',at:'2026-11-01T02:25:01-08:00',page:1};
+          d.days[2].log.latest_failed_refresh={code:102,reason:'permission',at:'2026-11-01T02:24:01-08:00',page:2};
+          d.days[3].log.latest_failed_refresh={code:102,reason:'quota',at:'2026-11-01T02:24:01-08:00',page:3};
+        }""")
+        self.open.click()
+        self.days.locator('.vp-operation').first.wait_for()
+        text=self.days.inner_text()
+        self.assertEqual(text.count("刷新被拒"),1)
+        self.assertIn("日志接收 · 美西 11/01 02:24:01",text)
+        self.assertIn("11/01 02:25:01",text)
+        self.assertIn("$45.25",text)
+        self.assertNotRegex(text,"权限不足|额度受限")
+
     def test_rejection_is_scoped_to_missing_or_unverified_logs_and_uses_only_safe_reasons(self):
         self.page.evaluate("""()=>window.editHistory=d=>{
           d.days[6].log={status:'needs_close',events:[],received_at:null};
