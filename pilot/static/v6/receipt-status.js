@@ -477,8 +477,8 @@
       div('','美西 18:35 首次计划核对。业务日后第 3 天固化，第 8、15、30、60 天自动复核，超过 60 天不再自动复核。'),
       div('','只显示截至本版发布时已核实的自动复核记录。横线表示没有可核实的数值。'))];
   }
-  // Single-product history has its own day and release. None of these
-  // controls start a review, approve a preview or move the workbench date.
+  // The selected day is local to this drawer. The administrator shortcut
+  // only prefills a review form. It does not submit or approve anything.
   const trailKeys=[...totals,'acos','tacos','roas'];
   const trailKind=k=>k===-1?'人工复核':k===0?'专项核对':'D+'+k+(k===3?' 固化':' 复核');
   const tagged=(name,node)=>{node.dataset.rs=name;return node;};
@@ -499,7 +499,7 @@
       ok(!unique.has(signature)&&[-1,0,...stages].includes(k)&&
         isDay(r.run_day)&&r.run_day>=d.report_date&&r.run_day<=pin.published_at.slice(0,10)&&
         (k<=0||closed(r.run_day,k)===d.report_date)&&clock(r.checked_at)&&
-        clock(r.before_published_at)&&clock(r.after_published_at)&&
+        clock(r.before_published_at)&&clock(r.after_published_at)&&r.before_published_at.slice(0,10)>=d.report_date&&
         version(r.from_id)&&version(r.to_id)&&r.from_id<=r.to_id&&r.to_id<=pin.release_id&&
         (!changed||r.from_id<r.to_id)&&Array.isArray(r.fields)&&r.fields.length<=Object.keys(labels).length);
       unique.add(signature);
@@ -563,17 +563,41 @@
     return [...trailKeys.map(key=>({key,label:labels[key],unit:fieldUnit(key),before:r.before[key],after:r.after[key]})),
       ...r.fields.filter(f=>!trailKeys.includes(f.key))];
   }
+  const ratioBase={acos:'ad_sales_amount',tacos:'amount',roas:'spend'};
+  function trailBasis(side,key){
+    const base=ratioBase[key];
+    return base&&side[key]!==null&&sameValue(side[base],'0')?
+      labels[base]+'为零，保留领星直返值':'';
+  }
+  function trailCell(side,field,value){
+    const note=trailBasis(side,field.key);
+    const cell=el('td','',viewValue(value,field.unit));
+    if(note)cell.append(el('span','rs-basis-note',note));
+    return cell;
+  }
+  function trailLink(d,id,tag,label,active){
+    const day=d.report_date;
+    const query=new URLSearchParams({view:'overview',detail:d.child_asin,start_date:day,end_date:day});
+    if(id!=null)query.set('release_id',id);
+    const a=tagged(tag,el('a','rs-trail-link',label));
+    a.href='/workbench?'+query;
+    a.target='_blank';a.rel='noopener noreferrer';
+    a.title=d.child_asin+' · '+day+' · '+label+'（新标签页）';
+    a.onclick=a.onauxclick=event=>{if(!active(a)||a.origin!==location.origin)event.preventDefault();};
+    return a;
+  }
   function exportTrail(d,recent){
     const lines=[['店铺','子 ASIN','美西业务日','查看版本','复核类型','执行日（美西）','实际核对时间（美西）',
       '前版','后版','前版发布时间（美西）','后版发布时间（美西）','字段','单位','核对前','核对后','字段有变化',
-      '滚动更新前接收（美西）','滚动更新后接收（美西）']];
+      '滚动更新前接收（美西）','滚动更新后接收（美西）','核对前口径提示','核对后口径提示']];
     for(const r of [...d.items,...recent.items]){
       const rolling=!has(r,'checkpoint');
       for(const f of trailFields(r)){
         lines.push([d.store_id,d.child_asin,d.report_date,d.release_id,rolling?'滚动更新':trailKind(r.checkpoint),r.run_day,
           r.checked_at,r.from_id,r.to_id,r.before_published_at,r.after_published_at,f.label,
           f.unit==='msku'?'MSKU 数量':f.unit,f.before,f.after,r.fields.some(item=>item.key===f.key)?'是':'否',
-          rolling?r.before_received_at:null,rolling?r.after_received_at:null]);
+          rolling?r.before_received_at:null,rolling?r.after_received_at:null,
+          trailBasis(r.before,f.key),trailBasis(r.after,f.key)]);
       }
     }
     const csv=lines.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
@@ -581,7 +605,7 @@
     a.href=url;a.download=['单品复核',d.child_asin,d.report_date,edition(d.release_id)].join('-')+'.csv';
     try{a.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1500);}
   }
-  function trailEntry(r,first,rolling=false){
+  function trailEntry(d,r,first,active,rolling=false){
     const entry=tagged(rolling?'rolling-entry':'trail-entry',el('details','rs-trail-entry'));
     const changed=!!r.fields.length;
     const status=changed?r.fields.length+' 项变动':'本款未变';
@@ -591,7 +615,7 @@
     for(const f of trailFields(r)){
       const keyChanged=r.fields.some(v=>v.key===f.key);
       const row=el('tr',keyChanged?'rs-delta':'',el('th','',f.label,f.unit==='msku'&&sub('编码集合变化，显示数量')),
-        el('td','',viewValue(f.before,f.unit)),el('td','',viewValue(f.after,f.unit)));
+        trailCell(r.before,f,f.before),trailCell(r.after,f,f.after));
       row.dataset.metric=f.key;body.append(row);
     }
     table.append(body);
@@ -606,12 +630,16 @@
     const key=rolling&&['spend','ad_sales_amount','amount'].find(k=>!sameValue(r.before[k],r.after[k]));
     const badge=key?({spend:'花费',ad_sales_amount:'广告销售',amount:'销售额'})[key]+' '+
       viewValue(difference(r.before[key],r.after[key]),'USD',true):status;
+    const one=r.from_id===r.to_id;
+    const links=div('rs-trail-versions',
+      !one&&trailLink(d,r.from_id,'trail-before','查看前版 '+from,active),
+      trailLink(d,r.to_id,'trail-after',(one?'查看该版 ':'查看后版 ')+to,active));
     entry.append(el('summary','',el('strong','',rolling?'滚动更新':trailKind(r.checkpoint)),
-      el('span','',release),el('span',changed?'rs-touched':'rs-same',badge)),info,table);
+      el('span','',release),el('span',changed?'rs-touched':'rs-same',badge)),info,links,table);
     entry.open=first;
     return entry;
   }
-  function createTrail({pin,child,active}){
+  function createTrail({pin,child,active,reviewBounds,onReviewDay}){
     if(!valid(pin)||!isDay(pin.start_date)||!isDay(pin.end_date)||pin.start_date>pin.end_date||
       !window.RuiyiFocus.children?.includes(child)||typeof active!=='function')return null;
     const box=el('details','rs-product-trail'),body=tagged('trail-body',div('rs-trail-body'));
@@ -641,9 +669,16 @@
         return b;
       };
       const toolbar=div('rs-trail-actions',el('label','','业务日 ',input),jump(last,'上次'),jump(next,'下次'));
+      const current=node=>{
+        if(!live(ctl)||!node.isConnected||!body.contains(node)||input.value!==d.report_date)return false;
+        const ctx=actual();
+        return valid(ctx)&&window.RuiyiFocus.children?.includes(child)&&
+          ['store_id','stage','release_id','role','published_at','historyPinned','scope_id','start_date','end_date']
+            .every(k=>ctx[k]===pin[k]);
+      };
       if(d.items.length||recent.items.length){
         const save=tagged('trail-export',button('导出全部',()=>{
-          if(!live(ctl)||!save.isConnected||input.value!==d.report_date)return;
+          if(!current(save))return;
           try{exportTrail(d,recent);}catch{save.textContent='重试导出';}
         },'rs-trail-link'));
         save.setAttribute('aria-label','导出本款当日复核记录');
@@ -651,8 +686,19 @@
         toolbar.append(save);
       }
       body.replaceChildren(toolbar);
+      const day=d.report_date;
+      const canReview=()=>pin.role==='admin'&&isDay(reviewBounds?.first)&&isDay(reviewBounds.last)&&
+        typeof reviewBounds.pinned==='boolean'&&reviewBounds.first<=day&&day<=reviewBounds.last;
+      if(canReview()){
+        const pinned=reviewBounds.pinned||pin.historyPinned===true;
+        const open=pinned?trailLink(d,null,'trail-review-latest','查看最新版本复核',node=>current(node)&&canReview()):
+          typeof onReviewDay==='function'&&tagged('trail-review-day',button('复核这一天',()=>{
+            if(current(open)&&canReview()&&!reviewBounds.pinned)onReviewDay(day);
+          },'rs-trail-link'));
+        if(open)body.append(div('rs-trail-admin',sub(day+' · '+(pinned?'历史版本':'仅此子体')),open));
+      }
       if(d.status==='unverified')body.append(hint('该日复核记录未通过核验。'));
-      if(d.items.length)body.append(...d.items.map((r,i)=>trailEntry(r,i===0)));
+      if(d.items.length)body.append(...d.items.map((r,i)=>trailEntry(d,r,i===0,current)));
       if(recent.failed)body.append(hint('该日滚动更新未通过核验，暂不展示。'));
       if(recent.items.length){
         const monetary=recent.items.filter(r=>r.fields.some(f=>amountKeys.has(f.key)));
@@ -665,7 +711,7 @@
         function showUpdates(){
           const rows=only?monetary:recent.items;
           change.textContent=only?'显示全部变化':'仅金额变化';
-          entries.replaceChildren(...rows.map((r,i)=>trailEntry(r,!d.items.length&&!i,true)));
+          entries.replaceChildren(...rows.map((r,i)=>trailEntry(d,r,!d.items.length&&!i,current,true)));
         }
         body.append(div('rs-rolling-caption',el('span','','滚动更新 '+recent.items.length+' 次 · 金额变化 '+monetary.length+' 次'),
           monetary.length>0&&monetary.length<recent.items.length&&change),entries);

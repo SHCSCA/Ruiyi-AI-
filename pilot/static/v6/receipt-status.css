@@ -126,6 +126,14 @@
 .rs-product-trail .rs-trail-link{background:white;color:#1159a8;border:1px solid #d3e0ef;border-radius:5px;
   cursor:pointer;font:inherit;font-size:12px;padding:4px 7px;line-height:18px}
 .rs-product-trail [data-rs=trail-export]{margin-left:auto;border-color:#afd9d4;color:#036c63}
+.rs-product-trail a.rs-trail-link{text-decoration:none;white-space:nowrap}
+.rs-product-trail .rs-trail-admin,.rs-trail-entry .rs-trail-versions{
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:0 10px 9px}
+.rs-product-trail .rs-trail-admin{justify-content:space-between;color:#506581}
+.rs-product-trail .rs-trail-admin .rs-trail-link{color:#00675d;background:#f2fbfa;border-color:#b6dcd8}
+.rs-trail-entry .rs-trail-versions a{font-size:11.5px;line-height:16px;padding:3px 7px}
+.rs-trail-entry .rs-basis-note{display:block;margin-top:3px;font-weight:400;line-height:1.45;
+  font-size:11px;color:#5a6272}
 .rs-product-trail :is(summary,.rs-trail-link):hover{background:#edf6fb}
 .rs-product-trail :focus-visible{outline:2px solid #07877f;outline-offset:1px}
 .rs-trail-entry{border-top:1px solid #d9e6f1}

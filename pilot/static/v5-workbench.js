@@ -1938,14 +1938,29 @@ const PilotV5 = (() => {
     }
     return tr;
   }
+  // A historical view keeps its own rolling window, including during a
+  // Pacific midnight rollover. The viewer's local day is irrelevant.
+  function productWindowNote(place,first,last){
+    const today=store?.operating_window?.end_date;
+    if(!directed||!focusScope||!validDay(today)||!validDay(first)||!validDay(last)||first>last)return null;
+    const inside=day=>first<=day&&day<=last;
+    const recent=[offsetDate(today,-2),offsetDate(today,-1)].filter(inside);
+    const parts=[];
+    if(inside(today))parts.push(today+' 盘中暂定');
+    if(recent.length)parts.push(recent.join('、')+' 仍可回补');
+    if(!parts.length)return null;
+    const note=document.createElement('span');
+    note.dataset.provisional=place;
+    note.textContent=(historyPinned?'本版美西日 · ':'美西 · ')+parts.join(' · ');
+    return note;
+  }
   function renderPgMatrix() {
     if(matrixPending || !matrixMatches())return;
     const body=$('parentMatrixBody'),flat=matrixView==='child';
     const rows=document.createDocumentFragment();
-    const tail=store.operating_window?.end_date;
-    const live=directed&&tail&&state.dateStart<=tail&&tail<=state.dateEnd;
-    text('mxCount',`${fmtQuantity(matrix.total)} 个${flat?'子体':'商品分组'}`+
-      (live?' · '+tail.slice(5).replace('-','/')+' 盘中暂定':''));
+    text('mxCount',`${fmtQuantity(matrix.total)} 个${flat?'子体':'商品分组'}`);
+    const provisional=productWindowNote('matrix',state.dateStart,state.dateEnd);
+    if(provisional)$('mxCount').append(provisional);
     text('adsWindowBadge',matrixPeriod());
     for(const p of matrix.parents){
       if(!flat)rows.append(matrixRow(p));
@@ -3239,6 +3254,8 @@ const PilotV5 = (() => {
       ['亚马逊佣金',waterfall.platform_fee], ['FBA 履约费',waterfall.fba_delivery_fee], ['领星结算毛利润',item.settlement_gross_profit]);
     $('waterfallList').innerHTML = moneyRows.map(([label, amount]) => `<div class="flex justify-between items-center text-slate-700"><span>${label}</span><span class="font-semibold">${fmtMoney(num(amount))}</span></div>`).join('');
     if (pgMode) {
+      const provisional=productWindowNote('detail',data.sales_start_date,data.sales_end_date);
+      if(provisional)$('waterfallList').prepend(provisional);
       $('waterfallList').append(ratioStrip(ads));
       for(const [name,left,right] of [['总订单 / 总销量','order_items','volume'],['广告订单 / 件数','ad_orders','ad_units']]){
         const row=document.createElement('div'),count=document.createElement('b');
@@ -3272,6 +3289,20 @@ const PilotV5 = (() => {
         const params={pin:releaseContext(),child:item.child_asin,
           active:()=>state.editingTarget===currentTarget&&sameDetailWindow(currentTarget)&&
             !$('asinDrawerOverlay').classList.contains('hidden')};
+        if(params.pin.role==='admin'&&window.PilotManualReview&&validDay(params.pin.server_today)&&
+            validDay(params.pin.last_closed)&&validDay(params.pin.operating_window?.start_date)){
+          const first=offsetDate(params.pin.server_today,-365),min=params.pin.operating_window.start_date;
+          const bounds=params.reviewBounds={first:first>min?first:min,last:params.pin.last_closed,pinned:historyPinned};
+          params.onReviewDay=day=>{
+            if(!params.active()||!validDay(day)||day<bounds.first||day>bounds.last||
+                day<params.pin.start_date||day>params.pin.end_date||historyPinned||role!=='admin'||
+                pilotToday!==params.pin.server_today||store.release_id!==params.pin.release_id||
+                !window.PilotManualReview?.open({release_id:params.pin.release_id,exact_day:true,
+                  child_asin:item.child_asin,parent_asin:null,start_date:day,end_date:day})){
+              showToast('复核日期或商品版本已变更，请查看最新版本。');
+            }
+          };
+        }
         const traffic=window.PilotProductTraffic?.create(params);
         if(traffic){traffic.id='drawerTraffic';$('waterfallList').append(traffic);}
         const trail=window.PilotProductTrail?.create(params);
@@ -3283,6 +3314,7 @@ const PilotV5 = (() => {
         review.id='drawerManualReview';
         review.className='mx-btn mx-secondary';
         review.textContent='复核此商品';
+        review.title='按顶部统计区间选择复核日期';
         $('waterfallList').append(review);
       }
       manage.disabled=!mayEditWords(data,state.editingTarget);

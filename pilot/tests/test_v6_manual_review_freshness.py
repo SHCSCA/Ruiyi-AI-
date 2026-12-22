@@ -1,5 +1,5 @@
 """Later observations must supersede stale previews, including unchanged checks."""
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
@@ -11,7 +11,7 @@ import v6_focus_recheck_schema as checks
 import v6_manual_review_freshness as freshness
 import v6_manual_review_store as store
 import v6_manual_review_worker as worker
-from v6_metrics import InvalidEvidence
+from v6_metrics import InvalidEvidence, PT
 from v6_store import digest
 
 
@@ -65,10 +65,10 @@ class Observations(TestCase):
         self.day = case.closed
         self.n = 0
 
-    def observed(self, changes, *, parent=None, child=CHILD, day=None, owner="admin", end=None):
+    def observed(self, changes, *, parent=None, child=CHILD, day=None, owner="admin", end=None, at=None):
         day = day or self.day
         self.n += 1
-        at = store._time(self.db)
+        at = at or store._time(self.db)
         job = fixture._job(self.db, self.ctx["release_id"], f"observed/{self.n}",
                            first_day=day, last_day=day, parent_asin=parent, child_asin=child,
                            username=owner, created_at=at, updated_at=at, expires_at=at+2*DAY)
@@ -83,17 +83,131 @@ class Observations(TestCase):
                 fixture._state(self.db, job, end)
         return store._load(self.db, self.ctx, owner, job)
 
-    def automatic(self, day):
+    def automatic(self, day, *, at=None):
         batch = self.ctx["batches"][day]
         self.db.execute("""INSERT INTO v6.focus_recheck
             (store_id,sid,scope_id,report_date,checkpoint,run_day,checked_at,prior_release_id,
              release_id,prior_batch_id,batch_id,source_sha256,changes)
-            VALUES (%s,%s,%s,%s,%s,%s,clock_timestamp(),%s,%s,%s,%s,%s,'{}'::jsonb)""",
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'{}'::jsonb)""",
             (fixture.STORE, fixture.SID, fixture.SCOPE, day, (self.case.today-day).days, self.case.today,
-             self.ctx["release_id"], self.ctx["release_id"], batch, batch, digest("matched")))
+             at or store._time(self.db), self.ctx["release_id"], self.ctx["release_id"], batch, batch, digest("matched")))
 
     def stale(self, item):
         return freshness.conflicts(self.db, item, self.case.closed)
+
+    def test_same_instant_disagreement_blocks_both_until_a_later_consistent_result(self):
+        at = store._time(self.db)
+        a = self.observed(CHANGE, at=at)
+        b = self.observed(OTHER, parent=PARENT, child=None, owner="second", at=at)
+        for item in (a, b):
+            self.assertTrue(self.stale(item))
+            hidden = store.get(self.db, self.ctx, item["username"], item["job_id"])
+            self.assertEqual((hidden["state"], hidden["reason"], hidden["changes"], hidden["token"]),
+                             ("expired", "manual_review_superseded", [], None))
+            with self.assertRaisesRegex(InvalidEvidence, "manual_review_changed"):
+                store.confirm(self.db, self.ctx, item["username"], item["job_id"], item["token"])
+            with self.assertRaisesRegex(InvalidEvidence, "manual_review_changed"):
+                store.validate_approval(self.db, self.ctx, item)
+        newer = self.observed(CHANGE, owner="second")
+        self.assertFalse(self.stale(a))
+        self.assertFalse(self.stale(newer))
+        self.assertTrue(self.stale(b))
+        self.assertEqual(store.head(self.db, self.ctx), self.ctx)
+
+    def test_equal_instant_agreement_and_unrelated_or_stopped_work_are_not_conflicts(self):
+        at = store._time(self.db)
+        a = self.observed(CHANGE, at=at)
+        b = self.observed(CHANGE, parent=PARENT, child=None, at=at)
+        self.observed({}, child=SIBLING, at=at)
+        self.observed({}, day=self.day-DAY, at=at)
+        for state in ("running", "cancelled", "failed", "expired"):
+            self.observed(OTHER, end=state, at=at)
+        self.assertFalse(self.stale(a))
+        self.assertFalse(self.stale(b))
+        self.observed({}, owner="second", at=at)
+        self.assertTrue(self.stale(a))
+        self.assertTrue(self.stale(b))
+
+    def test_equal_instant_automatic_no_change_stops_an_already_confirmed_revision(self):
+        checks.install(self.db, role=None)
+        at = store._time(self.db)
+        item = self.observed(CHANGE, at=at)
+        store.confirm(self.db, self.ctx, "admin", item["job_id"], item["token"])
+        approved = store._load(self.db, self.ctx, "admin", item["job_id"])
+        self.assertEqual(approved["state"], "confirmed")
+        self.automatic(self.day, at=at)
+        self.assertTrue(self.stale(approved))
+        with self.assertRaisesRegex(InvalidEvidence, "manual_review_changed"):
+            store.validate_approval(self.db, self.ctx, approved)
+        self.assertEqual(store.head(self.db, self.ctx), self.ctx)
+
+    def stale_at(self, item, stamp):
+        # Advance the query's single clock, not PostgreSQL's transaction start
+        # or the host wall clock. The full production predicates still run.
+        self.db.execute("SELECT set_config('test.review_clock',%s,true)", (stamp.isoformat(),))
+        sql = freshness._MANUAL.replace("statement_timestamp()", "current_setting('test.review_clock')::timestamptz")
+        with patch.object(freshness, "_MANUAL", sql):
+            return self.stale(item)
+
+    def test_year_prefix_expires_at_pacific_midnight_not_transaction_start(self):
+        first = self.case.first
+        last = first+2*DAY
+        a = self.observed(CHANGE, day=last)
+        first_edge = datetime.combine(self.case.today+DAY, time(), PT)
+        second_edge = first_edge+DAY
+        for changed_day in (first, first+DAY, None):
+            for state in ("preview", "confirmed"):
+                with self.subTest(changed_day=changed_day, state=state), self.db.transaction(force_rollback=True):
+                    # The synthetic expiry is deliberately after both local midnights,
+                    # even on a 25-hour fall-back day.
+                    created = store._time(self.db)
+                    key = fixture._job(self.db, self.ctx["release_id"], "older-prefix",
+                                       parent_asin=PARENT, child_asin=None, first_day=first, last_day=last,
+                                       created_at=created, updated_at=created, expires_at=second_edge+DAY)
+                    self.case._seal(key, unchanged={first, first+DAY}-{changed_day})
+                    if state == "confirmed":
+                        fixture._state(self.db, key, state)
+                    b = store._load(self.db, self.ctx, "admin", key)
+                    for stamp in (first_edge-timedelta(microseconds=1), first_edge,
+                                  second_edge-timedelta(microseconds=1), second_edge,
+                                  b["expires_at"]-timedelta(microseconds=1), b["expires_at"]):
+                        deadline, _ = store._window(self.db, b, stamp)
+                        self.assertEqual(self.stale_at(a, stamp), stamp < deadline, stamp)
+
+    def test_incomplete_or_untrusted_aged_prefix_cannot_veto_another_preview(self):
+        first = self.case.first
+        last = first+2*DAY
+        a = self.observed(CHANGE, day=last)
+        cutoff = datetime.combine(self.case.today+2*DAY, time(), PT)
+        created = store._time(self.db)
+        key = fixture._job(self.db, self.ctx["release_id"], "prefix-copy", parent_asin=PARENT,
+                           child_asin=None, first_day=first, last_day=last, created_at=created,
+                           updated_at=created, expires_at=cutoff+DAY)
+        self.case._seal(key, unchanged={first, first+DAY})
+        # Sealed production rows are immutable. Exercise missing/corrupt rows
+        # on a transaction-local copy instead of disabling any ledger guard.
+        self.db.execute("""CREATE TEMP TABLE review_day_copy ON COMMIT DROP AS
+                           SELECT * FROM v6.product_review_day""")
+        sql = freshness._MANUAL.replace("v6.product_review_day", "pg_temp.review_day_copy")
+        with patch.object(freshness, "_MANUAL", sql):
+            self.assertTrue(self.stale_at(a, cutoff))
+            for action in ("DELETE FROM pg_temp.review_day_copy",
+                           "UPDATE pg_temp.review_day_copy SET receipt_id='unexpected'",
+                           """UPDATE pg_temp.review_day_copy SET changes='{"unexpected":{}}'::jsonb"""):
+                with self.subTest(action=action), self.db.transaction(force_rollback=True):
+                    query = action+" WHERE job_id=%s AND report_date=%s"
+                    self.assertEqual(self.db.execute(query, (key, first+DAY)).rowcount, 1)
+                    self.assertFalse(self.stale_at(a, cutoff))
+
+    def test_unfinished_work_does_not_block_and_completed_checks_survive_expiry(self):
+        a = self.observed(CHANGE)
+        after_expiry = store._time(self.db) + 3*DAY
+        self.observed(OTHER, end="running")
+        self.assertFalse(self.stale(a))
+        self.observed(OTHER, owner="second")
+        self.assertFalse(self.stale_at(a, after_expiry))
+        self.observed({}, parent=PARENT, child=None)
+        self.assertTrue(self.stale_at(a, after_expiry))
 
     def test_newer_automatic_no_change_supersedes_older_preview_on_same_batch(self):
         checks.install(self.db, role=None)

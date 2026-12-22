@@ -121,7 +121,7 @@ def _describe(db,ctx,item):
             # subset of differences that the operator can no longer approve.
             return stale("manual_review_changed")
         for child,fields in sorted(changes.items()):
-            data["changes"].append(dict(day=str(day),child_asin=child,fields=fields,
+            data["changes"].append(dict(day=str(day),child_asin=child,fields=fields,checked_at=stamp,
                                         can_apply=day<=base["last"]-3*DAY))
     if state=="preview":
         data["token"]=item["token"]

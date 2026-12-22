@@ -1,5 +1,7 @@
 """Self-contained browser checks. No real server, cookies, account or write."""
 from copy import deepcopy
+import csv
+import io
 from pathlib import Path
 import os
 import unittest
@@ -456,3 +458,71 @@ class ReviewUI(unittest.TestCase):
         self.node("again").wait_for()
         self.assertNotIn("private",self.text())
         self.assertEqual(self.calls[-1],("GET","/"+JOB,None))
+
+    def test_single_day_never_clamps_or_resumes_another_date_without_a_decision(self):
+        self.opts.update(parent_asin=None,child_asin=CHILD,exact_day=True,start_date=LAST,end_date=LAST)
+        self.assertFalse(self.open(start_date=TODAY,end_date=TODAY))
+        self.assertFalse(self.open(start_date="2025-12-20",end_date="2025-12-20"))
+        self.assertFalse(self.open(start_date="2026-12-01"))
+        self.page.evaluate("context.historyPinned=true")
+        self.assertFalse(self.open())
+        self.page.evaluate("context.historyPinned=false")
+        self.page.evaluate("([k,id])=>sessionStorage.setItem(k,id)",
+                           ["ruiyi.review.v1."+SHOP+".child."+CHILD,JOB])
+        self.assertTrue(self.open())
+        self.assertEqual(self.node("start").input_value(),LAST)
+        self.assertEqual(self.node("end").input_value(),LAST)
+        self.assertEqual(self.calls,[])
+        self.assertIn("仅供预览",self.text())
+        self.assertEqual(self.page.evaluate("Object.values(sessionStorage)"),[JOB])
+        self.reply("unchanged",first_day=LAST,last_day=LAST,checked_days=1,total_days=1)
+        self.node("create").click()
+        self.node("again").wait_for()
+        self.assertEqual(self.calls,[("POST","",dict(parent_asin=None,child_asin=CHILD,release_id=BASE,
+                                                   start_date=LAST,end_date=LAST))])
+
+    def test_filtered_and_final_exports_preserve_real_receipt_times_fields_and_scope(self):
+        self.opts.update(start_date="2026-12-09",end_date=LAST)
+        at="2026-12-21T08:56:12-08:00"
+        changes=[dict(day=f"2026-12-{n:02}",child_asin=CHILD,can_apply=n<=18,checked_at=at,
+                      fields=dict(spend=["1.240001","0.00"],tacos=["0.10001","0"],
+                                  roas=[None,"0.0"],seller_skus=[["=bad"],["+ABC","b,12"]]))
+                 for n in range(9,21)]
+        self.reply(changes=changes)
+        self.assertTrue(self.open())
+        self.node("create").click()
+        self.node("confirm").wait_for()
+        self.assertIn("08:56:12",self.text())
+        def rows():
+            with self.page.expect_download() as emitted:
+                self.node("export").click()
+            raw=emitted.value.path().read_text("utf-8-sig")
+            self.assertNotIn(TOKEN,raw)
+            self.assertNotIn(JOB,raw)
+            return list(csv.DictReader(io.StringIO(raw)))
+        all_rows=rows()
+        self.assertEqual(len(all_rows),48)
+        self.assertEqual({x["核对时刻（美西）"] for x in all_rows},{at})
+        self.assertEqual({x["原值"] for x in all_rows if x["字段"]=="TACOS"},{"10.001"})
+        self.assertTrue(all(x["原值"]=="" and x["领星复核值"]=="0.0" for x in all_rows if x["字段"]=="ROAS"))
+        self.assertEqual({x["原值"] for x in all_rows if x["字段"]=="广告花费"},{"1.240001"})
+        self.assertEqual({x["原值"] for x in all_rows if x["字段"]=="MSKU"},{'["=bad"]'})
+        self.page.get_by_label("筛选修订范围").select_option("no")
+        self.assertEqual([x for x in all_rows if x["处理范围"]=="仅预览"],rows())
+        self.node("confirm").click()
+        expected=rows()
+        self.assertEqual(len(expected),40)
+        self.assertEqual({x["处理范围"] for x in expected},{"将修订"})
+        self.assertTrue(all(x["美西业务日"]<"2026-12-19" for x in expected))
+        self.assertEqual(len(self.calls),1)
+
+    def test_reject_bad_ambiguous_or_inconsistent_receipt_clocks(self):
+        base=dict(day="2026-12-09",child_asin=CHILD,can_apply=True,fields=dict(spend=["1","2"]))
+        for timestamp in ("2026-12-10T09:00:00-08:00","2026-12-10T08:00:00-07:00","",None):
+            self.reply(changes=[dict(base,checked_at=timestamp)])
+            self.open()
+            self.node("create").click()
+            self.node("again").wait_for()
+            self.assertFalse(self.node("confirm").count())
+            self.assertFalse(self.node("export").count())
+            self.node("dismiss").click()

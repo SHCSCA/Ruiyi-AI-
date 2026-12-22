@@ -164,6 +164,8 @@ class ReviewStore(TestCase):
         self.assertEqual([(r["day"], r["child_asin"], r["can_apply"]) for r in preview["changes"]],
                          [(str(self.closed+i*DAY), CHILD, i == 0) for i in range(3)])
         self.assertEqual(preview["changes"][0]["fields"]["spend"], [Decimal("12.99"), Decimal("11.03")])
+        checks={str(entry[0]):entry[-1] for entry in store._dates(self.db,key)}
+        self.assertTrue(all(r["checked_at"]==checks[r["day"]] for r in preview["changes"]))
         with self.assertRaisesRegex(InvalidEvidence, "manual_review_changed"):
             store.confirm(self.db, self.ctx, "admin", key, digest("wrong token"))
         self.assertEqual(store.get(self.db, self.ctx, "admin", key), preview)

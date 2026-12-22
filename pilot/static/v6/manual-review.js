@@ -75,6 +75,11 @@
   }
   const states=['queued','running','preview','confirmed','applied','unchanged','cancelled','failed','expired'];
   const waiting=['queued','running','confirmed'];
+  const pacific=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',
+    day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  const stamp=t=>t.slice(0,19).replace('T',' ');
+  const receipt=t=>typeof t==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d-0[78]:00$/.test(t)&&
+    Number.isFinite(Date.parse(t))&&pacific.format(Date.parse(t))===stamp(t);
   function verify(d,s,expected){
     check(d&&hash(d.job_id)&&(!expected.job_id||d.job_id===expected.job_id)&&states.includes(d.state)&&
       d.parent_asin===s.parent_asin&&d.child_asin===s.child_asin&&release(d.base_release_id)&&
@@ -105,13 +110,20 @@
     if(['preview','confirmed','applied','unchanged'].includes(d.state)){
       check(d.checked_days===d.total_days&&(d.state==='unchanged')===(d.changes.length===0));
     }
-    const seen=new Set();
+    const seen=new Set(),times=new Map();
+    const timed=d.changes.some(r=>r&&Object.hasOwn(r,'checked_at'));
     for(const r of d.changes){
       check(validDay(r?.day)&&r.day>=d.first_day&&r.day<=d.last_day&&(!editable||r.day>=s.min)&&
         s.members.includes(r.child_asin)&&
         typeof r.can_apply==='boolean'&&(!r.can_apply||r.day<=shift(s.today,-3))&&
         !seen.has(r.day+r.child_asin)&&r.fields&&typeof r.fields==='object'&&Object.keys(r.fields).length>0);
       seen.add(r.day+r.child_asin);
+      if(timed){
+        check(receipt(r.checked_at)&&r.day<r.checked_at.slice(0,10)&&
+          (!r.can_apply||r.day<=shift(r.checked_at.slice(0,10),-3))&&
+          (!times.has(r.day)||times.get(r.day)===r.checked_at));
+        times.set(r.day,r.checked_at);
+      }
       for(const [name,pair] of Object.entries(r.fields)){
         check(Object.hasOwn(fields,name)&&Array.isArray(pair)&&pair.length===2&&
           formatted(name,pair[0])!==formatted(name,pair[1]));
@@ -168,6 +180,10 @@
     check(validDay(today)&&validDay(first)&&validDay(last)&&last<today);
     const min=first>shift(today,-365)?first:shift(today,-365);
     check(min<=last);
+    // The review trail shows a specific receipt. Its date may never be
+    // silently clamped to another date or replaced by a remembered job.
+    if(opts.exact_day)check(!!c&&!ctx.historyPinned&&ctx.operating_window.end_date===today&&
+      opts.start_date===opts.end_date&&opts.start_date>=min&&opts.start_date<=last);
     const end=opts.end_date>last?last:opts.end_date<min?min:opts.end_date;
     const start=opts.start_date<min?min:opts.start_date>end?end:opts.start_date;
     return {parent_asin:p,child_asin:c,members:[...members],first,min,last,today,start,end,release_id:opts.release_id,
@@ -221,8 +237,8 @@
     const refresh=()=>primary('latest','刷新查看最新版本',()=>{
       const target=new URL(location.href);target.searchParams.delete('release_id');location.assign(target.href);
     });
-    function select(){
-      clearTimeout(timer);remember(s.key,null);
+    function select(preserve=false){
+      clearTimeout(timer);if(preserve!==true)remember(s.key,null);
       const form=element('form','mr-panel'),choices=box('mr-choices'),summary=box('mr-note');
       const boundary=note('',true);
       boundary.dataset.mr='window';
@@ -275,7 +291,7 @@
         }
       }
       const dates=(a,b)=>{since.value=a;until.value=b;validate();};
-      for(const [key,name,a,b] of [['period','当前区间',s.start,s.end],
+      for(const [key,name,a,b] of [['period',opts.exact_day?'所选业务日':'当前区间',s.start,s.end],
         ['recent','近 60 天',shift(s.today,-60)>s.min?shift(s.today,-60):s.min,s.last],
         ['year','近一年',s.min,s.last]]){
         const option=button(key,name,()=>dates(a,b));option.dataset.from=a;option.dataset.to=b;
@@ -293,10 +309,43 @@
       bar.replaceChildren(small('当前商品版本 '+edition(s.release_id)),gap(),dismiss(),submit);
       form.onsubmit=e=>{
         e.preventDefault();validate();if(submit.disabled||!form.isConnected)return;
+        if(pending.has(s.key)){
+          status.textContent='此商品的上次请求仍在处理中，请稍后找回任务。';
+          return;
+        }
         const {parent_asin,child_asin,release_id}=s;
         start('create',{base_release_id:release_id,first_day:since.value,last_day:until.value},
           {release_id,parent_asin,child_asin,start_date:since.value,end_date:until.value});
       };
+    }
+    function exportChanges(d,matching,confirming){
+      const mode=confirming?'待确认修订':d.state==='applied'?'已发布复核':'复核预览';
+      const lines=[['店铺','当前步骤','父 ASIN','子 ASIN','复核起始日','复核截止日','美西业务日','核对时刻（美西）',
+        '基准版本','发布版本','字段','单位','原值','领星复核值','处理范围']];
+      const unit=k=>k==='seller_skus'?'MSKU 列表':k==='acos'||k==='tacos'?'%':k==='roas'?'数值':
+        /(amount|_cost|_sales|_price|_cpc)$/.test(k)||k==='spend'?'USD':'原值';
+      const csvValue=(k,v)=>v===null?'':k==='seller_skus'?JSON.stringify(v):
+        unit(k)==='%'?formatted(k,v).replace(/[,%]/g,'').replace('−','-'):String(v);
+      for(const r of matching){
+        const action=!r.can_apply?'仅预览':confirming?'将修订':d.state==='applied'?'已修订':'可修订';
+        for(const k of Object.keys(fields)){
+          if(!Object.hasOwn(r.fields,k))continue;
+          const [a,b]=r.fields[k];
+          lines.push(['GOTONOVO-US',mode,s.parent_asin,r.child_asin,d.first_day,d.last_day,r.day,
+            r.checked_at,edition(d.base_release_id),d.state==='applied'?edition(d.result_release_id):'',
+            fields[k],unit(k),csvValue(k,a),csvValue(k,b),action]);
+        }
+      }
+      const cell=value=>{
+        let text=String(value??'');
+        if(/^[\s\u0000-\u001f]*[=+@-]/.test(text)&&!/^-[0-9]+(?:\.[0-9]+)?$/.test(text))text="'"+text;
+        return '"'+text.replaceAll('"','""')+'"';
+      };
+      const csv=lines.map(row=>row.map(cell).join(',')).join('\r\n');
+      const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+      const a=element('a');a.href=url;
+      a.download=mode+'-'+(s.parent_asin||s.child_asin)+'-'+d.first_day+'-'+d.last_day+'-'+edition(d.base_release_id)+'.csv';
+      document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
     }
     function preview(d,confirming=false){
       const eligible=d.changes.filter(r=>r.can_apply);
@@ -319,6 +368,8 @@
       type.add(new Option('全部差异',''));type.add(new Option('可修订','yes'));type.add(new Option('仅预览','no'));
       if(!confirming&&s.parent_asin)filters.append(child);
       if(!confirming&&pending)filters.append(type);
+      const save=button('export',confirming?'导出全部待确认项':'导出筛选结果');
+      filters.append(save);
       const table=element('table'),rows=element('tbody'),page=line();
       table.append(element('thead','',element('tr','',['美西日 / 子 ASIN','字段','原值','领星复核值','处理'].map(text=>element('th','',text)))),rows);
       const draw=(n=0)=>{
@@ -326,6 +377,15 @@
           (!type.value||r.can_apply===(type.value==='yes'))).sort((a,b)=>b.day.localeCompare(a.day));
         const prev=button('prev','上一页',()=>draw(n-1)),next=button('next','下一页',()=>draw(n+1));
         const size=10,pages=Math.max(1,Math.ceil(matching.length/size));
+        save.disabled=!matching.length;
+        save.onclick=()=>{
+          if(!dialog.open||!save.isConnected||!matching.length)return;
+          try{
+            const current=binding(opts);
+            if(current.today!==s.today||current.key!==s.key)return close();
+            exportChanges(d,matching,confirming);
+          }catch{save.textContent='重试导出';}
+        };
         prev.disabled=n===0;next.disabled=n+1>=pages;
         page.replaceChildren(small((confirming?'本次共 ':'筛选后 ')+matching.length+' 条子体日'),gap(),
           ...(pages>1?[prev,small((n+1)+' / '+pages),next]:[]));
@@ -337,7 +397,8 @@
           keys.forEach((k,i)=>{
             const pair=r.fields[k];
             rows.append(element('tr',i?'':'mr-day',
-              !i&&cell(title(r.day),small(r.child_asin)),element('td','',fields[k]),
+              !i&&cell(title(r.day),small(r.child_asin),r.checked_at&&small('美西核对 ',stamp(r.checked_at),' ',r.checked_at.slice(-6))),
+              element('td','',fields[k]),
               element('td','',formatted(k,pair[0])),element('td','mr-value',formatted(k,pair[1])),
               !i&&cell(element('span',r.can_apply?'mr-tag':'mr-sub',
                 !r.can_apply?'仅预览':d.state==='applied'?'已修订':confirming?'将修订':'可修订'))));
@@ -441,7 +502,8 @@
       }
     }
     const id=recall(s.key);
-    if(id||pending.has(s.key))start('get',{job_id:id});else select();
+    if(opts.exact_day)select(true);
+    else if(id||pending.has(s.key))start('get',{job_id:id});else select();
     dialog.showModal();
     return true;
   }
