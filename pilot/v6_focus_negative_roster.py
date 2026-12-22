@@ -68,9 +68,10 @@ def _scope(ep, ctx, profile, day):
     return dict(scope_of(job.path, job.filters), profile_id=profile)
 
 
-def _settings(db, ctx, profile, today):
+def _settings(db, ctx, profile, today, *, observed_day=None):
+    selection={} if observed_day is None else {"observed_day":observed_day}
     inventory = campaigns.snapshots(db, ctx, campaigns.Options(profile_id=profile, ad_type="SP"),
-                                    endpoint_ids={48, 50})
+                                    endpoint_ids={48, 50},**selection)
     chosen = {}
     for ep in (48, 50):
         src = inventory.get((profile, ep, ""))

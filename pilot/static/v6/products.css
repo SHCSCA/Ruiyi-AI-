@@ -408,6 +408,35 @@ html[data-v6-pg] #parentMatrixBody .vp-msku {max-width:220px}
 .vp .vp-results .vp-more>.vp-child {margin:0}
 .vp .vp-standard [data-vp=product-daily] {font-weight:600}
 .vp .vp-standard .vp-ad-spend {display:grid;gap:2px;justify-items:start;font-variant-numeric:tabular-nums}
+.vp .vp-budget-observation {display:grid;grid-template-columns:repeat(3,max-content);align-items:baseline;justify-content:start;
+  gap:3px 9px;color:#52647a;white-space:nowrap;font-size:11.5px;line-height:1.45}
+.vp .vp-budget-observation b {color:var(--fg);font-weight:600;text-align:right;white-space:nowrap;
+  min-width:48px;font-size:12px}
+.vp .vp-budget-observation b:nth-child(5) {color:var(--green)}
+.vp .vp-budget-observation time {font-size:11.5px;color:#52647a;white-space:nowrap}
+.vp .vp-budget-observation .vp-chip {grid-column:1/-1;justify-self:start;font-size:11px;padding:1px 5px}
+.vp .vp-budget-observation .vp-warn {background:#fff2db;color:#8e4909}
+.vp .vp-budget-observation .vp-green {background:#ecf7f4;color:#126e61}
+.vp .vp-with-budgets .vp-campaign-state {white-space:nowrap}
+.vp .vp-with-budgets .vp-campaign-state>.vp-sub {margin-top:3px}
+.vp .vp-with-budgets .vp-ad-spend {min-width:66px}
+.vp .vp-with-budgets .vp-ad-spend .vp-chip {white-space:normal}
+.vp .vp-with-budgets>table>tbody>tr:not(.vp-more)>td:nth-child(2) {white-space:nowrap}
+.vp [data-vp=timing-roster] {background:#f0fdfa;color:#0f766e;border-color:#99ded5;font-weight:600}
+.vp .vp-budget-panel>td {padding:0;background:#f6f9fd;white-space:normal}
+.vp .vp-budget-days {display:grid;gap:0;text-align:left;padding:10px 16px;border-left:3px solid #69b6b2}
+.vp .vp-budget-days>.vp-row {padding-bottom:8px}
+.vp .vp-op-line {display:grid;align-items:center;gap:14px;grid-template-columns:74px minmax(265px,1fr) minmax(380px,1fr);
+  border-top:1px solid #deebf5;padding:9px 0}
+.vp .vp-op-changes {display:grid;gap:5px}
+.vp .vp-operation {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vp .vp-operation time {color:#52637a}
+.vp .vp-operation strong {white-space:nowrap}
+.vp .vp-op-metrics {display:grid;grid-template-columns:1fr 1.55fr 1fr;grid-template-rows:auto auto;
+  gap:3px 14px;grid-auto-flow:column;justify-content:end;white-space:nowrap}
+.vp .vp-op-wait {color:#a4530e}
+.vp .vp-budget-days>.vp-sub {padding-top:8px;border-top:1px solid #deebf5}
+.vp .vp-name [data-vp=budget-history] {display:block;margin-top:3px}
 .vp .vp-standard .vp-ad-spend .vp-report-link {display:inline-flex;align-items:center;min-height:24px;
   padding:2px 7px;border-radius:5px;color:#07675f;background:#eaf8f5;font-size:11.5px;font-weight:600;white-space:nowrap}
 .vp .vp-standard .vp-report-link:hover:not(:disabled) {background:#d8f2ed;color:#065c55}
@@ -484,6 +513,10 @@ html[data-v6-pg] #parentMatrixBody .vp-msku {max-width:220px}
   .vp .vp-results :is(th,td) {padding:9px 7px}
   .vp .vp-results .vp-name {max-width:225px}
   .vp .vp-results .vp-ad-actions {max-width:160px}
+  .vp .vp-with-budgets .vp-budget-observation {gap:3px 5px}
+  .vp .vp-with-budgets>table>tbody>tr:not(.vp-more)>td>.vp-ad-actions {min-width:72px;width:72px}
+  .vp .vp-with-budgets>table>tbody>tr:not(.vp-more)>td>.vp-ad-actions button {padding-inline:5px;width:100%}
+  .vp .vp-with-budgets .vp-ad-spend .vp-chip {max-width:112px}
 }
 
 .vp-brand .br-timing{border-top:1px solid #dbe6ee;padding:14px 18px}

@@ -81,7 +81,12 @@ def _periods(db,ctx,scope,approved):
     return periods
 
 
-def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=None):
+def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=None,campaign_only=False):
+    # A campaign budget receipt never certifies the group ledger. Keep the
+    # default seven-shard requirement for every existing operations consumer.
+    if campaign_only:
+        _check(authorized_campaign and withheld_days is not None)
+    roles=("campaigns",) if campaign_only else ads.VARIANTS[ads.LOG]
     dates=days(start,end)
     refs=ads.select_batches(db,ctx,start,end,scope[2],[ads.LOG])
     if authorized_campaign is not None:
@@ -93,9 +98,11 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
     approved={}
     for day in dates:
         valid=[]
-        for role in ads.VARIANTS[ads.LOG]:
+        for role in roles:
             ref=refs.get((day,ads.LOG,role))
             _check(ref and (ref.day,ref.endpoint,ref.variant)==(day,ads.LOG,role))
+            if campaign_only and ref.state=="missing":
+                _check(not ref.reason and not ref.batch_id)
             if ref.state in ("missing","intraday_only"):
                 continue
             if role=="campaigns" and ref.state=="unprojected" and ref.reason=="ambiguous_pacific_time":
@@ -104,6 +111,7 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
                 continue
             _check(ref.state in ads.OK and ref.source in ("response","extracted"))
             if ref.source=="extracted":
+                _check(not campaign_only)
                 continue
             lo,hi=ref.first_received_at,ref.received_at
             _check(all(isinstance(t,datetime) and t.utcoffset() is not None for t in (lo,hi))
@@ -118,7 +126,7 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
             signature=(role,ref.scope_id,lo,hi,ref.rows,ref.contract_version)
             _check(signatures.setdefault(ref.batch_id,signature)==signature)
             valid.append(ref)
-        if len(valid)!=len(_LEVEL):
+        if len(valid)!=(1 if campaign_only else len(_LEVEL)):
             continue
         # A single multi-day receipt can serve several dates, but never two
         # roles on the same date. Do not treat mixed contracts or a first

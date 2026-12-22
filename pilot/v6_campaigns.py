@@ -700,7 +700,7 @@ def _product_proof(ctx, options, alias):
             AND pb.verified_at<=%s""", (ctx["published"],)
 
 
-def _report_rows(db, ctx, profiles, options, start, end):
+def _report_rows(db, ctx, profiles, options, start, end, *, daily=False):
     selected, evidence = defaultdict(list), []
     if options.ad_type not in ("SP", "ALL"):
         return [], [], []
@@ -765,6 +765,7 @@ def _report_rows(db, ctx, profiles, options, start, end):
             ) """
             enrollment="""JOIN pinned_members p ON p.store_id=d.store_id AND p.sid=d.sid
                      AND p.report_date=d.report_date AND p.child_asin=d.child_asin"""
+        grain=",d.report_date" if daily else ""
         sales = db.execute(report_basis + f"""
             SELECT d.profile_id,d.campaign_id,d.ad_group_id,d.child_asin,d.seller_sku,p.parent_asin,
                    array_agg(DISTINCT d.report_date ORDER BY d.report_date),count(*),{amounts}
@@ -773,7 +774,7 @@ def _report_rows(db, ctx, profiles, options, start, end):
             {enrollment}
             WHERE d.store_id=%s AND d.sid=%s AND d.report_date BETWEEN %s AND %s
                 AND d.ad_type='SP' AND d.source_report='SP_PRODUCT_AD' {product_predicate}
-            GROUP BY d.profile_id,d.campaign_id,d.ad_group_id,d.child_asin,d.seller_sku,p.parent_asin""",
+            GROUP BY d.profile_id,d.campaign_id,d.ad_group_id,d.child_asin,d.seller_sku,p.parent_asin{grain}""",
             (canonical(selected[PRODUCT]), ctx["release_id"], ctx["scope_id"], *proof_args, ctx["store_id"],
              ctx["sid"], start, end, *product_args)).fetchall()
     if selected[LOG]:
@@ -1459,6 +1460,9 @@ def directory(db, level, options):
                     evidence[field]=None
         for item in result["items"]:
             item.update(settings_counts=None,negative_evidence=[])
+        if level=="campaigns":
+            from v6_directory_budget import attach
+            attach(db,ctx,options,start,end,sources,result["items"])
     result["meta"] = {
         "membership_digest":result.pop("membership_digest"),
         "store_id": ctx["store_id"], "release_id": ctx["release_id"], "stage": ctx["stage"],

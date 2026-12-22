@@ -184,7 +184,7 @@ def _focus_sources(db,ctx,refs,reports):
     return native,supplemental
 
 
-def focus_links(db,ctx,profile,dates,options,*,campaign_wide=False,blocked_days=None):
+def focus_links(db,ctx,profile,dates,options,*,campaign_wide=False,blocked_days=None,campaign_ids=None):
     """Prove every advertised child before applying a product predicate.
 
     A second sealed source can disprove exclusivity, never add money or
@@ -192,6 +192,15 @@ def focus_links(db,ctx,profile,dates,options,*,campaign_wide=False,blocked_days=
     """
     from v6_mcp_product import selected
     require(focus.active() and dates,"focus_required")
+    if campaign_ids is not None:
+        # Only the already paged SP directory may ask for a batch of proofs.
+        # Always include every group and every sibling in each campaign.
+        require(focus.independent() and ctx.get("release_kind")=="focus" and campaign_wide
+                and not options.campaign_id and not options.ad_group_id
+                and options.ad_type=="SP" and (options.parent_asin or options.child_asin)
+                and isinstance(campaign_ids,(set,frozenset)) and 1<=len(campaign_ids)<=200
+                and all(isinstance(cid,str) and ID.fullmatch(cid) for cid in campaign_ids),
+                "invalid_campaign_batch")
     first,last=dates[0],dates[-1]
     inventory=select_batches(db,ctx,first,last,profile,[PRODUCT])
     refs={d:inventory[d,PRODUCT,""] for d in dates}
@@ -250,13 +259,18 @@ def focus_links(db,ctx,profile,dates,options,*,campaign_wide=False,blocked_days=
     prefix=f"""WITH product_ads(day,cid,gid,child_asin,active,valid) AS ({" UNION ALL ".join(sources)})"""
     relation="product_ads"
     releases,membership,batches=tables.days,tables.day_facts,tables.batches
-    if (ctx.get("release_kind")=="focus" and requested and not campaign_wide
+    if (ctx.get("release_kind")=="focus" and requested and (not campaign_wide or campaign_ids is not None)
             and not options.campaign_id and not options.ad_group_id):
         require(set(requested)<=focus.CHILDREN,"outside_pilot_products")
-        args["requested"]=sorted(requested)
+        if campaign_ids is not None:
+            args["campaign_ids"]=sorted(campaign_ids)
+            match="cid=ANY(%(campaign_ids)s::text[])"
+        else:
+            args["requested"]=sorted(requested)
+            match="child_asin=ANY(%(requested)s::text[])"
         prefix+=f""",
           candidate AS MATERIALIZED (
-              SELECT DISTINCT day,cid,gid FROM product_ads WHERE child_asin=ANY(%(requested)s::text[])
+              SELECT DISTINCT day,cid,gid FROM product_ads WHERE {match}
           ), relevant_ads AS MATERIALIZED (
               SELECT a.* FROM product_ads a JOIN candidate c
               ON a.day=c.day AND coalesce(a.cid,'')=coalesce(c.cid,'')
@@ -295,11 +309,17 @@ def focus_links(db,ctx,profile,dates,options,*,campaign_wide=False,blocked_days=
         WHERE true {restrict}
         GROUP BY d.day,d.cid,d.gid"""
     links={}
+    veto=set()
     for day,cid,gid,valid,advertised,choices in db.execute(sql,args):
+        if campaign_ids is not None:
+            require(cid in campaign_ids,"invalid_campaign_batch")
         if day not in native and day not in supplemental:
             continue
         if (valid is not True or not advertised or not set(advertised)<=focus.CHILDREN
                 or not ID.fullmatch(cid or "") or not ID.fullmatch(gid or "")):
+            if campaign_ids is not None:
+                veto.add(cid)
+                continue
             if campaign_wide:
                 return {},refs,supplemental
             # Only mark dates that concern this selection. Never return the
@@ -315,6 +335,8 @@ def focus_links(db,ctx,profile,dates,options,*,campaign_wide=False,blocked_days=
                     and (not options.parent_asin or set(choices)<=focus.members(options.parent_asin)),
                     "invalid_focus_link")
             links[day,cid,gid]=(advertised,choices)
+    if veto:
+        links={key:value for key,value in links.items() if key[1] not in veto}
     return links,refs,supplemental
 
 

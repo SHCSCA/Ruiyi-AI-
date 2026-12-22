@@ -27,6 +27,8 @@ import v6_merchant_period
 import v6_timing_routes
 import v6_execution_routes
 import v6_focus_settings
+import v6_campaign_budget_days
+import v6_timing_roster
 import v6_focus_target_days
 import v6_ad_pulse
 import v6_mcp_terms
@@ -94,6 +96,8 @@ def mount(app, reject_client_model_keys):
     app.include_router(v6_timing_routes.router)
     app.include_router(v6_execution_routes.router)
     app.include_router(v6_focus_settings.router)
+    app.include_router(v6_campaign_budget_days.router)
+    app.include_router(v6_timing_roster.router)
     app.include_router(v6_focus_target_days.router)
     app.include_router(v6_ad_pulse.router)
     app.include_router(v6_mcp_terms.router)
@@ -121,7 +125,8 @@ def mount(app, reject_client_model_keys):
                              "source-period.js","source-ops.js","source-hub.js","source-hub.css",
                              "target-days.js","focus-settings.js","focus-settings.css","native-operations.js","execution.js","execution.css","ad-pulse.js","ad-pulse.css","sp-filters.js","sp-filters.css",
                              "term-report.js","term-report.css","group-compare.js","group-compare.css","matrix-pc.css",
-                             "manual-review.js","manual-review.css","receipt-status.js","receipt-status.css"]):
+                             "manual-review.js","manual-review.css","receipt-status.js","receipt-status.css",
+                             "timing-roster.js","timing-roster.css"]):
         return FileResponse(ASSETS/asset,media_type="text/css" if asset.endswith(".css") else "text/javascript",
                             headers={"Cache-Control":"private,no-cache","X-Content-Type-Options":"nosniff"})
 

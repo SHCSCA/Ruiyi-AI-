@@ -18,10 +18,10 @@ import v6_campaigns as campaigns
 import v6_campaign_facts
 import v6_focus as focus
 import v6_timing_routes as timing
-from v6_deployment import DATABASE
+from v6_deployment import DATABASE, STORE
 from v6_lingxing_read import CAMPAIGN, request
 from v6_metrics import InvalidEvidence, PT, bounds
-from v6_operation_summary import _safe
+from v6_operation_summary import _private, _safe
 from v6_pc_capture import _ROSTER
 from v6_release import require
 from v6_store import canonical, digest
@@ -55,6 +55,43 @@ _OBSERVATIONS=f"""
 """
 _HOUR=timedelta(hours=1)
 _INSTALLED="SELECT to_regclass('lx_source.mcp_timing_supplement') IS NOT NULL"
+# Select the *report*, not a matching row. A later empty report or a report
+# where an activity disappeared must not revive an earlier association.
+_DIRECTORY_SUPPLEMENT="""
+    SELECT s.report_day,s.capture_id,s.verified_at,s.release_id,m.published_at,
+           c.first_seen,c.last_seen,c.reviewed_at
+    FROM lx_source.mcp_timing_supplement s
+    JOIN v6.focus_manifest m ON m.release_id=s.release_id AND m.store_id=s.store_id AND m.sid=s.sid
+         AND m.scope_id=%s AND m.last_day=s.report_day
+    JOIN lx_source.ad_capture c ON c.store_id=s.store_id AND c.sid=s.sid AND c.profile_id=s.profile_id
+         AND c.capture_id=s.capture_id AND c.first_day=s.report_day AND c.last_day=s.report_day
+    WHERE s.store_id=%s AND s.sid=%s AND s.profile_id=%s AND s.report_day=%s
+      AND s.release_id<%s AND s.verified_at<=%s AND c.tool_id='ad_campaign_report'
+      AND NOT EXISTS (SELECT FROM lx_source.timing_member t
+                      WHERE t.store_id=s.store_id AND t.capture_id=s.capture_id)
+    LIMIT 2
+"""
+# Validate all siblings and pages once. Only the caller's authorized campaign
+# IDs can supply fields, including on page two of a standalone observation.
+_DIRECTORY_PAGES=f"""
+    WITH checked AS ({_ROSTER})
+    SELECT p.*,ARRAY(
+        SELECT jsonb_build_array(a.campaign_id,a.row_no,jsonb_build_object(
+            'channel',a.raw_payload->'sponsored_type','state',a.raw_payload->'state',
+            'serving_status',a.raw_payload->'serving_status','service_status',a.raw_payload->'service_status',
+            'budget_type',a.raw_payload->'budget_type','base',a.raw_payload->'timing_base_value',
+            'daily_budget',a.raw_payload->'daily_budget','budget',a.raw_payload->'budget',
+            'name',a.raw_payload->'name','campaign_name',a.raw_payload->'campaign_name',
+            'user_name',a.raw_payload->'user_name','operator_name',a.raw_payload->'operator_name',
+            'operator',a.raw_payload->'operator','employee_name',a.raw_payload->'employee_name',
+            'remark',a.raw_payload->'remark',
+            'templates',a.raw_payload->'applied_templates'))
+        FROM lx_source.ad_row a
+        WHERE a.store_id=%s AND a.capture_id=p.capture_id AND a.receipt_id=p.receipt_id
+          AND a.page_no=p.page_no AND a.group_id IS NULL AND a.campaign_id=ANY(%s::text[])
+        ORDER BY a.row_no)
+    FROM checked p WHERE p.capture_id=%s ORDER BY p.page_no
+"""
 _SUPPLEMENT_DAY="""
     SELECT s.report_day,a.receipt_id,r.acquired_at,s.capture_id,s.verified_at,s.release_id,m.published_at
     FROM lx_source.mcp_timing_supplement s
@@ -218,12 +255,18 @@ def _supplement(db,ctx,scope,cid,first,last):
 
 def _standalone(db,scope,cid,ref):
     """Verify every indexed row, page and original, even on a sibling page."""
+    day,_,_,capture,*_=ref
+    lo,hi=bounds(day)
+    with db.transaction():
+        pages=list(db.execute(_OBSERVATIONS,(*scope,CAMPAIGN,day,day,lo,hi,scope[0],cid,[capture])))
+    return _standalone_observation(scope,cid,ref,pages)
+
+
+def _standalone_observation(scope,cid,ref,pages):
     day,key,stamp,capture,verified,_,base_at=ref
     lo,hi=bounds(day)
     filters=request(CAMPAIGN,scope[2],day,day,ads_strategy=["TimingTactics"])
     del filters["page"]
-    with db.transaction():
-        pages=list(db.execute(_OBSERVATIONS,(*scope,CAMPAIGN,day,day,lo,hi,scope[0],cid,[capture])))
     _check(1<=len(pages)<=2)
     total,start,end=pages[0][3:6]
     _check(lo<=base_at<=start<=end<=verified and end<hi and type(total) is int and 1<=total<=400)
@@ -257,11 +300,8 @@ def _standalone(db,scope,cid,ref):
     return found
 
 
-def _read(db,scope,cid,day,now,*,supplement=None):
+def _runs(db,scope,day,now):
     lo,hi=bounds(day)
-    _check(now>=lo)
-    stop=min(hi,pulse._hour(now))
-    expected=(stop-lo)//_HOUR
     rows=db.execute(pulse._HOUR_PAGES,(*scope,day,day,lo,hi,now))
     candidates=[]
     for header,parts in groupby(rows,key=lambda r:r[:13]):
@@ -270,6 +310,15 @@ def _read(db,scope,cid,day,now,*,supplement=None):
         if (run.day==day and run.phase in ("hour","refresh") and run.error is None and
                 run.received and lo<=run.started<=run.received<=run.finished<=now and run.finished<hi and records):
             candidates.append((run,records))
+    return candidates
+
+
+def _read(db,scope,cid,day,now,*,supplement=None):
+    lo,hi=bounds(day)
+    _check(now>=lo)
+    stop=min(hi,pulse._hour(now))
+    expected=(stop-lo)//_HOUR
+    candidates=_runs(db,scope,day,now)
     by_capture=defaultdict(list)
     if candidates:
         keys=list({records[0][1] for _,records in candidates})
@@ -313,6 +362,145 @@ def _read(db,scope,cid,day,now,*,supplement=None):
             status="partial"
     return dict(status=status,expected_hours=expected,covered_hours=covered,
                 observed_hours=observed,observations=observations)
+
+
+def _directory_capture(db,ctx,scope,day):
+    """Rank complete campaign rosters by the final campaign page time."""
+    lo,hi=bounds(day)
+    cutoff=ctx["published"]
+    runs=_runs(db,scope,day,cutoff)
+    latest=None
+    if runs:
+        runs.sort(key=lambda x:x[1][0][7],reverse=True)
+        run,records=runs[0]
+        end=records[0][7]
+        _check(len(runs)==1 or end>runs[1][1][0][7])
+        _check(lo<=end<hi and end<=cutoff and records[0][0]==1)
+        latest=(records[0][1],end,run,records,None)
+    if (not ctx.get("effective_day") or day<ctx["effective_day"] or ctx["release_id"]<=focus.MIN_RELEASE
+            or db.execute(_INSTALLED).fetchone()!=(True,)):
+        return latest
+    rows=db.execute(_DIRECTORY_SUPPLEMENT,(ctx["scope_id"],*scope,day,ctx["release_id"],cutoff)).fetchall()
+    if not rows:
+        return latest
+    (d,capture,verified,base,published,first,last,reviewed),=rows
+    _check(d==day and focus.MIN_RELEASE<=base<ctx["release_id"]
+           and lo<=published<=first<=last<=reviewed<=verified<=cutoff and verified<hi)
+    # An hourly ledger has precedence over a supplemental snapshot in its
+    # elapsed hour, including the two distinct 01:00s on a fall-back day.
+    if latest and pulse._hour(latest[1])>=pulse._hour(last):
+        return latest
+    return capture,last,None,None,(verified,base,published,first)
+
+
+def _directory_card(observation):
+    """Expose only active budget evidence at the original Pacific page time."""
+    spec,=observation["templates"]
+    at=observation["observed_at"]
+    stamp=at[:19].replace("T"," ")
+    _check(observation["budget_type"]=="daily" and observation["campaign_state"]=="enabled"
+           and observation["base_budget"] is not None and spec["template_type"]==2
+           and spec["status"]==1 and spec["is_valid"]==1 and spec["timezone"]==PT.key
+           and spec["start_date"]<=stamp<=spec["end_date"])
+    serving=observation["serving_status"]
+    return dict(source="lingxing-mcp",observed_at=at,phase=observation["phase"],
+                serving_status=serving if serving in ("CAMPAIGN_OUT_OF_BUDGET","CAMPAIGN_STATUS_ENABLED") else None,
+                base_budget=observation["base_budget"])
+
+
+def _binding(scope,fields,observation,card):
+    """Keep template identity stable when names change. Never publish its original ID."""
+    template,=fields["templates"]
+    spec,=observation["templates"]
+    uid=template["uuid"]  # validated by timing._aggregate for this exact page and row
+    private={uid,*_private(template,scope[2]),*_private(fields,scope[2])}
+
+    def label(value):
+        text=_safe(value,private)
+        return campaigns.focus_public(text) if text and not _HIDDEN.search(text) else None
+
+    # Do not substitute the template name for a missing campaign name.
+    name,alias=fields.get("name"),fields.get("campaign_name")
+    if name in (None,""):
+        name=alias
+    campaign=label(name) if alias in (None,"",name) else None
+    daily,amount=fields.get("daily_budget"),fields.get("budget")
+    # Retain the daily field's original scale. A malformed amount or conflicting
+    # response cannot be repaired by copying the other field or template base.
+    value=None
+    if _amount((daily,amount)) is not None:
+        value=observation["daily_budget"] if daily not in (None,"") else observation["budget"]
+    return dict(template_key=digest(canonical(["sp-budget-template/1",*scope,uid])),
+                name=label(spec["name"]),campaign_name=campaign,daily_budget=value if value not in private else None,
+                **{k:card[k] for k in ("observed_at","phase","serving_status","base_budget")},
+                **{k:spec[k] for k in ("start_date","end_date","timezone","template_type","status","is_valid")})
+
+
+def directory_templates(db,ctx,scope,day,campaign_ids):
+    """Minimal budget cards. They do not expose template identities or names."""
+    return _directory(db,ctx,scope,day,campaign_ids,bindings=False)
+
+
+def directory_bindings(db,ctx,scope,day,campaign_ids):
+    """Authorized campaign associations from one roster, with no inferred schedule."""
+    return _directory(db,ctx,scope,day,campaign_ids,bindings=True)
+
+
+def _directory(db,ctx,scope,day,campaign_ids,*,bindings):
+    """Only for caller-proven, same-day exclusive campaign IDs in one SP page.
+
+    The caller owns the release-pinned snapshot and product authorization.
+    Each SQL read is shared across the whole page; no transport or retries.
+    """
+    from v6_group_sources import _verified
+    try:
+        _check(db.info.dbname==DATABASE and focus.independent() and len(scope)==3 and scope[0].lower()==STORE
+               and scope[:2]==(ctx["store_id"],ctx["sid"]) and ctx["scope_id"]==focus.data_scope(scope[1])
+               and type(ctx["release_id"]) is int and focus.MIN_RELEASE<=ctx["release_id"]<=focus.MAX_RELEASE
+               and type(day) is date and ctx["first"]<=day<=ctx["last"] and day in ctx["batches"]
+               and isinstance(campaign_ids,(set,frozenset)) and 0<len(campaign_ids)<=200
+               and scope[2] not in campaign_ids and campaigns.ID.fullmatch(scope[2])
+               and all(campaigns.ID.fullmatch(cid) for cid in campaign_ids))
+        _verified(ctx)
+        lo,hi=bounds(day)
+        with db.transaction():
+            _check(lo<=ctx["published"]<=db.execute("SELECT clock_timestamp()").fetchone()[0])
+            choice=_directory_capture(db,ctx,scope,day)
+            if not choice:
+                return {}
+            capture,end,run,records,extra=choice
+            _check(re.fullmatch("[0-9a-f]{64}",capture))
+            pages=[]
+            matches={}
+            for row in db.execute(_DIRECTORY_PAGES,(*scope,CAMPAIGN,day,day,lo,hi,scope[0],
+                                                  sorted(campaign_ids),capture)):
+                page,items=row[:-1],row[-1]
+                _check(page[0]==capture and page[5]==end and page[13] is True and
+                       lo<=page[10]<=end and page[7]==len(pages)+1)
+                if extra:
+                    _check(page[4]==extra[3])
+                positions={ident:n for n,(ident,_) in enumerate(page[14],1)}
+                for cid,ordinal,fields in items:
+                    _check(cid in campaign_ids and cid not in matches and type(ordinal) is int
+                           and ordinal in (positions[cid],positions[cid]+1))
+                    matches[cid]=page,ordinal,fields
+                pages.append(page)
+        result={}
+        for cid,(page,ordinal,fields) in matches.items():
+            projected=[(*p,ordinal,fields) if p is page else (*p,None,None) for p in pages]
+            try:
+                if extra:
+                    ref=(day,page[9],page[10],capture,*extra[:3])
+                    observation=_standalone_observation(scope,cid,ref,projected)
+                else:
+                    _,observation=_observation(scope,cid,run,records,projected)
+                card=_directory_card(observation)
+                result[cid]=_binding(scope,fields,observation,card) if bindings else card
+            except _BAD:
+                continue
+        return result
+    except (*_BAD,DatabaseError):
+        return {}
 
 
 def read(db,ctx,profile,campaign_id,group_id,day):

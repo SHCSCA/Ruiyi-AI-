@@ -86,6 +86,30 @@ def _scope(db,ctx,q):
     return scope
 
 
+def _link_proof(ctx,q,period,refs,supplements,day,cid,gid,advertised,chosen):
+    _check(day in period and day in ctx["batches"] and cid==q.campaign_id and _id(gid)
+           and q.ad_group_id in (None,gid) and chosen and set(chosen)<=set(advertised)<=focus.CHILDREN
+           and (not q.parent_asin or set(chosen)<=focus.members(q.parent_asin))
+           and (not q.child_asin or set(chosen)=={q.child_asin}))
+    ref=refs[day]
+    if day in supplements:
+        s=supplements[day]
+        _check(ref.state not in campaigns.OK and s["row_count"]>0
+               and not any(s.get(k) for k in ("targeted_children","partial","pending"))
+               and _HASH.fullmatch(s["capture_id"]) and _HASH.fullmatch(s["manifest_sha256"])
+               and _aware(s["first_seen"]) and _aware(s["last_seen"]) and s["first_seen"]<=s["last_seen"])
+        if s["last_seen"]>ctx["published"]:
+            return None
+        proof=s["capture_id"],s["manifest_sha256"]
+    else:
+        _check((ref.day,ref.endpoint,ref.variant)==(day,campaigns.PRODUCT,"")
+               and ref.state=="captured" and ref.source=="response" and _HASH.fullmatch(ref.batch_id)
+               and _HASH.fullmatch(ref.scope_id) and ref.rows>0 and _aware(ref.received_at)
+               and _aware(ref.first_received_at) and ref.first_received_at<=ref.received_at<=ctx["published"])
+        proof=ref.batch_id,ref.scope_id
+    return proof
+
+
 def _report(db,ctx,q):
     """Require at least one independently confirmed association in the displayed period.
 
@@ -97,26 +121,9 @@ def _report(db,ctx,q):
         links,refs,supplements=focus_links(db,ctx,q.profile_id,period,q,campaign_wide=wide)
         proofs=[]
         for (day,cid,gid),(advertised,chosen) in sorted(links.items()):
-            _check(day in period and day in ctx["batches"] and cid==q.campaign_id and _id(gid)
-                   and q.ad_group_id in (None,gid) and chosen and set(chosen)<=set(advertised)<=focus.CHILDREN
-                   and (not q.parent_asin or set(chosen)<=focus.members(q.parent_asin))
-                   and (not q.child_asin or set(chosen)=={q.child_asin}))
-            ref=refs[day]
-            if day in supplements:
-                s=supplements[day]
-                _check(ref.state not in campaigns.OK and s["row_count"]>0
-                       and not any(s.get(k) for k in ("targeted_children","partial","pending"))
-                       and _HASH.fullmatch(s["capture_id"]) and _HASH.fullmatch(s["manifest_sha256"])
-                       and _aware(s["first_seen"]) and _aware(s["last_seen"]) and s["first_seen"]<=s["last_seen"])
-                if s["last_seen"]>ctx["published"]:
-                    continue
-                proof=s["capture_id"],s["manifest_sha256"]
-            else:
-                _check((ref.day,ref.endpoint,ref.variant)==(day,campaigns.PRODUCT,"")
-                       and ref.state=="captured" and ref.source=="response" and _HASH.fullmatch(ref.batch_id)
-                       and _HASH.fullmatch(ref.scope_id) and ref.rows>0 and _aware(ref.received_at)
-                       and _aware(ref.first_received_at) and ref.first_received_at<=ref.received_at<=ctx["published"])
-                proof=ref.batch_id,ref.scope_id
+            proof=_link_proof(ctx,q,period,refs,supplements,day,cid,gid,advertised,chosen)
+            if proof is None:
+                continue
             proofs.append([str(day),gid,proof])
         if proofs:
             return wide,digest(canonical(proofs))
@@ -139,13 +146,10 @@ def _grade(s,ep,scope,ctx):
     return s.state
 
 
-def _rows(db,s,scope,q):
-    args=dict(batch=s.batch,campaign=q.campaign_id,group=q.ad_group_id,
-              whole=s.endpoint in (48,50),roster=s.endpoint==50)
+def _checked_rows(s,scope,q,records):
     seen=set()
     positions=set()
-    from v6_settings_reuse import sql as settings_read
-    for page,ordinal,size,seen_at,payload in db.execute(settings_read(db,_ROWS),args):
+    for page,ordinal,size,seen_at,payload in records:
         _check(type(page) is int and 1<=page<=s.pages and type(ordinal) is int and 1<=ordinal<=size<=s.rows
                and (page,ordinal) not in positions and seen_at==s.page_times[page-1])
         positions.add((page,ordinal))
@@ -162,12 +166,14 @@ def _rows(db,s,scope,q):
         yield row,seen_at
 
 
-def _owner(db,ctx,scope,q,s,day,wide):
-    """Use #50 and the corresponding immutable 28-child release batch.
+def _rows(db,s,scope,q):
+    args=dict(batch=s.batch,campaign=q.campaign_id,group=q.ad_group_id,
+              whole=s.endpoint in (48,50),roster=s.endpoint==50)
+    from v6_settings_reuse import sql as settings_read
+    yield from _checked_rows(s,scope,q,db.execute(settings_read(db,_ROWS),args))
 
-    Missing, null and non-pilot children invalidate exclusivity, even when
-    the item was paused. The selection predicate is applied only afterwards.
-    """
+
+def _roster_selection(db,ctx,q,day):
     all_children,_=_members(db,ctx,campaigns.Options(ad_type="SP"),day,day)
     _check(all(d==day and a in focus.members(p) for (d,a),p in all_children.items()))
     if q.category!="ALL":
@@ -175,6 +181,16 @@ def _owner(db,ctx,scope,q,s,day,wide):
         _check(all(all_children.get(k)==p for k,p in selected.items()))
     else:
         selected={k:p for k,p in all_children.items() if campaigns._matches(q,k[1],p)}
+    return all_children,selected
+
+
+def _owner(db,ctx,scope,q,s,day,wide):
+    """Use #50 and the corresponding immutable 28-child release batch.
+
+    Missing, null and non-pilot children invalidate exclusivity, even when
+    the item was paused. The selection predicate is applied only afterwards.
+    """
+    all_children,selected=_roster_selection(db,ctx,q,day)
     matched=False
     exclusive=True
     for row,_ in _rows(db,s,scope,q):

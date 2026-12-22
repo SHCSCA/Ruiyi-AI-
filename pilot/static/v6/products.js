@@ -143,12 +143,12 @@
           args.parent_asin&&!allowed(args.parent_asin,'parent')||args.child_asin&&!allowed(args.child_asin,'child'))throw denied();
       return;
     }
-    if(['ads/focus-settings','ads/focus-target-days'].includes(path)&&
+    if(['ads/focus-settings','ads/focus-target-days','ads/campaign-budget-days'].includes(path)&&
       (window.RuiyiFocus.release_kind!=='focus'||!args.campaign_id))throw denied();
     if(path==='ads/focus-target-days'&&(!args.ad_group_id||!args.target_id||
       !['keyword','target'].includes(args.kind)||!args.settings_evidence_id))throw denied();
     if(['products','ads/product-performance-evidence','ads/product-terms','ads/campaigns','ads/groups',
-      'ads/focus-settings','ads/focus-target-days'].includes(path)){
+      'ads/focus-settings','ads/focus-target-days','ads/campaign-budget-days'].includes(path)){
       if(!args.child_asin&&!args.parent_asin||args.child_asin&&!allowed(args.child_asin,'child')||
           args.parent_asin&&!allowed(args.parent_asin,'parent')||path!=='products'&&args.ad_type!=='SP')throw denied();
       return;
@@ -225,6 +225,7 @@
     // Older deployments have only the release cutoff and the receipt manifest.
     // A digest appearing or disappearing partway through is also a scope change.
     if(previous && (data.total!==previous.total || m.published_at!==previous.meta.published_at ||
+        budgetColumn(data)!==budgetColumn(previous) ||
         m.membership_digest!==previous.meta.membership_digest ||
         JSON.stringify(coverage)!==JSON.stringify(previous.coverage)))
       throw Error('分页期间商品归属或广告回执已变化，请重新筛选');
@@ -1031,16 +1032,145 @@
       empty?'盘中空回执':'盘中无匹配';
     return label+(missing?' · 缺 '+missing+' 天回执':'');
   }
+  // Only the campaign-level, independently verified observation can supply
+  // these values. A product link or the directory snapshot is insufficient.
+  function budgetColumn(data){
+    const m=data.meta;
+    return trial()&&window.RuiyiFocus.release_kind==='focus'&&m.stage==='preview'&&
+      m.level==='campaigns'&&m.ad_type==='SP'&&data.items.some(ad=>Object.hasOwn(ad,'budget_context'));
+  }
+  function campaignBudget(data,ad){
+    const m=data.meta,b=ad.budget_context,f=window.PilotTermReport?.figures;
+    const amount=x=>typeof x==='string'&&/^\d{1,30}(?:\.\d{1,30})?$/.test(x);
+    const observed=at=>f.pacificStamp(at)&&at.length===25&&at.slice(0,10)===b.day&&
+      Date.parse(at)<=Date.parse(m.published_at);
+    // The shell may expose whole seconds while the directory still has the
+    // original microseconds. Keep the Pacific offset across the repeated hour.
+    const sameSecond=at=>at.slice(0,19)===m.published_at.slice(0,19)&&at.slice(-6)===m.published_at.slice(-6);
+    if(!b||!f?.pacificStamp||m.store_id!=='GOTONOVO-US'||b.release_id!==m.release_id||
+      !f.pacificStamp(m.published_at)||ctx.published_at&&(!f.pacificStamp(ctx.published_at)||!sameSecond(ctx.published_at))||
+      b.source!=='lingxing-openapi'||b.currency!==m.currency||b.timezone!==m.timezone||
+      ad.ad_type!=='SP'||ad.ad_group_id||!f.id(b.profile_id)||b.profile_id!==ad.profile_id||
+      data.coverage.profiles.length!==1||data.coverage.profiles[0]!==b.profile_id||
+      !f.id(b.campaign_id)||b.campaign_id!==ad.campaign_id||!f.iso(b.day)||
+      b.day<m.start_date||b.day>m.end_date||!observed(b.observed_at)||!amount(b.daily_budget))return null;
+    const t=b.template;
+    const template=t&&t.source==='lingxing-mcp'&&observed(t.observed_at)&&amount(t.base_budget)&&
+      ['hour','refresh','snapshot'].includes(t.phase)&&
+      [null,'CAMPAIGN_OUT_OF_BUDGET','CAMPAIGN_STATUS_ENABLED'].includes(t.serving_status)?t:null;
+    const status=template?.serving_status;
+    return {daily:b.daily_budget,at:b.observed_at,template,
+      status:!status?'':status==='CAMPAIGN_OUT_OF_BUDGET'?'观测时预算用尽':'观测时可投放'};
+  }
+  function budgetCell(item){
+    if(!item)return mark('campaign-budget',sub('—'));
+    const t=item.template;
+    const fields=(label,amount,at,source)=>{
+      const [dollars,fraction='']=amount?.split('.')||[];
+      const price=amount?'$'+whole.format(BigInt(dollars))+'.'+fraction.replace(/0+$/,'').padEnd(2,'0'):'—';
+      const when=el('time','',at?md(at)+' '+at.slice(11,19):'');
+      if(at){
+        when.dateTime=at;
+        when.title=source+' · 美西 '+time(at)+' '+at.slice(-6);
+      }
+      return [el('span','',label),el('b','',price),when];
+    };
+    return mark('campaign-budget',div('vp-budget-observation',
+      fields('日预算',item.daily,item.at,'OpenAPI'),
+      fields('分时基准',t?.base_budget,t?.observed_at,'MCP'),
+      item.status&&chip(item.status,t.serving_status==='CAMPAIGN_OUT_OF_BUDGET'?'vp-warn':'vp-green')));
+  }
+  function budgetDays(ad,scope,data,windowDays){
+    const pin=ctx,m=data.meta;
+    const area=mark('budget-days',div('vp-budget-days'));
+    const cell=el('td','',area);cell.colSpan=9;
+    const panel=el('tr','vp-more vp-budget-panel',cell);
+    panel.hidden=true;
+    const control=mark('budget-history',link('预算与操作',()=>{
+      panel.hidden=!panel.hidden;
+      control.setAttribute('aria-expanded',String(!panel.hidden));
+      control.textContent=panel.hidden?'预算与操作':'收起预算与操作';
+      if(panel.hidden){
+        loading.get(area)?.abort();area.replaceChildren();
+      }else read(1);
+    }));
+    control.setAttribute('aria-expanded','false');
+    const require=x=>{if(!x)throw Error('未能核实此活动的预算或操作记录，请重新读取。');};
+    const figures=window.PilotTermReport?.figures;
+    const statuses={missing:'缺操作回执',empty:'接口返回空表',unverified:'回执待核实',
+      ambiguous:'时间顺序待核',restricted:'未核实当日商品关联',received:'未见预算调整'};
+    const origins={schedule:'分时调整',manual:'手动修改',other:'其他来源'};
+    const numeric=v=>typeof v==='string'&&/^\d{1,30}(?:\.\d{1,30})?$/.test(v);
+    const normal=v=>v.replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'').replace(/^0+(?=\d)/,'');
+    function read(page){
+      const q={...binding(ad),parent_asin:scope.parent_asin,child_asin:scope.child_asin,
+        category:scope.category||'ALL',window:windowDays,page};
+      fill(area,signal=>get('ads/campaign-budget-days',q,signal),d=>{
+        const total=1+(Date.parse(m.end_date)-Date.parse(m.start_date))/86400000;
+        const offset=(page-1)*7;
+        require(ctx===pin&&d.stage==='preview'&&d.store_id==='GOTONOVO-US'&&
+          d.timezone==='America/Los_Angeles'&&d.currency==='USD'&&d.ad_type==='SP'&&
+          ['campaign_id','profile_id','category','parent_asin','child_asin','page','window'].every(k=>(d[k]??null)===(q[k]??null))&&
+          figures?.pacificStamp(d.published_at)&&d.published_at.slice(0,19)===m.published_at.slice(0,19)&&
+          d.published_at.slice(-6)===m.published_at.slice(-6)&&d.total_days===total&&d.page_size===7&&
+          total>=1&&total<=365&&Array.isArray(d.days)&&d.days.length===Math.min(7,total-offset));
+        const older=mark('budget-next',action('更早',()=>read(page+1),'vp-soft'));
+        const newer=mark('budget-prev',action('较近',()=>read(page-1),'vp-soft'));
+        newer.disabled=page===1;older.disabled=offset+7>=total;
+        const pages=total>7?row(older,sub(page+' / '+Math.ceil(total/7)),newer):null;
+        const ledger=d.days.map((r,i)=>{
+          const day=new Date(Date.parse(m.end_date)-86400000*(offset+i)).toISOString().slice(0,10);
+          const l=r.log,p=r.metrics;
+          require(r.day===day&&r.intraday===(day===d.published_at.slice(0,10))&&
+            l&&Object.hasOwn(statuses,l.status)&&Array.isArray(l.events));
+          const received=['received','empty'].includes(l.status);
+          require((received?figures.pacificStamp(l.received_at)&&l.received_at.slice(0,10)>=day&&
+            Date.parse(l.received_at)<=Date.parse(d.published_at):l.received_at===null)&&
+            (!l.events.length||l.status==='received')&&(l.status!=='restricted'||p===null));
+          let prior=-Infinity;
+          const events=l.events.map(e=>{
+            const stamp=Date.parse(e.at);
+            require(figures.pacificStamp(e.at)&&e.at.slice(0,10)===day&&stamp>prior&&
+              stamp<=Date.parse(l.received_at)&&Object.hasOwn(origins,e.origin)&&
+              numeric(e.before)&&numeric(e.after)&&e.changed===(normal(e.before)!==normal(e.after)));
+            prior=stamp;
+            return div('vp-operation',el('time','',e.at.slice(11,19)),chip(origins[e.origin],
+              e.origin==='manual'?'vp-warn':e.origin==='schedule'?'vp-green':''),
+              strong(money(e.before)+' → '+money(e.after)),!e.changed&&sub('金额未变'));
+          });
+          const label=sub(statuses[l.status]);label.classList.toggle('vp-op-wait',!received&&l.status!=='restricted');
+          if(p!==null){
+            require(['impressions','clicks','orders'].every(k=>p[k]===null||/^\d+(\.0+)?$/.test(String(p[k])))&&
+              ['spend','ad_sales','acos'].every(k=>p[k]===null||numeric(p[k])));
+          }
+          return div('vp-op-line',div('',strong(md(day)),r.intraday&&sub('盘中')),
+            div('vp-op-changes',events.length?events:label),
+            p?div('vp-op-metrics',sub('曝光 / 点击'),strong(num(p.impressions)+' / '+num(p.clicks)),
+              sub('花费 / 归因销售额'),strong(money(p.spend)+' / '+money(p.ad_sales)),sub('订单 / ACOS'),
+              strong(num(p.orders)+' / '+(p.acos==null?'—':fmt.format(p.acos)+'%'))):sub('当日表现未取得'));
+        });
+        area.replaceChildren(row(strong('活动预算与操作'),sub('美西 · 记录时间来自领星操作日志'),space(),
+          sub('所选商品表现 · '+windowDays+' 天归因'),pages),...ledger,
+          sub('分时基准按模板观测值展示。操作时间来自实际记录，完整排期待核。预算不按商品拆分。'));
+      });
+    }
+    return {control,panel};
+  }
   function exportAds(button,first,params) {
-    const x=first.meta;
+    const x=first.meta,showBudget=budgetColumn(first);
+    const columns=showBudget?['OpenAPI 日预算 USD（不累加）','日预算观测时间（美西）',
+      'MCP 分时基准 USD（不累加）','分时观测时间（美西）','分时观测状态']:trial()?[]:['预算类型','预算快照 USD'];
     return download(button,'广告活动',
-      ['开始美西日','截止美西日','父 ASIN','子 ASIN','类型','活动 ID','活动名','快照状态',...(trial()?[]:['预算类型','预算快照 USD']),
+      ['开始美西日','截止美西日','父 ASIN','子 ASIN','类型','活动 ID','活动名','快照状态',...columns,
        '快照时间（美西）','SP 归因窗（天）','统计范围','覆盖天数','花费 USD','广告销售额 USD','订单','件数','ACOS %','ROAS'],
       first,(page,signal)=>get('ads/campaigns',{...params,page,summary_only:true},signal,first),
       ad=>[ad.profile_id,ad.ad_type,ad.campaign_id].join('/'),ad=>{
         const m=ad.metrics||ad.observed_metrics, snap=ad.snapshot;
+        const b=showBudget&&campaignBudget(first,ad);
+        const fields=showBudget?[b?.daily,b?.at,b?.template?.base_budget,b?.template?.observed_at,b?.status]:
+          trial()?[]:[snap?.budget?.type,snap?.budget?.amount];
         return [x.start_date,x.end_date,x.parent_asin,x.child_asin,ad.ad_type,ad.campaign_id,ad.name,
-          stateName(ad.state),...(trial()?[]:[snap?.budget?.type,snap?.budget?.amount]),snap?.observed_at,ad.ad_type==='SP'?x.window:null,
+          stateName(ad.state),...fields,snap?.observed_at,ad.ad_type==='SP'?x.window:null,
           liveScope(ad)||(ad.metrics?'完整回执':ad.observed_metrics?'已观察小计':ad.coverage_status==='NO_MATCH'?'无匹配':'不可用'),
           ad.product_coverage?.available_days,m?.spend,m?.ad_sales,m?.orders,m?.units,m?.display?.acos,m?.display?.roas];
       });
@@ -2055,6 +2185,32 @@
       },campaign,automatic,mountTerms);
     }
     const launch=mark('product-daily',action('SP 推广商品日报 · 领星默认归因',()=>openReport(launch),'vp-teal'));
+    function rosterButton(){
+      const module=window.PilotTimingRoster;
+      if(!module||!trial()||window.RuiyiFocus.release_kind!=='focus'||!pin.published_at)return null;
+      const button=mark('timing-roster',action('分时策略',()=>{
+        if(ctx!==pin||!button.isConnected)return;
+        const source={...pin,parent_asin:scope.parent_asin,child_asin:scope.child_asin,
+          day:pin.published_at.slice(0,10)};
+        module.open({pin:source,origin:button,read:async signal=>{
+          const params=new URLSearchParams({store_id:pin.store_id,release_id:pin.release_id});
+          const r=await fetch('/api/v2/ads/timing-roster?'+params,
+            {signal,cache:'no-store',credentials:'same-origin',redirect:'error'});
+          if(!r.ok||ctx!==pin)throw Object.assign(Error('timing_roster_unavailable'),{status:r.status});
+          return r.json();
+        },onSelect:item=>{
+          if(ctx!==pin||!button.isConnected||!window.PilotTermReport?.figures?.id(item.campaign_id))return;
+          const same=scope.child_asin?item.children.includes(scope.child_asin):item.parents.includes(scope.parent_asin);
+          if(same){show({search:item.campaign_id});return;}
+          const target=item.parents[0];
+          if(!allowed(target,'parent'))return;
+          open({...pin,asin:target,boundParent:target,parent_asin:target,level:'parent',unassigned:false,
+            matrixPin:null,matrixItem:null,tab:'campaigns',core:false,campaignSearch:item.campaign_id});
+        }});
+      },'vp-soft'));
+      button.title='查看本版试点商品已绑定的分时模板及对应活动';
+      return button;
+    }
     launch.title='查看同一商品和日期的全部 SP 独立日报，不沿用活动筛选或归因窗';
     const show=(options={},previous,first=false)=>{
       if(!first)untouched=false;
@@ -2111,15 +2267,17 @@
       }
       for(const event of ['input','change'])input.addEventListener(event,sync);
       sync();
-      const controls=row(scheme,save);
+      const controls=row(rosterButton(),scheme,save);
       const toolbar=row(query,
         ...(trial()?['state','targeting']:['ad_type','state','targeting']).map(select),
         mark('filter-ads',action('高级筛选',()=>advancedFilters(params,reload),'vp-primary')),link('重置',()=>show()),notice);
+      const scopeNote=trial()&&sub('仅列试点商品的 SP 活动。组内记录须单独核实归属，SB、SBV 分摊金额见“商品表现与渠道”。');
       standard.replaceChildren(div('vp-pad',row(strong(trial()?'SP 活动列表':'活动列表'),total,launch,space(),controls,
         sub('SP OpenAPI 归因窗'),windows(params.window,window=>reload({window}))),toolbar,tags.length?row(tags):null,
-        trial()&&sub('仅列试点商品的 SP 活动。组内记录须单独核实归属，SB、SBV 分摊金额见“商品表现与渠道”。')),results);
+        scopeNote),results);
       fill(results,signal=>get('ads/campaigns',{...params,summary_only:true},signal,previous),data=>{
         const coverage=campaignCoverage(data,params);
+        if(budgetColumn(data))scopeNote.textContent='仅展示归属已核实的预算。日预算与分时基准分别取自 OpenAPI 和 MCP，按观测时点列示，不累加。横线表示暂无可核实数据。';
         total.textContent=coverage.label;
         if(data.total) {
           exp=mark('export-ads',action('导出筛选结果',async()=>{
@@ -2142,11 +2300,13 @@
         }
       });
     };
-    show({},undefined,true);
+    const initial=pin.campaignSearch&&window.PilotTermReport?.figures?.id(pin.campaignSearch)?{search:pin.campaignSearch}:{};
+    show(initial,undefined,!initial.search);
   }
 
   function adTable(data, groups, scope, w, openReport, emptyReason, mountTerms, drafts) {
     const rows = [];
+    const showBudget=!groups&&budgetColumn(data);
     for (const ad of data.items) {
       const m = ad.metrics || ad.observed_metrics;
       const coverage = ad.product_coverage;
@@ -2160,7 +2320,7 @@
           ad.daypart?.campaign_log_days != null && sub('活动日志覆盖 ',ad.daypart.campaign_log_days,' / ',ad.daypart.requested_days,' 天'));
       const childrenSlot = mark('group-list', div('vp-child'));
       const cell = el('td', '', childrenSlot);
-      cell.colSpan = 8;
+      cell.colSpan = showBudget?9:8;
       const more = el('tr', 'vp-more', cell);
       more.hidden = true;
       let loaded=false,groupSearch='',groupState='ALL',groupInput,groupPaging;
@@ -2243,14 +2403,21 @@
         shortcut.setAttribute('aria-label','查看活动 '+name+' 的推广商品日报');
         amount.append(shortcut);
       }
-      rows.push([row(!groups && expand, div('vp-name', label, subtitle)), div('', asins[0] || '—',
-        sub(asins.length > 1 ? '等 ' + asins.length + ' 个子体' : '')), chipType(ad,original), amount, money(m?.ad_sales),
+      const history=showBudget?budgetDays(ad,scope,data,w):null;
+      rows.push([row(!groups && expand, div('vp-name', label, subtitle,history?.control)), div('', asins[0] || '—',
+        sub(asins.length > 1 ? '等 ' + asins.length + ' 个子体' : '')),
+        showBudget?mark('campaign-status',div('vp-campaign-state',row(chip(ad.ad_type),stateName(ad.state)),
+          sub(observed(ad.snapshot)))):chipType(ad,original),
+        ...(showBudget?[budgetCell(campaignBudget(data,ad))]:[]),amount,money(m?.ad_sales),
         num(m?.orders) + ' / ' + num(m?.units), moneyPair(m), actions]);
+      if(history)rows.push(history.panel);
       if (!groups) rows.push(more);
     }
     const list = table([groups ? '广告组 / 所属活动' : trial()?'广告活动':'广告活动 / 预算快照', '关联商品', '类型 / 状态',
+      ...(showBudget?['预算观测 · 美西']:[]),
       '广告花费', '归因销售额', '订单 / 件数', 'ACOS / ROAS', '操作'], rows,
       emptyReason||'没有匹配的广告记录。请检查关联、筛选条件或取数依据。');
+    if(showBudget)list.classList.add('vp-with-budgets');
     const live=data.items.some(ad=>ad.product_coverage?.intraday_days);
     if (groups || !live&&!data.items.some(ad => ad.ad_type==='SP'&&
       (ad.observed_metrics||ad.product_coverage?.available_days<ad.product_coverage?.requested_days))) return list;

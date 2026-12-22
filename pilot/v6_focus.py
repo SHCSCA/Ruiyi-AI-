@@ -271,7 +271,7 @@ def permits(path,params):
         return key in _V1
     if path.startswith("/api/v2/"):
         key=path[8:]
-        if key=="sync/receipts":
+        if key in ("sync/receipts","ads/timing-roster"):
             return (independent() and set(params)=={"store_id","release_id"} and
                     len(params.multi_items())==2 and params["store_id"].lower()=="gotonovo-us")
         if re.fullmatch(r"product-review(?:/[0-9a-f]{64}(?:/(?:confirm|cancel))?)?",key):
@@ -291,6 +291,12 @@ def permits(path,params):
         if key=="ads/focus-settings":
             return (independent() and bool(parent or child) and params.get("ad_type")=="SP"
                     and bool(params.get("campaign_id")) and "group_id" not in params)
+        if key=="ads/campaign-budget-days":
+            return (independent() and bool(parent or child) and params.get("ad_type")=="SP"
+                    and all(params.get(k) for k in ("store_id","release_id","campaign_id","profile_id",
+                                                    "start_date","end_date","window","page"))
+                    and not ({"group_id","ad_group_id"} & set(params))
+                    and len(params)==len(params.multi_items()))
         if key in _PRODUCT_APIS:
             return bool(parent or child) and params.get("ad_type","SP") in ("ALL","SP")
         if key=="ads/negative-days":
