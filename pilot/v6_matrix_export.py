@@ -8,6 +8,10 @@ from fastapi import Response
 from v6_metrics import InvalidEvidence, report_rate
 from v6_overview_routes import _safe_cell
 
+_DETAILS = ["订单","销量","Sessions","Page Views","订单转化率%","销量转化率%","商品会话转化率原值%",
+            "广告曝光","广告点击","CTR%","CPC","广告订单","广告销量","广告转化率%","自然订单","自然订单占比%",
+            "FBA 可售","可售天数","父体 Sessions","父体 Page Views","流量说明","父体流量说明","创建前天数","数据缺失天数"]
+
 
 def matrix_export(data, store, release_id, first, last, *, rolling=None, explain_target=False):
     out = StringIO(newline="")
@@ -21,7 +25,7 @@ def matrix_export(data, store, release_id, first, last, *, rolling=None, explain
     writer.writerow(["店铺","版本","开始美西日","截止美西日","币种","父 ASIN","子 ASIN","卖家 SKU",
                      "商品","销售额","广告花费","广告销售额","ACOS%","TACOS%","ROAS",
                      "ACOS 来源","TACOS 来源","ROAS 来源","父体 ACOS%","接收时刻",
-                     "归属键","本行计入日期（美西）","计入天数","查询天数","归属说明",*notes])
+                     "归属键","本行计入日期（美西）","计入天数","查询天数","归属说明",*notes,*_DETAILS])
     for parent in data["parents"]:
         for child in parent["children"]:
             ad = child["advertising"]
@@ -57,6 +61,16 @@ def matrix_export(data, store, release_id, first, last, *, rolling=None, explain
                 fields.extend([child["effective_target_acos"],
                                {"override":"单品设置","mature":"成熟期规则"}.get(child["target_acos_source"]),
                                {True:"是",False:"否",None:"未判定"}[child["over_target_acos"]]])
+            traffic = ad.get("traffic") or {}
+            family = {} if flat else parent["advertising"].get("traffic") or {}
+            notes_for_row = [traffic.get("source_note"), *dict.fromkeys(traffic.get("warnings", {}).values())]
+            fields.extend([ad["order_items"], ad["volume"], traffic.get("sessions_total"), traffic.get("page_views_total"),
+                           traffic.get("cvr"), traffic.get("volume_cvr"), traffic.get("unit_session_percentage"),
+                           ad["impressions"], ad["ad_clicks"], ad["ctr_pct"], ad["cpc"], ad["ad_orders"], ad["ad_units"],
+                           ad["cvr_pct"], traffic.get("natural_orders"), traffic.get("natural_share"),
+                           child["fba_available"], traffic.get("available_days"), family.get("sessions_total"),
+                           family.get("page_views_total"), " · ".join(filter(None,notes_for_row)), family.get("source_note"),
+                           traffic.get("before_creation_days"), traffic.get("missing_days")])
             writer.writerow([_safe_cell(value) for value in fields])
     return Response(out.getvalue().encode("utf-8-sig"),media_type="text/csv",
                     headers={"Content-Disposition":f'attachment; filename="asin-matrix-{release_id}.csv"',

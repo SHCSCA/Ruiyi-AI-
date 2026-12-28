@@ -98,7 +98,7 @@
   const button=(cls,label,click)=>{
     const node=el('button',cls,label);node.type='button';node.onclick=click;return node;
   };
-  function table(items,pin,select,campaignId){
+  function table(items,pin,select,campaignId,template,source){
     const cols=['广告活动','归属父体','当时日预算','模板基准','当时状态','美西观测',''];
     const body=el('tbody');
     for(const c of items){
@@ -122,7 +122,7 @@
         row.classList.add('tr-target');
         row.setAttribute('aria-current','true');
       }
-      body.append(row);
+      body.append(row);window.PilotTimingStrategy?.attach(row,pin,c,template,source,{money,instant,amount});
     }
     return el('table','',el('thead','',el('tr','',cols.map((s,i)=>
       el('th',[2,3].includes(i)?'tr-number':'',s)))),body);
@@ -814,7 +814,7 @@
               fields.textContent=showFields?'返回活动':'模板原值';
               foot.textContent=showFields?'按活动展示领星模板原值，代码不推断含义。— 表示未返回或无法核实。零值不代表投放出价或广告位调幅。':bindingNote;
               if(pausedCount)foot.textContent+='已暂停的广告活动在观测时仍有模板绑定记录。';
-              area.replaceChildren(showFields?fieldTable(items):table(items,pin,select,campaignId));
+              area.replaceChildren(showFields?fieldTable(items):table(items,pin,select,campaignId,t,logSource));
             }
             if(!logSource){header.append(counts);right.replaceChildren(header,area);}
             else right.replaceChildren(header,toolbar,area);

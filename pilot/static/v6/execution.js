@@ -162,15 +162,15 @@
     return details;
   }
 
-  const opKinds={state:'状态',negative:'否定',placement:'广告位',bid:'出价',budget:'预算',other:'其他'};
+  const opKinds={state:'状态',negative:'否定',placement:'广告位',bid:'出价',budget:'预算',name:'名称修改',other:'其他'};
   const operationPlacements=['搜索结果顶部（首页）','搜索结果的其余位置','商品页面','亚马逊企业购','SPV视频'];
   const changedField=(x,f)=>x.success===true&&f.changed===true&&f.before!=null&&f.after!=null;
   function operationMatches(x,choice){
     switch(choice){
       case 'placement_changed':return x.categories.includes('placement')&&
         x.fields.some(f=>operationPlacements.includes(f.label)&&changedField(x,f));
-      case 'state_changed':return x.categories.includes('state')&&
-        x.fields.some(f=>f.label==='状态'&&changedField(x,f));
+      case 'state':case 'state_changed':return x.categories.includes('state')&&
+        x.fields.some(f=>f.label==='状态'&&changedField(x,f)&&f.before.toUpperCase()!==f.after.toUpperCase());
       case 'negative_phrase':return x.categories.includes('negative')&&x.object_type==='negative_keyword'&&
         ['否定词组','否定词组匹配'].includes(x.match_type);
       case 'negative_exact':return x.categories.includes('negative')&&x.object_type==='negative_keyword'&&
@@ -580,7 +580,7 @@
     return Array.from(all.values(),({base,detail})=>{
       const event=base||detail;
       const fields=detail?.fields||[];
-      const categories=[...new Set([...(base?[base.kind]:[]),...(detail?.categories||[])])];
+      const categories=[...new Set([...(base?[base.kind]:[]),...(detail?.categories||[]).filter(k=>k!=='state'||operationMatches(detail,k))])];
       const projected=detail||event;
       const target=projected.target_label||projected.group_name||projected.campaign_name||'对象未返回';
       return assess({base,detail,event,target,match:projected.match_type,fields,categories});
@@ -699,7 +699,7 @@
     const kind=select('kind','操作类型',[
       ['','全部操作类型'],['budget','预算'],['bid','出价'],['state','状态'],['state_changed','已确认状态变化'],
       ['negative','全部否定'],['negative_phrase','否定词组'],['negative_exact','否定精准'],
-      ['placement','广告位'],['placement_changed','已确认广告位调整'],['other','其他']
+      ['placement','广告位'],['placement_changed','已确认广告位调整'],['name','名称修改'],['other','其他']
     ].filter(([v])=>!groupOnly||v!=='budget'&&!v.startsWith('placement')));
     const change=select('change','变动判定',[['','全部变动'],...Object.entries(verdicts)]);
     const order=select('order','时间顺序',[['desc','最新在前'],['asc','最早在前']],'desc');
@@ -1028,7 +1028,7 @@
   function operation(x) {
     const only=x.action_type===placementBefore;
     const neg=x.action_type.startsWith('NEGATIVE')||x.object_type?.startsWith('NEGATIVE');
-    const change=only?placementLabel:actionLabels[x.action_type]||x.action_type;
+    const change=only?placementLabel:x.action_label||actionLabels[x.action_type]||x.action_type;
     const kind=String(x.negative_match_type||'').toLowerCase().replace(/[_\s-]/g,'');
     const mode=({negativeexact:'精准否定',negativephrase:'词组否定',exact:'精准否定',phrase:'词组否定'})[kind];
     const name=x.object_name||x.negative_details?.text||(neg?'否定对象未返回':x.object_id||'对象未返回');

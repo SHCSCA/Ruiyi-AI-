@@ -506,11 +506,11 @@ def _directory(db,ctx,scope,day,campaign_ids,*,bindings):
                     observation=_standalone_observation(scope,cid,ref,projected)
                 else:
                     _,observation=_observation(scope,cid,run,records,projected)
-                # Only the template roster can retain a paused association.
-                # Require the explicit source field as well as _snapshot's
-                # agreement check against the provider's service_status alias.
-                card=_directory_card(observation,allow_paused=bindings and
-                                     fields.get("serving_status")=="CAMPAIGN_PAUSED")
+                # A witnessed pause does not remove a binding. Require both
+                # the explicit field and _snapshot's service alias check.
+                card=_directory_card(observation,allow_paused=fields.get("serving_status")=="CAMPAIGN_PAUSED")
+                if not bindings and observation["campaign_state"]=="paused":
+                    card["campaign_status"]="PAUSED"
                 result[cid]=_binding(scope,fields,observation,card) if bindings else card
             except _BAD:
                 continue

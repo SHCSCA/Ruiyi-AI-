@@ -73,13 +73,15 @@ class PausedRoster(TestCase):
         self.assertNotIn(template()["uuid"], str(result))
         self.assertNotIn(SCOPE[2], str(result))
 
-    def test_current_hourly_roster_preserves_paused_binding_but_budget_cards_do_not(self):
+    def test_current_hourly_roster_and_budget_cards_keep_witnessed_paused_binding(self):
         fields = self.add()
         observation = dict(timing._snapshot(SCOPE, CID, fields), phase="hour",
                            observed_at="2026-12-15T01:00:02-08:00")
         with self.assertRaises(InvalidEvidence):
             timing._directory_card(observation)
-        self.assertEqual(set(self.case.read()), {SIBLING})
+        cards=self.case.read()
+        self.assertEqual(set(cards), {CID,SIBLING})
+        self.assertEqual((cards[CID]["campaign_status"],cards[CID]["serving_status"]), ("PAUSED",PAUSED))
         self.mixed(roster.read(self.db, self.ctx))
         self.confirmed.assert_called_once_with(self.db, self.ctx, SCOPE, DAY)
         self.reported.assert_not_called()
@@ -97,7 +99,7 @@ class PausedRoster(TestCase):
             self.assertEqual(result["requested_day"], DAY)
             self.assertTrue(all(c["phase"] == "snapshot" for c in result["templates"][0]["campaigns"]))
             self.reported.assert_called_with(self.db, self.ctx, SCOPE, DAY)
-        self.assertEqual(set(self.case.read()), {SIBLING})
+        self.assertEqual(self.case.read()[CID]["campaign_status"],"PAUSED")
 
     def test_pause_requires_explicit_consistent_source_fields_and_an_active_daily_template(self):
         fields = self.add()

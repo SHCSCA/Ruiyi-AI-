@@ -19,6 +19,7 @@ from v6_lingxing_pg import bound
 from v6_metrics import PT, InvalidEvidence
 from v6_release import days, require
 from v6_store import connect
+from v6_traffic_fields import notices
 
 router = APIRouter()
 _COUNTS = ("sessions", "sessions_mobile", "sessions_total",
@@ -87,7 +88,10 @@ def presentation(ctx,child,start,end,records):
                    at.astimezone(timezone.utc)<=ctx["published"].astimezone(timezone.utc))
             received=at.astimezone(PT).date()
             _check(received==day if day==ctx["last"] else received>day)
-            rows.append(dict(day=day,source=r["source"],received_at=at,values=_daily(r["values"])))
+            values=_daily(r["values"])
+            warnings=notices(values,r["values"]["sessions_total"],r["values"]["clicks"])
+            rows.append(dict(day=day,source=r["source"],received_at=at,values=values,
+                             **({"warnings":warnings} if warnings else {})))
         summary=_summary(rows)
     return dict(store_id=ctx["store_id"],release_id=ctx["release_id"],stage="preview",release_kind="focus",
                 published_at=ctx["published"],timezone=PT.key,child_asin=child,start_date=start,end_date=end,

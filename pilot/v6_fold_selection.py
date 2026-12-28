@@ -89,7 +89,26 @@ def account_days(db,ctx,profile,entry,projected,valid):
     return frozenset(dates)
 
 
-def scoped(db,refs,campaign):
+_UNORDERED = """SELECT page_no,row_no,wall_time FROM v6.sp_log_wall_clock
+    WHERE batch_id=%s AND report_date=%s AND campaign_id=%s ORDER BY page_no,row_no"""
+
+
+def _wall_records(db,ref,campaign):
+    """Return only the granted campaign. Page order is not chronological."""
+    result=[]
+    for page,row,wall in db.execute(_UNORDERED,(ref.batch_id,ref.day,campaign)):
+        if not (isinstance(wall,datetime) and _valid_clock(wall.isoformat(),wall,ref.day,ref.received_at)
+                and type(page) is int and type(row) is int and page>0 and row>0):
+            raise InvalidEvidence("invalid_day_only_evidence")
+        result.append(dict(day=str(ref.day),local_time=wall.isoformat(sep=" "),occurred_at=None,
+                           event_id=digest(canonical(["openapi/sp-log/1",ref.batch_id,page,row])),
+                           dst_ambiguous=True,page=page,row=row))
+    if not 1<=len(result)<=6 or len({r["event_id"] for r in result})!=len(result):
+        raise InvalidEvidence("invalid_day_only_evidence")
+    return result
+
+
+def scoped(db,refs,campaign,*,unsequenced=None):
     """Only handle a validated day from select_batches, in its same snapshot.
 
     Never expose the affected campaign list. Missing registry evidence is
@@ -111,4 +130,6 @@ def scoped(db,refs,campaign):
         if allowed==(True,):
             if result is None:result=dict(refs)
             result[key]=replace(r,state="captured",reason=None)
+        elif unsequenced is not None and allowed==(False,):
+            unsequenced[r.day]=_wall_records(db,r,campaign)
     return result if result is not None else refs

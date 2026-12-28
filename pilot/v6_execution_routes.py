@@ -128,8 +128,7 @@ def _check(ok):
 
 
 class _Observation(dict):
-    # Only the mapping is public. The comparison data stays on the Python
-    # instance for the second filter's replay, never in JSON or an export.
+    # Comparison facts stay private on the instance during replay.
     __slots__=("_facts",)
 
 
@@ -206,6 +205,7 @@ def _event(entry, kind, page, at, profile):
                 match_type=match if match in ("广泛匹配","精准匹配","词组匹配","精确匹配") else None,
                 target_label=target, object_id=_object_id(obj_id,profile),
                 object_type=obj,event_id=key,page=page,row=ordinal,received_at=at)
+    if ambiguous:result["dst_ambiguous"]=True
     result._facts=_facts(raw)
     return result
 

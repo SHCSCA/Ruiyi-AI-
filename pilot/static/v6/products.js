@@ -1060,10 +1060,10 @@
     const t=b.template;
     const template=t&&t.source==='lingxing-mcp'&&observed(t.observed_at)&&amount(t.base_budget)&&
       ['hour','refresh','snapshot'].includes(t.phase)&&
-      [null,'CAMPAIGN_OUT_OF_BUDGET','CAMPAIGN_STATUS_ENABLED'].includes(t.serving_status)?t:null;
+      [null,'CAMPAIGN_OUT_OF_BUDGET','CAMPAIGN_STATUS_ENABLED','CAMPAIGN_PAUSED'].includes(t.serving_status)?t:null;
     const status=template?.serving_status;
     return {daily:b.daily_budget,at:b.observed_at,template,
-      status:!status?'':status==='CAMPAIGN_OUT_OF_BUDGET'?'观测时预算用尽':'观测时可投放'};
+      status:!status?'':status==='CAMPAIGN_PAUSED'?'观测时已暂停':status==='CAMPAIGN_OUT_OF_BUDGET'?'观测时预算用尽':'观测时可投放'};
   }
   function budgetCell(item){
     if(!item)return mark('campaign-budget',sub('—'));
@@ -1080,7 +1080,7 @@
     return mark('campaign-budget',div('vp-budget-observation',
       fields('日预算',item.daily,item.at,'OpenAPI'),
       fields('分时基准',t?.base_budget,t?.observed_at,'MCP'),
-      item.status&&chip(item.status,t.serving_status==='CAMPAIGN_OUT_OF_BUDGET'?'vp-warn':'vp-green')));
+      item.status&&chip(item.status,t.serving_status==='CAMPAIGN_STATUS_ENABLED'?'vp-green':'vp-warn')));
   }
   function budgetDays(ad,scope,data,windowDays,logDay){
     const pin=ctx,m=data.meta;
@@ -3844,7 +3844,7 @@
       compare.length?div('vp-cfg-scroll',deltas(compare)):sub('可比较的相邻快照未见设置变化。'),...(feedback?[feedback]:[]));
     root.replaceChildren(row(strong(d.start_date+' · 本组配置'),chip(seen.length+' / '+d.slots.length+' 轮已核归属',
       d.status==='ready'?'vp-green':'vp-warn'),space(),save),
-      sub('领星 OpenAPI · 美西时间。只比较相邻轮次的已知值。日志同额表示期间有一条前后金额一致的预算调整，快照不能证明计划时刻。'),
+      sub(window.PilotEvidenceNotes?.missing(d)||'','领星 OpenAPI · 美西时间。只比较相邻轮次的已知值。日志同额表示期间有一条前后金额一致的预算调整，快照不能证明计划时刻。'),
       changes,row(strong('每小时快照'),picker,space(),sub('右列为接收时间 · 横线表示无可核实的值')),snapshot);
     draw(picker.value);
   }
@@ -4215,7 +4215,7 @@
     }
     const timeline = div('vp-time-list');
     for (const x of data.items) {
-      const label = actionLabels[x.action_type] || x.action_type;
+      const label = x.action_label || actionLabels[x.action_type] || x.action_type;
       const before = hasValue(x.before_value) ? x.before_value : '—';
       const after = hasValue(x.after_value) ? x.after_value : '—';
       const fieldLabel = ['DAYPART_BID','BID_CHANGE'].includes(x.action_type) ? '出价' :

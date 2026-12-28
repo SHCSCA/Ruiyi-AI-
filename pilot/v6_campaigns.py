@@ -871,7 +871,7 @@ def _object(value):
 
 
 def _budget(i, row):
-    field = "daily_budget" if i == 48 else "budget"
+    field = "daily_budget" if i == 48 and row.get("daily_budget") not in (None, "") else "budget"
     value = row.get(field)
     if i == 47:
         budget = _object(value)

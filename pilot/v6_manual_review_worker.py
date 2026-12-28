@@ -21,6 +21,7 @@ import v6_primary as primary
 from v6_metrics import InvalidEvidence,PT,PERFORMANCE
 from v6_release import days,require
 from v6_store import canonical,digest
+from v6_traffic_fields import EXTRA,compact_extra
 
 KIND="focus_manual_product_v1"
 DAY=timedelta(days=1)
@@ -163,6 +164,9 @@ def _project(db,scope,prior,item,entry):
             source=original
             label=labels[child]
             meta={k:label.get(k) for k in ("item_name","local_name","small_image_url")}
+            extras=label[EXTRA] if EXTRA in label else compact_extra(label)
+            if extras or EXTRA in label:
+                meta[EXTRA]=extras
             meta.update(_prior_batch=old,_focus_row_sha256=label.get("_focus_row_sha256") or
                         label.get("_lx_ref_v1") or digest(canonical(label)))
         result.append(dict(source,row_no=index,raw_payload=meta))

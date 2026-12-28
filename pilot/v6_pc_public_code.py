@@ -36,6 +36,7 @@ SCRIPTS = (
     "v6-assets/source-review.js",
     "v6-assets/source-period.js",
     "v6-assets/source-ops.js",
+    "v6-assets/operation-display.js",
     "v6-assets/native-operations.js",
     "v6-assets/execution.js",
     "v6-assets/ad-pulse.js",
@@ -48,6 +49,7 @@ SCRIPTS = (
     "v6-assets/data-center.js",
     "v6-assets/brand.js",
     "v6-assets/cost-check.js",
+    "v6-assets/evidence-notes.js",
     "v6-assets/channels.js",
     "v6-assets/target-days.js",
     "v6-assets/focus-settings.js",
@@ -56,6 +58,7 @@ SCRIPTS = (
     "v6-assets/settings.js",
     "v6-assets/manual-review.js",
     "v6-assets/receipt-status.js",
+    "v6-assets/timing-strategy.js",
     "v6-assets/timing-roster.js",
     "v5-workbench.js",
 )

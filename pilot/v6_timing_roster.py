@@ -83,6 +83,8 @@ def _group(bindings,members):
         fields=b.get("template_fields",{})
         _check(isinstance(fields,dict))
         prior["campaigns"].append(dict(campaign_id=cid,parents=sorted({parents[a] for a in children}),
+                                    campaign_status=("PAUSED" if b["serving_status"]=="CAMPAIGN_PAUSED"
+                                                     else "ENABLED" if b["serving_status"] else None),
                                     children=sorted(children),template_fields=timing.binding_fields(fields),
                                     **{k:b[k] for k in _FIELDS}))
     return sorted(groups.values(),key=lambda t:(-len(t["campaigns"]),t["name"] or "",t["template_key"]))

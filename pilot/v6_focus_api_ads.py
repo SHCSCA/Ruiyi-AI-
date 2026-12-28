@@ -73,10 +73,18 @@ def _bucket(now):
 
 
 def _task(shop,job,now,age):
+    require(isinstance(now,datetime) and now.utcoffset() is not None,"invalid_focus_ad_clock")
     today=now.astimezone(PT).date()
     day=today-age*_DAY
     require(job.report_date==str(day) and age in AGES and (not age or job.endpoint_id not in SETTINGS),
             "invalid_focus_ad_slot")
+    if job.endpoint_id==1:
+        # No morning exclusion or UTC date substitution. A 102 only describes
+        # that request. The next regular hourly pass uses its own PT day.
+        expected=dict(sid=job.sid,sponsored_type="sp",operate_type=job.operate_type,
+                      log_source="all",start_date=str(day),end_date=str(day))
+        require(job.profile_id and job.operate_type in VARIANTS[LOG] and job.filters==expected,
+                "invalid_focus_log_request")
     # The queue key excludes phase. Don't collide with legacy :00 intraday,
     # midnight close or the :01/:02 product revision slots. One close per
     # business day and age, even if an hourly invocation is repeated.

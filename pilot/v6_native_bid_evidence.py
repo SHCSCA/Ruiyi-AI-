@@ -6,6 +6,7 @@ look up an opposite source outside the granted dates.
 """
 from datetime import timezone
 from decimal import Decimal
+import re
 
 from v6_metrics import PT
 
@@ -44,18 +45,20 @@ def _amounts(row,raw,changes,source):
 def observe(index,original,published):
     """Keep ambiguous neighbours as blockers, including multi-field bids."""
     day,role,at,_,oid,_,_,key,raw,changes=original
-    if role not in _ROLES or raw.get("change_type")!="update":
+    if role not in _ROLES:
         return
-    if not any(f.get("code")=="BID_AMOUNT" for side in ("operate_before","operate_after")
-               for f in raw.get(side) or ()):
-        return
+    # A third operation on this exact subject obstructs attribution even
+    # when it changed only state. _amounts rejects it as a pair candidate.
     amount,detail=published
     event=amount or detail
     if (not event or event["object_type"]!=_ROLES[role] or not event["group_id"]
             or event["object_id"]!=oid or event["event_id"]!=key
             or at.astimezone(PT).date()!=day):
         return
-    subject=(day,event["campaign_id"],event["group_id"],role,oid)
+    if not all(type(v) is str and re.fullmatch("[1-9][0-9]{0,30}",v)
+               for v in (event["campaign_id"],event["group_id"],oid)):
+        return
+    subject=(event.get("release_id"),day,event["campaign_id"],event["group_id"],role,oid)
     source=raw.get("function_name")
     values=None if at.microsecond else _amounts(amount,raw,changes,source)
     if values is not None:
@@ -65,7 +68,7 @@ def observe(index,original,published):
     index.setdefault(subject,[]).append((at.astimezone(timezone.utc),source,key,values))
 
 
-def compare(index):
+def candidates(index):
     """Only an isolated pair of adjacent rows may be offered for inspection.
 
     Two seconds is the observed review window, not a provider guarantee.
@@ -79,10 +82,15 @@ def compare(index):
             later,other,history,check=ordered[i+1]
             gap=(later-earlier).total_seconds()
             if (source!="WebPage" or other!="history" or gap not in (1,2) or web==history
-                    or values is None or values!=check
+                    or values is None or check is None or values[1]!=check[1]
                     or i and (earlier-ordered[i-1][0]).total_seconds()<=2
                     or i+2<len(ordered) and (ordered[i+2][0]-later).total_seconds()<=2):
                 continue
-            links.append((later,dict(web_id=web,history_id=history,gap_seconds=int(gap),
-                                     before_state="missing" if values[0] is None else "matched")))
-    return [v for _,v in sorted(links,key=lambda p:(p[0],p[1]["history_id"]),reverse=True)]
+            before="different" if values[0]!=check[0] else "missing" if values[0] is None else "matched"
+            links.append((later,values==check,dict(web_id=web,history_id=history,
+                                                   gap_seconds=int(gap),before_state=before)))
+    return sorted(links,key=lambda p:(p[0],p[2]["history_id"]),reverse=True)
+
+
+def compare(index):
+    return [v for _,strict,v in candidates(index) if strict]

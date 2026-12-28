@@ -14,6 +14,7 @@ import v6_ad_facts as facts
 import v6_ad_routes as ads
 import v6_focus as focus
 import v6_native_bid_evidence as bids
+import v6_operation_display as display
 from v6_deployment import STORE
 from v6_lingxing_pg import bound
 from v6_metrics import InvalidEvidence, PT
@@ -97,9 +98,10 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
     roles=("campaigns",) if campaign_only else ads.VARIANTS[ads.LOG]
     dates=days(start,end)
     refs=ads.select_batches(db,ctx,start,end,scope[2],[ads.LOG])
+    unsequenced={} if receipt_days is not None else None
     if authorized_campaign is not None:
         from v6_fold_selection import scoped
-        refs=scoped(db,refs,authorized_campaign)
+        refs=scoped(db,refs,authorized_campaign,unsequenced=unsequenced)
     calendar=[]
     chosen={}
     signatures={}
@@ -179,7 +181,7 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
         # Reuse exactly the already scoped seven feeds. An incomplete day
         # contributes no operation or count, even when six parts are present.
         from v6_focus_receipts import _status
-        from v6_sp_log_rejection import attach
+        from v6_sp_log_rejection import attach, describe
         parts={}
         for day in dates:
             for role in roles:
@@ -187,6 +189,9 @@ def _calendar(db,ctx,scope,start,end,*,authorized_campaign=None,withheld_days=No
                 parts[day,role]=_status(refs[key],key,ctx)
             _check((day in approved)==all(parts[day,role]["status"] in ads.OK for role in roles))
         attach(db,ctx,scope[2],parts,include_recovery=True)
+        describe(parts)
+        for day,records in unsequenced.items():
+            parts[day,"campaigns"].update(dst_ambiguous=True,unsequenced=records)
         receipt_days.extend(dict(day=str(day),parts=[parts[day,role] for role in roles]) for day in dates)
     return calendar,chosen
 
@@ -323,7 +328,10 @@ def _fields(raw,private,*,campaign=False):
             if len(fields)>=_MAX_FIELDS:
                 omitted+=1
                 continue
-            fields.append(dict(label=labels[code],before=a,after=b,changed=None))
+            field=dict(label=labels[code],before=a,after=b,changed=None)
+            if code.startswith("PLACEMENT_"):
+                field["delta"]=display.placement_delta(a,b)
+            fields.append(field)
     return fields,omitted
 
 
@@ -342,9 +350,7 @@ def _value_category(field):
             return None
         return kind if Decimal(old)!=Decimal(new) else None
     if kind=="state":
-        old,new=old.upper(),new.upper()
-        if not {old,new}<={"ENABLED","PAUSED","ARCHIVED","DELETED"}:
-            return None
+        return kind if display.state_change(old,new) else None
     return kind if old!=new else None
 
 
@@ -361,6 +367,8 @@ def _event(scope,campaign,group,wide,entry):
     if any(x["label"]=="预算内标记" for x in fields):
         categories.add("budget_state")
     actions=sorted({v["action_type"] for v in changes})
+    if "STATE_TOGGLE" in actions and not any(_value_category(f)=="state" for f in fields):
+        actions=[a for a in actions if a!="STATE_TOGGLE"] or ["OTHER"]
     # The field feed omits precisely this projection. Do not guess from
     # formatted, potentially redacted values in the browser.
     note=changes[0].get("context_note") if len(changes)==1 else None
@@ -421,6 +429,12 @@ def _event(scope,campaign,group,wide,entry):
         edits.discard(None)
         if obj.startswith("negative_"):
             edits.add("negative")
+        if (obj=="campaign" and change=="update" and len(changes)==1
+                and changes[0]["field_changed"]=="NAME" and changes[0]["context_note"]=="changed"
+                and any(f["label"]=="名称" and f["before"] and f["after"] and f["before"]!=f["after"]
+                        for f in fields)):
+            edits={"name"}
+            base["action_label"]="名称修改"
         detail=dict(base,object_type=obj,categories=sorted(edits) or ["other"],fields=fields,
                     omitted_fields=omitted,shared_event=primary is not None)
     return primary,detail
@@ -451,6 +465,7 @@ def read(db,ctx,scope,start,end,campaign,group,*,campaign_access,withheld_days=N
                                      (pair[0] or pair[1])["event_id"]),reverse=True)
         total=len(events)
         complete=[r["day"] for r in calendar]
+        pairs=bids.candidates(observations) if total<=_LIMIT else []
         clock=dict(days=complete,intraday_days=[r["day"] for r in calendar if r["intraday"]],
                    receipts=calendar,observed_at=max(r["received_at"] for r in calendar))
         def series(index):
@@ -464,7 +479,8 @@ def read(db,ctx,scope,start,end,campaign,group,*,campaign_access,withheld_days=N
                     after_release=False,first_day=complete[0],last_day=complete[-1],
                     status="partial" if total>_LIMIT or len(calendar)<len(days(start,end)) else
                            "ready" if total else "no_record",
-                    unique_events=total,bid_comparisons=bids.compare(observations) if total<=_LIMIT else [],
+                    unique_events=total,bid_comparisons=[v for _,strict,v in pairs if strict],
+                    **display.presentation(total,pairs,ctx["release_id"]),
                     operations=dict(**clock,**series(1)),**clock,**series(0))
     except InvalidEvidence:
         raise

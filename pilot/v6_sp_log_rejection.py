@@ -94,6 +94,9 @@ def _received(value,day,last):
 
 
 def _matches(ctx,profile,day,variant,scope,key,slot):
+    from v6_ad_routes import LOG,VARIANTS
+    if variant not in VARIANTS[LOG]:
+        return False
     job=Job(1,ctx["sid"],str(day),profile,sponsored_type="sp",operate_type=variant)
     if _scope(job)!=scope:
         return False
@@ -107,6 +110,25 @@ def _matches(ctx,profile,day,variant,scope,key,slot):
         return False
     task=Task(ctx["store_id"],PATHS[1],scope,day,"manual" if age else "intraday",slot)
     return key==task.task_key
+
+
+def describe(parts):
+    """Classify only witnessed cases. Missing evidence is never a successful empty reply."""
+    for part in parts.values():
+        part.pop("receipt_state",None)
+        part.pop("refresh_state",None)
+        accepted=part["status"] in ("captured","received","empty") and part.get("received_at") is not None
+        if not accepted:
+            if (part["status"] in ("missing","needs_close","unverified")
+                    and part.get("rejection",{}).get("code")==102):
+                part["receipt_state"]="temporary_rejection"
+            continue
+        if part.get("recovered_after_rejection",{}).get("code")==102:
+            part["receipt_state"]="recovered_after_rejection"
+        elif part["status"]=="empty":
+            part["receipt_state"]="normal_empty"
+        if part.get("latest_failed_refresh",{}).get("code")==102:
+            part["refresh_state"]="temporary_rejection"
 
 
 def attach(db,ctx,profile,parts,*,include_recovery=False):

@@ -487,8 +487,8 @@
     pending:['指标待回','等待指标返回后复核','blue'],invalid:['核验异常','先核验原包与入库记录','warn'],
     missing:['未取得','确认来源可用后评估补采','warn'],outside:['本版范围外','核对商品版本范围',''],
     held_empty:['空回包待核','空页已归档，尚未形成正式日报','warn',['terms']],
-    held_incomplete:['汇总不完整','核对缺失的必要汇总字段','warn',['sp','brand']],
-    held_conflict:['汇总待核','两份独立汇总尚未确认一致','warn',['sp','brand']],
+    held_incomplete:['待核/字段不全','必要汇总字段未返回，原件保留，金额留空','warn',['sp','brand']],
+    held_conflict:['待核/字段不全','活动与广告组汇总冲突，保留两份原件','warn',['sp','brand']],
     held_review:['补采待核','核对已留存的补采依据','warn',['sp','brand','terms']],
     unavailable:['待确认','核实来源与接入状态',''],extracted:['仅提取件','追溯原始回包','warn']
   };

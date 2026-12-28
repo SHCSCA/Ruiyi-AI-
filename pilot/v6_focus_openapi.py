@@ -16,6 +16,7 @@ from v6_read import _image
 from v6_release import require
 from v6_store import PRODUCT_FIELDS, canonical, digest
 from v6_timing_routes import _text
+from v6_traffic_fields import project as project_traffic
 
 
 def _query(sid, day, children):
@@ -103,6 +104,7 @@ def _decode(scope, day, params, raw, *, manual=None):
         labels = {key:_text(row.get(key), [profile]) for key in ("item_name", "local_name")}
         labels.update(small_image_url=_image(row.get("small_image_url")), _focus_row_sha256=digest(canonical(row)))
         fields = {column:_value(row, name) for name, column in PRODUCT_FIELDS.items()}
+        project_traffic(row, fields, labels)
         require(len(fields) == len(PRODUCT_FIELDS) and {k:fields[PRODUCT_FIELDS[k]] for k in FIELDS} == values,
                 "focus_projection_difference")
         projected.append(dict(row_no=ordinal, child_asin=child, parent_asin=identity.parent,

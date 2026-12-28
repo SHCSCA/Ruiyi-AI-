@@ -198,3 +198,9 @@ def timing_budget_log(request:Request,store_id:str,release_id:int,observed_day:d
         if isinstance(exc,HTTPException):
             raise
     raise HTTPException(503,"本版预算操作暂时无法核实。")
+
+
+@router.get("/api/v2/ads/timing-strategy")
+def timing_strategy(request:Request,store_id:str,release_id:int,observed_day:date,template_key:str,campaign_id:str):
+    from v6_timing_strategy import serve
+    return serve(request,store_id,release_id,observed_day,template_key,campaign_id)

@@ -252,7 +252,10 @@ def _project(ep,row,stamp,profile):
             predicate=_code(value["predicate"])
             _check(predicate and predicate not in placements)
             placements[predicate]=_amount(value["percentage"])
-        return dict(item,daily_budget=_amount(row["daily_budget"]),strategy=v6_campaign_facts.strategy(bidding.get("strategy")),
+        daily=row.get("daily_budget")
+        if daily in (None,""):
+            daily=row.get("budget")
+        return dict(item,daily_budget=_amount(daily) if daily!="" else None,strategy=v6_campaign_facts.strategy(bidding.get("strategy")),
                     campaign_facts=v6_campaign_facts.project(row,bidding),
                     premium_bid_adjustment=_amount(row.get("premium_bid_adjustment")),
                     placement_adjustments=[dict(placement=p,percentage=a) for p,a in placements.items()],

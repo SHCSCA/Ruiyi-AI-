@@ -110,6 +110,7 @@ html[data-v6-pg] #subtab-matrix .mx-table td.matrix-actions-cell {background:var
   width:max-content;font-weight:600
 }
 #subtab-matrix .mx-table small.mx-target {margin-top:3px}
+#subtab-matrix .mx-table small.mx-warning {white-space:normal;max-width:155px;color:#925510}
 [data-col=tacos] .mx-ratio {color:#05746c}
 html[data-v6-pg] #subtab-matrix .matrix-row-actions {
   border:none;gap:5px;border-radius:0;background:transparent

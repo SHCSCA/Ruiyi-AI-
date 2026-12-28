@@ -754,7 +754,7 @@
         const reply=await options.coverage();
         if(!fresh()||id!==generation)return;
         verifyCoverage(reply,d);
-        install(reply,id);
+        install(reply,id);window.PilotEvidenceNotes?.archive(calendar,reply);
         state='ready';
       }catch(error){
         if(!fresh()||id!==generation)return;

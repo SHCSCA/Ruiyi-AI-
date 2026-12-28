@@ -23,7 +23,7 @@
   const equal=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>v===b[i]);
   const unique=(a,labels)=>Array.isArray(a)&&a.length&&new Set(a).size===a.length&&
     a.every(k=>typeof k==='string'&&Object.hasOwn(labels,k));
-  const categories={budget:'预算',budget_state:'预算状态',bid:'出价',state:'启停',placement:'广告位',negative:'否定',other:'其他'};
+  const categories={budget:'预算',budget_state:'预算状态',bid:'出价',state:'启停',placement:'广告位',negative:'否定',name:'名称修改',other:'其他'};
   const objects={campaign:'活动',ad_group:'广告组',product_ad:'推广商品',keyword:'关键词',
     product_target:'商品定向',auto_target:'自动投放',negative_keyword:'否定关键词',negative_target:'否定投放'};
   const actions={DAYPART_BUDGET:'分时预算',DAYPART_BID:'分时调价',BUDGET_CHANGE:'预算调整',BID_CHANGE:'出价调整',
@@ -38,7 +38,7 @@
   const dayAt=(date,i)=>new Date(Date.parse(date)+86400000*i).toISOString().slice(0,10);
   const fieldKinds={'状态':'state','竞价':'bid','默认竞价':'bid','出价':'bid','预算':'budget','每日预算':'budget',
     '搜索结果顶部（首页）':'placement','搜索结果的其余位置':'placement','商品页面':'placement','亚马逊企业购':'placement',
-    'SPV视频':'placement','名称':'other','匹配类型':'other','竞价策略':'other',MSKU:'other',
+    'SPV视频':'placement','名称':'name','匹配类型':'other','竞价策略':'other',MSKU:'other',
     '预算内标记':'budget_state','广告组合 ID':'other','开始日期':'other'};
   const negativeFilters={negative_phrase:'否定词组',negative_exact:'否定精准'};
   const filters={...categories,budget:'预算变化',budget_state:'预算状态变化',bid:'出价变化',placement:'广告位变化',
@@ -240,18 +240,17 @@
     }
     return peers;
   }
-  // The server checks both original BID_AMOUNT fields. The client verifies
-  // the public rows again before admitting a link to the current filter.
+  const presentation=window.PilotOperationDisplay;
   function bidComparisons({n,rows,truncated}){
     if(!Object.hasOwn(n,'bid_comparisons'))return [];
-    const pairs=n.bid_comparisons;
     try{
+      const pairs=presentation?presentation.proofs(n):n.bid_comparisons;
       check(Array.isArray(pairs)&&pairs.length*2<=rows.length&&(!pairs.length||!truncated));
       if(!pairs.length)return [];
       const byId=new Map(),used=new Set(),neighbors=new Map();
       for(const row of rows){
         const {event:e,amount:a,detail:d}=row;
-        if(!['keyword','product_target'].includes(object(e))||e.source_change!=='update'||
+        if(!['keyword','product_target'].includes(object(e))||
            !(a?.kind==='bid'||d?.fields.some(f=>fieldKinds[f.label]==='bid')))continue;
         byId.set(e.event_id,row);
         const key=JSON.stringify([e.day,e.campaign_id,e.group_id,object(e),e.object_id]);
@@ -287,11 +286,11 @@
           object(w)===object(h)&&[1,2].includes(p.gap_seconds)&&
           Date.parse(h.occurred_at)-Date.parse(w.occurred_at)===p.gap_seconds*1000&&
           normalize(w.after)===normalize(h.after));
-        const missing=p.before_state==='missing';
-        check(missing?w.before===null&&h.before===null:
+        const missing=p.before_state==='missing',different=p.before_state==='different';
+        check(presentation?presentation.before(p,w,h,normalize):missing?w.before===null&&h.before===null:
           p.before_state==='matched'&&w.before!==null&&h.before!==null&&comparison(w)===true&&
           normalize(w.before)===normalize(h.before));
-        return {w,h,missing,seconds:p.gap_seconds};
+        return {w,h,missing,different,seconds:p.gap_seconds};
       });
     }catch{return null;}
   }
@@ -303,8 +302,8 @@
       }
     }
     const lane=e=>[e.occurred_at,e.before,e.after,e.received_at,e.page,e.row,e.event_id];
-    const lines=pairs.map(({w,h,missing,seconds})=>[String(n.release_id),w.day,w.campaign_id,w.group_id,
-      objects[object(w)],w.object_id,w.target_label,missing?'仅后值相同，前值未返回':'前后值均相同',
+    const lines=pairs.map(({w,h,missing,different,seconds})=>[String(n.release_id),w.day,w.campaign_id,w.group_id,
+      objects[object(w)],w.object_id,w.target_label,different?'仅后值相同，前值不一致':missing?'仅后值相同，前值未返回':'前后值均相同',
       seconds,...lane(w),...lane(h)]);
     function cell(v){
       let x=String(v??'');
@@ -317,7 +316,7 @@
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   function bidReview(n,pairs,active){
-    const matched=pairs.filter(p=>!p.missing).length;
+    const matched=pairs.filter(p=>!p.missing&&!p.different).length;
     const panel=key('bid-comparisons',div('exe-compare'));
     const save=button('export-bids','导出对照',()=>{
       if(!active()||!panel.isConnected||panel.hidden)return;
@@ -329,13 +328,13 @@
       sub('原值（USD） ',price(e,'before',true)??'前值未返回',' → ',price(e,'after',true)),
       sub('接收 ',e.received_at.replace('T',' ')),sub('日志标识 ',e.event_id));
     const records=div('exe-pair-list');
-    for(const {w,h,missing,seconds} of pairs){
+    for(const {w,h,missing,different,seconds} of pairs){
       const obj=w.target_label||objects[object(w)]+' '+w.object_id;
       const head=el('summary','exe-pair-head',
         div('exe-target',title(obj),sub(objects[object(w)],' · ',w.object_id)),
         div('',title(w.day),sub('网页 ',w.local_time.slice(11),' · 历史 ',h.local_time.slice(11))),
         div('',title(price(w,'before')??'前值未返回',' → ',price(w,'after')),
-          sub(missing?'仅后值相同':'前后值均相同',' · 相隔 ',String(seconds),' 秒')),
+          sub(different?'仅后值相同，前值不一致':missing?'仅后值相同':'前后值均相同',' · 相隔 ',String(seconds),' 秒')),
         el('span','exe-toggle','依据'));
       records.append(key('bid-pair',el('details','exe-pair',head,div('exe-pair-body',proof(w),proof(h)))));
     }
@@ -378,7 +377,7 @@
       sub(note,' · 按当前筛选，不累计'),
       space(),rows.some(r=>r.kinds.includes('budget'))&&button('budget-only',selectBudget.label,selectBudget.toggle))));
   }
-  function record({event:e,detail:d,amount:a,kinds},filter,peer){
+  function record({event:e,detail:d,amount:a,kinds,fold},filter,peer){
     const objectName=objects[object(e)],target=e.target_label||d?.target_label||
       (owner(e)?e.campaign_name:object(e)==='ad_group'?e.group_name:null)||objectName+(e.object_id?' '+e.object_id:'');
     const match=e.match_type||d?.match_type;
@@ -390,7 +389,7 @@
     const primary=showAmount?
       delta(price(a,'before'),price(a,'after')):
       f?div('',sub(f.label),delta(fieldValue(f,'before'),fieldValue(f,'after'))):sub('无可对照的前后值');
-    const labels=e.log_note==='sp_history_no_action'?['变更内容未提供']:
+    const labels=kinds.includes('name')?['名称修改']:e.log_note==='sp_history_no_action'?['变更内容未提供']:
       kinds.includes('same')?['前后值相同']:e.action_types
         .filter(k=>!actionKind[k]||kinds.includes(actionKind[k]))
         .filter(k=>k!=='OTHER'||!kinds.includes('unknown')||kinds.includes('other')||kinds.includes('budget_state'))
@@ -421,7 +420,7 @@
       sub('操作记录标识 ',e.event_id));
     const node=key('event',el('details','exe-row'+(a?.kind==='bid'?' exe-bid':''),head,body));
     node.setAttribute('data-event-id',e.event_id);
-    return node;
+    return fold?presentation.annotate(node,fold,sub):node;
   }
 
   // A field drill-down may consult only the currently rendered, validated
@@ -521,7 +520,7 @@
       check(!!current===(known.length===roles.length&&!held.has(r.day)));
       if(current)check(latest===current.received_at&&current.intraday===live&&
         (!current.basis||current.basis!=='daily'||current.empty===(empty===roles.length)));
-      proof.set(r.day,{day:r.day,parts:r.parts,received:known.length,latest,rejected,stale,empty});
+      proof.set(r.day,{day:r.day,held:held.has(r.day),parts:r.parts,received:known.length,latest,rejected,stale,empty});
     }
     return proof;
   }
@@ -545,7 +544,7 @@
           rejectionReasons[failure.reason]+' · 第 '+failure.page+' 页'),sub('拒绝登记 ',stamp(failure.at))):recovered||'—';
       const tr=key('receipt-part',el('tr','',el('th','',receiptRoles[p.part]),
         el('td','',chip(receiptStates[p.status],!p.received_at?'warn':p.status==='empty'?'':'ok')),
-        el('td','',p.received_at?stamp(p.received_at):'—'),el('td','',problem)));
+        el('td','',p.received_at?stamp(p.received_at):'—'),el('td','',info.held&&presentation?.wallProof(p,info.day,sub)||problem)));
       tr.setAttribute('data-part',p.part);
       return tr;
     });
@@ -678,26 +677,25 @@
       if(!active())return;
       if(onScope)onScope(n.campaign_access&&level.value!=='group');
       const q=query.value.trim().toLowerCase();
-      const found=rows.filter(({event:e,detail:d,kinds})=>
+      const raw=rows.filter(({event:e,detail:d,kinds})=>
         (!when.value||e.day===when.value)&&(!source.value||e.source===source.value)&&
         (!level.value||owner(e)===(level.value==='campaign'))&&(!kind.value||kinds.includes(kind.value)||
           Object.hasOwn(negativeFilters,kind.value)&&object(e)==='negative_keyword'&&e.match_type===negativeFilters[kind.value])&&
         (!q||[e.object_id,e.group_id,e.campaign_id].includes(q)||
           [e.target_label,e.group_name,e.campaign_name,e.match_type,
            ...(d?.fields.flatMap(f=>[f.before,f.after])||[])].some(s=>s?.toLowerCase().includes(q))));
-      const absent=when.value&&!dates.has(when.value);
-      const ambiguous=held.has(when.value);
-      const dayProof=proof?.get(when.value);
+      const visible=new Set(raw.map(r=>r.event.event_id));
+      const close=bids?.filter(({w,h})=>visible.has(w.event_id)&&visible.has(h.event_id));
+      const found=presentation?presentation.collapse(n,raw,close):raw;
+      const absent=when.value&&!dates.has(when.value),ambiguous=held.has(when.value),dayProof=proof?.get(when.value);
       const receipt=dates.get(when.value||(span===1?n.start_date:''));
       const dayNote=receipt?.basis&&!receipt.rows?receiptState(receipt,truncated):null;
       const total=found.length,pages=Math.ceil(total/25);
       const prev=button('prev','上一页',()=>draw(page-1)),next=button('next','下一页',()=>draw(page+1));
       prev.disabled=page<=1;next.disabled=page>=pages;
       const unchanged=found.filter(r=>r.kinds.includes('same')).length;
-      const visible=new Set(found.map(r=>r.event.event_id));
       const peerOf=r=>{const p=pairs.get(r.event.event_id);return p&&visible.has(p.event_id)?p:null;};
       const paired=found.filter(peerOf).length/2;
-      const close=bids?.filter(({w,h})=>visible.has(w.event_id)&&visible.has(h.event_id));
       const review=key('bid-review',div('exe-bid-review'));
       let opened=false;
       const compare=close?.length&&button('compare-bids','核对相近出价 '+count(close.length)+' 对',()=>{
@@ -714,7 +712,8 @@
           label:kind.value==='budget'?'全部操作':'仅看预算变化',
           toggle:()=>{if(active()){kind.value=kind.value==='budget'?'':'budget';draw();}}
         }):null;
-      const summary=key('summary',line(title(ambiguous?'时区待核':absent?'缺完整回执':'已载入 '+count(total)+' 条操作日志'),
+      const summary=key('summary',line(title(ambiguous?'时区待核':absent?'缺完整回执':raw.length!==total?
+        '显示 '+count(total)+' 条，原始日志 '+count(raw.length)+' 条':'已载入 '+count(total)+' 条操作日志'),
         !absent&&chip('其中分时 '+count(found.filter(r=>r.event.source==='分时策略').length)+' 条','blue'),
         !absent&&unchanged>0&&chip('前后值相同 '+count(unchanged)+' 条'),
         !absent&&paired>0&&chip('同秒同额 '+count(paired)+' 对','warn'),
@@ -736,8 +735,7 @@
       const warning=bids===null?key('bid-comparison-error',sub('相近出价暂时无法核实，已保留原始日志。')):null;
       list.replaceChildren(...(budget?[budget]:[]),summary,...(warning?[warning]:[]),...(compare?[review]:[]),content);
     }
-    for(const ctrl of [when,level,kind,source])ctrl.onchange=()=>draw();
-    query.oninput=()=>draw();
+    for(const ctrl of [when,level,kind,source])ctrl.onchange=query.oninput=()=>draw();
     const results=independentResults(data);
     const extra=key('mcp',el('details','exe-timing',
       el('summary','exe-timing-head',line(title('MCP 补充记录'),sub('分时与其他操作独立筛选，两处记录可能重叠，次数不相加。')),results),mcp));

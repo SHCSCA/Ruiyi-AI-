@@ -7,6 +7,7 @@ from decimal import Decimal,localcontext
 
 from v6_group_compare import _FIELDS,_COUNTS
 from v6_release import days,require
+from v6_sp_reconciliation import pair
 
 
 def _check(ok):
@@ -47,4 +48,7 @@ def summarize(comparison,report):
                         _check(abs(total[name])<=2**53-1)
     fields=("release_id","store_id","stage","evidence_id","timezone","currency",
             "ad_type","start_date","end_date","targeted_as_of")
+    for row in series:
+        if row["linked"]:
+            row["reconciliation"]=pair(row)
     return dict(comparison,summary=summary,**{k:report[k] for k in fields})

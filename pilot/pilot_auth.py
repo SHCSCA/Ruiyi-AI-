@@ -229,7 +229,7 @@ def permitted(method, path, role):
     if method in ("GET", "HEAD") or (method, path) in {
             ("POST", LOGOUT), ("POST", "/api/v1/ai/mcp-chat"), ("PUT", COLUMN_PREFERENCES)}:
         return True
-    if method=="POST" and path in ("/api/v2/sync/refresh","/api/v2/ads/capture-refresh"):
+    if method=="POST" and path in ("/api/v2/sync/refresh","/api/v2/ads/capture-refresh","/api/v2/ads/timing-supplement"):
         return v6_auth.requested() and role == "admin"
     if (method,path) in ADMIN_WRITE:
         return role == "admin"

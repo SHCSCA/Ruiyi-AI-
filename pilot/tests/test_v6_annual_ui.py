@@ -172,8 +172,8 @@ for(const [feed,complete,empty,missing,review] of [
 }
 const cases=[
  ['held_empty','空回包待核','空页已归档，尚未形成正式日报',2],
- ['held_incomplete','汇总不完整','核对缺失的必要汇总字段',3],
- ['held_conflict','汇总待核','两份独立汇总尚未确认一致',2],
+ ['held_incomplete','待核/字段不全','必要汇总字段未返回，原件保留，金额留空',3],
+ ['held_conflict','待核/字段不全','活动与广告组汇总冲突，保留两份原件',2],
  ['held_review','补采待核','核对已留存的补采依据',3]
 ];
 await click('annual-show','terms');

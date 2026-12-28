@@ -186,6 +186,10 @@
 .exe-row[open] .exe-toggle:after {transform:rotate(90deg)}
 .exe-details {display:grid;min-width:0;gap:5px;padding:11px 16px 14px 126px;background:#f7fbfe;border-top:1px dashed #dbe8f3}
 .exe-details .lsh-sub {white-space:pre-wrap;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:no-preference) {
+  [data-is-dedup-folded][open] .exe-details {animation:exe-show-proof .14s cubic-bezier(.2,.75,.25,1)}
+}
+@keyframes exe-show-proof {from{opacity:.4;transform:translateY(-3px)}to{opacity:1;transform:none}}
 .exe-details .lsh-sub:last-child {font-family:ui-monospace,Consolas,monospace}
 
 /* Group browser and read-only event stream for the desktop review page. */

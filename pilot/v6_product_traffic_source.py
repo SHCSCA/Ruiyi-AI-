@@ -23,6 +23,7 @@ from v6_product_rolling_trail import _wire_rows
 from v6_review_history import _HISTORY
 from v6_release import product_scope, require
 from v6_store import canonical, digest, product_payload_matches
+from v6_traffic_fields import normalized
 
 
 FIELDS = ("sessions", "sessions_mobile", "sessions_total", "page_views", "page_views_mobile",
@@ -138,15 +139,9 @@ def _number(value,key):
 
 def _values(raw):
     result={k:_number(raw.get(k),k) for k in FIELDS}
+    aliases=normalized(raw)
     for key in ("sessions","page_views"):
-        direct=result[key]
-        legacy=_number(raw.get(key+"_browser"),key)
-        # No alias or arithmetic fallback. A conflicting schema is not a
-        # supported explanation for a difference between a part and a total.
-        _check(legacy is None or legacy==direct)
-        mobile,total=result[key+"_mobile"],result[key+"_total"]
-        if None not in (direct,mobile,total):
-            _check(direct+mobile==total)
+        result[key]=aliases[key+"_browser"]
     return result
 
 

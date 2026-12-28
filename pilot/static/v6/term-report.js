@@ -487,7 +487,7 @@
       }
       const title=strong(day+' · 已核实来源组');
       const cents=(s,k)=>s.values?.[k]==null?'—':(counts.has(k)?count(s.values[k]):'$'+s.values[k]);
-      const gap=r=>['sales','orders','clicks','cost','units','impressions'].filter(k=>{
+      const gap=r=>['sales','orders','clicks','cost','units'].filter(k=>{
         const v=groupDifference(r,k);
         return v!==null&&!/^0(?:\.0+)?$/.test(v);
       });
@@ -528,7 +528,7 @@
             const diff=gap(r);
             const result=diff.length?chip(dayMetrics[diff[0]]+'有差异','warn'):
               r.product.status==='ready'&&r.terms.status==='ready'&&
-              Object.keys(dayMetrics).every(k=>groupDifference(r,k)!==null)?chip('两表一致','ok'):sub('不可完整比较');
+              ['sales','orders','clicks','cost','units'].every(k=>groupDifference(r,k)!==null)?chip('点击、花费和归因一致','ok'):sub('不可完整比较');
             const split=k=>div('trp-group-value',strong(cents(r.product,k)),sub(cents(r.terms,k)));
             return [div('trp-group-ident',strong(r.group_id),sub('活动 '+r.campaign_id),
               r.shared&&chip('共享组','warn')),info(r.product),info(r.terms,true),split('clicks'),split('cost'),

@@ -102,17 +102,21 @@ def _validate(gap,received):
     return matched
 
 
-def collect(db,gap):
+def collect(db,gap,*,authorize=None):
     """Pay for each RPC separately. No database transaction is open over the network."""
     require(db.autocommit and isinstance(gap,Gap),"supplement_missing_gap")
-    _check_now(db,gap)
-    with gate.timing_ticket(gap.proof,gap.scope[2],gap.day),wire.checked_requests(lambda:_check_now(db,gap)):
+    def preflight():
+        _check_now(db,gap)
+        if authorize is not None:
+            authorize()
+    preflight()
+    with gate.timing_ticket(gap.proof,gap.scope[2],gap.day),wire.checked_requests(preflight):
         result=wire.receive_pages(gap.scope,wire.Reader(),wire.CAMPAIGN,gap.day,gap.day,
             ads_strategy=["TimingTactics"],max_pages=2,receipt_clock=lambda:clock(db))
     matched=_validate(gap,result)
     with db.transaction():
         require(db.execute(_LOCK).fetchone()==(True,),"capture_busy")
-        _check_now(db,gap)
+        preflight()
         require(db.execute(_ALREADY,(*gap.scope,gap.day,gap.day)).fetchone()==(False,),
                 "supplement_already_received")
         saved=wire.store_pages(db,gap.scope,wire.CAMPAIGN,gap.day,gap.day,result,include_capture_id=True)
@@ -120,7 +124,7 @@ def collect(db,gap):
         db.execute("""INSERT INTO lx_source.mcp_timing_supplement
               (store_id,sid,profile_id,report_day,capture_id,release_id) VALUES (%s,%s,%s,%s,%s,%s)""",
               (*gap.scope,gap.day,saved["capture_id"],gap.release))
-        _check_now(db,gap)
+        preflight()
     return dict(status="observed" if matched else "empty_for_pilot",day=str(gap.day),
                 matched_campaigns=len(matched),pages=saved["pages"],base_release_id=gap.release)
 

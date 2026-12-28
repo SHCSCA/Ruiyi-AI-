@@ -19,8 +19,10 @@ from warehouse import DSN_ENV, WarehouseUnavailable, connect
 
 
 Column = Literal["fba","inbound","dos","profit","spend","sales","vol","volumeAlt",
-                 "clicks","cpc","cvr","parentAcos","directAcos","tacos","orderValue","reserve","adSales","roas"]
-DEFAULT_COLUMNS = tuple(key for key in get_args(Column) if key not in ("clicks","cpc","adSales","roas"))
+                 "clicks","cpc","cvr","parentAcos","directAcos","tacos","orderValue","reserve","adSales","roas",
+                 "traffic","conversion","natural"]
+PG_COLUMNS = ("traffic","conversion","natural")
+DEFAULT_COLUMNS = tuple(key for key in get_args(Column) if key not in ("clicks","cpc","adSales","roas",*PG_COLUMNS))
 PREF_KEY = "ads_matrix_visible_cols"
 ASSET = Path(__file__).resolve().parent / "static" / "matrix-columns.js"
 ETAG = re.compile(r'"([0-9]{1,18})"\Z')
@@ -86,7 +88,7 @@ def preference_db():
 
 
 def preference_response(scope, row, status=200):
-    defaults = (*DEFAULT_COLUMNS, "adSales", "roas") if pg_enabled() else DEFAULT_COLUMNS
+    defaults = (*DEFAULT_COLUMNS, "adSales", "roas", *PG_COLUMNS) if pg_enabled() else DEFAULT_COLUMNS
     columns, revision, stamp = row or (list(defaults),0,None)
     response = results(status, "其他页面已更新列设置，请核对后重新保存。" if status == 412 else "ok",
                        store_id=scope[1], columns=columns, default_columns=defaults, revision=revision,

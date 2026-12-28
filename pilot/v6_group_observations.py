@@ -148,6 +148,10 @@ def read(db,ctx,options):
                   category=q.category,parent_asin=q.parent_asin,child_asin=q.child_asin,
                   source="lingxing-openapi",basis="group_settings",currency="USD",status=status,slots=observations,
                   budget_log=_budget_log(db,ctx,q,observations))
+    from v6_historical_evidence import snapshot_gaps
+    gaps = snapshot_gaps(observations, published)
+    if gaps:
+        result["snapshot_gaps"] = gaps
     result["evidence_id"] = digest(canonical(["sp-group-observations/1",proof,result]))
     return result
 

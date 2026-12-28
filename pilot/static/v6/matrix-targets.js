@@ -36,5 +36,21 @@
     const label=hit?'超标 · ':child.over_target_acos==null&&goal!=null?'未判定 · ':'';
     return actual+`<small class="${hit?'mx-target-hit':'mx-target'}" title="${esc(hint)}">${label}${target}</small>`;
   }
-  window.PilotMatrixTargets=Object.freeze({chipsForSelection,acos});
+  function traffic(item,esc) {
+    const t=item.advertising?.traffic;
+    const count=v=>v!=null&&/^-?\d+$/.test(String(v))?BigInt(v).toLocaleString('en-US'):'—';
+    const rate=v=>v!=null&&/^-?\d+(?:\.\d+)?$/.test(String(v))?Number(v).toFixed(2)+'%':'—';
+    const pair=(a,b)=>a+' / '+b;
+    const status=[t?.source_note,t?.before_creation_days&&'创建前 '+t.before_creation_days+' 天',
+      t?.missing_days&&'数据缺失 '+t.missing_days+' 天'].filter(Boolean);
+    const warning=message=>message?'<small class="mx-warning">'+esc(message)+'</small>':'';
+    const notes=[...new Set(Object.values(t?.warnings||{}))];
+    return {
+      traffic:pair(count(t?.sessions_total),count(t?.page_views_total))+warning(status.join(' · ')),
+      conversion:pair(rate(t?.cvr),rate(t?.volume_cvr))+warning(notes.join(' · ')),
+      natural:pair(count(t?.natural_orders),rate(t?.natural_share)),
+      ...(t?{dos:pair(count(item.fba_available),esc(t.available_days??'—'))}:{})
+    };
+  }
+  window.PilotMatrixTargets=Object.freeze({chipsForSelection,acos,traffic});
 })();

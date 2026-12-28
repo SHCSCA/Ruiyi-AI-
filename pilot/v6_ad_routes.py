@@ -18,6 +18,7 @@ from v6_ad_compare import Batch as Candidate, WINDOWS
 from v6_ad_facts import LOG, PLACEMENT, PRODUCT, QUERY, TABLE, LEVELS, METRICS
 from v6_data_routes import response
 from v6_metrics import InvalidEvidence, PT, display, instant
+from v6_operation_display import STATE_FILTER, attach_removal_evidence, field_row
 from v6_release import days
 from v6_store import canonical, connect, digest, scope_of
 
@@ -526,6 +527,8 @@ def _facts(ctx, q, refs, endpoint, *, query=None, target_type=None, target_id=No
                    AND d.raw_payload->>'campaign_id'=d.campaign_id
                    AND d.raw_payload->>'object_id'=d.object_id AND d.object_id<>d.campaign_id))""")
         where.append("d.context_note IS DISTINCT FROM 'unchanged'")
+        if action_type=="STATE_TOGGLE":
+            where.append(STATE_FILTER)
         for key, value in (("action_type", action_type), ("object_type", object_type)):
             if value:
                 where.append(f"d.{key}=%s")
@@ -727,27 +730,9 @@ def _term_days(db, ctx, q, refs, page, size, query, detail_date, **filters):
                 page=page, page_size=size, total=total, has_more=page * size < total)
 
 
-def attach_removal_evidence(row, before, after):
-    """Use the same log's pre-removal fields only. Never join a later configuration."""
-    if row.get("action_type")!="NEGATIVE_REMOVE" or row.get("negative_match_type"):
-        return row
-    def matches(values):
-        return {x["value"] for x in (values or []) if isinstance(x,dict)
-                and x.get("code") in {"MATCH_TYPE","NEGATIVE_MATCH_TYPE"}
-                and isinstance(x.get("value"),str) and x["value"].strip()}
-    old = matches(before)
-    if len(old)==1 and not matches(after):
-        match = next(iter(old))
-        row = dict(row,negative_match_type=match,
-                   negative_details={**(row.get("negative_details") or {}),
-                                     "match_type":match,"match_source":"operate_before"})
-    return row
-
-
 def _timeline_sql(ctx, q, refs, **filters):
     source, args = _facts(ctx, q, refs, LOG, **filters)
-    # Keep a distinct row for every field in every original operation, even for
-    # matching UI/API operations. Only the source timestamp is displayed.
+    # Field audit keeps both originals.
     from v6_log_pairs import pair_ctes
     sql = source + """, original AS (
         SELECT event_date_pst AS day,event_id,batch_id,occurred_at,
@@ -770,7 +755,7 @@ def _timeline_sql(ctx, q, refs, **filters):
 def _timeline(db, ctx, q, refs, page, size, **filters):
     sql, args = _timeline_sql(ctx, q, refs, **filters)
     result = _paged(db, sql, args, "occurred_at DESC,event_id", page, size)
-    result["items"] = [attach_removal_evidence(row,row.pop("prior_fields",None),row.pop("later_fields",None))
+    result["items"] = [attach_removal_evidence(field_row(row),row.pop("prior_fields",None),row.pop("later_fields",None))
                        for row in result["items"]]
     return result
 
@@ -870,8 +855,8 @@ def _source_detail(db,ctx,q,day,links,result,group,*,reference=None):
     detail.update(group_id=q.ad_group_id,day=str(day),shared=row["shared"],basis=group["basis"],
                   targeted_as_of=result["window_compare_at"],attribution="openapi_window",
                   source_digest=group["evidence_id"],reports=reports)
-    detail["detail_digest"]=digest(canonical(["sp-day-reports/1",group["reports_digest"],refs_digest,detail]))
-    return detail
+    from v6_sp_reconciliation import annotated
+    return annotated(detail,group["reports_digest"],refs_digest)
 
 
 def _read(db, ctx, mode, q, page=1, size=50, **filters):

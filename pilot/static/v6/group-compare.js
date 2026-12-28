@@ -4,7 +4,7 @@
   'use strict';
   const metrics={cost:'花费',sales:'广告销售额',orders:'订单',units:'件数',clicks:'点击',impressions:'曝光'};
   const fields=Object.keys(metrics);
-  const filters={all:'全部日期',different:'有差异',matched:'一致',comparable:'可比日期',
+  const filters={all:'全部日期',different:'有差异',matched:'一致',comparable:'可比日期',basis:'曝光口径不同',
     missing:'回执或指标不足',receipt:'缺回执或未核实',report_empty:'源报表为空',no_record:'本组无匹配',
     metric:'指标未返回',intraday:'盘中',unlinked:'未核关联',shared:'共享组日期',empty:'定向组空回执'};
   const status={ready:'有记录',intraday:'盘中',no_record:'无匹配',empty:'空回执',
@@ -195,7 +195,7 @@
       if([r.product,r.terms].some(s=>s.status==='missing'||s.status==='unavailable'))return 'receipt';
       return 'metric';
     }
-    return units(k,r.difference[k],true)===0n?'matched':'different';
+    return units(k,r.difference[k],true)===0n?'matched':k==='impressions'?'basis':'different';
   }
   const el=(tag,cls,...parts)=>{
     const node=document.createElement(tag);
@@ -245,7 +245,7 @@
       grid.push([r.day,"'"+data.campaign_id,"'"+data.group_id,data.release_id,r.shared?'是':'否',
         metrics[k],unit(k),...side(r.product,k),...side(r.terms,k),r.difference[k],filters[classification(r,k)]]);
     }
-    if(!selected)check(grid.length===1+fields.reduce((n,k)=>n+data.summary[k].different_days,0));
+    if(!selected)check(grid.length===1+reviewMetrics.reduce((n,k)=>n+data.summary[k].different_days,0));
     if(data.window)for(const row of grid.slice(1))if(['一致','有差异'].includes(row.at(-1)))row[row.length-1]='两表'+row.at(-1);
     saveCsv(grid,['SP同组对照',data.group_id,selected?metrics[selected]:data.window?'区间两表差异':'区间全部差异',data.start_date,data.end_date],data);
   }
@@ -562,17 +562,16 @@
       sub(gaps.join(' · ')+'。推广来源　'+provenance.join(' · ')+(shared?' · 含 '+shared+' 天共享组':'')+
         '。上方数值不计入可比日或差额。')));
   }
-  // A zero product / search-query gap says nothing about the independently
-  // attributed keyword and target reports. Protect true zeros and nulls.
-  const reviewMetrics=['sales','orders','units','cost','clicks','impressions'];
+  // Search queries only record clicked terms. Keep impressions out of alerts.
+  const reviewMetrics=['sales','orders','units','cost','clicks'];
   function sourceDifferences(r,items){
     const out=[];
     if(items.group.status!=='ready'||items.product.status!=='ready')return out;
-    for(const k of reviewMetrics){
+    for(const k of [...reviewMetrics,'impressions']){
       const group=units(k,items.group.values[k]),product=units(k,items.product.values[k]);
       if(group===null||product===null)continue;
       if(group!==product)out.push({k,role:'group'});
-      for(const role of ['keyword','target','keyword_terms','target_terms']){
+      for(const role of k==='impressions'?['keyword','target']:['keyword','target','keyword_terms','target_terms']){
         const source=items[role];
         if(source.status!=='ready')continue;
         const n=units(k,source.values[k]);
@@ -712,7 +711,7 @@
     const link=el('a','','亚马逊报告说明');
     link.href='https://advertising.amazon.com/help/G3HEFZYWZF84NPS9';
     link.target='_blank';link.rel='noopener noreferrer';
-    const guide=sub('曝光按两份领星回执分别统计，保留零点击原词。曝光差额不能解释其他指标的差异。',link);
+    const guide=sub('推广商品和原词的曝光量分别统计，保留零点击原词。曝光差额不能解释其他指标的差异，不计入异常。',link);
     const error=mark('export-error',sub());
     error.setAttribute('role','alert');
     let filtered=[],page=1,detail=null;
@@ -724,11 +723,10 @@
       trigger?.click();
       trigger?.scrollIntoView({block:'nearest'});
     });
-    // A zero spend gap can coexist with a real order or sales gap. Keep
-    // every verified, non-zero measure discoverable before filtering.
+    // A zero spend gap can coexist with a real order or sales gap.
     const jumps=new Map();
     const strip=mark('differences',el('div','gc-differences',strong(readSources?'区间两表差异':'区间差异')));
-    for(const k of fields){
+    for(const k of reviewMetrics){
       const n=d.summary[k].different_days;
       if(!n)continue;
       const raw=all[0].difference[k];
@@ -747,7 +745,7 @@
     }
     if(jumps.size){
       const exportDiff=button('diff-export',readSources?'导出两表差异':'导出区间全部差异');
-      exportDiff.title='导出推广商品与原词的差异，每天每个指标一行，包含曝光。';
+      exportDiff.title='导出点击、花费和归因差额。曝光可按指标单独导出。';
       exportDiff.onclick=()=>{
         if(!active()||!box.open||!exportDiff.isConnected)return;
         error.textContent='';
@@ -825,12 +823,13 @@
       if(!active())return;
       closeDetail();
       const k=metric.value,state=filter.value;
+      for(const opt of filter.children)opt.hidden=opt.value==='basis'?k!=='impressions':opt.value==='different'&&k==='impressions';
       for(const [key,jump] of jumps)jump.setAttribute('aria-pressed',String(key===k&&state==='different'));
       const stats=d.summary[k];
-      const offset=stats.different_days>0&&units(k,stats.difference,true)===0n;
+      const offset=k!=='impressions'&&stats.different_days>0&&units(k,stats.difference,true)===0n;
       summary.replaceChildren(strong('区间'+metrics[k]+(money(k)?'（USD）':'')),
         tag('可比 '+stats.comparable_days+' / '+all.length+' 天',stats.comparable_days===all.length?'ok':''),
-        tag(stats.comparable_days?(readSources?'两表差异 ':'有差异 ')+stats.different_days+' 天':'暂无可比日期',stats.different_days?'warn':''),
+        tag(k==='impressions'?'按各自报表列示，差额不预警':stats.comparable_days?(readSources?'两表差异 ':'有差异 ')+stats.different_days+' 天':'暂无可比日期',k!=='impressions'&&stats.different_days?'warn':''),
         sub('仅可比日　推广 ',strong(display(k,stats.product)),'　原词 ',strong(display(k,stats.terms)),
           '　差额 ',strong(display(k,stats.difference))),...(offset?[tag('跨日差额相抵','warn')]:[]));
       filtered=all.filter(r=>{
@@ -863,7 +862,8 @@
       blank.hidden=!!filtered.length;table.hidden=!filtered.length;table.scrollTop=0;
     }
     prev.onclick=()=>show(page-1);next.onclick=()=>show(page+1);
-    metric.onchange=filter.onchange=()=>show(1);
+    metric.onchange=()=>{if(filter.value==='basis'||filter.value==='different'&&metric.value==='impressions')filter.value='all';show(1);};
+    filter.onchange=()=>show(1);
     exp.onclick=()=>{
       if(!active()||!filtered.length)return;
       try{download(d,filtered,metric.value);}catch{error.textContent='导出未完成，请重新读取对照。';}

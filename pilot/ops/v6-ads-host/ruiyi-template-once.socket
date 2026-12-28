@@ -1,0 +1,11 @@
+[Unit]
+Description=Local administrator request for one pre-approved timing template observation
+
+[Socket]
+ListenStream=/run/ruiyi-template-once.sock
+Accept=yes
+SocketUser=ruiyi-pilot
+SocketGroup=ruiyi-pilot
+SocketMode=0600
+MaxConnections=2
+RemoveOnStop=yes

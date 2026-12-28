@@ -24,6 +24,7 @@ from v6_product_review_trail import _VALUES
 from v6_metrics import PT
 from v6_release import product_scope, require
 from v6_store import PRODUCT_FIELDS, canonical, digest
+from v6_traffic_fields import ALIASES, EXTRA, project as project_traffic
 
 
 # Walk past later reviews and include one predecessor of the first eligible
@@ -170,6 +171,10 @@ def _project(scope, day, attrs, body, origin, stored, child):
                and all(isinstance(s,str) and s.strip() and "\x00" not in s for s in identity.skus))
         seen.add(identity.child)
         values={column:_value(row,key) for key,column in PRODUCT_FIELDS.items()}
+        if EXTRA in item["raw_payload"]:
+            labels={}
+            project_traffic(row,values,labels)
+            _check(labels.get(EXTRA)==item["raw_payload"][EXTRA])
         _check(all(values[PRODUCT_FIELDS[k]]==v for k,v in totals.items()))
         fingerprint=item["raw_payload"]["_focus_row_sha256"]
         _check(capture._HASH.fullmatch(fingerprint))
@@ -217,18 +222,27 @@ def _decode(db, scope, day, bids, observed, stored, child):
         at,_,key=observed[bid]
         _check(at==received[bid])
         original=refs.get(bid,bid)
-        if original in checked:
-            _check(checked[original]==key)
+        shape=(original,any(EXTRA in item["raw_payload"] for item in stored[key]))
+        if shape in checked:
+            _check(checked[shape]==key)
             continue
         attrs,body,origin=direct[original]
         if origin in providers:
             rows=_project(scope,day,attrs,body,origin,stored[key],child)
         else:
             _,rows=capture._decode(scope,day,attrs["query"],body,origin,projected=True)
+            # Historical fact keys predate the compact traffic fields. Rebuild
+            # their original schema from the verified wire, never from the DB.
+            if any(EXTRA in r["raw_payload"] for r in rows) and not any(
+                    EXTRA in item["raw_payload"] for item in stored[key]):
+                wire=_wire_rows(scope,day,attrs["query"],body,origin)
+                for record,raw in zip(rows,wire,strict=True):
+                    record["raw_payload"].pop(EXTRA,None)
+                    record.update({k:_value(raw,k) for k in ALIASES})
             providers.add(origin)
         _check(len(rows)==len(focus.CHILDREN)==28 and stored[key]==rows
                and digest(canonical([focus.data_scope(scope[1]),str(day),rows]))==key)
-        checked[original]=key
+        checked[shape]=key
 
 
 def _observations(db, ctx, scope, day, versions, child):

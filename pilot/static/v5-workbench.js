@@ -1650,13 +1650,12 @@ const PilotV5 = (() => {
     }).filter(parent => ignoreGlobalCategory || state.globalCategory === 'ALL' || parent.category === state.globalCategory);
   }
 
-  // Only the PostgreSQL workspace uses these controls. The older prototype
-  // keeps its own column keys and its original parent/child renderer.
   const pcColumns = [
-    ['sales','销售额',true], ['volumeAlt','总订单 / 总销量',false], ['spend','广告花费',true],
-    ['adSales','广告销售额',true], ['clicks','点击 / CTR',true], ['cpc','CPC',true],
-    ['vol','广告订单 / 件数',true], ['cvr','广告 CVR',false], ['','ACOS',true],
-    ['tacos','TACOS',true], ['roas','ROAS',true], ['dos','FBA 可售 / DOS',false]
+    ['sales','销售额',true], ['volumeAlt','订单 / 销量',true], ['traffic','会话 / 浏览量',true],
+    ['conversion','订单 / 销量转化率',true], ['natural','自然订单 / 占比',true], ['spend','广告花费',true],
+    ['adSales','广告销售额',true], ['clicks','曝光 / 点击 / CTR',true], ['cpc','CPC',true],
+    ['vol','广告订单 / 件数',true], ['cvr','广告 CVR',true], ['','ACOS',true],
+    ['tacos','TACOS',true], ['roas','ROAS',true], ['dos','FBA 可售 / DOS',true]
   ];
   const matrixRanges = {sales:'销售额',spend:'广告花费',acos:'ACOS (%)',tacos:'TACOS (%)',roas:'ROAS'};
   const matrixLabels = {ad_orders_max:'广告订单 ≤ ',has_spend:'有广告花费',unassigned:'仅未归属'};
@@ -1870,8 +1869,7 @@ const PilotV5 = (() => {
     return `<span class="mx-ratio" title="${hint}">${value.toFixed(2)}${key==='roas'?'':'%'}${zero?' ⓘ':''}</span>`;
   }
   function matrixCpc(ad) {
-    // The compatible API's cpc field is already rounded to four places.
-    // Use the exact spend and clicks so a second rounding cannot add a cent.
+    if (ad.traffic) return fmtMoney(num(ad.cpc));
     if (pgMode && window.PilotV6Products?.productCpc)
       return window.PilotV6Products.productCpc({values:{spend:ad.spend,clicks:ad.ad_clicks}});
     return fmtMoney(num(ad.cpc));
@@ -1898,11 +1896,11 @@ const PilotV5 = (() => {
     const cells={
       sales:fmtMoney(num(ad.total_sales)),volumeAlt:count(ad.order_items)+' / '+count(ad.volume),
       spend:`<button class="mx-spend" type="button" title="查看分渠道花费">${fmtMoney(num(ad.spend))}</button>`,
-      adSales:fmtMoney(num(ad.ad_sales)),clicks:count(ad.ad_clicks)+`<small>${fmtFixed(num(ad.ctr_pct),2,'%')}</small>`,
+      adSales:fmtMoney(num(ad.ad_sales)),clicks:count(ad.impressions)+' / '+count(ad.ad_clicks)+`<small>${fmtFixed(num(ad.ctr_pct),2,'%')}</small>`,
       cpc:matrixCpc(ad),vol:count(ad.ad_orders)+' / '+count(ad.ad_units),cvr:fmtFixed(num(ad.cvr_pct),2,'%'),
       '':window.PilotMatrixTargets.acos(p,c,ratioDisplay(ad,'acos'),state.alertFilter,esc),
       tacos:ratioDisplay(ad,'tacos'),roas:ratioDisplay(ad,'roas'),
-      dos:count(item.fba_available)+' / '+count(item.dos_days)
+      dos:count(item.fba_available)+' / '+count(item.dos_days),...window.PilotMatrixTargets.traffic(item,esc)
     };
     tr.innerHTML=`<td class="sticky-col"><div class="mx-product">
       ${c?'':`<button type="button" class="matrix-disclosure" id="matrix-toggle-${esc(family)}" aria-expanded="${opened}" aria-label="${opened?'收起':'展开'} ${esc(asin)}"><svg width="14" height="14" aria-hidden="true" viewBox="0 0 20 20"><path d="m7 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`}

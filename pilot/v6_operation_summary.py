@@ -12,6 +12,7 @@ import re
 import unicodedata
 
 from v6_execution_routes import _object_id, _wall_time
+from v6_operation_display import placement_delta
 from v6_metrics import InvalidEvidence
 from v6_release import require
 from v6_store import canonical, digest
@@ -156,8 +157,10 @@ def _fields(raw,private,success):
             if len(fields)>=_LIMIT:
                 omitted+=1
                 continue
-            fields.append(dict(label=label,before=before,after=after,
-                               changed=_changed(label,before,after,success)))
+            field=dict(label=label,before=before,after=after,changed=_changed(label,before,after,success))
+            if label in _PLACEMENTS:
+                field["delta"]=placement_delta(before,after)
+            fields.append(field)
     return fields,omitted
 
 
@@ -228,13 +231,17 @@ def _project(event,profile):
     for f in fields:
         if f["label"] in _SUBJECT:
             categories.add(_SUBJECT[f["label"]])
+    if (obj=="campaign" and not omitted and len(fields)==1 and fields[0]["label"]=="名称"
+            and fields[0]["changed"] is True):
+        categories.add("name")
     source=raw.get("from_source")
     return dict(event_id=event["event_id"],day=day.isoformat(),local_time=when,time_ambiguous=event["ambiguous"],
                 received_at=at,page=event["page"],row=event["row"],ad_type=_CHANNELS.get(raw.get("sponsored_type"),"UNKNOWN"),
                 campaign_id=campaign,group_id=group,campaign_name=campaign_name,group_name=group_name,
                 object_type=obj,object_id=object_id,target_label=target,match_type=match,success=success,
                 source=source if source in ("网页操作","分时策略") else "其他来源",
-                categories=sorted(categories) or ["other"],fields=fields,omitted_fields=omitted)
+                categories=sorted(categories) or ["other"],fields=fields,omitted_fields=omitted,
+                **({"dst_ambiguous":True} if event["ambiguous"] else {}))
 
 
 def project(event,profile):

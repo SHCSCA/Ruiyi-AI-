@@ -244,8 +244,14 @@ def read(db,ctx,data):
         except (InvalidEvidence,DatabaseError,TypeError,ValueError,ArithmeticError,IndexError,KeyError,AttributeError):
             # An independent channel failure must not hide verified SP facts.
             result["channel_reports"]=None
-        result["evidence_id"]=digest(canonical(["product-coverage/2",result["evidence_id"],
-                                                public(result["channel_reports"])]))
+        from v6_historical_evidence import archive_notes
+        try:
+            with db.transaction():
+                result["archived_exceptions"]=archive_notes(db,ctx,scope,dates[0],dates[-1])
+        except (InvalidEvidence, DatabaseError):
+            result["archived_exceptions"]=None
+        result["evidence_id"]=digest(canonical(["product-coverage/3",result["evidence_id"],
+            public(result["channel_reports"]),public(result["archived_exceptions"])]))
         return result
     except (InvalidEvidence,DatabaseError,TypeError,ValueError,ArithmeticError,IndexError,KeyError,AttributeError):
         raise HTTPException(503,"本次商品回执未核齐，请重新读取或缩短日期范围。") from None

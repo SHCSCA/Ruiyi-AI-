@@ -308,8 +308,7 @@ def import_snapshot(db, batch, store=None):
 
 
 class DirectoryAdvertising(Advertising):
-    # The V5 presentation model rounds monetary strings to four decimals.
-    # Published amounts can have finer precision and feed exported evidence.
+    traffic: dict | None = None
     total_sales: str | None
     spend: str | None
     ad_sales: str | None
@@ -536,18 +535,13 @@ def _compact_directory(db, ctx, start, end, selected, flat):
 def matrix_page(store, start, end, release_id, category, search, sort, page, size, *, with_rules=False,
                 view="parent", summary_only=False, family_key=None, unassigned=False, limits=None,
                 first_family=False):
-    """Select families once, preserving historical title/SKU matches and SQL tie breaks.
-
-    A null page requests all matching families, including for export and for
-    alert/stage filters that need child settings before the final pagination.
-    """
+    """Select the page and its metrics in one published snapshot."""
     with _connection() as db, snapshot(db):
         ctx = current(db, _store(store), release_id=release_id)
         if start is None and end is None:
             end = ctx["last"]
             start = max(ctx["first"], end - timedelta(days=29))
-        # DOS and settlement are unavailable in the PG directory. Their only
-        # ordering today is the parent key, followed by unassigned child keys.
+        # Unavailable sort metrics use stable identity order.
         order = {"spend_desc":"spend", "acos_desc":"acos", "tacos_desc":"tacos",
                  "sales_desc":"amount", "roas_desc":"roas", "count_desc":"child_count",
                  "dos_asc":"parent_asin", "profit_desc":"parent_asin"}[sort]
@@ -580,6 +574,8 @@ def matrix_page(store, start, end, release_id, category, search, sort, page, siz
             directory = _compact_directory(db, ctx, start, end, selected, view=="child")
         else:
             directory = _directory(db, ctx, start, end, page_items=selected)
+        from v6_matrix_traffic import enrich
+        enrich(db, ctx, directory, view=="child")
         if with_rules or preload:
             directory._rule_values = _rules(db, ctx["store_id"], directory.category_return_rates).values
         # Historical replays use their own Pacific date, not the PC's clock.
@@ -597,7 +593,10 @@ def catalog(store=None, requested=None, *, child_asin=None, release_id=None):
             start, end = requested or (max(first, last - timedelta(days=29)), last)
             if not first <= start <= end <= last:
                 return "range_unavailable", SimpleNamespace(sales_start_date=first, sales_end_date=last)
-            return "ready", _directory(db, ctx, start, end, child_asin=child_asin)
+            directory = _directory(db, ctx, start, end, child_asin=child_asin)
+            from v6_matrix_traffic import enrich
+            enrich(db, ctx, directory)
+            return "ready", directory
     except InvalidEvidence as exc:
         status = {"store_not_authorized": "store_unavailable", "release_unavailable": "awaiting_data"}
         return status.get(str(exc), "data_unavailable"), None

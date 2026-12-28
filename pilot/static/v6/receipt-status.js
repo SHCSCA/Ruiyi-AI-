@@ -148,7 +148,7 @@
                 el('span','rs-rejected-reason','刷新被拒 · '+short(rejected.at)+' '+rejected.at.slice(-6),
                   !failures.common&&sub(rejected.label)));
             }
-            return div('rs-line',el('span','',name),el('span','rs-problem',state[s.status]),t,
+            return div('rs-line',el('span','',name),el('span','rs-problem',s.receipt_state==='temporary_rejection'?'临时拒绝 · '+state[s.status]:state[s.status]),t,
               !failures.common&&el('span','rs-rejected-reason',rejected.label));
           }
           const stamp=s.received_at?short(s.received_at)+' '+s.received_at.slice(-6):'—';
@@ -156,7 +156,7 @@
           const note=recovery&&div('rs-recovered',
             el('span','',s.status==='empty'?'曾返回 102，后续已收空表':'曾返回 102，后续已收'),
             el('span','',recovery.label),el('span','','拒绝登记 '+short(recovery.at)+' '+recovery.at.slice(-6)));
-          return div('rs-line',el('span','',name),el('span',s.received_at?'':'rs-problem',state[s.status]),sub(stamp),note);
+          return div('rs-line',el('span','',name),el('span',s.received_at?'':'rs-problem',s.status==='empty'&&s.receipt_state==='normal_empty'?'正常空表':state[s.status]),sub(stamp),note);
         }))));
       const data=el('td','',inner);data.colSpan=titles.length;detail.append(data);
       body.append(row,detail);
@@ -851,7 +851,7 @@
       const zero=v[b]!==null&&BigInt(v[b])===0n;
       const value=v[k]!==null?viewValue(v[k],'%'):daily?'未返回':absent?'缺值':'—';
       return el('tr','',el('th','',label,sub(trafficCounts[a]+' / '+trafficCounts[b])),
-        el('td','',num(a)+' / '+num(b)),el('td','',el('strong','',value),zero&&sub('分母为零')));
+        el('td','',num(a)+' / '+num(b)),el('td','',el('strong','',value),zero?sub('分母为零'):Number(v[k])>100&&sub(daily?'超过 100%，保留原值':'区间转化率超过 100%')));
     }));
     return [devices,rates];
   }

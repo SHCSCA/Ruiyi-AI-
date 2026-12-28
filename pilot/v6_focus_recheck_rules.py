@@ -12,6 +12,7 @@ from v6_focus_schema import COLUMNS
 from v6_metrics import ADDITIVE, EXTRAS, RATIOS
 from v6_release import require
 from v6_store import PRODUCT_FIELDS
+from v6_traffic_fields import ALIASES, changed as traffic_changed, normalized
 
 
 # First close, then the four separately dated reviews. No later catch-up.
@@ -49,7 +50,7 @@ def _index(rows):
             "incomplete_recheck_projection")
     result = {}
     for row in rows:
-        require(isinstance(row, dict) and all(name in row for name in _COMPARE),
+        require(isinstance(row, dict) and all(name in row or name in ALIASES for name in _COMPARE),
                 "incomplete_recheck_projection")
         child, parent = row.get("child_asin"), row.get("parent_asin")
         require(type(child) is str and type(parent) is str and child in focus.members(parent)
@@ -59,8 +60,9 @@ def _index(rows):
                 and all(type(s) is str and s.strip() and "\x00" not in s for s in skus)
                 and len(set(skus)) == len(skus), "invalid_recheck_skus")
         values = {"seller_skus": frozenset(skus)}
+        aliases = normalized(row) if any(alias in row for alias in ALIASES.values()) else {}
         for name in COLUMNS:
-            value = row[name]
+            value = aliases[name] if name in aliases else row.get(name)
             if value is None:
                 require(name not in _REQUIRED, "missing_recheck_measure")
             else:
@@ -83,7 +85,7 @@ def compare(before, after) -> dict[str, list[str]]:
         old, new = previous[child], current[child]
         require(all(old[k] is None or new[k] is not None for k in _PROTECTED),
                 "missing_recheck_measure")
-        fields = [k for k in _COMPARE if old[k] != new[k]]
+        fields = [k for k in _COMPARE if traffic_changed(k, old[k], new[k])]
         if fields:
             changed[child] = fields
     return changed

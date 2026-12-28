@@ -12,6 +12,7 @@ from v6_read import _image
 from v6_release import require
 from v6_store import PRODUCT_FIELDS, canonical, digest
 from v6_timing_routes import _text
+from v6_traffic_fields import project as project_traffic
 
 
 # Keep the same names and bigint columns as the legacy daily product projection.
@@ -59,6 +60,7 @@ def _project(scope,day,query,raw):
         labels.update(small_image_url=_image(row.get("small_image_url")),
                       _focus_row_sha256=digest(canonical(row)))
         fields={column:_value(row,source) for source,column in PRODUCT_FIELDS.items()}
+        project_traffic(row,fields,labels)
         require(len(fields)==len(PRODUCT_FIELDS) and
                 {field:fields[PRODUCT_FIELDS[field]] for field in cap.FIELDS}==facts[child],
                 "focus_projection_difference")
