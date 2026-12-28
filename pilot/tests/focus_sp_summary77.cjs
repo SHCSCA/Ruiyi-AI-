@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 class Node {
   constructor(tag){this.tag=tag;this.nodes=[];this.attrs={};this.classList={add(){},remove(){}};this.style={};}
   get isConnected(){return this===body||!!this.parent?.isConnected;}
+  // The campaign search form binds listeners to its first element, skipping text nodes.
+  get firstElementChild(){return this.nodes.find(n=>n instanceof Node)??null;}
   get childElementCount(){return this.nodes.filter(n=>n instanceof Node).length;}
   get textContent(){return this.nodes.map(n=>n instanceof Node?n.textContent:String(n)).join('');}
   set textContent(value){this.replaceChildren(value);}
@@ -33,8 +35,14 @@ globalThis.fetch=(url,options)=>new Promise(resolve=>{
   calls.push({path,options,params:Object.fromEntries(new URLSearchParams(query)),
     send:json=>resolve({ok:true,json:async()=>json})});
 });
-require('../static/v6/term-report.js');
+// Keep this fixture's dependencies in v6_pc_public_code.SCRIPTS order.
+require('../static/v6/operation-display.js');
 require('../static/v6/execution.js');
+require('../static/v6/term-group-day.js');
+require('../static/v6/term-report.js');
+require('../static/v6/sp-placements.js');
+require('../static/v6/matrix-targets.js');
+require('../static/v6/evidence-notes.js');
 require('../static/v6/products.js');
 const at=k=>main.find(n=>n.attrs['data-vp']===k);
 const read=k=>at(k)?.textContent||'';
