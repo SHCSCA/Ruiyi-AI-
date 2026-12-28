@@ -201,6 +201,8 @@ def _publish(db,scope,prior,item):
     for day,(before,approved) in affected.items():
         _verify_revision(before,_rows(db,fresh,day),approved,selected)
     _publication_day(db,prior,item)
+    from w5_signal import published
+    published(db)
     return version
 
 

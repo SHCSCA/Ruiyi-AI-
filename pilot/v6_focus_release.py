@@ -339,6 +339,8 @@ def publish(db):
         _capacity(db)
         finished=capture._clock(db)
         require(now<=result["published"]<=finished and _hour(finished)==_hour(now),"focus_hour_changed")
+        from w5_signal import published
+        published(db)
         return dict(status="published",release_id=rid,first=str(FIRST),last=str(today),
                     legacy_days=(EFFECTIVE-FIRST).days,targeted_days=(today-EFFECTIVE).days+1,
                     recovered_days=len(local),new_days=sum(key!=old.get(d) for d,key in changes.items()))

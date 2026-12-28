@@ -154,6 +154,9 @@ def _save(db,store,actor,data):
         raise HTTPException(422,"请分别提交业务阈值或模型配置。")
     new = type(original).model_validate(body)
     profiles._put(db,store,"rules","US",new,state.revision+1,actor)
+    if os.environ.get("RUIYI_W5_ACTIVE")=="1":
+        from w5_runtime import changed
+        changed(db,store)
     audit(db,actor,"settings.revision",200,"model:config")
     return _state(db,store)
 

@@ -141,6 +141,9 @@ def _apply(db,scope,legacy,prior,selected,observations,started,now):
         actual=_rows(db,current,day)
         require(not compare(after,actual) and compare(before,actual)==changes
                 and before==_rows(db,prior,day),"recheck_readback_difference")
+    if new_id!=old_id:
+        from w5_signal import published
+        published(db)
     return dict(status="reviewed" if new_id==old_id else "revised",prior_release_id=old_id,
                 release_id=new_id,days=summary,rows=28*len(selected))
 

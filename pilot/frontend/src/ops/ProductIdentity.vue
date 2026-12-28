@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import ThumbImage from './ThumbImage.vue'
 
 const props = withDefaults(defineProps<{
-  asin: string; title?: string|null; finish?: string|null; subtitle?: string|null; size?:32|44
+  asin: string; imageAsins?: string[]; title?: string|null; finish?: string|null; subtitle?: string|null; size?:32|44
 }>(), {size:44})
 const emit = defineEmits<{copied:[asin:string]}>()
 const styles:[RegExp,string,string][] = [
@@ -22,6 +22,15 @@ const finish = computed(() => {
 const thumbnail = ref<HTMLElement>()
 const popup = ref<HTMLElement>()
 const failed = ref(false)
+const imageIndex = ref(0)
+const imageAsin = computed(() => props.imageAsins?.[imageIndex.value] || props.asin)
+function nextImage() {
+  close()
+  if (imageIndex.value+1 < (props.imageAsins?.length ?? 0)) {
+    imageIndex.value++
+    zoomFailed.value=false
+  } else failed.value=true
+}
 const zoomFailed = ref(false)
 const open = ref(false)
 const position = ref({left:'0px',top:'0px'})
@@ -56,7 +65,8 @@ async function copy() {
   }
   timer = window.setTimeout(() => { feedback.value = '' },1500)
 }
-watch(() => props.asin, () => {
+watch(() => [props.asin, ...(props.imageAsins ?? [])].join(','), () => {
+  imageIndex.value=0
   failed.value = zoomFailed.value = false
   close()
 })
@@ -66,13 +76,13 @@ onBeforeUnmount(() => { close(); clearTimeout(timer) })
   <div class="identity" :class="{small:size===32}">
     <div ref="thumbnail" class="thumb" :style="{width:size+'px',height:size+'px'}"
          @mouseenter="show" @mouseleave="close" @focus="show" @blur="close" @keydown.esc="close" :tabindex="failed?-1:0">
-      <ThumbImage v-if="!failed" :key="asin" :asin="asin" :size="44" :alt="title||asin" @unavailable="failed=true;close()" />
+      <ThumbImage v-if="!failed" :key="imageAsin" :asin="imageAsin" :size="44" :alt="title||asin" @unavailable="nextImage" />
       <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-label="暂无商品图片">
         <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 16l5-5 5 5 3-3 5 5"/><circle cx="15" cy="9" r="1.5"/>
       </svg>
       <i v-if="finish" :title="finish.label" :style="{background:finish.color}" />
       <div v-if="open" popover="manual" ref="popup" class="zoom" :style="position">
-        <ThumbImage :asin="asin" :size="zoomFailed?44:160" :alt="title||asin" @unavailable="zoomFailed=true" />
+        <ThumbImage :asin="imageAsin" :size="zoomFailed?44:160" :alt="title||asin" @unavailable="zoomFailed=true" />
         <strong>{{ title||asin }}</strong>
         <span class="muted">{{ finish ? finish.label+' · ' : '' }}{{ asin }}</span>
       </div>

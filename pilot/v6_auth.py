@@ -58,7 +58,13 @@ def _open():
 def connection():
     require_pg()
     try:
-        with _open() as db:
+        from v6_focus import independent
+        if independent() and os.getenv("RUIYI_W5_ACTIVE")=="1":
+            from w5_runtime import pool
+            context=pool("auth").connection()
+        else:
+            context=_open()
+        with context as db:
             yield db
     except AccountError:
         raise

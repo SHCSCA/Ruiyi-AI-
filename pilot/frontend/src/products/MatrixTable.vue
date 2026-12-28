@@ -26,6 +26,14 @@ function above(item:Product) {
 function title(col:Column) {
   return col.fields.map(k=>labels[k]).join(' / ')
 }
+type Illustrated = Product & { has_image?: boolean }
+function images(row: Illustrated) {
+  if (row.child_asin) return [row.child_asin]
+  const children = (row.children ?? []).filter((c: Illustrated)=>c.has_image && c.child_asin)
+  const candidates = children.map(c=>c.child_asin!)
+  if (row.has_image || !candidates.length) candidates.unshift(row.parent_asin)
+  return candidates
+}
 function browse(row:Product,view:'ads'|'terms') {
   ops.navigate(view,{parent_asin:row.parent_asin,child_asin:row.child_asin??undefined})
 }
@@ -41,7 +49,7 @@ const prefixes: Partial<Record<Field,string>> = {
       <thead>
         <tr>
           <th class="name-cell">商品 / 款式 / ASIN</th>
-          <th v-for="col in columns" :key="col.id" class="num" :title="title(col)"
+          <th v-for="col in columns" :key="col.id" class="num" :class="{'cost-column':col.id==='spend'}" :title="title(col)"
               :aria-sort="sortBy===col.fields[0] ? order==='asc'?'ascending':'descending' : undefined">
             <button :disabled="inactive" class="sort"
                     :title="'按'+labels[col.fields[0]]+'排序'" @click="emit('sort',col.fields[0])">
@@ -67,7 +75,7 @@ const prefixes: Partial<Record<Field,string>> = {
               </button>
               <span v-else-if="!flat" class="branch"></span>
               <div class="product">
-                <ProductIdentity :asin="row.child_asin||row.parent_asin" :title="row.title"
+                <ProductIdentity :asin="row.child_asin||row.parent_asin" :image-asins="images(row)" :title="row.title"
                      :finish="row.finish" :size="compact && row.child_asin ? 32 : 44" />
                 <div v-if="!row.child_asin || flat" class="meta">
                   <button v-if="can('category:write')" class="edit" :disabled="inactive"
@@ -81,7 +89,7 @@ const prefixes: Partial<Record<Field,string>> = {
               </div>
             </div>
           </td>
-          <td v-for="col in columns" :key="col.id" class="num">
+          <td v-for="col in columns" :key="col.id" class="num" :class="{'cost-column':col.id==='spend'}">
             <div v-for="(field,j) in col.fields" :key="field" class="value"
                  :title="missing(row.metrics,field)" :class="{
                    lead:!j, accent:field==='spend', teal:field==='tacos',
@@ -124,6 +132,8 @@ table{min-width:max-content}
 th.name-cell,th.actions{z-index:3}
 .dense .name-cell{min-width:0;width:21%}
 .dense .actions{width:100px}
+.grid.dense .cost-column{width:clamp(94px,7.1vw,120px);min-width:94px;padding-inline:6px 9px;text-align:right}
+.grid.dense .cost-column .sort{display:inline-flex;align-items:center;white-space:nowrap;justify-content:flex-end;padding-inline:0}
 .identity-cell{display:flex;align-items:center;gap:4px}
 .product{min-width:0;flex:1}
 .branch{width:13px;height:14px;margin:0 4px;border-left:1px solid var(--control);border-bottom:1px solid var(--control);border-radius:0 0 0 4px;flex-shrink:0}

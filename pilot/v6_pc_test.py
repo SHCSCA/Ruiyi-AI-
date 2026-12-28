@@ -43,6 +43,7 @@ def backend():
     os.environ.update(RUIYI_V6_DSN=dsn, RUIYI_STORAGE_BACKEND='v6_pg', RUIYI_V6_STAGE='preview',
                       RUIYI_V6_STORE='GOTONOVO-US',RUIYI_V6_PC_FAST='1')
     os.environ[ENV] = DEPLOYMENT
+    os.environ["RUIYI_W5_DSN"] = "host=/tmp port=5432 dbname=ruiyi user=ruiyi_web_reader"
     import v6_focus
     v6_focus.require_private_roster()
     v6_focus.enable(independent=True)

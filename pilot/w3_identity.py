@@ -42,10 +42,12 @@ class Access:
     mode: str
     parents: frozenset[str]
     admin: bool
+    roster: tuple=()
+    scope_version: int=0
 
     @property
     def unrestricted(self):
-        return self.mode == "ALL_PILOT" and self.parents == v6_focus.PARENTS
+        return self.mode == "ALL_PILOT" and (bool(self.roster) if self.scope_version else self.parents == v6_focus.PARENTS)
 
     def allows(self, permission, *, admin=False):
         return permission in self.permissions and (not admin or (self.admin and self.unrestricted))
@@ -53,8 +55,9 @@ class Access:
     def permits_product(self, parent=None, child=None):
         if not parent and not child:
             return False
-        return any((not parent or p == parent) and (not child or child in v6_focus.members(p))
-                   for p in self.parents)
+        if self.scope_version:
+            return any((not parent or p==parent) and (not child or c==child) for p,c in self.roster)
+        return any((not parent or p == parent) and (not child or child in v6_focus.members(p)) for p in self.parents)
 
 
 def audit(db, actor, action, outcome, permission=None):
@@ -75,20 +78,28 @@ def role_scope(db, username, role, version, session):
     mode, admin, perms, entries = data
     if bool(admin) != (role == "admin") or role not in pilot_auth.ROLE:
         return None
+    import os
+    if os.getenv("RUIYI_W5_ACTIVE")=="1":
+        from w5_directory import roster
+        version_id,members=roster(db,STORE)
+        approved=frozenset(p for p,_ in members)
+    else:
+        version_id,members,approved=0,(),v6_focus.PARENTS
     if mode == "ALL_PILOT":
-        parents = v6_focus.PARENTS
+        parents = approved
     elif mode == "CUSTOM_ASIN":
-        parents = v6_focus.PARENTS.intersection(entries)
+        parents = approved.intersection(entries)
     elif mode == "CATEGORY":
         # No inference from labels, missing category or a historic profile.
         parents = frozenset(r[0] for r in db.execute("""
             SELECT parent_asin FROM v6.dim_parent_categories
              WHERE store_id=%s AND parent_asin=ANY(%s::text[]) AND category=ANY(%s::text[])
-        """, (STORE, sorted(v6_focus.PARENTS), entries)))
+        """, (STORE, sorted(approved), entries)))
     else:
         return None
     return Access(pilot_auth.Principal(username, role, session),
-                  PERMISSIONS.intersection(perms), version, mode, parents, admin)
+                  PERMISSIONS.intersection(perms), version, mode, parents, admin,
+                  members if mode=="ALL_PILOT" else tuple((p,c) for p,c in members if p in parents), version_id)
 
 
 def resolve(session, scope):

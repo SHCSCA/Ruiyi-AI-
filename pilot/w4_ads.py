@@ -3,7 +3,6 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, HTTPException, Request
 
-from v6_ad_routes import repeated_selection
 from v6_metrics import InvalidEvidence
 from w4_access import snapshot
 from w4_ads_common import parse, invalid
@@ -16,13 +15,15 @@ router = APIRouter(prefix="/api/v2/ads")
 
 
 @contextmanager
-def session(request,permission="ads:read",*,entities=False):
+def session(request,permission="ads:read",*,entities=False,campaign=None,group=None,directory_only=False):
     q=parse(request)
     if not entities and "kind" in q:
         invalid()
     try:
-        with snapshot(request,permission) as (db,ctx,access), repeated_selection(db,ctx):
-            active=Session(db,ctx,access,q)
+        with snapshot(request,permission) as (db,ctx,access):
+            wide=q.get("mode")=="compare"
+            active=Session(db,ctx,access,q,campaign_id=None if wide else campaign,
+                           group_id=None if wide else group,directory=directory_only)
             active.path=request.url.path
             yield active
     except InvalidEvidence as exc:
@@ -33,7 +34,7 @@ def session(request,permission="ads:read",*,entities=False):
 
 @router.get("/entities")
 def entities(request:Request):
-    with session(request,entities=True) as s:
+    with session(request,entities=True,directory_only=True) as s:
         if s.q.get("kind") not in ("campaign","group"):
             invalid()
         return directory(s,entity=True)
@@ -41,19 +42,19 @@ def entities(request:Request):
 
 @router.get("/campaigns")
 def campaigns(request:Request):
-    with session(request) as s:
+    with session(request,directory_only=True) as s:
         return directory(s)
 
 
 def _campaign(request,campaign_id,read):
-    with session(request) as s:
+    with session(request,campaign=campaign_id,group=request.query_params.get("group_id")) as s:
         if s.q.get("campaign_id",campaign_id)!=campaign_id or "export" in s.q:
             invalid()
         return read(s,campaign_id,s.q.get("group_id"))
 
 
 def _group(request,group_id,read):
-    with session(request,"terms:read") as s:
+    with session(request,"terms:read",campaign=request.query_params.get("campaign_id"),group=group_id) as s:
         if s.q.get("group_id",group_id)!=group_id:
             invalid()
         return read(s,s.q.get("campaign_id"),group_id)

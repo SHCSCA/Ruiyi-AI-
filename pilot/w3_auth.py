@@ -74,8 +74,6 @@ def _identity_response(access, csrf):
     menus = ["/workbench-next"]
     if access.allows(READ,admin=True):
         menus.append("/admin/audit")
-    if _full_admin(access):
-        menus.append("/workbench")
     return dict(user=dict(username=access.principal.username,role=access.principal.role),
                 permissions=sorted(access.permissions),auth_version=access.auth_version,
                 menus=menus,csrf_token=csrf)
@@ -190,11 +188,7 @@ async def _guard(request, call_next):
     registered_route, permission = registered(method,path)
     from w4_access import required
     operation = required(method,path)
-    if path == "/api/v2/ads/campaigns" and request.headers.get("x-ruiyi-legacy")=="1":
-        if not _full_admin(access) or method!="GET":
-            return await _deny(access,"ads:read")
-        request.scope["path"]="/_original/campaigns"
-    elif path.startswith("/_original/"):
+    if path.startswith("/_original/") or "x-ruiyi-legacy" in request.headers:
         return await _deny(access,"ads:read")
     elif operation:
         permission = operation
@@ -214,11 +208,13 @@ async def _guard(request, call_next):
             await run_in_threadpool(_record,access,"denied",403,READ)
             return await call_next(request)  # The Vue shell has no private data and renders the 403.
     elif path == "/" and method=="GET":
-        return RedirectResponse("/workbench" if _full_admin(access) else "/workbench-next",status_code=303)
+        return RedirectResponse("/workbench-next",status_code=303)
+    elif path=="/workbench" and method=="GET" and _full_admin(access):
+        return RedirectResponse("/workbench-next",status_code=303)
     elif (path,method) not in {("/workbench-next","GET"),(legacy.LOGOUT,"POST"),(legacy.ME,"GET")}:
         # Before W4 no old heterogeneous aggregate can safely be sliced by a URL argument.
         permission = legacy_code(method,path,request.query_params)
-        if (not _full_admin(access) or path.rstrip("/") in
+        if (path.startswith("/api/") or not _full_admin(access) or path.rstrip("/") in
                 {legacy.LOGIN,legacy.TOKEN,"/api/v2/ads/timing-supplement"}
                 or not legacy.permitted(method,path,access.principal.role)):
             return await _deny(access,permission)

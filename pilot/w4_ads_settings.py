@@ -1,150 +1,46 @@
-"""Eligibility of same-day #48–52 configuration and template observations."""
+"""Version-pinned campaign and group directory. All group metrics are whole group-days."""
 from collections import defaultdict
-
-import v6_campaigns as campaigns
-import v6_focus_settings as settings
-from v6_focus_timing import directory_bindings
-from v6_metrics import PT, decimal
-from v6_settings_reuse import sql as materialized
-from w4_ads_common import ID, STATE, accepted, contains, result, sorted_rows, total
-
-_ROWS = """
-    SELECT x.endpoint,o.raw_payload
-      FROM unnest(%s::int[],%s::text[]) AS x(endpoint,bid)
-      JOIN v6.ods_record o ON o.batch_id=x.bid
-     WHERE o.batch_id=ANY(%s::text[]) AND o.raw_payload->>'campaign_id'=ANY(%s::text[])
-     ORDER BY x.endpoint,o.page_no,o.row_no
-"""
-
-
-def _same(raw,profile,shop_id):
-    return (str(raw.get("profile_id"))==profile and str(raw.get("profileId",profile))==profile
-            and str(raw.get("sid",shop_id))==str(shop_id)
-            and raw.get("currency_code") in (None,"USD")
-            and str(raw.get("sponsored_type","sp")).lower()=="sp")
-
-
-def _state(row):
-    raw=str(row.get("state","")).upper()
-    return raw if raw in STATE else None
-
-
-def _modifiers(raw):
-    from v6_group_observations import _PLACES
-    from lx_contract import strict_loads
-    bidding=raw.get("bidding")
-    if isinstance(bidding,str):
-        bidding=strict_loads(bidding)
-    places={}
-    if isinstance(bidding,dict):
-        for change in bidding.get("adjustments") or ():
-            code=_PLACES.get(change["predicate"])
-            if code and code not in places:
-                places[code]=decimal(change.get("percentage"),"percentage",optional=True)
-    return places
+from w4_ads_common import accepted, contains, result, sorted_rows, total
+from w4_ads_scope import DAILY,pinned,params,amounts
 
 
 class Configuration:
     def __init__(self,session,day,cids,*,targets=False,templates=True):
         self.session,self.day=session,day
-        self.campaigns,self.groups={},{}
-        self.modifiers={}
-        self.members=defaultdict(set)
+        self.headers,self.groups,self.modifiers,self.templates={},{},{},{}
+        self.permitted,self.wide=set(),set()
         self.objects=defaultdict(list)
-        self.refs,self.templates={},{}
-        self.wide,self.permitted=set(),set()
-        self.complete=False
-        candidates={cid for d,cid,gid in session.links if d==day and cid in cids}
-        if not candidates:
+        self.complete=True
+        if not cids:
             return
-        options=campaigns.Options(profile_id=session.profile,ad_type="SP",start_date=day,end_date=day)
-        endpoints={48,49,50,51,52} if targets else {48,49,50}
-        db=session.db
-        sources=campaigns.snapshots(db,session.ctx,options,observed_day=day,endpoint_ids=endpoints)
-        for (_,ep,_),source in sources.items():
-            if (settings._grade(source,ep,session.scope,session.ctx) in campaigns.OK
-                    and source.received_at.astimezone(PT).date()==day):
-                self.refs[ep]=source
-        if 50 not in self.refs:
+        args=dict(params(session),first=day,last=day,cids=sorted(cids))
+        query=pinned("dm_campaign_daily","""a.campaign_id,a.name,a.state,a.method,a.budget,a.template,
+                         a.base_budget,a.template_fields,a.modifiers""",
+                      "AND a.campaign_id=ANY(%(cids)s::text[])")
+        for _,cid,title,state,method,budget,template,base,fields,mods in session.db.execute(query,args):
+            self.wide.add(cid)
+            self.headers[cid]=dict(name=session.clean(title),status=state,method=method,daily_budget=budget,
+                template=session.clean(template),base_budget=base,budget_tool="TIMING" if template else None,
+                observed_day=day)
+            self.modifiers[cid]=mods or {}
+            self.templates[cid]=dict(template_fields=fields or {})
+        if not targets:
             return
-        self.complete=endpoints<=self.refs.keys()
-        batches=[r.batch for r in self.refs.values()]
-        args=(list(self.refs),batches,batches,sorted(candidates))
-        # Filter down to candidate *campaigns*, not candidate groups, before
-        # building the veto mask. Archived and paused products still count.
-        rows=db.execute(materialized(db,_ROWS),args).fetchall()
-        self.project(rows)
-        ordered=sorted(self.wide) if templates else []
-        for i in range(0,len(ordered),200):
-            batch=set(ordered[i:i+200])
-            links=directory_bindings(db,session.ctx,session.scope,day,batch)
-            self.templates.update({cid:t for cid,t in links.items() if cid in batch})
-
-    def project(self,rows):
-        s=self.session
-        blocked=set()
-        seen=set()
-        owner={}
-        for ep,raw in rows:
-            cid,gid=str(raw["campaign_id"]),str(raw.get("ad_group_id",""))
-            if (not _same(raw,s.profile,s.scope[1]) or str(raw.get("campaignId",cid))!=cid
-                    or ep!=48 and (not ID.fullmatch(gid) or str(raw.get("adGroupId",gid))!=gid)):
-                blocked.add(cid)
-                continue
-            key=(cid,gid)
-            if ep==50:
-                aid=str(raw.get("ad_id"))
-                if not ID.fullmatch(aid) or aid in seen:
-                    blocked.add(cid)
-                seen.add(aid)
-                if gid in owner and owner[gid]!=cid:
-                    blocked.update((cid,owner[gid]))
-                owner[gid]=cid
-                self.members[key].add(raw.get("asin"))
-            elif ep==48:
-                if cid in self.campaigns:
-                    blocked.add(cid)
-                self.campaigns[cid]=raw
-            elif ep==49:
-                if key in self.groups:
-                    blocked.add(cid)
-                self.groups[key]=raw
-            elif ep in (51,52):
-                self.objects[key].append((ep,raw))
-        for key,members in self.members.items():
-            cid,gid=key
-            if not members or not members<=s.allowed or (self.day,cid) in s.blocked:
-                blocked.add(cid)
-            if members<=s.allowed and members&s.selected and (self.day,cid,gid) in s.links:
-                self.permitted.add(key)
-        self.wide={c for c,g in self.permitted if c not in blocked}
-        for cid in self.wide:
-            if cid in self.campaigns:
-                self.modifiers[cid]=_modifiers(self.campaigns[cid])
+        for _,c,g,ok in session.db.execute(pinned("dm_ad_group_daily",
+              "a.campaign_id,a.group_id,a.config_complete","AND a.campaign_id=ANY(%(cids)s::text[])"),args):
+            if (day,c,g) in session.links:
+                self.permitted.add((c,g))
+                self.complete &= ok
+        select=pinned("ad_target_day","a.campaign_id,a.group_id,a.target_id,a.target_kind,a.label,a.match_type,a.state,a.bid",
+                      "AND a.configured AND a.campaign_id=ANY(%(cids)s::text[])")
+        for _,c,g,oid,kind,text,match,state,bid in session.db.execute(select,args):
+            if (c,g) in self.permitted:
+                self.objects[c,g].append((51 if kind=="keyword" else 52,dict(keyword_text=text,projected_label=text,
+                      keyword_id=oid,target_id=oid,match_type=match,state=state,bid=bid)))
 
     def header(self,cid):
-        raw=self.campaigns.get(cid,{}) if cid in self.wide else {}
-        t=self.templates.get(cid,{})
-        daily=raw.get("daily_budget")
-        if daily in (None,""):
-            daily=raw.get("budget")
-        if daily in (None,""):
-            daily=t.get("daily_budget")
-        return dict(name=self.session.clean(raw.get("name")) or self.session.clean(t.get("campaign_name")),
-                    status=_state(raw),daily_budget=decimal(daily,"budget",optional=True) if daily!="" else None,
-                    base_budget=t.get("base_budget"),template=self.session.clean(t.get("name")),
-                    budget_tool="TIMING" if t else None,
-                    method=self.method(cid,raw),observed_day=self.day if raw or t else None)
-
-    def method(self,cid,row):
-        kind=str(row.get("targeting_type","")).lower()
-        if kind=="auto":
-            return "AUTO"
-        if kind!="manual":
-            return None
-        kinds={ep for (c,g),records in self.objects.items() if c==cid and (c,g) in self.permitted
-               for ep,raw in records if _state(raw) in ("ENABLED","PAUSED")}
-        return {frozenset({51}):"MANUAL_KW",frozenset({52}):"MANUAL_ASIN"}.get(frozenset(kinds))
+        return self.headers.get(cid,dict(name=None,status=None,method=None,daily_budget=None,
+                       template=None,base_budget=None,budget_tool=None,observed_day=None))
 
 
 def _filters(q,row):
@@ -160,24 +56,83 @@ def _over(row,targets):
 
 
 def targets_for(s):
-    return dict(s.db.execute("""SELECT child_asin,target_acos FROM v6.dim_asin_profiles
-        WHERE store_id=%s AND child_asin=ANY(%s::text[])""",(s.scope[0],sorted(s.allowed))).fetchall())
+    return dict(s.db.execute("""SELECT child_asin,target_acos FROM w5.profiles
+        WHERE store_id=%s AND target_acos IS NOT NULL""",(s.scope[0],)).fetchall())
 
 
-def _records(s,cfg):
-    groups=defaultdict(list)
-    for (day,cid,gid),link in s.links.items():
-        if (day,cid) not in s.blocked:
-            groups[cid,gid].append((day,link))
+
+def _page_ids(s,entity):
+    """For the ordinary spend-ranked list, page the campaign totals in PG.
+    Group hydration then touches only the selected campaigns. When a product,
+    metric or membership filter changes totals, use the exact scoped path.
+    """
+    q=s.q
+    if ("data_version" not in s.ctx or "export" in q or s.selected!=s.allowed
+            or q.get("sort",q.get("sort_by","spend"))!="spend"
+            or q.get("kind","campaign")!="campaign"):
+        return None
+    keys={"release_id","page","page_size","query_id","order","kind","sort","sort_by",
+          "start_date","end_date","window","store_id"}
+    defaults={"category","ad_type","status","budget_tool","quick","method","match_type"}
+    if any(v and (k not in defaults or v not in ("ALL","all")) for k,v in q.items() if k not in keys):
+        return None
+    size=20 if entity else int(q.get("page_size","20"))
+    skip=(int(q.get("page","1"))-1)*size
+    direction="ASC" if q.get("order")=="asc" else "DESC"
+    detail=pinned("dm_campaign_daily","a.campaign_id,a.spend")
+    query=f"""WITH amounts AS (
+         SELECT campaign_id,CASE WHEN count(*)=count(spend) THEN sum(spend) END AS spend
+         FROM ({detail}) d GROUP BY campaign_id)
+        SELECT campaign_id,count(*) OVER() FROM amounts
+        ORDER BY spend {direction} NULLS LAST,campaign_id COLLATE "C"
+        LIMIT %(limit)s OFFSET %(skip)s"""
+    rows=s.db.execute(query,dict(params(s),limit=size,skip=skip)).fetchall()
+    return [r[0] for r in rows],(rows[0][1] if rows else 0)
+
+def _records(s,page_ids):
+    if not s.selected or s.q.get("ad_type","ALL") not in ("SP","ALL"):
+        return
+    args=params(s)
+    if page_ids is not None and not page_ids:
+        return
+    extra=" AND w5.asins_allowed(a.store_id,a.campaign_parents)"
+    if page_ids is not None:
+        extra+=" AND a.campaign_id=ANY(%(page_ids)s::text[])"
+        args["page_ids"]=page_ids
+    if s.q.get("campaign_id"):
+        extra+=" AND a.campaign_id=%(campaign)s"
+        args["campaign"]=s.q["campaign_id"]
+    if s.selected!=s.allowed:
+        extra+=" AND a.active_asins && %(selected)s::text[]"
+        args["selected"]=sorted(s.selected)
+    cols="""a.campaign_id,a.group_id,a.asins,a.name,a.state,a.default_bid,
+               a.impressions,a.clicks,a.spend,a.orders[%(part)s::integer] AS orders,
+               a.sales[%(part)s::integer] AS sales"""
+    sums=",".join("CASE WHEN count(*)=count("+k+") THEN sum("+k+") END" for k in
+                   ("impressions","clicks","spend","orders","sales"))
+    query="WITH daily AS MATERIALIZED ("+pinned("dm_ad_group_daily",cols,extra)+"""),
+             grouped AS (
+                SELECT campaign_id,group_id,count(*) AS n,max(pacific_date) AS last_day,
+                 max(name) FILTER(WHERE pacific_date=%(last)s) AS name,
+                 max(state) FILTER(WHERE pacific_date=%(last)s) AS state,
+                 max(default_bid) FILTER(WHERE pacific_date=%(last)s) AS default_bid,
+                 jsonb_agg(DISTINCT asins) AS advertised,"""+sums+"""
+                FROM daily GROUP BY campaign_id,group_id
+             )
+             SELECT * FROM grouped ORDER BY campaign_id,group_id"""
+    rows=s.db.execute(query,args).fetchall()
+    if not rows:
+        return
+    cfg=Configuration(s,s.dates[-1],{r[0] for r in rows})
     targets=targets_for(s)
     activities=defaultdict(list)
-    for (cid,gid),links in groups.items():
-        raw=cfg.groups.get((cid,gid),{}) if (cid,gid) in cfg.permitted else {}
-        asins=sorted({a for _,link in links for a in link.members})
+    for cid,gid,count,last,name,state,bid,member_sets,*facts in rows:
+        asins=sorted({a for arr in member_sets for a in arr})
+        if not asins or not set(asins)<=s.allowed:
+            continue
         group=dict(id=gid,group_id=gid,campaign_id=cid,asins=asins,shared=len(asins)>1,
-                   name=s.clean(raw.get("name")) or "广告组 "+gid,status=_state(raw),
-                   default_bid=decimal(raw.get("default_bid"),"bid",optional=True),
-                   days=len(links),last_day=max(d for d,_ in links),**total(link.facts for _,link in links))
+                   name=s.clean(name) or "广告组 "+gid,status=state,default_bid=bid,
+                   days=count,last_day=last,**total([amounts(*facts)]))
         group["over_target"]=_over(group,targets)
         activities[cid].append(group)
     for cid,children in activities.items():
@@ -186,7 +141,7 @@ def _records(s,cfg):
         if not header["name"]:
             header["name"]="广告活动 "+cid
         activity=dict(id=cid,campaign_id=cid,ad_type="SP",**header,asins=asins,
-                      groups=sorted_rows({},children),shared=len(asins)>1,days=len(s.keyed(cid,wide=True)),
+                      groups=sorted_rows({},children),shared=len(asins)>1,days=max(r["days"] for r in children),
                       last_day=max(r["last_day"] for r in children),**total(children))
         activity["over_target"]=_over(activity,targets)
         yield activity
@@ -200,16 +155,10 @@ def directory(s,*,entity=False):
     if gid and not cid:
         from w4_filters import invalid
         invalid()
-    if cid and gid:
-        s.group(cid,gid)
-    if cid and not s.keyed(cid,wide=True):
-        from fastapi import HTTPException
-        raise HTTPException(403,"所选时间内没有完整的活动归属依据。")
     kind=q.get("kind","campaign")
-    ids={c for d,c,g in s.links if not cid or c==cid}
-    cfg=Configuration(s,s.dates[-1],ids,targets=not entity or bool(q.get("method")))
     items=[]
-    for row in _records(s,cfg):
+    page_info=_page_ids(s,entity)
+    for row in _records(s,page_info[0] if page_info else None):
         if (cid and row["id"]!=cid) or (gid and not any(g["id"]==gid for g in row["groups"])):
             continue
         if not _filters(q,row):
@@ -239,7 +188,7 @@ def directory(s,*,entity=False):
         note="所选渠道尚无完整的试点广告组归属证明，不能跨渠道推算。"
     elif q.get("budget_tool") in ("RULE","BID"):
         note="当前缺少已核实的规则或调价绑定，未按活动名称推断。"
-    elif len(s.native)<len(s.dates):
+    elif any(row.get("days",len(s.dates))<len(s.dates) for row in items):
         note+="部分日期缺少可核原件，未补零。"
-    return result(s,ordered,page=page,note=note,
+    return result(s,ordered,page=page,note=note,total_rows=page_info[1] if page_info else None,
                   export=None if entity else ("campaign_id","name","ad_type","status","method","daily_budget","template"))

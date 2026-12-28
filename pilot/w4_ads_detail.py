@@ -1,20 +1,12 @@
-"""Campaign detail from the selected period, with separate observation and event clocks."""
+"""Read proven configuration intervals, action events, placements and hourly facts."""
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
-from itertools import groupby
+from datetime import timedelta
 
 from fastapi import HTTPException
-
-import v6_ad_routes as ads
-import v6_campaign_budget_log as log
-import v6_campaign_budget_observations as obs
-import v6_focus_group_hours as hours
-import v6_native_operations as operations
-import v6_sp_placement_reference as placements_source
 from v6_data_routes import response
-from v6_metrics import PT, bounds
-from v6_store import canonical, digest, scope_of
-from w4_ads_common import STATE, MATCH, invalid, ratio, result, scope_day, total, values
+from v6_metrics import PT,bounds
+from w4_ads_common import STATE,MATCH,invalid,ratio,result,scope_day,total
+from w4_ads_scope import DAILY,pinned,params,amounts
 from w4_ads_settings import Configuration
 
 
@@ -24,43 +16,6 @@ PLACEMENTS = {
     "DETAIL PAGE ON-AMAZON":("product","商品详情页"),
     "OFF AMAZON":("other","站外"),
 }
-ORIGIN = {"manual":"手动调整","schedule":"分时策略","other":"其他来源"}
-
-
-def _hour_budgets(s,day,cid):
-    """Pair actual #48 and #50 checkpoints. Re-prove the actor scope at every hour."""
-    q=s.options(day,cid)
-    scope=s.scope
-    lo,hi=bounds(day)
-    cutoff=obs._utc(s.ctx["published"])
-    paths=[obs.campaigns.PATHS[i] for i in (48,50)]
-    scopes=[digest(canonical(dict(scope_of(path,{"sid":scope[1]}),profile_id=scope[2]))) for path in paths]
-    buckets=defaultdict(list)
-    for header in s.db.execute(obs._HEADERS,dict(sid=scope[1],store=scope[0],paths=paths,
-                                  scopes=scopes,day=day,lo=lo,hi=hi,cutoff=cutoff)):
-        slot=obs._utc(header[0])
-        if lo<=slot<hi and slot<=cutoff:
-            buckets[slot.replace(minute=0,second=0,microsecond=0)].append(header)
-    candidates=[pair for _,pair in sorted(buckets.items()) if len(pair)==2 and
-                {row[1] for row in pair}==set(paths) and all(h[-1] is True for h in pair)]
-    bids=[h[4] for pair in candidates for h in pair]
-    if not bids:
-        return []
-    members,selected=obs.settings._roster_selection(s.db,s.ctx,q,day)
-    members={k:v for k,v in members.items() if k[1] in s.allowed}
-    pages=defaultdict(list)
-    params=dict(batches=bids,profile=s.profile,campaign=cid)
-    for bid,*row in s.db.execute(obs.settings_read(s.db,obs._PAGES),params):
-        pages[bid].append(row)
-    rows=[]
-    for pair in candidates:
-        try:
-            item,_=obs._observe(pair,pages,s.ctx,scope,q,day,members,selected)
-        except obs.settings._BAD:
-            continue
-        stamp=datetime.fromisoformat(item["observed_at"]).astimezone(PT)
-        rows.append(dict(hour=stamp.hour,value=item["daily_budget"],at=stamp))
-    return rows
 
 
 def hourly(s,cid,gid):
@@ -68,27 +23,34 @@ def hourly(s,cid,gid):
     day=scope_day(s.q,s.dates) if s.q.get("day") else max(approved)
     if day not in approved:
         raise HTTPException(403,"该日未取得完整广告组归属，无法读取小时表现。")
-    source=hours.read(s.db,s.ctx,s.options(day,cid,gid))
+    args=dict(params(s),cid=cid,gid=gid,first=day,last=day)
+    query=pinned("ad_group_hour","a.hour_label,a.impressions,a.clicks,a.spend,a.orders,a.sales",
+                 "AND a.campaign_id=%(cid)s AND a.group_id=%(gid)s")
+    hourly={h:amounts(*m) for _,h,*m in s.db.execute(query,args)}
+    slots=(bounds(day)[1]-bounds(day)[0])//timedelta(hours=1)
     items=[]
-    for row in source["items"]:
-        metrics=row["metrics"]
-        facts=values(metrics["values"] if metrics else None)
-        if metrics:
-            facts.update(metrics["display"])
-        items.append(dict(hour=row["hour"],clock_issue=row["clock_issue"],**facts))
+    for h in range(24):
+        issue=("ambiguous_fall_hour" if h==1 and slots==25 else
+               "nonexistent_spring_hour" if h==2 and slots==23 else None)
+        items.append(dict(hour=h,clock_issue=issue,**total([hourly.get(h,{})])))
     wide=s.keyed(cid,gid,wide=True)
     cfg=Configuration(s,day,{cid})
     budget=[]
     events=[]
     if day in wide and cid in cfg.wide:
-        budget=_hour_budgets(s,day,cid)
-        receipt=log.read(s.db,s.ctx,s.scope,cid,{day})[day]
-        events=[dict(at=e["at"],before=e["before"],after=e["after"],source=ORIGIN.get(e["origin"],"其他来源"))
-                for e in receipt["events"] if e.get("changed")]
+        query=pinned("dwd_ad_config_change_log",
+               "a.observation_type,a.changed_at_utc,a.before_value,a.after_value,a.source_label",
+               """AND a.campaign_id=%(cid)s AND a.group_id='' AND a.kind='budget'
+                  AND a.observation_type IN ('snapshot','operation') AND a.slot_complete""")
+        for _,kind,at,old,new,source in s.db.execute(query+" ORDER BY 3",args):
+            if kind=="snapshot":
+                budget.append(dict(hour=at.astimezone(PT).hour,value=new,at=at))
+            elif old is not None and new is not None and old!=new:
+                events.append(dict(at=at,before=old,after=new,source=source))
     note="活动日预算为美西时间的独立观测，不可累加。组报表未标明时区或归因窗，不能据此断言调价效果。"
     if not budget:
         note+="当日缺少可核对的活动预算快照。"
-    if source["status"] not in ("ready","intraday"):
+    if len(hourly)!=24:
         note+="广告组小时表现不全，缺值已留空。"
     header=cfg.header(cid)
     return response(dict(release_id=s.ctx["release_id"],day=day,items=items,budget=budget,events=events,
@@ -99,21 +61,15 @@ def hourly(s,cid,gid):
 
 def placements(s,cid,gid):
     allowed=s.group(cid,gid,wide=True)
-    first,last=s.dates[0],s.dates[-1]
-    q=ads.Scope(first,last,s.profile,cid,gid,s.scope[0],s.ctx["release_id"],s.window)
-    refs=ads.select_batches(s.db,s.ctx,first,last,s.profile,[ads.PLACEMENT])
-    report=placements_source.read_many(s.db,s.ctx,q,[v for v in refs.values() if v.day in allowed])
     cfg=Configuration(s,max(allowed),{cid},templates=False)
     changes=cfg.modifiers.get(cid,{})
     grouped=defaultdict(list)
     known=set()
-    for day in allowed:
-        part=report[day]
-        if part["status"] not in ("ready","intraday","empty","no_record"):
-            continue
-        known.add(day)
-        for row in part["items"]:
-            grouped[row["placement"]].append(values(row["values"]))
+    from v6_sp_placement_reference import observations
+    for day,raw,metrics in observations(s.db,s.ctx,cid,s.window,min(allowed),max(allowed)):
+        if day in allowed:
+            grouped[raw].append(metrics)
+            known.add(day)
     all_spend=total(facts for group in grouped.values() for facts in group)["spend"]
     items=[]
     for raw,group in sorted(grouped.items()):
@@ -130,8 +86,7 @@ def placements(s,cid,gid):
         note+="领星未返回广告位 1 天归因的订单额或销售额。"
     if not known:
         note="缺少可核验的整活动广告位日报。"
-    return response(dict(release_id=s.ctx["release_id"],items=items,summary=summary,note=note or None,
-                         modifier_day=cfg.day if changes else None))
+    return result(s,items,summary=summary,note=note or None,modifier_day=cfg.day if changes else None)
 
 
 LABELS={"negative":"否定","state":"启停","name":"名称修改","budget":"改预算",
@@ -186,27 +141,52 @@ def _timeline_rows(s,data,action):
 
 def timeline(s,cid,gid):
     action=s.q.get("action","all").lower()
-    if action not in {"all",*LABELS}:
+    if action not in {"all",*LABELS} or "export" in s.q:
         invalid()
     approved=s.group(cid,gid)
     if s.q.get("day"):
         approved&={scope_day(s.q,s.dates)}
         if not approved:
             raise HTTPException(403,"该日缺少可信的广告组归属。")
-    wide=s.keyed(cid,gid,wide=True)
-    known=set()
-    items=[]
-    partial=False
-    # Separate contiguous proven days, with no bridging of authorisation gaps.
-    for (_,include),group in groupby(enumerate(sorted(approved)),lambda row:(row[1].toordinal()-row[0],row[1] in wide)):
-        span=[d for _,d in group]
-        data=operations.read(s.db,s.ctx,s.scope,span[0],span[-1],cid,gid,
-                             campaign_access=include,withheld_days=[])
-        if not data:
-            continue
-        known.update(span)
-        partial|=data["status"]=="partial"
-        items.extend(_timeline_rows(s,data,action))
-    items.sort(key=lambda item:item["at"].astimezone(timezone.utc),reverse=True)
-    note="部分操作尚无完整记录，未按设置快照推测。" if partial or known!=approved else None
-    return result(s,items,note=note)
+    wide=s.keyed(cid,gid,wide=True)&approved
+    args=dict(params(s),cid=cid,gid=gid,approved=sorted(approved),wide=sorted(wide),
+              first=min(approved),last=max(approved),kind=action)
+    # Build the approved day map once. Drive two disjoint ranges by the
+    # campaign/group/time index instead of replaying an entire batch per day.
+    args.update(lo=bounds(min(approved))[0],hi=bounds(max(approved))[1])
+    day_map="""WITH approved_days AS MATERIALIZED (
+        SELECT jsonb_object_agg(p.pacific_date::text,p.batch_id) AS batches
+        FROM w5.publish_day p WHERE p.store_id=%(store)s AND p.sid=%(sid)s
+          AND p.marketplace=%(market)s AND p.domain='ads' AND p.release_id=%(release)s
+          AND p.pacific_date=ANY(%(approved)s::date[])) """
+    def window(predicate):
+        return f"""SELECT a.pacific_date,a.changed_at_utc,a.action,a.source_label,a.kind,
+                     a.object_label,a.before_value,a.after_value,a.raw_log_count,a.event_key
+           FROM w5.dwd_ad_config_change_log a
+          WHERE a.store_id=%(store)s AND a.sid=%(sid)s AND a.marketplace=%(market)s
+            AND a.campaign_id=%(cid)s AND {predicate}
+            AND a.changed_at_utc>=%(lo)s AND a.changed_at_utc<%(hi)s
+            AND a.pacific_date=(a.changed_at_utc AT TIME ZONE 'America/Los_Angeles')::date
+            AND ((SELECT batches FROM approved_days)->>a.pacific_date::text)=a.batch_id
+            AND a.observation_type='operation' AND (%(kind)s='all' OR a.kind=%(kind)s)"""
+    query=window("a.group_id=%(gid)s")
+    if wide:
+        query+=" UNION ALL "+window("a.group_id='' AND a.pacific_date=ANY(%(wide)s::date[])")
+    size=int(s.q.get("page_size","20"))
+    page=int(s.q.get("page","1"))
+    args.update(limit=size,offset=(page-1)*size)
+    sql=day_map+"""SELECT t.*,count(*) OVER() FROM ("""+query+""") t
+           ORDER BY changed_at_utc DESC,event_key LIMIT %(limit)s OFFSET %(offset)s"""
+    rows=s.db.execute(sql,args).fetchall()
+    total_count=rows[0][-1] if rows else 0
+    def row(at,action,source,kind,obj,old,new,n):
+        return dict(at=at,action=action,source=source,kind=kind,object=s.clean(obj),
+                    before=s.clean(old),after=s.clean(new),is_dedup_folded=n==2,raw_log_count=n)
+    items=[row(*r[1:-2]) for r in rows]
+    # The signed manifest pins all dates and all private day hashes; the token is
+    # independent of which server-side page happens to be loaded.
+    filtered=result(s,[],note=s.span(approved))
+    import json
+    data=json.loads(filtered.body)
+    data.update(items=items,total=total_count)
+    return response(data)

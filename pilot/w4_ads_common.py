@@ -66,7 +66,7 @@ def scope_day(q, period):
 def safe(value, account, allowed):
     if not value or not isinstance(value,str):
         return None
-    text = _safe(value,[str(account)])
+    text = _safe(value,[str(account)] if account else [])
     if not text:
         return None
     return re.sub(r"(?<![A-Za-z0-9])[Bb][0-9][A-Za-z0-9]{8}(?![A-Za-z0-9])",
@@ -148,7 +148,7 @@ def csv_value(value,key):
     return value
 
 
-def result(session,rows,*,note=None,export=None,page=None,**extra):
+def result(session,rows,*,note=None,export=None,page=None,total_rows=None,**extra):
     q=session.q
     page=page or int(q.get("page","1"))
     access=session.access
@@ -159,7 +159,9 @@ def result(session,rows,*,note=None,export=None,page=None,**extra):
         "release_id","page","page_size","export","query_id","locate_campaign","locate_group"})
     pin=digest(canonical(["ads/1",session.path,session.ctx["release_id"],session.ctx["manifest_sha256"],
                           access.principal.username,access.auth_version,sorted(access.parents),filters,
-                          digest(canonical(public(rows)))]))
+                          sorted(getattr(access,"permissions",())),getattr(access,"scope_version",None),
+                          digest(canonical(public(rows))) if "data_version" not in session.ctx else
+                          [session.ctx["data_version"],session.ctx.get("preference_version")]]))
     if ("query_id" in q or int(q.get("page","1"))>1 or "export" in q) and q.get("query_id")!=pin:
         raise HTTPException(409,"筛选、授权或数据已变化，请重新查询后翻页或导出。")
     if q.get("export"):
@@ -175,6 +177,6 @@ def result(session,rows,*,note=None,export=None,page=None,**extra):
         return Response(output.getvalue().encode("utf-8-sig"),media_type="text/csv",
                         headers={"Content-Disposition":'attachment; filename="ads.csv"'})
     size=20 if q.get("kind") else int(q.get("page_size","20"))
-    start=(page-1)*size
-    return response(dict(release_id=session.ctx["release_id"],query_id=pin,items=rows[start:start+size],total=len(rows),
+    start=(page-1)*size if total_rows is None else 0
+    return response(dict(release_id=session.ctx["release_id"],query_id=pin,items=rows[start:start+size],total=len(rows) if total_rows is None else total_rows,
                          page=page,page_size=size,note=note,**extra))

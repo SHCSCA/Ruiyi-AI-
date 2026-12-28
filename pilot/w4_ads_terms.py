@@ -1,66 +1,38 @@
-"""Exact group-day queries, attributed targeting rows and effective negative snapshots."""
+"""Approved, role-filtered search terms, target facts and effective negatives."""
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 import re
-
 from fastapi import HTTPException
-
-from v6_ad_routes import QUERY, OK, Scope, select_batches, _negative_page_allowed
-from v6_group_compare import _FIELDS
-from v6_metrics import PT, InvalidEvidence
-from v6_native_group_window import _batch, _columns, _identity, _measure
-from v6_release import require
-from w4_ads_common import MATCH, accepted, contains, invalid, result, sorted_rows, total, values
-from w4_ads_scope import Session
-from w4_ads_settings import Configuration, _state, _filters, targets_for, _over
+from w4_ads_common import MATCH, accepted, contains, invalid, result, sorted_rows, total
+from w4_ads_scope import Session, DAILY, amounts, params, pinned
+from w4_ads_settings import Configuration, _filters, _over, targets_for
 from w4_filters import days
 
 
-_WORDS = """
-    WITH approved AS (
-        SELECT * FROM unnest(%(dates)s::date[],%(bids)s::text[],%(scopes)s::text[],%(kinds)s::text[])
-           AS a(day,bid,scope,kind)
-    ), eligible AS (
-        SELECT * FROM unnest(%(day)s::date[],%(cids)s::text[],%(gids)s::text[]) AS e(day,cid,gid)
-    )
-    SELECT a.day,e.cid,e.gid,a.kind,t.query_raw,t.target_id,t.match_type,t.target_text,t.raw_payload,{columns}
-      FROM approved a JOIN eligible e ON e.day=a.day
-      JOIN v6.dwd_ad_search_term_daily t ON t.batch_id=a.bid AND t.scope_id=a.scope
-        AND t.report_date=a.day AND t.target_type=a.kind AND t.campaign_id=e.cid AND t.ad_group_id=e.gid
-     WHERE t.store_id=%(store)s AND t.profile_id=%(profile)s AND t.sid=%(sid)s
-       AND t.source_report='SP_QUERY_WORD' AND t.ad_type='SP' AND t.report_date BETWEEN %(first)s AND %(last)s
-"""
-
-
 def words(s,links):
-    """Reject a half-observed day. A query can belong to multiple targets in the same group."""
     if not links:
         return [],{}
-    first,last=s.dates[0],s.dates[-1]
-    all_refs=select_batches(s.db,s.ctx,first,last,s.profile,[QUERY])
-    states,refs={},[]
-    for day in {k[0] for k in links}:
-        parts=[all_refs[day,QUERY,kind] for kind in ("keyword","target")]
-        if all(_batch(s.ctx,(day,QUERY,r.variant),r)=="ok" for r in parts):
-            states[day]="empty" if all(not r.rows for r in parts) else "no_record"
-            refs.extend(r for r in parts if r.rows)
-    if not refs:
-        return [],states
-    args=dict(dates=[r.day for r in refs],bids=[r.batch_id for r in refs],scopes=[r.scope_id for r in refs],
-              kinds=[r.variant for r in refs],day=[k[0] for k in links],cids=[k[1] for k in links],
-              gids=[k[2] for k in links],first=first,last=last,store=s.scope[0],profile=s.profile,sid=s.scope[1])
-    columns=_columns(s.window)
-    statement=_WORDS.format(columns=",".join("t."+k for k in columns))
-    records=[]
-    for day,cid,gid,kind,word,target,match,text,raw,*amounts in s.db.execute(statement,args):
-        link=links[day,cid,gid]
-        identity=_identity(raw,s.scope,day,cid,gid,kind,link.members)
-        require(identity==(target,match,word) and text==raw["target_text"],"invalid_term_link")
-        facts={key:_measure(raw,col,value,key) for col,value,key in zip(columns,amounts,_FIELDS,strict=True)}
-        if not word or s.clean(word)!=word:
-            continue
-        records.append((day,cid,gid,word,match,text,values(facts)))
-    return records,states
+    args=params(s)
+    clause=""
+    cids={k[1] for k in links}
+    gids={k[2] for k in links}
+    if len(cids)==1:
+        args["cid"]=next(iter(cids))
+        clause+=" AND a.campaign_id=%(cid)s"
+    if len(gids)==1:
+        args["gid"]=next(iter(gids))
+        clause+=" AND a.group_id=%(gid)s"
+    if s.q.get("term"):
+        args["term"]=s.q["term"]
+        clause+=" AND md5(a.term)=md5(%(term)s) AND a.term=%(term)s"
+    query=pinned("dm_search_term_daily",
+                 "a.campaign_id,a.group_id,a.term,a.match_type,a.target_label,"+DAILY,clause)
+    items=[]
+    for d,c,g,word,match,target,*metrics in s.db.execute(query,args):
+        if (d,c,g) in links and word and s.clean(word)==word:
+            items.append((d,c,g,word,match,target,amounts(*metrics)))
+    states={k:"no_record" if v=="ready" else v for k,v in s.states.items() if v!="missing"}
+    return items,states
 
 
 def terms(s,cid,gid):
@@ -150,64 +122,41 @@ def hot_terms(db,ctx,access,asin):
     return sorted(output,key=lambda i:(i["orders"] is None,-(i["orders"] or 0),i["term"]))
 
 
+
 def bid_keywords(db,ctx,access):
-    """Background job input. Read verified active keywords from this publication only."""
-    day=ctx["last"]
-    s=Session(db,ctx,access,{},calendar=[day])
-    cfg=Configuration(s,day,{c for d,c,g in s.links},targets=True,templates=False)
-    output=set()
-    for key,targets in cfg.objects.items():
-        if key not in cfg.permitted or key[0] not in cfg.wide:
-            continue
-        if any(_state(row)!="ENABLED" for row in (cfg.groups.get(key,{}),cfg.campaigns.get(key[0],{}))):
-            continue
-        for ep,raw in targets:
-            if ep!=51 or _state(raw)!="ENABLED":
-                continue
-            term=raw.get("keyword_text")
-            if term and s.clean(term)==term and not re.fullmatch(r"[Bb]0[A-Za-z0-9]{8}",term.strip()):
-                output.add(term.strip().casefold())
-    return sorted(output)
+    # Called by the scheduled refresh only. Pin the approved ad day before extracting words.
+    sql="""SELECT DISTINCT a.label FROM w5.publish_manifest m
+        JOIN w5.publish_day p USING(store_id,sid,marketplace,release_id)
+        JOIN w5.ad_target_day a USING(store_id,sid,marketplace,pacific_date,batch_id)
+        JOIN w5.dm_ad_group_daily g USING(store_id,sid,marketplace,pacific_date,batch_id,campaign_id,group_id)
+        JOIN w5.dm_campaign_daily c USING(store_id,sid,marketplace,pacific_date,batch_id,campaign_id)
+        WHERE m.store_id=%s AND m.sid=%s AND m.head AND p.domain='ads' AND p.pacific_date=m.last_day
+          AND a.target_kind='keyword' AND a.configured AND a.state='ENABLED'
+          AND c.state='ENABLED' AND g.state='ENABLED' AND a.label IS NOT NULL"""
+    with db.transaction(force_rollback=True):
+        db.execute("SET LOCAL ROLE ruiyi_web_reader")
+        db.execute("""SELECT set_config('w5.store',%s,true),set_config('w5.all_parents','0',true),
+                      set_config('w5.parents',%s,true)""",(ctx["store_id"],",".join(sorted(access.parents))))
+        return sorted({r[0].strip().casefold() for r in db.execute(sql,(ctx["store_id"],ctx["sid"]))
+                       if r[0].strip() and not re.fullmatch(r"[Bb]0[A-Za-z0-9]{8}",r[0].strip())})
 
 
 def _target_stats(s,dates,cid,gid):
-    from v6_sp_group_references import _identity as checked, _select, _metric, _ROWS, _ROLES
-    from lx_contract import strict_loads
-    q=Scope(s.dates[0],s.dates[-1],s.profile,cid,gid,s.scope[0],s.ctx["release_id"],s.window)
-    picked=_select(s.db,s.ctx,q,sorted(dates),{d:{} for d in dates})
-    refs={bid:v for entries in picked.values() for bid,v in entries.items() if v[0] in ("keyword","target")}
-    entries=defaultdict(list)
-    unique=set()
-    if refs:
-        for bid,page,n,raw in s.db.execute(_ROWS,(list(refs),s.profile,cid,gid)):
-            role,source,pages=refs[bid]
-            require(1<=n<=pages[page],"invalid_target_position")
-            wire=strict_loads(raw)
-            obj=checked(wire,s.ctx["sid"],q,source.day,_ROLES[role])
-            key=role,str(obj)
-            require((source.day,key) not in unique,"ambiguous_target")
-            unique.add((source.day,key))
-            line={k:_metric(wire.get(f),k) for k,f in zip(_FIELDS,_columns(s.window),strict=True)}
-            entries[key].append(values(line))
-    return entries,len(refs)==len(dates)*2
+    query=pinned("ad_target_day","a.target_kind,a.target_id,"+DAILY,
+                 "AND a.campaign_id=%(cid)s AND a.group_id=%(gid)s")
+    rows=defaultdict(list)
+    for d,kind,obj,*fields in s.db.execute(query,dict(params(s),cid=cid,gid=gid)):
+        if d in dates:
+            rows[kind,obj].append(amounts(*fields))
+    return rows, all(len(v)==len(dates) for v in rows.values())
 
 
 def _text(s,raw,kind):
-    from v6_focus_settings import _expression
-    if kind=="keyword":
-        return s.clean(raw.get("keyword_text"))
-    try:
-        phrase=_expression(raw.get("expression"),[s.profile])
-    except (ValueError,KeyError,TypeError):
-        return None
-    if not phrase:
-        return None
-    parts=[]
-    for part in phrase.split(" · "):
-        code,_,value=part.partition(" = ")
-        label=MATCH.get(code,"商品定向")
-        parts.append(label+(" "+value if value else ""))
-    return s.clean(" · ".join(parts))
+    return s.clean(raw.get("projected_label",raw.get("keyword_text")))
+
+
+def _state(raw):
+    return str(raw.get("state") or "").upper() or None
 
 
 def targetings(s,cid,gid):
@@ -251,80 +200,28 @@ def targetings(s,cid,gid):
     return result(s,sorted_rows(s.q,items),snapshot_date=end,note=note or None)
 
 
-def _additions(s,cid,gid,eligible,wide,objects):
-    """Link exact operations only. The snapshot's creation and update dates
-    alone say nothing about the time the object became effective."""
-    from itertools import groupby
-    import v6_native_operations as operations
-    by_id=defaultdict(list)
-    for (_,include),run in groupby(enumerate(sorted(eligible)),lambda pair:(
-            pair[1].toordinal()-pair[0],pair[1] in wide)):
-        span=[d for _,d in run]
-        try:
-            report=operations.read(s.db,s.ctx,s.scope,span[0],span[-1],cid,gid,
-                                   campaign_access=include,withheld_days=[])
-        except InvalidEvidence:
-            continue
-        for event in report["operations"]["items"] if report else ():
-            level="group" if event.get("group_id") else "campaign"
-            key=(level,event["object_id"])
-            if (key not in objects or event["object_type"] not in ("negative_keyword","negative_target")
-                    or not (event.get("source_change")=="create"
-                            or "STATE_TOGGLE" in event.get("action_types",[]))):
-                continue
-            by_id[key].append(event)
-    for key,events in by_id.items():
-        item=objects[key]
-        events=sorted((e for e in events if e["occurred_at"]<=item["observed_at"]),
-                      key=lambda e:e["occurred_at"])
-        creates=[e for e in events if e.get("source_change")=="create"]
-        if len(creates)==1:
-            item["source"]=creates[0]["source"]
-        if events and any(f["label"]=="状态" and str(f["after"]).upper()=="ENABLED" and
-                          str(f["before"]).upper()!="ENABLED" for f in events[-1]["fields"]):
-            item["effective_at"]=events[-1]["occurred_at"]
-
 
 def negatives(s,cid,gid):
-    from v6_focus_negative_days import _calendar
-    from v6_ad_archive import _negative_query
-    eligible=s.group(cid,gid)
-    day=max(eligible)
-    wide=(day,cid) not in s.blocked
-    q=Scope(day,day,s.profile,cid,gid,s.scope[0],s.ctx["release_id"],s.window)
-    refs=list(_calendar(s.db,s.ctx,q,[day])[day].values())
-    query,args=_negative_query(s.ctx,q,refs,wide,"")
-    accepted_rows={r.batch_id:r for r in refs if r.state=="captured"}
-    objects={}
+    approved=s.group(cid,gid)
+    day=max(approved)
+    args=dict(params(s),cid=cid,gid=gid,first=day,last=day)
+    query=pinned("ad_negative_day","""a.origin_level,a.label,a.match_type,a.kind,a.source,
+                    a.effective_at,a.created_at,a.observed_at""",
+                 "AND a.campaign_id=%(cid)s AND a.group_id=%(gid)s")
     items=[]
-    if query:
-        sql=query+""" SELECT r.level,r.batch_id,r.object_id,r.observed_at,r.text,r.match_type,
-                     r.negative_type,o.raw_payload->>'creation_date'
-                     FROM result r LEFT JOIN v6.ods_record o
-                       ON (r.batch_id,r.page_no,r.row_no)=(o.batch_id,o.page_no,o.row_no)
-                     WHERE lower(r.state)='enabled' ORDER BY r.level,r.object_id"""
-        for level,bid,obj,seen,text,match,kind,stamp in s.db.execute(sql,args):
-            require((level=="group" or wide and level=="campaign") and bid in accepted_rows and
-                    _negative_page_allowed(q,accepted_rows[bid],seen),"unapproved_negative")
-            text=s.clean(text)
-            if not contains(s.q,text):
-                continue
-            created=None
-            if stamp and re.fullmatch("[0-9]{13}",stamp):
-                stamp=datetime.fromtimestamp(int(stamp)/1000,tz=timezone.utc)
-                if stamp<=seen:
-                    created=stamp.astimezone(PT)
-            target=kind in ("negativeAsin","target")
-            items.append(dict(text=text,kind="否定商品" if target else "否定关键词",
-                              match_type="否定商品" if target else MATCH.get(str(match).replace("_","").lower()),
-                              level="广告组级" if level=="group" else "活动级",
-                              source="领星否定清册",effective_at=None,created_at=created,observed_at=seen))
-            objects[level,str(obj)]=items[-1]
-    if objects:
-        _additions(s,cid,gid,eligible,s.keyed(cid,gid,wide=True),objects)
+    wide=(day,cid) not in s.blocked
+    for _,level,keyword,match,kind,source,effective,created,seen in s.db.execute(query,args):
+        if level=="campaign" and not wide:
+            continue
+        text=s.clean(keyword)
+        if not contains(s.q,text):
+            continue
+        items.append(dict(text=text,kind=kind,match_type=match,level="广告组级" if level=="group" else "活动级",
+                          source=source,effective_at=effective,created_at=created,observed_at=seen))
     note="清册以当日生效状态为准，生效时刻仅采信明确启用日志。"
     if not wide:
         note+="活动级可见范围不完整，仅显示广告组级。"
-    if not all(r.state in OK for r in refs):
+    if not s.negatives.get((day,cid,gid)):
         note+="当日清册不全，缺项不代表没有否定词。"
+    items.sort(key=lambda x:(x["level"],x["kind"],x["text"] or ""))
     return result(s,items,note=note,snapshot_date=day)

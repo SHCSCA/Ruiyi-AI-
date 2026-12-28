@@ -30,7 +30,7 @@ def check(request,allowed):
             invalid()
     if not re.fullmatch("[1-9][0-9]{0,5}",q.get("page","1")):
         invalid()
-    if q.get("page_size","20") not in {"20","50"} or q.get("export","csv")!="csv":
+    if q.get("page_size","20") not in {"20","50","100"} or q.get("export","csv")!="csv":
         invalid()
     if q.get("order","desc") not in ("asc","desc"):
         invalid()

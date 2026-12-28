@@ -96,10 +96,12 @@ def bind(db,release=None):
 @contextmanager
 def snapshot(request,permission):
     release=pin(request)
-    with connect() as db,db.transaction():
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        access=authorize(db,request,permission)
-        ctx=bind(db,release)
+    from contextlib import nullcontext
+    from w5_runtime import head,web
+    access=scope(request,permission)
+    active=getattr(request.state,"w5_bound",None)
+    with (nullcontext(active[0]) if active else web(export="export" in request.query_params)) as db:
+        ctx=active[1] if active else head(db,access,release)
         q=request.query_params
         parent,child=q.get("parent_asin"),q.get("child_asin")
         if (parent or child) and not access.permits_product(parent,child):

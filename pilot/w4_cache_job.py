@@ -144,7 +144,11 @@ if __name__=="__main__":
     focus.enable(independent=True)
     try:
         with host_connection("history") as connection:
-            print(run(connection))
+            status=run(connection)
+            if status in ("complete","source_error","budget_or_slot_end","pricing_changed"):
+                from w5_signal import published
+                published(connection)
+            print(status)
     except Exception:
         print("worker_blocked")
         sys.exit(1)

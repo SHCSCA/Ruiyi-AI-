@@ -5,7 +5,7 @@ import re
 
 from fastapi import APIRouter,Request,HTTPException
 from fastapi.responses import Response
-import v6_focus as focus
+from w5_directory import members
 from w4_access import scope,deny
 from w4_filters import check,invalid
 
@@ -47,7 +47,7 @@ def thumbnail(request:Request,asin:str,size:int=44):
     if size not in (44,160):
         invalid()
     if asin in access.parents:
-        candidates=sorted(focus.members(asin))
+        candidates=sorted(members(access,asin))
     elif access.permits_product(child=asin):
         candidates=[asin]
     else:

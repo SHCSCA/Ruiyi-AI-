@@ -20,53 +20,8 @@ from w4_facts import CATEGORIES
 from w4_filters import check,invalid,days
 
 router=APIRouter(prefix="/api/v2/products")
-_BID="""
- SELECT DISTINCT ON(keyword) keyword,status,cpc,min_bid,max_bid,aba,weekly,difficulty,period_start,
-        period_end,observed_at,observed_at<clock_timestamp()-interval '4 hours'
- FROM w4.xiyou_keyword_bid_cache
- WHERE store_id=%s AND marketplace='US' AND keyword=ANY(%s::text[])
- ORDER BY keyword,slot DESC
-"""
-_OBS="""
- SELECT DISTINCT ON (keyword,report_day) keyword,report_day,status,organic,advertising,observed_at
-   FROM w4.xiyou_keyword_rank_cache WHERE store_id=%s AND marketplace='US'
-    AND child_asin=%s AND keyword=ANY(%s::text[]) AND report_day BETWEEN %s AND %s
- ORDER BY keyword,report_day,slot DESC
-"""
-
-
-def bids(db,store,words):
-    terms=sorted({w.strip().casefold() for w in words if w and len(w)<=160})
-    if not terms or store!=STORE:
-        return {}
-    db.execute("SELECT set_config('w4.store',%s,true)",(store,))
-    return {word:dict(status=status,cpc=value,low=low,high=high,aba=aba,weekly=weekly,difficulty=diff,
-                      period_start=first,period_end=last,observed_at=at,stale=old)
-            for word,status,value,low,high,aba,weekly,diff,first,last,at,old in db.execute(_BID,(store,terms))}
-
-
-def history(db,ctx,asin,words):
-    last=ctx["closed_through"]
-    first=last-timedelta(days=29)
-    data={w:{d:dict(day=d,status="unobserved",organic=None,advertising=None,observed_at=None)
-             for d in days(first,last)} for w in words}
-    if not words:
-        return data
-    db.execute("SELECT set_config('w4.store',%s,true),set_config('w4.selected_child',%s,true)",(STORE,asin))
-    args=(STORE,asin,words,first,last)
-    anchored=db.execute("""SELECT 1 FROM v6.sys_term_seed WHERE store_id=%s AND sid=%s
-                AND sources->>'ranks' IS NOT NULL""",(STORE,ctx["sid"])).fetchone()
-    for w,d,kind,rank,at in db.execute("""
-        SELECT DISTINCT ON (keyword,snapshot_date,rank_type)
-         keyword,snapshot_date,rank_type,total_rank,observed_at FROM v6.dwd_rank_observation
-         WHERE store_id=%s AND marketplace='US' AND child_asin=%s AND keyword=ANY(%s::text[])
-           AND snapshot_date BETWEEN %s AND %s
-         ORDER BY keyword,snapshot_date,rank_type,observed_at DESC""",args) if anchored else []:
-        if kind in ("organic","advertising") and rank:
-            data[w][d].update(status="ranked",observed_at=at,**{kind:rank})
-    for w,d,status,natural,ad,at in db.execute(_OBS,args):
-        data[w][d]=dict(day=d,status=status,organic=natural,advertising=ad,observed_at=at)
-    return data
+from w5_rank_read import bids,history
+from w5_directory import profiles as published_profiles
 
 
 def movement(today,yesterday,key):
@@ -83,7 +38,7 @@ def keywords(request:Request,asin:str):
     with snapshot(request,"matrix:read") as (db,ctx,access):
         if not access.permits_product(child=asin):
             deny("matrix:read")
-        profile,rev=profiles._profiles(db,STORE,[asin]).get(asin,(Profile(),0))
+        profile,rev=published_profiles(db,STORE,[asin]).get(asin,(Profile(),0))
         words=profile.rank_keywords or []
         ranks=history(db,ctx,asin,words)
         quotes=bids(db,STORE,words)
@@ -114,6 +69,14 @@ def keywords(request:Request,asin:str):
                              hot=[v for v in source if (v.get("orders") or 0)>0][:20]))
 
 
+def approved_write(db):
+    row=db.execute("""SELECT release_id,sid,scope_version FROM w5.publish_manifest
+            WHERE store_id=%s AND head""",(STORE,)).fetchone()
+    if not row:
+        raise HTTPException(409,"请先刷新商品版本。")
+    return dict(release_id=row[0],sid=row[1],scope_version=row[2])
+
+
 def edit(request,kind,asin,data):
     permission={"target_acos":"profile:write","category":"category:write","keywords":"keywords:write"}[kind]
     if (set(data)!={"release_id","revision",kind} or type(data["revision"]) is not int or
@@ -134,7 +97,7 @@ def edit(request,kind,asin,data):
             invalid()
     with connect() as db,db.transaction():
         access=authorize(db,request,permission,lock=True)
-        ctx=bind(db)
+        ctx=approved_write(db)
         actor=access.principal.username
         if ctx["release_id"]!=data["release_id"]:
             raise HTTPException(409,"商品数据已更新，请先刷新后重试。")
@@ -146,10 +109,9 @@ def edit(request,kind,asin,data):
                                          (STORE,actor))}:
             deny(permission)
         col="parent_asin" if parent else "child_asin"
-        if not db.execute(f"""SELECT 1 FROM v6.focus_product_daily WHERE store_id=%s AND sid=%s
-              AND scope_id=%s AND batch_id=%s AND report_date=%s AND {col}=%s
-              AND source_scope='asin' AND currency_code='USD' LIMIT 1""",
-              (STORE,ctx["sid"],ctx["scope_id"],ctx["batches"][ctx["last"]],ctx["last"],asin)).fetchone():
+        if not db.execute(f"""SELECT 1 FROM w5.sys_scope_rule WHERE store_id=%s AND sid=%s
+              AND scope_version=%s AND active AND {col}=%s LIMIT 1""",
+              (STORE,ctx["sid"],ctx["scope_version"],asin)).fetchone():
             raise HTTPException(409,"当前商品归属待核实。")
         if parent:
             original,rev=profiles._categories(db,STORE).get(asin,(None,0))
@@ -161,6 +123,8 @@ def edit(request,kind,asin,data):
             raise HTTPException(409,"其他人已更新此商品，请刷新后再编辑。")
         if value!=original:
             profiles._put(db,STORE,"parent" if parent else "child",asin,value,rev+1,actor)
+            from w5_runtime import changed
+            changed(db,STORE)
             rev+=1
             if parent:
                 category_changed(db,STORE)

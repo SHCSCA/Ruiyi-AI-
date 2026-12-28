@@ -71,7 +71,8 @@ def _result(request,access,facts,kind):
     q=request.query_params
     # Bind scope and editable classifications as well as the immutable daily manifest.
     signature=digest(canonical([kind,access.principal.username,access.auth_version,sorted(access.parents),
-        facts.ctx["manifest_sha256"],facts.ctx["release_id"],facts.parents,
+        facts.ctx["manifest_sha256"],facts.ctx["release_id"],facts.ctx.get("data_version"),
+        facts.ctx.get("scope_version"),facts.parents,
         sorted((k,v[1]) for k,v in facts.saved.items()),facts.rule_version,
         sorted((str(day),p,list(proof[:3])) for (p,day),proof in facts.proofs.items()),
         sorted((k,v) for k,v in q.items() if k not in ("export","page","query_id","release_id","page_size"))]))
@@ -123,19 +124,13 @@ def trend(request:Request):
         before=(a-length,b-length)
         year=(_year(a),_year(b))
         valid=all(year) and year[1]-year[0]==b-a
-        facts=Facts(db,ctx,access,q,a,b,[before,*([year] if valid else [])])
+        facts=Facts(db,ctx,access,q,a,b,[before,*([year] if valid else [])],"trend")
         data=_result(request,access,facts,"trend")
         items=[dict(day=d,previous_day=d-length,metrics=facts.aggregate(d,d),
                     previous=facts.aggregate(d-length,d-length),rolling=d>ctx["last"]-3*DAY)
                for d in days(a,b)] if facts.children else []
         categories=sorted({facts.parents[p][0] for p in facts.groups})
-        highlights=[]
-        for p,children in facts.groups.items():
-            for c in children:
-                alert=next((k for k in ("high_spend","over_acos","no_orders") if facts.flags[c][k]),None)
-                if alert:
-                    highlights.append(dict(facts.item(p,c),alert=alert))
-        highlights.sort(key=lambda v:v["metrics"]["spend"] or 0,reverse=True)
+        highlights=[dict(facts.item(p,c),alert=alert) for p,c,alert in facts.highlights]
         data.update(total=len(items),items=items,alerts=facts.alerts,previous=facts.aggregate(*before),
             year_ago=facts.aggregate(*year) if valid else metrics([]),highlights=highlights[:3],
             categories=[dict(category=c,metrics=facts.aggregate(a,b,category=c)) for c in categories])
@@ -152,10 +147,16 @@ def ledger(request:Request):
         a,b=period(q,ctx)
         spans=_series(a,b,gran)
         start=min(previous(first,last,base)[0] for first,last in spans)
-        facts=Facts(db,ctx,access,q,a,b,[(max(ctx["first"],start),a-DAY)])
+        facts=Facts(db,ctx,access,q,a,b,[(max(ctx["first"],start),a-DAY)],"daily")
         data=_result(request,access,facts,"daily")
         items=[]
-        for first,last in reversed(spans) if facts.children else []:
+        if "export" not in q and facts.children:
+            start=(data["page"]-1)*data["page_size"]
+            data["total"]=len(spans)
+            spans=list(reversed(spans))[start:start+data["page_size"]]
+        else:
+            spans=list(reversed(spans))
+        for first,last in spans if facts.children else []:
             main=facts.aggregate(first,last)
             reference=baseline(facts,first,last,base)
             left,right=previous(first,last,base)
@@ -167,7 +168,8 @@ def ledger(request:Request):
             return csv_file("daily",head,([i["start_date"],i["end_date"],*_cells(i["metrics"]),
                  i["compare_start"],i["compare_end"],*_cells(i["baseline"]),*_cells(i["delta"]),
                  i["metrics"]["reason"]] for i in items))
-        return _page(data,items)
+        data["items"]=items
+        return response(data)
 
 
 def matrix_items(facts,view,sort,order):
@@ -197,7 +199,7 @@ def matrix(request:Request):
         a,b=period(q,ctx)
         facts=Facts(db,ctx,access,q,a,b,[])
         data=_result(request,access,facts,"matrix")
-        items=matrix_items(facts,view,sort,order)
+        items=facts.page if getattr(facts,"page",None) is not None else matrix_items(facts,view,sort,order)
         if "export" in q:
             rows=[]
             for root in items:
@@ -207,6 +209,9 @@ def matrix(request:Request):
                                  item["title"],item["target_acos"],*_cells(item["metrics"]),item["metrics"]["reason"]])
             return csv_file("matrix",["开始日","截止日","层级","父 ASIN","子 ASIN","品类","商品","目标 ACOS%",
                                         *HEADERS,"范围提示"],rows)
+        if getattr(facts,"page",None) is not None:
+            data.update(items=items,total=facts.page_count)
+            return response(data)
         return _page(data,items)
 
 
@@ -228,12 +233,17 @@ def entities(request:Request):
                     and (term in v or term in k)]
         else:
             a,b=period(q,ctx) if "start_date" in q else (ctx["closed_through"],ctx["closed_through"])
-            facts=Facts(db,ctx,access,q,a,b,[])
+            facts=Facts(db,ctx,access,q,a,b,[],"entities")
             result=[]
             for parent,children in facts.groups.items():
+                if len(result)>=20:
+                    break
                 for asin in [None,*children]:
+                    if len(result)>=20:
+                        break
                     item=facts.item(parent,asin)
                     result.append(dict(id=asin or parent,label=item["title"] or (asin or parent),
                         parent_asin=parent,child_asin=asin,finish=item["finish"],asin=asin or parent,
                         spend=item["metrics"]["spend"]))
-        return response(dict(items=result[:20],total=len(result),page_size=20,release_id=ctx["release_id"]))
+        total=len(result) if kind=="category" else facts.entity_total
+        return response(dict(items=result[:20],total=total,page_size=20,release_id=ctx["release_id"]))
