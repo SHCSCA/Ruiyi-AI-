@@ -10,7 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from test_assemble_reconciliation import SID, SPEC, source
-from app import app
+from w7_legacy_http import app
 from assemble_reconciliation import PACIFIC
 from campaign_evidence import DATA_ENV, build
 from lingxing_sources_probe import sb_rows

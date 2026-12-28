@@ -184,11 +184,27 @@ class ReportLocks(TestCase):
 
 
 class SettingsVersions(TestCase):
+    def projected_query(self,sql,args):
+        if "FROM w5.publish_manifest" in sql:
+            self.assertEqual(args,(writes.STORE,))
+            return SimpleNamespace(fetchone=lambda:(RELEASE,101,1))
+        if "FROM w5.sys_scope_rule" in sql:
+            self.assertEqual(args[:3],(writes.STORE,101,1))
+            self.assertIn(args[3],(PARENT,*CHILDREN))
+            return SimpleNamespace(fetchone=lambda:(1,))
+        if "UPDATE w5.preference_version" in sql:
+            self.assertEqual(args,(writes.STORE,))
+            return SimpleNamespace(fetchone=lambda:(2,))
+        if "FROM w3.rbac_user_safe" in sql:
+            self.assertEqual(args,(writes.STORE,))
+            return [("both",["faucet","tub"]),("gains",["faucet"]),("loses",["tub"]),("neither",["shower"])]
+        self.fail("unrecognized settings query")
+
     def setUp(self):
         self.db, self.actor, self.req = MagicMock(), access(), request()
+        self.db.execute.side_effect=self.projected_query
         self.enterContext(patch.object(writes,"connect",return_value=nullcontext(self.db)))
         self.auth = self.enterContext(patch.object(writes,"authorize",return_value=self.actor))
-        self.enterContext(patch.object(writes,"bind",return_value=family().ctx))
         self.enterContext(patch.object(writes.profiles,"_profiles",
             return_value={CHILDREN[0]:(Profile(target_acos=D("18.0")),7)}))
         self.enterContext(patch.object(writes.profiles,"_categories",return_value={PARENT:("tub",2)}))
@@ -223,7 +239,8 @@ class SettingsVersions(TestCase):
         response = writes.edit(self.req,"category",PARENT,dict(data,revision=2))
         self.assertEqual(json.loads(response.body)["revision"],3)
         self.auth.assert_called_with(self.db,self.req,"category:write",lock=True)
-        self.scopes.assert_called_once_with(self.db,writes.STORE)
+        self.scopes.assert_called_once_with(self.db,writes.STORE,["gains","loses"])
+        self.assertEqual(self.audit.call_args.kwargs["after"],dict(category="faucet",add=["gains"],remove=["loses"]))
         self.assertEqual(self.write.call_args.args[2:6],("parent",PARENT,"faucet",3))
 
     def test_unassigned_write_rejected(self):

@@ -10,7 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import test_verify_lingxing_rolling as fixture
-from app import app
+from w7_legacy_http import app
 from assemble_reconciliation import PACIFIC, read_json
 from lingxing_capture_batch import evidence_path, plan
 from reconcile_30d import ScopeError

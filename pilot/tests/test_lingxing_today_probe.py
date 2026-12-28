@@ -21,7 +21,7 @@ import lingxing_local_sync as local
 import lingxing_openapi_probe as api
 import lingxing_today_cache as cache
 import lingxing_today_probe as today
-from app import app
+from w7_legacy_http import app
 from asin_matrix import build
 from operating_report_store import PublishedMatrix
 from warehouse import DSN_ENV, LISTING_ENV, SCOPE_ENV

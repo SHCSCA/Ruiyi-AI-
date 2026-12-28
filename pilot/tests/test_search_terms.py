@@ -11,7 +11,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import app
+from w7_legacy_http import app
 from search_terms_routes import API
 
 DAY = "2026-11-29"

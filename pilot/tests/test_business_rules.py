@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import test_asin_matrix as evidence
-from app import app
+from w7_legacy_http import app
 from asin_matrix import Advertising, build
 from asin_matrix_routes import ENV_FILE
 from asin_profiles import PROFILE_DB_ENV

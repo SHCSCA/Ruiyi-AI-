@@ -13,7 +13,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import app
+from w7_legacy_http import app
 from asin_matrix import build, main
 from asin_matrix_routes import ENV_FILE
 from asin_profiles import PROFILE_DB_ENV

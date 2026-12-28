@@ -40,6 +40,11 @@ REQUESTS = (("POST", ROOT, CREATE), ("GET", STATUS, None), ("POST", CONFIRM, {"t
 
 class ManualReviewAPI(unittest.TestCase):
     def setUp(self):
+        # Mount the original PC router before selecting the four-parent data scope.
+        # The W3/W6 applications exercise their own signed gateway in separate PG fixtures.
+        app = FastAPI()
+        app.middleware("http")(pilot_auth.authentication)
+        v6_app.mount(app, lambda: None)
         self.enterContext(patch.dict(os.environ, {
             routes.ENV: routes.DEPLOYMENT, "RUIYI_STORAGE_BACKEND": "v6_pg",
             "RUIYI_V6_BUSINESS_SCOPE": focus.SCOPE, "RUIYI_V6_FOCUS_RELEASE": "1",
@@ -61,9 +66,6 @@ class ManualReviewAPI(unittest.TestCase):
             confirm=Mock(return_value={"job_id": JOB, "status": "confirmed"}),
             cancel=Mock(return_value={"job_id": JOB, "status": "cancelled"}))
         self.enterContext(patch.dict(sys.modules, {"v6_manual_review_store": self.store}))
-        app = FastAPI()
-        app.middleware("http")(pilot_auth.authentication)
-        v6_app.mount(app, lambda: None)
         self.client = self.enterContext(TestClient(app, base_url=BASE))
 
     def request(self, method, path, body):

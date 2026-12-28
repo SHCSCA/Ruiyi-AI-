@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import test_verify_first_week as first_week
-from app import app
+from w7_legacy_http import app
 from asin_matrix_routes import ENV_FILE
 from fba_snapshot import publish_snapshot
 from lingxing_capture_batch import day_summary, evidence_path, plan

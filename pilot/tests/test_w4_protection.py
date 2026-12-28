@@ -27,8 +27,10 @@ P=sorted(focus.PARENTS)[0]
 A=sorted(focus.members(P))[0]
 OTHER=sorted(focus.PARENTS)[1]
 USER=Principal("fixture","operator","a"*48)
-ACCESS=Access(USER,PERMISSIONS,3,"CUSTOM_ASIN",frozenset([P]),False)
+ACCESS=Access(USER,PERMISSIONS,3,"CUSTOM_ASIN",frozenset([P]),False,
+              roster=tuple((P,c) for c in sorted(focus.members(P))),scope_version=1)
 SHOP="GOTONOVO-US"
+RELEASE=1500000001
 
 
 def request(access=ACCESS,**q):
@@ -68,14 +70,20 @@ class Protections(TestCase):
             guard.authorize(db,request(),"matrix:read",lock=True)
 
     def test_cross_scope_and_unpinned_page(self):
-        ctx=dict(release_id=1000000001)
-        with patch.object(guard,"connect"),patch.object(guard,"authorize",return_value=ACCESS),patch.object(guard,"bind",return_value=ctx):
-            for q,status in ((dict(parent_asin=OTHER),403),(dict(child_asin=A,parent_asin=OTHER),403),
-                             (dict(page="2"),409),(dict(store_id="another"),403)):
-                with self.assertRaises(HTTPException) as err:
-                    with guard.snapshot(request(**q),"matrix:read"):
-                        self.fail("unapproved rows exposed")
-                self.assertEqual(err.exception.status_code,status)
+        # The W5 gateway binds the published snapshot on request.state before routing.
+        db,ctx=MagicMock(),dict(store_id=SHOP,release_id=RELEASE,scope_version=ACCESS.scope_version)
+        def bound(**query):
+            req=request(**query)
+            req.state.w5_bound=(db,ctx)
+            return req
+        with guard.snapshot(bound(parent_asin=P,child_asin=A),"matrix:read") as actual:
+            self.assertEqual(actual,(db,ctx,ACCESS))
+        for q,status in ((dict(parent_asin=OTHER),403),(dict(child_asin=A,parent_asin=OTHER),403),
+                         (dict(page="2"),409),(dict(store_id="another"),403)):
+            with self.assertRaises(HTTPException) as err:
+                with guard.snapshot(bound(**q),"matrix:read"):
+                    self.fail("unapproved rows exposed")
+            self.assertEqual(err.exception.status_code,status)
 
     def test_filter_injection(self):
         for params in ("q=x&q=y","page_size=999","sort=arbitrary","min_spend=10&max_spend=1","min_acos=NaN"):
@@ -144,7 +152,7 @@ class CacheEvidence(TestCase):
         db=MagicMock()
         db.execute.return_value.fetchone.return_value=None
         db.execute.return_value.__iter__.return_value=[]
-        data=history(db,dict(closed_through=date(2026,12,26),sid=1),A,["bath"])
+        data=history(db,dict(store_id=SHOP,release_id=RELEASE,closed_through=date(2026,12,26),sid=1),A,["bath"])
         self.assertEqual(len(data["bath"]),30)
         self.assertTrue(all(r["status"]=="unobserved" and r["organic"] is None for r in data["bath"].values()))
         self.assertIsNone(movement({"x":1},{"x":None},"x"))

@@ -12,7 +12,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 import test_business_rules as fixture
-from app import app
+from w7_legacy_http import app
 from authctl import add_user, disable_user, initialize, reset_user
 from daily_snapshot import previous_business_day
 from lingxing_backfill_queue import DB_ENV as QUEUE_ENV, heartbeat

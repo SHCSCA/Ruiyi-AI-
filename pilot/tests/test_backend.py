@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import SAMPLE, app
+from w7_legacy_http import SAMPLE, app
 from core import PostgresTestDatabase, StorageError, daily_report, import_csv, select_database
 
 

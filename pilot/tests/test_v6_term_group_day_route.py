@@ -43,6 +43,11 @@ ORIGIN = "https://offline.example.test"
 
 class TermGroupDayRoute(TestCase):
     def setUp(self):
+        # Select the historical V6 router at assembly. Keep the four-parent
+        # scope and the real authentication middleware on every request.
+        app = FastAPI()
+        app.middleware("http")(pilot_auth.authentication)
+        v6_app.mount(app,lambda:None)
         self.enterContext(patch.object(focus,"independent",return_value=True))
         self.enterContext(patch.object(focus,"active",return_value=True))
         self.enterContext(patch.object(pilot_auth,"configured",return_value=True))
@@ -83,9 +88,6 @@ class TermGroupDayRoute(TestCase):
                     for key in links}
         self.product_rows = self.enterContext(patch.object(groups,"_products",side_effect=money))
         self.enterContext(patch.object(groups,"_terms",return_value={}))
-        app = FastAPI()
-        app.middleware("http")(pilot_auth.authentication)
-        v6_app.mount(app,lambda:None)
         self.client = self.enterContext(TestClient(app,base_url=ORIGIN))
 
     def sources(self, db, ctx, scope, products, selected, report, day, page):

@@ -13,7 +13,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import app
+from w7_legacy_http import app
 from mcp_check import CheckError
 from xiyou_cache import ENV_KEYS, SCHEMA, XiyouCache, cache_from_env, key_for
 from xiyou_keyword import KeywordEvidence, aba_protection, read_keyword

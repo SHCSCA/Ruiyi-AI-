@@ -12,7 +12,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 import test_lingxing_capture_batch as fixture
-from app import app
+from w7_legacy_http import app
 from lingxing_backfill_queue import DB_ENV, OPERATOR_ENV, claim, heartbeat, report_progress, state, submit
 from lingxing_backfill_worker import execute_job, work
 from lingxing_capture_batch import evidence_path

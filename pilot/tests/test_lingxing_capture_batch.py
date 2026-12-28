@@ -14,7 +14,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import app
+from w7_legacy_http import app
 import lingxing_capture_batch as batch
 import lingxing_openapi_probe as api
 from lingxing_sync_log import DIR_ENV

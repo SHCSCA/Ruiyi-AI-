@@ -45,7 +45,7 @@ class ClosureTests(unittest.TestCase):
     def test_shell_clock_static_assets_and_private_data_have_separate_contracts(self):
         from datetime import datetime
         from fastapi.testclient import TestClient
-        from app import app
+        from w7_legacy_http import app
         import sync_status
         import v5_workspace
         with TestClient(app) as client, patch.object(sync_status, "xiyou_status", return_value={"business_date":"2000-01-01"}):

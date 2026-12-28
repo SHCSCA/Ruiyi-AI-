@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import MAX_BYTES, SAMPLE, app
+from w7_legacy_http import MAX_BYTES, SAMPLE, app
 
 
 class HttpTests(unittest.TestCase):

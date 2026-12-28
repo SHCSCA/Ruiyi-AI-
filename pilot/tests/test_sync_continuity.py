@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from test_lingxing_schedule import DAY, moment
 from test_assemble_reconciliation import SPEC
-from app import app
+from w7_legacy_http import app
 from lingxing_backfill_queue import DB_ENV, claim, heartbeat, report_progress
 from lingxing_schedule import schedule_tick
 from sync_continuity import continuity_status, summarize_days
