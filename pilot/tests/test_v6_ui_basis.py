@@ -117,7 +117,7 @@ class MetricBasisTest(unittest.TestCase):
           const cards = nodes.lxMetricCardsGrid.innerHTML;
           assert.equal((cards.match(/class="pilot-metric-i"/g)||[]).length, 8);
           assert.ok(cards.includes("event.stopPropagation();PilotV5.openMetricBasis('acos')"));
-          assert.ok(cards.includes('25.00%') && cards.includes('10.00%') && cards.includes('4.00 倍'));
+          assert.ok(cards.includes('25.00%') && cards.includes('10.00%') && cards.includes('>4.00</div>'));
           const card = metric => summary.cards.find(c => c.metric === metric);
           card('tacos').value = '5.00';
           assert.equal(PilotV5.metricBasis(summary).notes.tacos, '比率待核对');

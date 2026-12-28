@@ -644,20 +644,8 @@ def _daily_items(q, refs, endpoint, records):
 
 
 def _group(db, ctx, q, refs):
-    items = _daily(db, ctx, q, refs, PRODUCT)
-    if q.ad_type == "SD":
-        return dict(items=items, source="sdAdGroupReports", campaign_placements=[],
-                    placement_scope="unsupported")
-    source, args = _facts(ctx, q, refs, PLACEMENT)
-    creative = "creative_type," if q.ad_type == "SB" else ""
-    suffix = ", creative_type" if creative else ""
-    placements = _rows(db, source + f"""
-        SELECT report_date AS day, batch_id, placement_code, {creative} bidding_strategy, bid_adjustment_pct,
-               {','.join(COLUMNS)} FROM facts ORDER BY report_date,placement_code COLLATE "C" {suffix}""", args)
-    for r in placements:
-        r["metrics"] = _metrics(r, q.window, q.ad_type)
-    return dict(items=items, source="spProductAdReports" if q.ad_type == "SP" else "hsaAdGroupReports",
-                campaign_placements=placements, placement_scope="campaign_only")
+    from v6_ad_group_daily import read
+    return read(db, ctx, q, refs)
 
 
 def _term_id(ctx, q, campaign_id, group_id, term):

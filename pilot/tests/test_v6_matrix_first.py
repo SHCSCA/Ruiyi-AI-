@@ -89,6 +89,39 @@ class FirstFamily(unittest.TestCase):
         self.assertEqual(self.read()["advertising_provisional_dates"],
                          [str(FIRST+timedelta(days=1)),str(LAST)])
 
+    def test_target_filter_explains_the_same_child_verdict_in_family_flat_and_csv(self):
+        from test_v6_matrix_scope import csv_rows
+        # The family has 13% ACOS. Only its first child exceeds a current
+        # target. A zero denominator must not turn a direct 100% into a hit.
+        self.page = [parent(n=3)]
+        self.page[0]["values"].update(spend=Decimal(130), ad_sales_amount=Decimal(1000))
+        self.page[0]["display"]["acos"] = 13
+        self.children = [child(A), child(B), child(C)]
+        for record, spend, sales, pct in zip(self.children, (40,90,0), (100,900,0), (40,10,100)):
+            record["values"].update(spend=Decimal(spend), ad_sales_amount=Decimal(sales))
+            record["display"]["acos"] = pct
+        self.children[2]["sources"]["acos"] = "lingxing"
+        self.profiles.return_value = {key:(pg.Profile(target_acos="30"), 1) for key in (A,B,C)}
+        query = dict(alert_filter="OVER_ACOS")
+        family, = self.read(**query)["parents"]
+        self.assertEqual(Decimal(family["advertising"]["acos_pct"]), 13)
+        self.assertEqual([c["over_target_acos"] for c in family["children"]], [True,False,None])
+        def export(**params):
+            result = self.request(page=None, export="csv", **params)
+            self.assertEqual(result.status_code, 200)
+            return csv_rows(result.content)
+        rows = export(**query)
+        self.assertEqual([(r["子 ASIN"], r["子体 ACOS 是否超当前目标"]) for r in rows],
+                         [(A,"是"), (B,"否"), (C,"未判定")])
+        self.assertEqual({(r["子体当前目标 ACOS%"],r["当前目标来源"]) for r in rows}, {("30.00","单品设置")})
+        self.assertEqual([r["ACOS%"] for r in rows], ["40.00","10.00","100.00"])
+        self.assertEqual([r["子 ASIN"] for r in export(**query,view="child")], [A])
+        self.assertNotIn("子体当前目标 ACOS%", export()[0])
+        del self.profiles.return_value[B]
+        sibling = export(**query)[1]
+        self.assertEqual((sibling["子体当前目标 ACOS%"], sibling["当前目标来源"],
+                          sibling["子体 ACOS 是否超当前目标"]), ("", "", "未判定"))
+
     def test_export_dates_follow_published_day_and_only_the_rows_actual_membership(self):
         from test_v6_matrix_scope import csv_rows
         self.page=[parent()]

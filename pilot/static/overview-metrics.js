@@ -76,7 +76,7 @@
   function measurement(key, value, currency) {
     if (value == null || String(value).trim() === "" || !Number.isFinite(Number(value))) return "—";
     if (percent.has(key)) return `${value}%`;
-    if (key === "roas") return `${value} 倍`;
+    if (key === "roas") return String(value);
     if (key === "volume" || key === "units") return number.format(value);
     if (currency === "USD") return Number(value) < 0 ? `-$${currencyNumber.format(-Number(value))}` : `$${currencyNumber.format(Number(value))}`;
     return `${currency} ${currencyNumber.format(Number(value))}`;

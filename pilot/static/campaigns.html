@@ -138,7 +138,7 @@
         if (item.provisional) add(sales,"small","近三日归因待稳定");
         totalCell(row,item,data.metric_mode === "units" ? "ad_units" : "ad_orders",data.days);
         add(row,"td",item.acos_pct === null ? "—" : `${item.acos_pct}%`);
-        add(row,"td",item.roas === null ? "—" : `${item.roas} 倍`);
+        add(row,"td",item.roas == null ? "—" : String(item.roas));
         const state = setting?.state?.toLowerCase();
         const code = add(add(row,"td"),"span",Object.hasOwn(statuses,state) ? statuses[state] : setting?.state || "待核验");
         code.className = "campaign-state";

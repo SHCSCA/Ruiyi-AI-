@@ -209,7 +209,7 @@
           trial?'系统演练，不作签收':'人工确认全店，文件标识'+(z.unconfirmed.length?'待核':'按可用列核对'),
           base.source_digest||base.evidence_id,z.absent.map(fieldName).join(' / '),z.rows,z.compared,z.blocked];
         const lines=[cols,...z.total.map(r=>[...common,'全店汇总','','全店',fieldName(r.key),
-          r.actual,r.expected,r.delta,r.ready?'文件按金额汇总，比率变化按百分点或倍数':'未核齐，不计算文件合计','','']),
+          r.actual,r.expected,r.delta,r.ready?'按金额汇总，ACOS 和 TACOS 差额用百分点表示，ROAS 差额用数值表示':'未核齐，不计算文件合计','','']),
           ...findings.map(r=>[...common,model.naming[r.type],r.line,r.asin,fieldName(r.key),r.actual,r.expected,r.difference,r.why,r.page,r.sourceRow])];
         download(lines,'ruiyi-'+(trial?'demo-':'')+base.day+'-v'+base.release_id+'-comparison.csv');
       });

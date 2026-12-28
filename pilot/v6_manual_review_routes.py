@@ -27,14 +27,17 @@ _HEX = re.compile(r"[0-9a-f]{64}")
 _CREATE = {"release_id", "start_date", "end_date", "parent_asin", "child_asin"}
 _CONFLICTS = {
     "manual_review_expired": "复核预览已过期，请重新发起复核。",
-    "manual_review_changed": "复核依据已变化，请刷新后重新核对。",
+    "manual_review_changed": "复核依据已变化，旧预览不能提交。请刷新到最新版本后重新复核。",
     "manual_review_busy": "已有复核任务在处理，请稍后重试。",
     "manual_review_not_ready": "任务状态已变化，请刷新后查看。",
 }
 
 
-def _reject(code, message):
-    raise HTTPException(code, message, headers={"Cache-Control": "no-store"})
+def _reject(code, message, *, stale=False):
+    headers = {"Cache-Control": "no-store"}
+    if stale:
+        headers["X-Review-Conflict"] = "stale-preview"
+    raise HTTPException(code, message, headers=headers)
 
 
 def _admin(request):
@@ -149,7 +152,7 @@ def _serve(action, username, *args):
         if reason == "manual_review_missing":
             _reject(404, "找不到该复核任务。")
         if reason in _CONFLICTS:
-            _reject(409, _CONFLICTS[reason])
+            _reject(409, _CONFLICTS[reason], stale=reason == "manual_review_changed")
         if reason == "store_not_authorized":
             _reject(403, "无权访问该店铺。")
     except (DatabaseError, ModuleNotFoundError):

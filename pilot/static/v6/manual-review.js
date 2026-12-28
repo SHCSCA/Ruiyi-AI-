@@ -148,6 +148,7 @@
     const response=await fetch(path,{method:get?'GET':'POST',cache:'no-store',credentials:'same-origin',
       redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(30000),
       ...(get?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+    if(response.status===409&&response.headers?.get('X-Review-Conflict')==='stale-preview')throw 'stale';
     if(!response.ok)throw response.status;
     const payload=await response.json();
     if(active&&payload?.state==='none'){
@@ -190,7 +191,6 @@
       clipped:start!==opts.start_date||end!==opts.end_date,
       key:'ruiyi.review.v1.'+ctx.store_id+'.'+(p?'parent.':'child.')+(p||c)};
   }
-
   let closePrevious=null;
   function open(opts){
     let s;
@@ -433,7 +433,6 @@
         if(count)bar.append(primary('confirm','确认修订',()=>preview(d,true)));
       }
     }
-
     function range(d){
       return d.first_day+' 至 '+d.last_day+' · '+d.total_days+' 天 · 基于 '+edition(d.base_release_id)+
         (d.valid_until_pt?' · 当前有效至美西 '+d.valid_until_pt:'')+
@@ -455,10 +454,10 @@
       }else if(d.state==='preview'||d.state==='applied')preview(d);
       else{
         const names={unchanged:'所选区间未发现差异',cancelled:'复核已取消',expired:'复核已过期',failed:'复核未完成'};
-        const replaced=d.state==='expired'&&d.reason==='manual_review_changed';
+        const replaced=['expired','failed'].includes(d.state)&&d.reason==='manual_review_changed';
         const outside=d.state==='expired'&&d.reason==='manual_review_window';
         const newer=d.state==='expired'&&d.reason==='manual_review_superseded';
-        const message=replaced?'原日期数据已换版，旧预览无法再次提交。请基于最新版本重新复核。':
+        const message=replaced?'原日期数据已换版或复核依据已变化，本次未修订。请基于最新版本重新复核。':
           outside?'未核实或有差异的日期已超出近一年范围。请重新选择日期并复核。':
           newer?'领星有更新的核对结果，旧预览已失效。请重新复核。':
           d.state==='failed'?'本次未修订。请检查当前版本和复核服务后重试。':'本次没有修改商品数据。';
@@ -470,13 +469,14 @@
 
     function failure(status,id){
       const messages={401:'登录已失效，请重新登录。',403:'仅管理员可在指定试点商品中使用复核。',404:'找不到该复核任务，请重新发起。',
+        stale:'复核依据已变化，旧预览不能提交。请刷新到最新版本后重新复核。',
         409:'版本或任务状态已变化，或同一商品已有任务。请刷新后再核对。',422:'商品、版本或日期不在允许范围内，请核对后重试。'};
       step(id?1:0,box('mr-panel',title('无法确认复核状态'),
         note(messages[status]||'复核服务或回执暂不可用。请稍后核对进度，系统不会自动重发操作。',true)));
       bar.replaceChildren(dismiss(),gap());
       if(id&&![401,403,404].includes(status))bar.append(button('retry','重新查询',()=>start('get',{job_id:id})));
       if((!id||status===404)&&![401,403].includes(status))bar.append(button('again','重新选择',select));
-      if(status===409||status===401)bar.append(refresh());
+      if(status===409||status===401||status==='stale')bar.append(refresh());
     }
     async function start(kind,expected,bodyData){
       clearTimeout(timer);
@@ -496,7 +496,7 @@
         show(d);
       }catch(error){
         if(turn!==serial||!dialog.open)return;
-        const status=Number.isInteger(error)?error:0;
+        const status=Number.isInteger(error)||error==='stale'?error:0;
         if([401,403,404].includes(status))remember(s.key,null);
         failure(status,expected.job_id);
       }

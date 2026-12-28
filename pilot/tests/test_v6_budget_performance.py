@@ -5,6 +5,8 @@ from decimal import Decimal
 from unittest import TestCase
 from unittest.mock import patch
 
+from fastapi import HTTPException
+from psycopg import Error as DatabaseError
 from starlette.datastructures import QueryParams
 
 import test_v6_budget_endpoints as api
@@ -12,6 +14,7 @@ import test_v6_focus_settings as s
 import v6_campaign_budget_days as history
 import v6_focus as focus
 import v6_sp_campaign_reference as reference
+import v6_sp_placement_reference as placement
 from v6_group_compare import _blank, _side
 from v6_metrics import InvalidEvidence, PT, bounds
 from v6_release import manifest_hash
@@ -42,6 +45,7 @@ class BudgetPerformance(TestCase):
         self.proof = self.enterContext(patch.object(history.settings,"_link_proof",
                                                    wraps=history.settings._link_proof))
         self.original = self.enterContext(patch.object(reference,"read",side_effect=self.campaign))
+        self.placements = self.enterContext(patch.object(placement,"read",return_value=placement._blank("missing")))
         self.active = self.enterContext(patch.object(history.directory,"_active"))
         self.budget = self.enterContext(patch.object(history.ledger,"read"))
         self.metrics = self.enterContext(patch.object(history,"_metrics"))
@@ -101,6 +105,8 @@ class BudgetPerformance(TestCase):
                          (s.PRIOR,s.PRIOR,s.CHILD,s.PARENT,"faucet"))
         self.links.assert_called_once_with(self.db,self.ctx,s.PROFILE,[s.PRIOR],one,campaign_wide=True)
         self.assertEqual(self.proof.call_count,2)
+        self.placements.assert_called_once_with(self.db,self.ctx,one)
+        self.assertEqual(first["placement_daily"],placement._blank("missing"))
         self.db.execute.assert_any_call("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         self.assertEqual(first["groups"],[dict(ad_group_id=s.GID,shared=True),dict(ad_group_id=EXTRA,shared=False)])
         self.assertEqual(first["total_days"],2)
@@ -167,6 +173,7 @@ class BudgetPerformance(TestCase):
         self.reject(self.args,403)
         self.original.assert_not_called()
         self.active.assert_not_called()
+        self.placements.assert_not_called()
 
     def test_bad_duplicate_or_conflicting_parameters_never_enter_read_transaction(self):
         for key in ("performance_day","observation_cutoff","page","window","start_date","release_id",
@@ -205,6 +212,29 @@ class BudgetPerformance(TestCase):
             self.reject(self.args,403)
         self.links.assert_not_called()
         self.original.assert_not_called()
+
+    def test_placement_receipt_changes_the_evidence_but_not_campaign_selection(self):
+        original=self.get()
+        self.placements.return_value=dict(source="openapi",status="no_record",rows=0,
+            received_at=self.bindings[s.PRIOR].received_at,items=[],total=None)
+        refreshed=self.get()
+        self.assertNotEqual(original["evidence_id"],refreshed["evidence_id"])
+        self.assertEqual(original["campaign_daily"],refreshed["campaign_daily"])
+        self.placements.side_effect=InvalidEvidence("private-marker")
+        failed=self.get()
+        self.assertEqual(failed["placement_daily"],placement._blank("unavailable"))
+        self.assertEqual(failed["groups"],original["groups"])
+        self.assertEqual(failed["campaign_daily"],original["campaign_daily"])
+
+    def test_failed_report_keeps_independent_placements_but_permission_veto_stops_both(self):
+        self.original.side_effect=DatabaseError("private-marker")
+        self.placements.return_value=dict(source="openapi",status="empty",rows=0,
+            received_at=self.bindings[s.PRIOR].received_at,items=[],total=None)
+        data=self.get()
+        self.assertEqual(data["campaign_daily"],_blank("unavailable"))
+        self.assertEqual(data["placement_daily"]["status"],"empty")
+        self.placements.side_effect=HTTPException(403,"denied")
+        self.reject(self.args,403)
 
     def test_missing_or_bad_campaign_original_never_erases_verified_group_links(self):
         expected=[dict(ad_group_id=s.GID,shared=True),dict(ad_group_id=EXTRA,shared=False)]

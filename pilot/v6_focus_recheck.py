@@ -185,7 +185,17 @@ def _reason(exc):
 
 
 def _commit(db,scope,today,interval,window,plan,selected,observed,started):
-    legacy,prior,_,_=plan
+    """A scheduled commit owns one due day. A pinned repair owns its entire plan."""
+    legacy,prior,planned,_=plan
+    require(selected and selected.keys()==observed.keys(),"recheck_plan_changed")
+    if interval is None:
+        require(len(selected)==1 and all(age in CHECKPOINTS and planned.get(day)==age
+                                         for day,age in selected.items()),"recheck_plan_changed")
+    else:
+        require(selected==planned,"recheck_plan_changed")
+    # A nested transaction would only release a savepoint. Recheck the idle
+    # autocommit session after I/O, before taking any publication locks.
+    cap._service(db)
     with db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         for name in ("v6:preview-daemon:"+scope[0],publication.LOCK):
@@ -208,6 +218,7 @@ def _scheduled(db,scope,today,window,reader,original):
     successful=[]
     pending={str(day):age for day,age in selected.items()}
     failures=[]
+    interrupted=None
     for day,age in selected.items():
         try:
             with _guard(db,f"ruiyi:focus-product:{scope[0]}:{day}"):
@@ -224,17 +235,24 @@ def _scheduled(db,scope,today,window,reader,original):
                 at=window._clock()
                 api.decode(scope,day,params,raw)
                 result=_commit(db,scope,today,None,window,plan,{day:age},{day:Observation(at,raw)},started)
+                # Record success only after the transaction context committed.
                 release=result["release_id"]
                 successful.extend(result["days"])
                 del pending[str(day)]
         except Exception as exc:
             reason=_reason(exc)
+            if str(day) not in pending:
+                # Releasing the session lock failed after COMMIT. Do not
+                # report the already durable date as a failed review.
+                interrupted=reason
+                break
             failures.append(dict(day=str(day),checkpoint=age,reason=reason))
             if reason not in _LOCAL_ERRORS or db.closed:break
-    return dict(status="partial" if failures else
+    return dict(status="partial" if failures or interrupted else
                 ("reviewed" if release==prior["release_id"] else "revised"),
                 prior_release_id=prior["release_id"],release_id=release,days=successful,
-                rows=28*len(successful),pending=list(pending),failures=failures)
+                rows=28*len(successful),pending=list(pending),failures=failures,
+                **({"reason":interrupted} if interrupted else {}))
 
 
 
@@ -256,7 +274,6 @@ def run(db,*,interval=None,pin=None,plan_only=False):
             require(pin is None or hmac.compare_digest(token,pin),"recheck_plan_changed")
             cap._capacity(db)
         window=job._Round(db,scope,started,time.sleep,since)
-        observed={}
         with primary.session():
             reader=primary.current_primary()
             require(reader is not None,"missing_explicit_connector")
@@ -264,6 +281,7 @@ def run(db,*,interval=None,pin=None,plan_only=False):
                 return _scheduled(db,scope,today,window,reader,(legacy,prior,selected,token))
             # A separately pinned interval must still commit all its dates
             # together. The operator did not approve a subset of that range.
+            observed={}
             for day in selected:
                 with _guard(db,f"ruiyi:focus-product:{scope[0]}:{day}"):
                     window.ready()

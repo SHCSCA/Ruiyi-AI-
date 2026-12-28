@@ -50,7 +50,8 @@ class PublicCode(unittest.TestCase):
         self.assertEqual(tuple("v6-assets/" + name for name in styles), local.STYLES)
         self.assertEqual([Path(name).stem for name in names], [
             "v5-shell", "source-file", "source-match", "source-review", "source-period", "source-ops",
-            "native-operations", "execution", "ad-pulse", "term-report", "group-compare", "source-hub", "data-center", "brand",
+            "native-operations", "execution", "ad-pulse", "term-group-day", "term-report",
+            "sp-placements", "matrix-targets", "group-compare", "source-hub", "data-center", "brand",
             "cost-check", "channels", "target-days", "focus-settings", "sp-filters", "products", "settings", "manual-review", "receipt-status", "timing-roster", "v5-workbench"])
         self.assertEqual([Path(name).stem for name in styles], [
             "workbench", "source-review", "source-hub", "products", "channels", "focus-settings", "sp-filters", "execution",

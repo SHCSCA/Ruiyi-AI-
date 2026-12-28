@@ -1,4 +1,5 @@
 """PC-only calendar navigation against an offline roster reader."""
+import csv
 from unittest import TestCase,skipIf
 
 import test_v6_timing_roster_ui as ui
@@ -25,7 +26,7 @@ MOUNT="""()=>{
     }
     return d;
   };
-  el.onclick=()=>PilotTimingRoster.open({pin,origin:el,campaignId:window.campaignId,
+  el.onclick=()=>PilotTimingRoster.open({pin,origin:el,campaignId:window.campaignId,readLogs:window.readLogs,
     onSelect:c=>window.selected=c,read:async(signal,day)=>{
       calls.push({day,signal});
       if(window.wait===day&&day)await new Promise(r=>window.resume=r);
@@ -51,6 +52,46 @@ class TimingDayUI(TestCase):
         self.period=self.modal.get_by_role("button",name="区间末日",exact=True)
 
     tearDown=ui.TimingRoster.tearDown
+
+    def test_single_day_campaign_uses_selected_binding_even_on_history_and_export(self):
+        self.p.evaluate("""()=>{
+          window.campaignId='91822222222000000';
+          Object.assign(pin,{start_date:'2026-12-17',end_date:'2026-12-17',historyPinned:true});
+          window.readLogs=async()=>{throw Error('unexpected log read')};
+          window.change=d=>{d.templates[0].campaigns[0].serving_status='CAMPAIGN_PAUSED'};
+        }""")
+        self.open.click()
+        self.assertEqual(self.p.evaluate("calls.map(c=>c.day)"),["2026-12-17"])
+        self.assertEqual(self.date.input_value(),"2026-12-17")
+        self.assertIn("已暂停",self.modal.locator(".tr-target").inner_text())
+        self.assertIn("$15.00",self.modal.locator(".tr-target").inner_text())
+        self.assertNotIn("$20.00",self.modal.inner_text())
+        self.modal.get_by_role("button",name="当前商品",exact=True).click()
+        with self.p.expect_download() as event:
+            self.modal.get_by_role("button",name="导出绑定",exact=True).click()
+        download=event.value
+        self.assertIn("2026-12-17",download.suggested_filename)
+        with download.path().open(encoding="utf-8-sig",newline="") as file:
+            entry,=csv.DictReader(file)
+        self.assertEqual((entry["观测时间（美西）"],entry["观测时活动状态"],entry["模板基准 USD"]),
+                         ("2026-12-17T08:45:12-08:00","已暂停","15.0000"))
+        self.recent.click()
+        self.assertEqual(self.p.evaluate("calls.map(c=>c.day)"),["2026-12-17",None])
+        self.assertIn("$20.00",self.modal.locator(".tr-target").inner_text())
+        self.assertNotIn("已暂停",self.modal.inner_text())
+
+    def test_single_missing_day_does_not_fall_back_but_directory_starts_with_latest(self):
+        self.p.evaluate("()=>{pin.start_date=pin.end_date;window.campaignId='91822222222000000'}")
+        self.open.click()
+        self.assertIn("2026-12-21 当日暂无可核实",self.modal.inner_text())
+        self.assertEqual(self.rows.count(),0)
+        self.assertEqual(self.p.evaluate("calls.map(c=>c.day)"),["2026-12-21"])
+        self.modal.get_by_role("button",name="关闭分时策略").click()
+        self.p.evaluate("delete window.campaignId")
+        self.open.click()
+        self.assertEqual(self.p.evaluate("calls.map(c=>c.day)"),["2026-12-21",None])
+        self.assertEqual(self.date.input_value(),ui.DAY)
+        self.assertIn("$20.00",self.rows.first.inner_text())
 
     def test_selected_day_filters_and_exact_activity_do_not_change_ad_period(self):
         self.p.evaluate("window.campaignId='91822222222000000'")

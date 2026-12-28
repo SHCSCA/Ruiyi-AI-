@@ -1682,15 +1682,7 @@ const PilotV5 = (() => {
     if (flat && state.sortBy==='count_desc') state.sortBy='sales_desc';
     sort.value=state.sortBy;
     $('editCategories').hidden=!!focusScope || flat || !canOperate();
-    $('mxQuick').value=state.alertFilter==='OVER_ACOS'?'target':matrixFilters.has_spend ?
-      matrixFilters.ad_orders_max==='0'?'empty':'spend':'all';
-    const chips=$('mxChips');
-    chips.replaceChildren();
-    const chip=(label,drop)=>chips.append(pcButton(label+' ×',()=>{drop();filterMatrix();},'mx-chip'));
-    if (state.search.trim()) chip(state.search.trim(),()=>{state.search=$('asinSearchInput').value='';});
-    if (state.alertFilter!=='ALL') chip(({OVER_ACOS:'超目标 ACOS',LOW_STOCK:'低库存',LOW_MARGIN:'低利润'})[state.alertFilter] || '预警条件',()=>{state.alertFilter='ALL';});
-    for(const [k,v] of Object.entries(matrixFilters)) chip(matrixLabels[k]+(v===true?'':v),()=>{delete matrixFilters[k];});
-    chips.hidden=chips.childElementCount===0;
+    window.PilotMatrixTargets.chipsForSelection({$,state,flat,matrixFilters,matrixLabels,pcButton,filterMatrix});
   }
   function setupMatrixFilters(panel){
     const dlg=document.createElement('dialog');
@@ -1728,7 +1720,8 @@ const PilotV5 = (() => {
       matrixFilters=next;dlg.close();filterMatrix();
     };
     $('mxMore').onclick=()=>{
-      text('mxFilterBasis',`${matrixView==='child'?'按子体自身数据':'按整款合计'}筛选，包含上下限。缺失值不按零参与筛选。`);
+      text('mxFilterBasis',`数值范围按${matrixView==='child'?'子体自身数据':'整款合计'}筛选，包含上下限。缺失值不按零参与筛选。`+
+        (state.alertFilter==='OVER_ACOS'?'超目标条件按当前子体目标判断。':''));
       for(const el of form.querySelectorAll('input')){
         if(el.type==='checkbox') el.checked=!!matrixFilters[el.name];
         else el.value=matrixFilters[el.name] ?? '';
@@ -1907,7 +1900,8 @@ const PilotV5 = (() => {
       spend:`<button class="mx-spend" type="button" title="查看分渠道花费">${fmtMoney(num(ad.spend))}</button>`,
       adSales:fmtMoney(num(ad.ad_sales)),clicks:count(ad.ad_clicks)+`<small>${fmtFixed(num(ad.ctr_pct),2,'%')}</small>`,
       cpc:matrixCpc(ad),vol:count(ad.ad_orders)+' / '+count(ad.ad_units),cvr:fmtFixed(num(ad.cvr_pct),2,'%'),
-      '':ratioDisplay(ad,'acos'),tacos:ratioDisplay(ad,'tacos'),roas:ratioDisplay(ad,'roas'),
+      '':window.PilotMatrixTargets.acos(p,c,ratioDisplay(ad,'acos'),state.alertFilter,esc),
+      tacos:ratioDisplay(ad,'tacos'),roas:ratioDisplay(ad,'roas'),
       dos:count(item.fba_available)+' / '+count(item.dos_days)
     };
     tr.innerHTML=`<td class="sticky-col"><div class="mx-product">
@@ -2689,7 +2683,7 @@ const PilotV5 = (() => {
     const stateName = {ENABLED:'投放中', PAUSED:'已暂停', ARCHIVED:'已归档'};
     const budget = item.yesterday_budget ?? settings?.daily_budget;
     const cols = [kind || '—', fmtMoney(num(budget)), orderUnits(num(item.ad_orders), num(item.ad_units)),
-      fmtMoney(num(item.spend)), fmtMoney(num(item.ad_sales)), percent(num(item.acos_pct)), fmtFixed(num(item.roas),2,pgMode?'':' 倍'),
+      fmtMoney(num(item.spend)), fmtMoney(num(item.ad_sales)), percent(num(item.acos_pct)), fmtFixed(num(item.roas),2),
       settings ? stateName[String(settings.state).toUpperCase()] ?? settings.state ?? '待同步' : kind ? '待同步' : '—'];
     cols.forEach((v,i) => {
       const td = tr.insertCell();

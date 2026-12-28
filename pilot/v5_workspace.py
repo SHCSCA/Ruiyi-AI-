@@ -122,8 +122,6 @@ def workbench(request: Request = None):
     }
     if marker:
         live_labels.update({
-            "`${val.toFixed(2)} 倍`": "val.toFixed(2)",
-            "callback: v => v + ' 倍'": "callback: v => v",
             "1. 广告后贡献利润拆解（领星财务与广告口径）": "销售与广告表现",
             "3. 单品经营参数覆盖（PATCH /api/v1/asins/{asin}/profile）": "单品经营参数",
             "2. 西柚核心词坑位监控 (Top 5 核心词)": "核心词排名 · 西柚",

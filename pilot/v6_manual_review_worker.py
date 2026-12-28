@@ -65,17 +65,34 @@ def selection(item):
 def _decode(scope,item,day,raw,params):
     _,rows=api.manual_decode(scope,day,params,raw,**selection(item))
     data={r["child_asin"]:r for r in rows}
-    require(data.keys()==store.members(item),"manual_review_changed")
+    require(len(rows)==len(data) and data.keys()==store.members(item),"manual_review_changed")
     return data
+
+
+def _changes(before,after):
+    changed=compare(before,after)
+    original={r["child_asin"]:r for r in before}
+    current={r["child_asin"]:r for r in after}
+    return {child:{field:[original[child][field],current[child][field]] for field in fields}
+            for child,fields in changed.items()}
 
 
 def _merge(before,replacement):
     after=[replacement.get(r["child_asin"],r) for r in before]
-    changed=compare(before,after)
+    changes=_changes(before,after)
+    require(changes.keys()<=replacement.keys(),"manual_review_changed")
+    return changes
+
+
+def _verify_revision(before,after,approved,selected):
+    # Compare the published rows against the original and the signed delta,
+    # independently of the projection assembled by the writer. Even a sibling
+    # in the selected family must be copied exactly if it had no approved change.
+    require(approved and approved.keys()<=selected and _changes(before,after)==approved,
+            "manual_review_changed")
     original={r["child_asin"]:r for r in before}
-    require(set(changed)<=replacement.keys(),"manual_review_changed")
-    return {child:{field:[original[child][field],replacement[child][field]] for field in fields}
-            for child,fields in changed.items()}
+    require(all(row==original[row["child_asin"]] for row in after if row["child_asin"] not in approved),
+            "manual_review_changed")
 
 
 def _attrs(item,day,prior,params):
@@ -128,12 +145,14 @@ def _project(db,scope,prior,item,entry):
             "manual_review_changed")
     replacement=_decode(scope,item,day,row[0],params)
     before=_rows(db,prior,day)
-    require(_merge(before,replacement)==expected,"manual_review_changed")
+    require(expected and expected.keys()<=store.members(item) and _merge(before,replacement)==expected,
+            "manual_review_changed")
     # Keep unselected rows and labels bound to their own evidence. Only a
     # compact provenance pointer is carried into this combined projection.
     labels=dict(db.execute("""SELECT child_asin,raw_payload FROM v6.focus_product_daily
             WHERE store_id=%s AND scope_id=%s AND batch_id=%s AND report_date=%s""",
             (scope[0],prior["scope_id"],old,day)))
+    require(labels.keys()=={row["child_asin"] for row in before},"manual_review_changed")
     result=[]
     for index,original in enumerate(before,1):
         child=original["child_asin"]
@@ -148,7 +167,7 @@ def _project(db,scope,prior,item,entry):
                         label.get("_lx_ref_v1") or digest(canonical(label)))
         result.append(dict(source,row_no=index,raw_payload=meta))
     pub._store_rows(db,scope,day,key,prior["scope_id"],at,result)
-    return result
+    return before
 
 
 def _publish(db,scope,prior,item):
@@ -160,7 +179,7 @@ def _publish(db,scope,prior,item):
     affected={}
     for entry in entries:
         day,old,sha,key,changes,at=entry
-        affected[day]=_project(db,scope,prior,item,entry)
+        affected[day]=(_project(db,scope,prior,item,entry),changes)
         mapping[day]=key
     # A year of verified rows can span midnight or the approval deadline.
     # Throw inside the same transaction so no partially projected day survives.
@@ -174,8 +193,9 @@ def _publish(db,scope,prior,item):
             fresh["product_received_at"]==prior["product_received_at"] and
             pub.head(db,prior,prior["release_id"])==prior,"manual_review_changed")
     pub._verify_dates(db,fresh,min(affected),max(affected))
-    for day,expected in affected.items():
-        require(not compare(expected,_rows(db,fresh,day)),"manual_review_changed")
+    selected=store.members(item)
+    for day,(before,approved) in affected.items():
+        _verify_revision(before,_rows(db,fresh,day),approved,selected)
     _publication_day(db,prior,item)
     return version
 

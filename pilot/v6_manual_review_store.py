@@ -49,11 +49,15 @@ def signature(item,records):
 
 
 def _still_current(ctx,base,day,prior,changed,today):
-    # A new hourly tail is normal and cannot make a different historical
-    # correction unsafe. Validate the exact batch for every applicable date.
-    if not changed or day>base["last"]-3*DAY:
+    # Hourly versions may move the rolling tail. The reviewed closed days,
+    # including those reported unchanged, must still be the sealed snapshot.
+    if ctx["release_id"] < base["release_id"]:
+        return False
+    if day>base["last"]-3*DAY:
         return True
-    return day>=max(ctx["last"],today)-365*DAY and ctx["batches"].get(day)==prior
+    if day<max(ctx["last"],today)-365*DAY:
+        return not changed
+    return ctx["batches"].get(day)==prior
 
 
 def _window(db,item,now):
@@ -189,8 +193,9 @@ def confirm(db,ctx,username,job_id,token):
     require(_time(db)<item["expires_at"],"manual_review_expired")
     require(hmac.compare_digest(item["token"],token),"manual_review_changed")
     validate_approval(db,ctx,item)
-    db.execute("""UPDATE v6.product_review_job SET state='confirmed',updated_at=clock_timestamp()
-                  WHERE job_id=%s AND state='preview'""",(job_id,))
+    updated=db.execute("""UPDATE v6.product_review_job SET state='confirmed',updated_at=clock_timestamp()
+                  WHERE job_id=%s AND state='preview' AND token=%s""",(job_id,token))
+    require(updated.rowcount==1,"manual_review_changed")
     return get(db,ctx,username,job_id)
 
 
@@ -204,11 +209,11 @@ def validate_approval(db,ctx,item):
     todo=[]
     for entry in records:
         d,old,sha,rid,differences,observed=entry
-        require(old==base["batches"][d] and set(differences)<=selected
+        require(old==base["batches"].get(d) and set(differences)<=selected
                 and bool(rid)==bool(differences),"manual_review_changed")
+        require(_still_current(ctx,base,d,old,differences,today),"manual_review_changed")
         if d>base["last"]-3*DAY or not differences:
             continue
-        require(_still_current(ctx,base,d,old,differences,today),"manual_review_changed")
         todo.append(entry)
     require(todo,"manual_review_not_ready")
     require(not conflicts(db,item,base["last"]-3*DAY),"manual_review_changed")

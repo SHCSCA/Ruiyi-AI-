@@ -132,6 +132,7 @@ def mount(app, reject_client_model_keys):
                              "source-file.js","source-match.js","source-review.js","source-review.css",
                              "source-period.js","source-ops.js","source-hub.js","source-hub.css",
                              "target-days.js","focus-settings.js","focus-settings.css","native-operations.js","execution.js","execution.css","ad-pulse.js","ad-pulse.css","sp-filters.js","sp-filters.css",
+                             "term-group-day.js","sp-placements.js","matrix-targets.js",
                              "term-report.js","term-report.css","group-compare.js","group-compare.css","matrix-pc.css",
                              "manual-review.js","manual-review.css","receipt-status.js","receipt-status.css",
                              "timing-roster.js","timing-roster.css"]):

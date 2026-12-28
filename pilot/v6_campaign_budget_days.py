@@ -80,6 +80,7 @@ def _metrics(db,ctx,q,start,end,approved):
 def _performance(db,ctx,scope,q,day):
     """Prove every campaign sibling first. Only return groups tied to this product-day."""
     from v6_sp_campaign_reference import read as original
+    import v6_sp_placement_reference as placement
     one=replace(q,start_date=day,end_date=day,page=1)
     groups=[]
     proofs=[]
@@ -101,10 +102,21 @@ def _performance(db,ctx,scope,q,day):
     try:
         with db.transaction():
             daily=original(db,ctx,one)
-    except settings._BAD:
+    except directory._BAD as exc:
+        if isinstance(exc,HTTPException):
+            raise
         from v6_group_compare import _blank
         daily=_blank("unavailable")
-    return dict(campaign_daily=daily,groups=groups),proofs
+    # A placement is a campaign-level observation. It can arrive before or
+    # after the campaign report and cannot supply missing campaign amounts.
+    try:
+        with db.transaction():
+            locations=placement.read(db,ctx,one)
+    except directory._BAD as exc:
+        if isinstance(exc,HTTPException):
+            raise
+        locations=placement._blank("unavailable")
+    return dict(campaign_daily=daily,placement_daily=locations,groups=groups),proofs
 
 
 def read(db,ctx,q,*,observation_day=None,observation_cutoff=None,performance_day=None):

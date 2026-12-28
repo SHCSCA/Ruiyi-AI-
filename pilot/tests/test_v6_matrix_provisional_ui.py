@@ -116,6 +116,19 @@ class MatrixProvisionalUI(unittest.TestCase):
                                       status="awaiting_snapshots", refresh_available=False)))
         family = dict(group_key="parent:"+PARENT, parent_asin=PARENT, title="父体", child_count=1,
                       category="faucet", category_revision=1, seller_skus=["fixture"], advertising=ad, children=[item])
+        if q.get("alert_filter") == "OVER_ACOS":
+            # Direct 100% with zero attributed sales is not an alert.
+            hit = dict(item, effective_target_acos="20.00", target_acos_source="override", over_target_acos=True)
+            family.update(children=[hit], over_target_acos=True)
+            if q["view"] == "parent":
+                other, no_base = sorted(v6_focus.PAIRS[PARENT]-{CHILD})[:2]
+                regular = dict(item, child_asin=other, effective_target_acos="30.00",
+                               target_acos_source="override", over_target_acos=False)
+                zero = dict(item, child_asin=no_base, effective_target_acos="10.00",
+                            target_acos_source="mature", over_target_acos=None,
+                            advertising=dict(ad, spend="0.00", ad_sales="0", acos_pct="100.00",
+                                             ratio_sources={"acos": "lingxing"}))
+                family.update(child_count=3, children=[hit, regular, zero])
         recent = [d for d in ("2026-12-20", "2026-12-21", "2026-12-22") if first <= d <= last]
         return route.fulfill(json=dict(payload, page=1, page_size=25, view=q["view"], total=1,
                              focus_active=self.focus, summary_only=q.get("summary_only") == "true",
@@ -143,6 +156,30 @@ class MatrixProvisionalUI(unittest.TestCase):
     def test_pinned_annual_uses_both_closed_dates_of_that_release(self):
         self.visit(pinned=True, preset="annual")
         self.check_views("2025-12-22", "2026-12-21", "2026-12-20", "2026-12-21")
+
+    def test_historical_matrix_identifies_the_child_using_current_targets(self):
+        self.visit(pinned=True, start_date="2026-12-17", end_date="2026-12-17")
+        page = self.page
+        page.locator("#parentMatrixBody .mx-child").wait_for()
+        page.locator("#mxQuick").select_option("target")
+        caption = page.locator("#mxChips")
+        self.assertIn("含 ACOS 超目标子体", caption.inner_text())
+        self.assertIn("当前子体目标", caption.inner_text())
+        self.assertEqual(page.locator(".mx-parent .mx-target-hit").inner_text(), "1 款超目标")
+        self.assertEqual(page.locator(".mx-child .mx-target-hit").count(), 1)
+        hit = page.locator(f'.mx-child[data-asin="{CHILD}"] .mx-target-hit')
+        self.assertEqual(hit.inner_text(), "超标 · 目标 20.00%")
+        self.assertIn("单品设置", hit.get_attribute("title"))
+        self.assertIn("未判定 · 目标 10.00%", page.locator("#parentMatrixBody").inner_text())
+        self.assertEqual(page.locator(".mx-child").count(), 3)
+        page.locator("#mxViews [data-level=child]").click()
+        page.locator(".mx-flat .mx-target-hit").wait_for()
+        self.assertIn("仅显示超标子体", caption.inner_text())
+        self.assertEqual(page.locator(".mx-flat").count(), 1)
+        self.assertEqual(page.locator(".mx-flat .mx-target-hit").inner_text(), "超标 · 目标 20.00%")
+        page.locator("#mxReset").click()
+        page.locator(".mx-target-hit").first.wait_for(state="detached")
+        self.assertFalse(caption.is_visible())
 
     def test_mixed_then_yesterday_then_today_replace_both_notes(self):
         self.visit(start_date="2026-12-19", end_date="2026-12-22")

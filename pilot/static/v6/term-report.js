@@ -1257,13 +1257,13 @@
       const jump=page=>current(n)&&load({...q,page,detail_date:date},term,back);
       const change=k=>{if(current(n)){metric=k;detail(d,q,term,back,date);}};
       const prev=button('back','← 返回列表',()=>current(n)&&back(),'trp-link');
-      const linked=!!(d.product&&selected.linked&&selected.metrics);
-      const daily=linked?{...term,child_asins:selected.child_asins,product_count:selected.product_count,
+      const daily=d.product&&selected.linked&&selected.metrics?{...term,child_asins:selected.child_asins,product_count:selected.product_count,
         shared:selected.product_count>1}:null;
+      const group=opts.groupDay&&!daily&&window.PilotTermGroupDay?.prepare(d,selected);
       const monitorDay=d.product&&!daily ? opts.join&&sub('当日无可核对的商品原词记录，不能加入监控。') :
         monitor(daily||term,opts.join&&(word=>current(n)&&opts.join(word)));
       const showGroup=()=>{
-        if(!current(n)||!linked)return;
+        if(!current(n)||!daily&&!group?.valid())return;
         const revision=++ticket;
         const body=key(div(''),'term-execution');
         let dispose;
@@ -1273,12 +1273,12 @@
           detail(d,q,term,back,date);
         },'trp-link');
         results.replaceChildren(bar(backToDay,strong(date+' · 美西'),strong(term.query)),
-          note('以下为来源广告组及所属活动的独立操作，不能据此认定针对这条原词或该商品。'),body);
-        dispose=opts.groupDay(body,daily,date,d.published_at);
+          note(daily?'以下为来源广告组及所属活动的独立操作，不能据此认定针对这条原词或该商品。':group.message),body);
+        dispose=daily?opts.groupDay(body,daily,date,d.published_at):group.open(body,opts.groupDay,note);
       };
       const title=div('trp-heading',
         bar(prev,chip(term.ad_type==='SB'?'SB 含视频':term.ad_type),key(strong(term.query),'word'),space(),sub(count(term.observed_days),opts.product?' 天有关联记录':' 天有记录'),monitorDay,
-          linked&&opts.groupDay&&time(d.published_at)&&button('term-log','查看当日来源组操作 ›',showGroup,'trp-monitor'),
+          (daily||group)&&opts.groupDay&&time(d.published_at)&&button(daily?'term-log':'group-day-log','查看当日来源组操作 ›',showGroup,'trp-monitor'),
           opts.insights&&button('term-log','查看 '+date.slice(5).replace('-','/')+' 本组操作 ›',()=>current(n)&&
             opts.openTimeline({...term,profile_id:initial.profile_id},
               {start:opts.insights.period.start_date,end:opts.insights.period.end_date,day:date}),'trp-monitor')),

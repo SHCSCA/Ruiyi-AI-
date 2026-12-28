@@ -104,6 +104,12 @@ html[data-v6-pg] #subtab-matrix .mx-table td.matrix-actions-cell {background:var
 #subtab-matrix .mx-table .vp-msku {font-weight:400;margin-top:2px}
 #subtab-matrix .mx-spend {color:#176ac0;font-weight:650}
 .mx-ratio {font-weight:620}
+#mxChips .mx-target-basis {color:#506580;font-size:12px;line-height:1.6}
+#subtab-matrix .mx-table small.mx-target-hit {
+  color:#914708;background:#fff4df;border-radius:4px;padding:1px 5px;margin:3px 0 0 auto;
+  width:max-content;font-weight:600
+}
+#subtab-matrix .mx-table small.mx-target {margin-top:3px}
 [data-col=tacos] .mx-ratio {color:#05746c}
 html[data-v6-pg] #subtab-matrix .matrix-row-actions {
   border:none;gap:5px;border-radius:0;background:transparent

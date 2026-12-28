@@ -700,7 +700,7 @@ class CompatibleViews(unittest.TestCase):
         PilotV5.openMetricBasis('tacos',zero);
         assert.match(nodes.pilotBasisBody.innerHTML,/分母为零，保留原值/);
         assert.match(nodes.pilotBasisBody.innerHTML,/100\\.00%/);
-        assert.match(nodes.pilotBasisBody.innerHTML,/0\\.00 倍/);
+        assert.ok(nodes.pilotBasisBody.innerHTML.includes('<td>0.00</td>'));
         const url=PilotV5.evidenceLink('/api/v2/metrics?release_id=409',today);
         assert.equal(new URL(url).searchParams.get('store_id'),'fixture-US');
         for (const bad of ['//other.invalid/api/v2/metrics','/api/v1/auth/me',

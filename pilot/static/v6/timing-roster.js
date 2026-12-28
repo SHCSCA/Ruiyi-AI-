@@ -903,9 +903,7 @@
         ctx.category===initial?.category&&ctx.parent_asin===initial?.parent_asin&&ctx.child_asin===initial?.child_asin&&
         (!ctx.operating_window||ctx.operating_window.end_date===pin.day);
     }
-    function changed(){
-      if(!valid())finish();
-    }
+    function changed(){if(!valid())finish();}
     function choose(c,day){
       if(!valid())return changed();
       finish();onSelect(c,day);
@@ -958,7 +956,9 @@
     },true);
     modal.addEventListener('click',e=>{if(e.target===modal)finish();});
     window.addEventListener('pilot-v6-context',changed);
-    document.body.append(modal);modal.showModal();load();
+    // Pin a campaign opened for one report day, including on historical releases.
+    document.body.append(modal);modal.showModal();
+    load(campaignId!==undefined&&period&&pin.start_date===pin.end_date?pin.end_date:undefined);
   }
   window.PilotTimingRoster=Object.freeze({open});
 })();

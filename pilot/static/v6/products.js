@@ -789,18 +789,17 @@
       const fixed=origin?{campaign_id:origin.item.campaign_id,group_id:origin.item.ad_group_id}:{};
       const authorized=(term,day)=>!origin||term.campaign_id===fixed.campaign_id&&term.group_id===fixed.group_id&&
         (!day||origin.item.review.term_dates.includes(day));
-      const groupDay=window.PilotExecution?.mount?((target,term,day,published)=>{
+      const groupDay=window.PilotExecution?.mount?((target,term,day,published,proof)=>{
         const {id,iso,time}=window.PilotTermReport.figures;
-        if(!visible()||!target.isConnected||!authorized(term,day)||
-            !iso(day)||day<start||day>end||!term.linked_dates?.includes(day)||
+        if(!visible()||!target.isConnected||!term||!iso(day)||day<start||day>end||
             term.ad_type!=='SP'||!id(term.campaign_id)||!id(term.group_id)||!time(published)||
-            !term.child_asins?.length||p.child_asin&&term.child_asins.some(asin=>asin!==p.child_asin))return;
+            !Array.isArray(term.child_asins)||!term.child_asins.length||!authorized(term)||
+            p.child_asin&&term.child_asins.some(asin=>asin!==p.child_asin))return;
+        if(proof===undefined?!authorized(term,day)||!term.linked_dates?.includes(day):
+            !window.PilotTermGroupDay?.permits(proof,term,day,published,selected,origin))return;
         groupExecution(target,{ad_type:'SP',campaign_id:term.campaign_id,ad_group_id:term.group_id},
           day,day,published,false,origin||window.RuiyiFocus?.release_kind==='focus'?selected:null);
-        return ()=>{
-          loading.get(target)?.abort();
-          loading.delete(target);
-        };
+        return ()=>{loading.get(target)?.abort();loading.delete(target);};
       }):null;
       return window.PilotTermReport.mount(slot,{
         store:pin.store_id,release:pin.release_id,stage:pin.stage,product:selected,
@@ -813,16 +812,12 @@
           const data=await get(path,{...q,...selected},signal);
           if(origin){
             if(!authorized(data)||data.published_at!==origin.published||!Array.isArray(data.days))throw denied();
-            const verified=origin.item.review.term_dates;
-            // A different receipt may change eligibility. Do not silently
-            // broaden the dates, transfer a term to a sibling, or reuse the
-            // advertising report's evidence ID for term pagination.
-            const actual=data.days.filter(r=>r.product_matched&&r.status!=='missing').map(r=>r.day);
-            const expected=verified.filter(day=>day>=q.start_date&&day<=q.end_date);
-            const emptyDays=data.days.filter(r=>r.term_empty_groups===1).map(r=>r.day);
-            const expectedEmpty=(origin.item.review.empty_term_dates||[]).filter(day=>day>=q.start_date&&day<=q.end_date);
-            if(actual.join('|')!==expected.join('|')||emptyDays.join('|')!==expectedEmpty.join('|'))
-              throw Error('group scope changed');
+            // A different receipt must not broaden the authorized dates.
+            const matches=(dates,include)=>data.days.filter(include).map(r=>r.day).join('|')===
+              dates.filter(day=>day>=q.start_date&&day<=q.end_date).join('|');
+            const review=origin.item.review;
+            if(!matches(review.term_dates,r=>r.product_matched&&r.status!=='missing')||
+               !matches(review.empty_term_dates||[],r=>r.term_empty_groups===1))throw Error('group scope changed');
           }
           return data;
         }
@@ -1294,6 +1289,7 @@
           slot.replaceChildren(head,metrics);
           if(fields.length)slot.append(mark('budget-source-gap',note('所选商品的'+fields.join('、')+
             '高于活动日报。两份报表的原值均已保留，请核对接收时间。')));
+          if(Object.hasOwn(value,'placement_daily'))slot.append(placementPanel(value,[{...value.placement_daily,day}],active,report));
           const config=div('vp-config-host');
           slot.append(info,config,chart);
           function loadHours(id){
@@ -2803,20 +2799,15 @@
   function groupDayExplanation(r){
     const {time,natural}=window.PilotTermReport.figures;
     if(!r.product_matched){
-      let reason='归属未核实';
-      if(r.product_status==='missing')reason='缺推广商品关联回执';
-      else if(r.product_status==='intraday_only'||r.product_intraday===true)reason='仅有盘中记录，归属待核';
-      else if(r.product_status==='conflict')reason='商品回执冲突';
-      else if(r.product_status==='unsupported')reason='推广商品报表未接入';
-      else if(r.product_status==='unprojected')reason='商品明细待核';
-      else if(!r.product_incomplete&&['openapi','mcp'].includes(r.product_source)&&
-        r.product_intraday===false&&r.term_source!=='group'&&
-        time(r.product_observed_at)&&r.product_observed_at.slice(0,10)>r.day){
-        if(r.product_status==='empty')reason='推广商品报表为空';
-        if(r.product_status==='captured')reason='未匹配到本商品投放';
-      }
-      // An account receipt on this day cannot establish anything about
-      // searches for an unlinked group. Never expose its counts or status.
+      // Never expose search data from an account receipt for an unlinked group.
+      const status=r.product_status;
+      const complete=!r.product_incomplete&&['openapi','mcp'].includes(r.product_source)&&
+        r.product_intraday===false&&r.term_source!=='group'&&time(r.product_observed_at)&&r.product_observed_at.slice(0,10)>r.day;
+      const reason=status==='missing'?'缺推广商品关联回执':
+        status==='intraday_only'||r.product_intraday===true?'仅有盘中记录，归属待核':
+        status==='conflict'?'商品回执冲突':status==='unsupported'?'推广商品报表未接入':
+        status==='unprojected'?'商品明细待核':complete&&status==='empty'?'推广商品报表为空':
+        complete&&status==='captured'?'未匹配到本商品投放':'归属未核实';
       return [r.day,reason,'—'];
     }
     const link=r.product_source==='group'?'已关联 · 仅定向组':r.product_intraday?'已关联 · 盘中':'已关联';
@@ -3058,7 +3049,7 @@
       }
       if(state.mode==='mcp-terms'){
         const item={campaign_id:ad.campaign_id,ad_group_id:ad.ad_group_id,
-          review:{term_dates:proof.words,empty_term_dates:proof.emptyWords}};
+          review:{term_dates:proof.words,empty_term_dates:proof.emptyWords,linked_dates:proof.dates}};
         return state.mountTerms(slot,{item,day:period,published:proof.published,cutoff:proof.cutoff,
           active:()=>slot.isConnected&&modal?.open&&frames.at(-1)===state});
       }
@@ -4569,15 +4560,21 @@
     }));
   }
 
+  const placementPanel=(...args)=>window.PilotSPPlacements.panel({
+    div,row,space,sub,strong,note,chip,action,mark,el,selector,num,time,download,budgetPrice,table
+  },...args);
+
   function group(slot, data) {
     const source = {spProductAdReports: 'SP 推广商品报表按整组汇总',
       hsaAdGroupReports: 'SB 广告组报表，含 SBV，采用报表默认归因',
       sdAdGroupReports: 'SD 广告组报表'}[data.source] || '广告组来源待核';
     slot.append(div('vp-pad', strong('广告组逐日表现'), sub(source)), dailyTable(data.items));
-    if (data.placement_scope === 'unsupported' || data.ad_type === 'SD') {
-      slot.append(div('vp-pad', sub('SD 暂无可核验的活动广告位报表。')));
-      return;
+    if(trial()&&window.RuiyiFocus.release_kind==='focus'&&data.ad_type==='SP'&&Object.hasOwn(data,'placement_days')){
+      const pin=ctx;
+      return slot.append(placementPanel(data,data.placement_days,()=>pin===ctx&&slot.isConnected&&modal?.open));
     }
+    if (data.placement_scope === 'unsupported' || data.ad_type === 'SD')
+      return slot.append(div('vp-pad', sub('SD 暂无可核验的活动广告位报表。')));
     const sb = data.ad_type === 'SB';
     const columns = sb ? ['创意类型'] : ['竞价策略', '调幅'];
     slot.append(div('vp-pad', strong('所属活动的广告位'), sub('活动层报表，不分摊至广告组')),

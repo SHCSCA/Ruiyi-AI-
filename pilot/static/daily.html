@@ -234,10 +234,10 @@
     }
 
     function value(metric, value, currency) {
-      if (value === null) return "—";
+      if (value == null) return "—";
       const kind = kinds[metric];
       if (kind === "percent") return `${value}%`;
-      if (kind === "multiple") return `${value} 倍`;
+      if (kind === "multiple") return String(value);
       if (kind === "count") return number.format(Number(value));
       if (currency === "USD") return `${Number(value) < 0 ? "-$" : "$"}${currencyNumber.format(Math.abs(Number(value)))}`;
       return `${currency} ${currencyNumber.format(Number(value))}`;

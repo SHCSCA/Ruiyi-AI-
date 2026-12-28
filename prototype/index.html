@@ -442,7 +442,7 @@
                 <span class="w-3.5 h-0 border-t-2 border-dashed border-amber-600 inline-block"></span><span id="provisionalText">右侧虚线段含广告归因暂定日</span>
               </span>
               <span id="chartModeHint" class="text-[11px] text-slate-400">
-                指标对比模式：左轴金额和单量，右轴百分比和倍数
+                指标对比模式下，左轴显示金额和单量，右轴显示百分比和 ROAS
               </span>
             </div>
           </div>
@@ -1549,7 +1549,7 @@
       if (metricKey === 'sales') return formatSales(val);
       if (m.unit === 'money') return fmtMoney(val);
       if (m.unit === 'pct') return val.toFixed(2) + '%';
-      if (m.unit === 'ratio') return val === null ? '—' : `${val.toFixed(2)} 倍`;
+      if (m.unit === 'ratio') return val.toFixed(2);
       return Math.round(val).toLocaleString('en-US');
     }
 
@@ -1739,7 +1739,7 @@
       let datasets = [];
       const legendBox = document.getElementById('chartActiveLegend');
       const hintBox = document.getElementById('chartModeHint');
-      const unitLabels = { pct: ' (%)', money: ' ($)', ratio: ' (倍)' };
+      const unitLabels = { pct: ' (%)', money: ' ($)' };
 
       if (state.chartCompareMode === 'metric') {
         const activeMeta = state.selectedMetrics.map(k => LX_METRICS.find(m => m.key === k));
@@ -1872,7 +1872,7 @@
               display: visibleAxes.has('y2'),
               position: 'right',
               grid: { drawOnChartArea: !visibleAxes.has('y') && !visibleAxes.has('y1'), color: '#f1f5f9' },
-              ticks: { font: { size: 10.5 }, color: '#64748b', callback: v => v + ' 倍' }
+              ticks: { font: { size: 10.5 }, color: '#64748b', callback: v => v }
             }
           }
         },
