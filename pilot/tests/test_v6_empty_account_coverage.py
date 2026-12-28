@@ -14,6 +14,7 @@ from lx_contract import V3_VERSION
 import v6_coverage_terms as terms
 import v6_product_coverage as coverage
 from v6_data_routes import public
+from v6_historical_evidence import HOLDS
 from v6_metrics import VERSION, bounds
 from v6_release import manifest_hash
 from v6_store import canonical, digest, scope_of
@@ -71,6 +72,7 @@ class EmptyAccounts(TestCase):
         self.promoted={}
         self.meta=[]
         self.queries=[]
+        self.archive_queries=[]
         for d in dates:
             product=receipt(d,"",91)
             self.meta.extend((product,receipt(d,"keyword",57),receipt(d,"target",26)))
@@ -85,6 +87,10 @@ class EmptyAccounts(TestCase):
     def execute(self,sql,args=None):
         if sql=="SELECT transaction_timestamp()":
             return SimpleNamespace(fetchone=lambda:(THROUGH,))
+        if sql==HOLDS:
+            self.assertEqual(args,(*SCOPE,self.data["start_date"],self.data["end_date"],PUBLISHED))
+            self.archive_queries.append(args)
+            return []  # No held historical files in this account fixture.
         self.assertEqual(sql,coverage._EMPTY_RECEIPTS)
         self.queries.append(args)
         self.assertEqual(args[:2],SCOPE[:2])
@@ -101,7 +107,11 @@ class EmptyAccounts(TestCase):
         return [row for row in self.meta if row[0] in args[3]]
 
     def read(self):
-        return public(coverage.read(self,self.ctx,self.data))
+        before=len(self.archive_queries)
+        result=public(coverage.read(self,self.ctx,self.data))
+        self.assertEqual(len(self.archive_queries),before+1)
+        self.assertEqual(result["archived_exceptions"],[])
+        return result
 
     def test_f113_all_four_parents_show_both_empty_receipts_without_group_metrics(self):
         for parent,n in terms.focus.PAIRS.items():
@@ -179,7 +189,9 @@ class EmptyAccounts(TestCase):
         with self.assertRaises(HTTPException):
             self.read()
         self.assertFalse(self.queries)
+        self.assertFalse(self.archive_queries)
         self.setup_period(parent="B0ZZZZZZZZ")
         with self.assertRaises(HTTPException):
             self.read()
         self.assertFalse(self.queries)
+        self.assertFalse(self.archive_queries)

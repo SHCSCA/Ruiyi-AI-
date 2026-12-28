@@ -206,6 +206,9 @@ class Security(TestCase):
         self.client.cookies.clear()
         self.client.cookies.set("ruiyi_w3_hosted",first)
         self.assertEqual(self.client.get(AUTH+"me").status_code,401)
+        # Remove the manually replayed, domainless cookie before the server
+        # issues its new host-scoped cookie under the same name.
+        self.client.cookies.clear()
         self.assertEqual(self.client.post(AUTH+"login",headers={"origin":ORIGIN},
             json={"username":"viewer","password":before}).status_code,401)
         self.assertGreater(self.signin("viewer")["auth_version"],1)

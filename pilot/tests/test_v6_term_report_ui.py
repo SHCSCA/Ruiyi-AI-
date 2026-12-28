@@ -7,9 +7,9 @@ import unittest
 SCRIPT=Path(__file__).resolve().parents[1]/'static'/'v6'/'term-report.js'
 HEAD=r"""
 const assert=require('node:assert/strict');
-const window={};
 class Node {
   constructor(tag){this.tag=tag;this.attrs={};this.nodes=[];this.parent=null;this.style={};}
+  get children(){return this.nodes.filter(x=>x instanceof Node)}
   get isConnected(){return this.root||!!this.parent?.isConnected}
   setAttribute(k,v){this.attrs[k]=String(v)}
   removeAttribute(k){delete this.attrs[k]}
@@ -18,9 +18,9 @@ class Node {
   get textContent(){return this.nodes.map(n=>n instanceof Node?n.textContent:String(n)).join(' ')}
   set textContent(s){this.replaceChildren(s)}
   set innerHTML(s){throw Error('untrusted HTML')}
-  all(k){return [this.attrs['data-trp']===k?[this]:[],...this.nodes.filter(x=>x instanceof Node).map(x=>x.all(k))].flat();}
+  all(k){return [this.attrs['data-trp']===k?[this]:[],...this.children.map(x=>x.all(k))].flat();}
 }
-const document={createElement:tag=>new Node(tag)};
+const window={},document={createElement:tag=>new Node(tag)};
 const host=document.createElement('section');host.root=true;
 const at=(k,n=0)=>host.all(k)[n];
 const text=k=>at(k)?.textContent||'';

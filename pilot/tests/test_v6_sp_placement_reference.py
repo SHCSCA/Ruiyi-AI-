@@ -17,6 +17,7 @@ from test_v6_focus_schema import _target
 from test_v6_native_terms import SHOP, SID, PROFILE, CID, GID, PRIOR, TODAY, NOW
 import v6_ad_routes as ads
 import v6_sp_placement_reference as placements
+import w5_ads_placement_proof as proof
 from v6_data_routes import public
 from v6_metrics import InvalidEvidence
 from v6_store import canonical, connect, digest
@@ -66,10 +67,11 @@ class PlacementReference(TestCase):
         self.calls.append(sql)
         self.assertEqual((args["profile"], args["campaign"]), (PROFILE, CID))
         self.assertNotIn("ad_group_id", sql)
-        if sql == placements._PAGES:
+        # Only offline receipt replay uses the proof module's original-page SQL.
+        if sql == proof._PAGES:
             return [p for p in self.pages if p[0] in args["bids"]]
         self.assertIn("v6.dwd_ad_placement_daily", sql)
-        columns, = [placements._columns(w) for w in ads.WINDOWS if f"d.sales_{w}d" in sql]
+        columns, = [proof._columns(w) for w in ads.WINDOWS if f"d.sales_{w}d" in sql]
         def typed(value):
             return D(value) if isinstance(value, str) else value
         return [(*r[:-1], *(typed(r[-1].get(k)) for k in columns))
@@ -196,7 +198,7 @@ class PlacementReference(TestCase):
                      place(OTHER, d, campaign_id=717, sales_7d="999.99"), day=d)
         expected = {d:self.read(d) for d in (PRIOR,TODAY)}
         one_day = self.read(window=1)
-        with connect(dsn) as db, db.transaction(force_rollback=True), patch.object(placements.settings, "DATABASE", name):
+        with connect(dsn) as db, db.transaction(force_rollback=True), patch.object(proof.settings, "DATABASE", name):
             self.assertEqual(db.execute("SELECT current_database(),to_regnamespace('v6')").fetchone(), (name, None))
             db.execute("""CREATE SCHEMA v6;
                 CREATE TABLE v6.sys_batch(batch_id text,endpoint text,scope_id text,scope jsonb,sid bigint,
@@ -232,7 +234,7 @@ class PlacementReference(TestCase):
                         %s,%s,%s,%s,%s,'SP',%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,NULL,%s,NULL)""",
                         (bid,b.scope_id,SHOP,SID,day,PROFILE,str(raw["campaign_id"]),code,code,
                          NOW-timedelta(seconds=2-page),canonical(raw),
-                         *(raw[k] for k in placements._columns(7)),raw["units_1d"]))
+                         *(raw[k] for k in proof._columns(7)),raw["units_1d"]))
 
             def read():
                 refs = ads.select_batches(db,self.ctx,PRIOR,TODAY,PROFILE,[ads.PLACEMENT])
