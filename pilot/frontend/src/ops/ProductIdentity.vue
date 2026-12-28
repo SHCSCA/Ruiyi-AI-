@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { can } from '../api'
 import ThumbImage from './ThumbImage.vue'
 
 const props = withDefaults(defineProps<{
@@ -74,7 +75,7 @@ onBeforeUnmount(() => { close(); clearTimeout(timer) })
 </script>
 <template>
   <div class="identity" :class="{small:size===32}">
-    <div ref="thumbnail" class="thumb" :style="{width:size+'px',height:size+'px'}"
+    <div v-if="can('matrix:read')" ref="thumbnail" class="thumb" :style="{width:size+'px',height:size+'px'}"
          @mouseenter="show" @mouseleave="close" @focus="show" @blur="close" @keydown.esc="close" :tabindex="failed?-1:0">
       <ThumbImage v-if="!failed" :key="imageAsin" :asin="imageAsin" :size="44" :alt="title||asin" @unavailable="nextImage" />
       <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-label="暂无商品图片">

@@ -505,6 +505,7 @@ def _legacy_id(db, ctx, batch):
 
 
 def _legacy(db, ctx, batch):
+    from w6_history import signed_exception
     rows = db.execute("""
         SELECT s.origin,s.disposition,s.row_count,s.loaded_count,s.rejected_count,s.excluded_count,
                s.first_day,s.last_day,q.errors,q.other_store,coalesce((s.descriptor->>'expected_rows')::bigint,
@@ -516,8 +517,7 @@ def _legacy(db, ctx, batch):
     required = {f"{path}#{table}" for path, tables in v6_legacy.SQLITE.items() for table in tables}
     required.update(f"public.{table}" for table in v6_legacy.PG_WAREHOUSE)
     required.update(v6_legacy.JSON_PATHS)
-    states = Counter(r[1] for r in rows)
-    origins = {r[0] for r in rows}
+    states, origins = Counter(r[1] for r in rows), {r[0] for r in rows}
     unexplained = other_rejected = input_rows = loaded = rejected = excluded = 0
     span = None
     for origin, state, n, actual, refused, skipped, start, end, errors, foreign, expected in rows:
@@ -533,14 +533,16 @@ def _legacy(db, ctx, batch):
             other_rejected += refused
         else:
             other_rejected += refused - foreign
+    clean = not states["partial"] and not rejected and not excluded
+    signed = states["partial"] == 1 and rejected == 7 and excluded == 1 and signed_exception(db, ctx, batch)
     checks = [
         gate("legacy_inventory", bool(rows) and required <= origins and not states["missing"]
              and not states["unsupported"], sources=len(rows), required_absent=len(required - origins),
              missing=states["missing"], unsupported=states["unsupported"], uninitialized=states["uninitialized"]),
-        gate("legacy_accounting", bool(rows) and not unexplained and not other_rejected and not states["partial"],
+        gate("legacy_accounting", bool(rows) and not unexplained and not other_rejected and (clean or signed),
              reported=input_rows, loaded=loaded, quarantined=rejected, excluded=excluded,
              unbalanced_sources=unexplained, partial_sources=states["partial"],
-             foreign_search_rows=rejected - other_rejected, other_rejections=other_rejected)]
+             foreign_search_rows=rejected - other_rejected, other_rejections=other_rejected, signed_m1=signed)]
     return checks, span
 
 
@@ -552,8 +554,6 @@ def _legacy_deep(db, ctx, batch):
                  expected=archive["expected"], verified=archive["matched"])]
 
 
-# The connection used for this report is the audit principal. This gate says nothing
-# about the separate application and collector connections or their deployment.
 _ROLE_RISKS = (
     "privileged_attributes", "powerful_membership", "owns_business_objects",
     "can_create", "can_modify_business_data", "can_read_credentials", "can_delegate",

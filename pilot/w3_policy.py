@@ -3,6 +3,8 @@ import re
 
 AUTH = "/api/v2/auth/"
 AUDIT = "/api/v2/admin/audit/"
+RBAC = "/api/v2/admin/rbac/"
+MANAGE = "rbac:manage"
 READ = "audit:read"
 REVIEW = "audit:recheck"
 CONFIG = "model:config"
@@ -25,12 +27,25 @@ ROUTES = {
     ("GET", AUDIT+"settings"): CONFIG,
     ("PUT", AUDIT+"settings"): CONFIG,
     ("POST", AUDIT+"settings/check"): CONFIG,
+    ("GET", RBAC+"parents"): MANAGE,
+    ("POST", RBAC+"users/preview"): MANAGE,
+    ("GET", RBAC+"audit-logs"): MANAGE,
+    **{(method,RBAC+section):MANAGE for method in ("GET","POST","PUT")
+       for section in ("users","roles")},
 }
 
 
 def registered(method, path):
     if (method, path) in ROUTES:
         return True, ROUTES[method, path]
+    if path.startswith(RBAC):
+        key=path[len(RBAC):]
+        user=r"users/[a-z0-9][a-z0-9_.-]{2,63}"
+        if (method in {"PUT","DELETE"} and re.fullmatch(user+r"|roles/[a-z][a-z0-9_]{1,31}",key)
+            or method=="PUT" and re.fullmatch(user+"/scope",key)
+            or method=="POST" and re.fullmatch(user+"/reset-password",key)):
+            return True,MANAGE
+        return False,MANAGE
     stem = AUDIT + "product-review/"
     if path.startswith(stem):
         key = path[len(stem):]
@@ -41,7 +56,7 @@ def registered(method, path):
 
 
 def permits(path, query):
-    if not any(registered(method,path)[0] for method in ("GET","POST","PUT")):
+    if not any(registered(method,path)[0] for method in ("GET","POST","PUT","DELETE")):
         return False
     if path.startswith((AUTH, AUDIT+"product-review", AUDIT+"settings")):
         return not query

@@ -1,0 +1,12 @@
+[
+    {"id": 66, "path": "/pb/openapi/newad/abaReport", "name": "ABA搜索词报告 - 按周维度", "group": "报表下载", "documentation": "https://apidoc.lingxing.com/new/api-docs/newAd/reportDownload/abaReport/", "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "核实失败原因，在原授权范围重新采样", "acceptance": "核实周界、市场及下载权限。下载文件后核对文件摘要、表头和行数，保护签名链接。", "proposed_table": "ods_aba_weekly_report", "pg_readback": "pending", "documented_keys": 4, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {"failed": 1}}, "intake_02": {"scopes": {"failed": 1}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+      {"path": "country", "types": [], "source": "documented", "unit": "unverified", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "data_start_time", "types": [], "source": "documented", "unit": "unverified", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "report_period", "types": [], "source": "documented", "unit": "unverified", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "url", "types": [], "source": "documented", "unit": "unverified", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "redact", "sensitive": true}
+    ]}
+]

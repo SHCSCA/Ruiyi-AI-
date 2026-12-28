@@ -63,10 +63,13 @@ onUnmounted(() => window.clearInterval(timer))
       <a v-if="hasMenu('/workbench')" href="/workbench">
         <Icon name="folder" />原版工作台<Icon name="upRight" :size="14" class="external" />
       </a>
-      <template v-if="hasMenu('/admin/audit')">
+      <template v-if="hasMenu('/admin/audit') || hasMenu('/admin/rbac')">
         <div class="nav-label sep">管理员</div>
-        <a href="/admin/audit" :aria-current="path === '/admin/audit' ? 'page' : undefined">
+        <a v-if="hasMenu('/admin/audit')" href="/admin/audit" :aria-current="path === '/admin/audit' ? 'page' : undefined">
           <Icon name="shield" />数据审计与同步中心
+        </a>
+        <a v-if="hasMenu('/admin/rbac')" href="/admin/rbac" :aria-current="path === '/admin/rbac' ? 'page' : undefined">
+          <Icon name="user" />权限与账号管理（RBAC）
         </a>
       </template>
     </nav>

@@ -1,0 +1,167 @@
+[
+    {"id": 26, "path": "/pb/openapi/newad/spAdPlacementHourData", "name": "SP广告位小时数据", "group": "报告", "documentation": "https://apidoc.lingxing.com/api-docs/newAd/report/spAdPlacementHourData/", "status": "observed", "prior_evidence": "none", "permission_evidence": "sample_rows", "next_action": "核对业务粒度、范围、日期、唯一键及入库后的逐字段读回", "acceptance": "分开活动与广告位。保留源时区、小时及官方比率，核对比率单位和日合计。", "proposed_table": "dwd_ad_placement_hourly", "pg_readback": "pending", "documented_keys": 20, "observed_keys": 20, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {"complete": 1}, "type_changes": [], "new_paths": []}, "v2_status": "observed",
+    "receipts": [
+      {"collection": "intake_01", "received_at": "2026-12-13T19:00:49.310751-08:00", "sha256": "6b9e33c88caa25b15e64ef187335f5ad7200c0e8b95b58ffdea02c4ff4dc7bd3", "rows": 108, "reported": 108, "scope_status": "complete", "page": 1, "page_total": 108, "total_scope": "result"}
+    ],
+    "fields": [
+      {"path": "acos", "types": ["null", "number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "campaign_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "clicks", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "cost", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "cpa", "types": ["null", "number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "cpc", "types": ["null", "number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "ctr", "types": ["null", "number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "cvr", "types": ["null", "number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "hour", "types": ["integer"], "source": "documented_observed", "unit": "unverified", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "impressions", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "orders", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "placement", "types": ["string"], "source": "documented_observed", "unit": "unverified", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "profile_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "report_date", "types": ["string"], "source": "documented_observed", "unit": "business_date", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "roas", "types": ["null", "number"], "source": "documented_observed", "unit": "multiple", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "sales", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "same_orders", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "same_sales", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "same_units", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "units", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]}
+    ]},
+    {"id": 27, "path": "/pb/openapi/newad/spAdGroupHourData", "name": "SP广告组小时数据", "group": "报告", "documentation": "https://apidoc.lingxing.com/api-docs/newAd/report/spAdGroupHourData/", "status": "observed", "prior_evidence": "none", "permission_evidence": "sample_rows", "next_action": "核对业务粒度、范围、日期、唯一键及入库后的逐字段读回", "acceptance": "增加组级小时粒度。核对 group_id 与广告组映射、时区和官方比率。", "proposed_table": "dwd_ad_group_hourly", "pg_readback": "pending", "documented_keys": 20, "observed_keys": 20, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {"complete": 1}, "type_changes": [], "new_paths": []}, "v2_status": "observed",
+    "receipts": [
+      {"collection": "intake_01", "received_at": "2026-12-13T19:00:50.856903-08:00", "sha256": "46a2a42ae0470eb5196767f0cfeccafcd199bca42112fed19268d7dc81a60917", "rows": 48, "reported": 48, "scope_status": "complete", "page": 1, "page_total": 48, "total_scope": "result"}
+    ],
+    "fields": [
+      {"path": "acos", "types": ["null", "number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "campaign_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "clicks", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "cost", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "cpa", "types": ["null", "number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "cpc", "types": ["null", "number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "ctr", "types": ["number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "cvr", "types": ["null", "number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "group_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "hour", "types": ["integer"], "source": "documented_observed", "unit": "unverified", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "impressions", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "orders", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "profile_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "report_date", "types": ["string"], "source": "documented_observed", "unit": "business_date", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "roas", "types": ["null", "number"], "source": "documented_observed", "unit": "multiple", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "sales", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "same_orders", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "same_sales", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "same_units", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "units", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]}
+    ]},
+    {"id": 28, "path": null, "name": "SP广告小时数据", "group": "报告", "documentation": null, "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "取得独立文档、接口路径和权限证据，再用有业务记录的范围采样", "acceptance": "确认广告级接口、小时和广告 ID。区分同组多条广告，并核对跨日边界。", "proposed_table": "dwd_ad_product_hourly", "pg_readback": "pending", "documented_keys": 0, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+
+    ]},
+    {"id": 29, "path": "/pb/openapi/newad/spTargetHourData", "name": "SP投放小时数据", "group": "报告", "documentation": "https://apidoc.lingxing.com/new/api-docs/newAd/report/spTargetHourData/", "status": "observed", "prior_evidence": "prior_rows", "permission_evidence": "sample_rows", "next_action": "核对业务粒度、范围、日期、唯一键及入库后的逐字段读回", "acceptance": "保留查询维度、投放、广告位及匹配。多种聚合结果隔离，防止流量重复计入。", "proposed_table": "dwd_ad_target_hourly", "pg_readback": "pending", "documented_keys": 27, "observed_keys": 27, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {"complete": 1}, "type_changes": [], "new_paths": []}, "v2_status": "observed",
+    "receipts": [
+      {"collection": "intake_01", "received_at": "2026-12-13T19:00:52.486437-08:00", "sha256": "14ab0e21de3dc27c700444b52c00c7bd338f742c10d67ab380ebfa7492323c50", "rows": 137, "reported": 137, "scope_status": "complete", "page": 1, "page_total": 137, "total_scope": "result"}
+    ],
+    "fields": [
+      {"path": "acos", "types": ["null", "number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "ad_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "asin", "types": ["string"], "source": "documented_observed", "unit": "text", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "campaign_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "clicks", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "cost", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "cpa", "types": ["null", "number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "cpc", "types": ["null", "number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "ctr", "types": ["null", "number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "cvr", "types": ["null", "number"], "source": "documented_observed", "unit": "ratio_scale_unverified", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "group_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "hour", "types": ["integer"], "source": "documented_observed", "unit": "unverified", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "impressions", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "match_type", "types": ["string"], "source": "documented_observed", "unit": "unverified", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "msku", "types": ["string"], "source": "documented_observed", "unit": "text", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "orders", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "placement", "types": ["string"], "source": "documented_observed", "unit": "unverified", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "profile_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "report_date", "types": ["string"], "source": "documented_observed", "unit": "business_date", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "roas", "types": ["null", "number"], "source": "documented_observed", "unit": "multiple", "window_days": null, "required": true, "nullable": true, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["null", "number"]},
+      {"path": "sales", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "same_orders", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "same_sales", "types": ["number"], "source": "documented_observed", "unit": "currency", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["number"]},
+      {"path": "same_units", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "targeting", "types": ["string"], "source": "documented_observed", "unit": "unverified", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["string"]},
+      {"path": "targeting_id", "types": ["integer"], "source": "documented_observed", "unit": "identifier", "window_days": null, "required": true, "nullable": false, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]},
+      {"path": "units", "types": ["integer"], "source": "documented_observed", "unit": "count", "window_days": null, "required": true, "nullable": false, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity", "intake_01_types": ["integer"]}
+    ]},
+    {"id": 30, "path": null, "name": "SB广告活动小时数据", "group": "报告", "documentation": null, "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "取得独立文档、接口路径和权限证据，再用有业务记录的范围采样", "acceptance": "确认接口、活动标识及源时区。核对夏令时切换日与归因窗口。", "proposed_table": "dwd_ad_campaign_hourly", "pg_readback": "pending", "documented_keys": 0, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+
+    ]},
+    {"id": 31, "path": null, "name": "SB广告组小时数据", "group": "报告", "documentation": null, "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "取得独立文档、接口路径和权限证据，再用有业务记录的范围采样", "acceptance": "确认组级小时维度，核对活动与组的关系及跨日边界。", "proposed_table": "dwd_ad_group_hourly", "pg_readback": "pending", "documented_keys": 0, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+
+    ]},
+    {"id": 32, "path": null, "name": "SB投放小时数据", "group": "报告", "documentation": null, "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "取得独立文档、接口路径和权限证据，再用有业务记录的范围采样", "acceptance": "确认小时投放 ID 与投放类型，区分关键词、定向及不同聚合方式。", "proposed_table": "dwd_ad_target_hourly", "pg_readback": "pending", "documented_keys": 0, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+
+    ]},
+    {"id": 33, "path": null, "name": "SB广告位小时数据", "group": "报告", "documentation": null, "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "取得独立文档、接口路径和权限证据，再用有业务记录的范围采样", "acceptance": "确认广告位、活动和小时组合，核对缺失小时、站点时区和日合计。", "proposed_table": "dwd_ad_placement_hourly", "pg_readback": "pending", "documented_keys": 0, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+
+    ]},
+    {"id": 34, "path": "/pb/openapi/newad/sdCampaignHourData", "name": "SD广告活动小时数据", "group": "报告", "documentation": "https://apidoc.lingxing.com/api-docs/newAd/report/sdCampaignHourData/", "status": "empty", "prior_evidence": "none", "permission_evidence": "empty_response", "next_action": "换用已知有投放的日期或条件补验", "acceptance": "保留源时区和小时级官方比率，校验零分母、单位及跨日汇总。", "proposed_table": "dwd_ad_campaign_hourly", "pg_readback": "pending", "documented_keys": 18, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {"empty": 1}}, "v2_status": "empty",
+    "receipts": [
+      {"collection": "intake_01", "received_at": "2026-12-13T19:00:54.120250-08:00", "sha256": "96a5c6a07305d27c83e9c993d1605659777596d0451793fdecb2bd8129b9ef21", "rows": 0, "reported": 0, "scope_status": "empty", "page": 1, "page_total": 0, "total_scope": "result"}
+    ],
+    "fields": [
+      {"path": "acos", "types": [], "source": "documented", "unit": "ratio_scale_unverified", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "campaign_id", "types": [], "source": "documented", "unit": "identifier", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "clicks", "types": [], "source": "documented", "unit": "count", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "cost", "types": [], "source": "documented", "unit": "currency", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "cpa", "types": [], "source": "documented", "unit": "currency", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "cpc", "types": [], "source": "documented", "unit": "currency", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "ctr", "types": [], "source": "documented", "unit": "ratio_scale_unverified", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "cvr", "types": [], "source": "documented", "unit": "ratio_scale_unverified", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "hour", "types": [], "source": "documented", "unit": "unverified", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "impressions", "types": [], "source": "documented", "unit": "count", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "orders", "types": [], "source": "documented", "unit": "count", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "profile_id", "types": [], "source": "documented", "unit": "identifier", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "report_date", "types": [], "source": "documented", "unit": "business_date", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "roas", "types": [], "source": "documented", "unit": "multiple", "window_days": null, "required": false, "nullable": null, "mapping": "pending", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "sales", "types": [], "source": "documented", "unit": "currency", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "same_orders", "types": [], "source": "documented", "unit": "count", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "same_sales", "types": [], "source": "documented", "unit": "currency", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"},
+      {"path": "units", "types": [], "source": "documented", "unit": "count", "window_days": null, "required": false, "nullable": null, "mapping": "draft_same_name", "storage_column": "v6.ods_record.raw_payload", "conversion": "identity"}
+    ]},
+    {"id": 35, "path": null, "name": "SD广告组小时数据", "group": "报告", "documentation": null, "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "取得独立文档、接口路径和权限证据，再用有业务记录的范围采样", "acceptance": "确认组级小时维度，核对组标识、策略区分和日合计。", "proposed_table": "dwd_ad_group_hourly", "pg_readback": "pending", "documented_keys": 0, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+
+    ]},
+    {"id": 36, "path": null, "name": "SD广告小时数据", "group": "报告", "documentation": null, "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "取得独立文档、接口路径和权限证据，再用有业务记录的范围采样", "acceptance": "确认广告级小时维度。核对广告与推广商品的关联，验证重复小时。", "proposed_table": "dwd_ad_product_hourly", "pg_readback": "pending", "documented_keys": 0, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+
+    ]},
+    {"id": 37, "path": null, "name": "SD投放小时数据", "group": "报告", "documentation": null, "status": "unverified", "prior_evidence": "none", "permission_evidence": "not_checked", "next_action": "取得独立文档、接口路径和权限证据，再用有业务记录的范围采样", "acceptance": "确认投放级小时维度，核对目标类型、目标标识、时区和日汇总。", "proposed_table": "dwd_ad_target_hourly", "pg_readback": "pending", "documented_keys": 0, "observed_keys": 0, "added_decoded_paths": [], "v1_status": "unverified", "intake_01": {"scopes": {}}, "v2_status": "unverified",
+    "receipts": [
+
+    ],
+    "fields": [
+
+    ]}
+]

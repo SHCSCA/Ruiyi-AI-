@@ -77,6 +77,45 @@ def approved_write(db):
     return dict(release_id=row[0],sid=row[1],scope_version=row[2])
 
 
+def _impact(db,old,new):
+    previous=old or "unclassified"
+    result=dict(add=[],remove=[])
+    if previous==new:
+        return result
+    for username,keys in db.execute("""SELECT username,scope_keys FROM w3.rbac_user_safe
+           WHERE store_id=%s AND active AND scope_mode='CATEGORY' ORDER BY username""",(STORE,)):
+        if (previous in keys)!=(new in keys):
+            result["add" if new in keys else "remove"].append(username)
+    return result
+
+
+def _category_guard(db,access,asin,category):
+    if asin not in access.parents:
+        deny("category:write")
+    if access.mode=="CATEGORY" and not db.execute("""
+         SELECT 1 FROM w3.sys_scope_item WHERE store_id=%s AND username=%s AND scope_key=%s""",
+         (STORE,access.principal.username,category)).fetchone():
+        deny("category:write")
+
+
+@router.get("/parents/{parent_asin}/category-impact")
+def impact(request:Request,parent_asin:str):
+    check(request,{"category","release_id"})
+    target=request.query_params.get("category")
+    if target not in CATEGORIES:
+        invalid()
+    from w5_runtime import pool
+    with pool("auth").connection() as db,db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        access=authorize(db,request,"category:write")
+        _category_guard(db,access,parent_asin,target)
+        prior,rev=profiles._categories(db,STORE).get(parent_asin,(None,0))
+        affected=_impact(db,prior,target)
+        show=access.allows("rbac:manage",admin=True)
+        return response(dict(revision=rev,add_count=len(affected["add"]),remove_count=len(affected["remove"]),
+                             add=affected["add"] if show else [],remove=affected["remove"] if show else []))
+
+
 def edit(request,kind,asin,data):
     permission={"target_acos":"profile:write","category":"category:write","keywords":"keywords:write"}[kind]
     if (set(data)!={"release_id","revision",kind} or type(data["revision"]) is not int or
@@ -104,10 +143,8 @@ def edit(request,kind,asin,data):
         parent=kind=="category"
         if not (asin in access.parents if parent else access.permits_product(child=asin)):
             deny(permission)
-        if parent and access.mode=="CATEGORY" and raw not in {
-                r[0] for r in db.execute("SELECT scope_key FROM w3.sys_scope_item WHERE store_id=%s AND username=%s",
-                                         (STORE,actor))}:
-            deny(permission)
+        if parent:
+            _category_guard(db,access,asin,raw)
         col="parent_asin" if parent else "child_asin"
         if not db.execute(f"""SELECT 1 FROM w5.sys_scope_rule WHERE store_id=%s AND sid=%s
               AND scope_version=%s AND active AND {col}=%s LIMIT 1""",
@@ -127,8 +164,12 @@ def edit(request,kind,asin,data):
             changed(db,STORE)
             rev+=1
             if parent:
-                category_changed(db,STORE)
-            audit(db,actor,"product."+kind,200,permission)
+                affected=_impact(db,original,value)
+                category_changed(db,STORE,affected["add"]+affected["remove"])
+                audit(db,actor,"product.category",200,permission,target=asin,
+                      before=dict(category=original or "unclassified"),after=dict(category=value,**affected))
+            else:
+                audit(db,actor,"product."+kind,200,permission,target=asin)
         return response(dict(asin=asin,revision=rev,release_id=ctx["release_id"],status="saved"))
 
 

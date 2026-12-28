@@ -92,7 +92,7 @@ onUnmounted(() => {
         <Icon name="down" :size="15" />
       </button>
       <div v-if="menuOpen" id="account-menu" class="account-menu">
-        <div class="role">{{ roles[user.role] || user.role }}</div>
+        <div class="role">{{ user.role_name || (Object.hasOwn(roles,user.role) ? roles[user.role] : '自定义角色') }}</div>
         <button type="button" :disabled="pending" @click="edit"><Icon name="lock" />修改密码</button>
         <button type="button" :disabled="pending" @click="finish('logout')">
           <Icon name="logout" />{{ pending ? '退出中…' : '退出登录' }}
@@ -154,7 +154,7 @@ onUnmounted(() => {
   border:1px solid var(--line); border-radius:12px; box-shadow:var(--pop);
   padding:6px; background:var(--surface); animation:surface-in var(--fast);
 }
-.role { padding:7px 11px 10px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--line); margin-bottom:4px }
+.role { padding:7px 11px 10px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; border-bottom:1px solid var(--line); margin-bottom:4px }
 .account-menu button { justify-content:flex-start; border:none; width:100%; gap:12px; padding:10px }
 .actions { justify-content:flex-end }
 @media (max-width:500px) { .store span { display:none } }

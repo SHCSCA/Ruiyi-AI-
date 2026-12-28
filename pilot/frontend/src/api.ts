@@ -1,7 +1,7 @@
 import { shallowRef } from 'vue'
 
 export interface Session {
-  user: { username: string; role: string }
+  user: { username: string; role: string; role_name?: string; role_code?: string }
   menus: string[]
   permissions: string[]
   csrf_token: string
@@ -13,6 +13,9 @@ export const can = (code: string) => session.value?.permissions.includes(code) ?
 export const hasMenu = (url: string) => session.value?.menus.includes(url) ?? false
 export function destination() {
   const next = new URLSearchParams(location.search).get('next')
+  if (next === '/admin/rbac' && hasMenu(next)) {
+    return next + (['#roles', '#logs', '#users'].includes(location.hash) ? location.hash : '')
+  }
   if (next && ['/workbench', '/workbench-next', '/admin/audit'].includes(next) && hasMenu(next)) return next
   return hasMenu('/admin/audit') ? '/admin/audit' : '/workbench-next'
 }

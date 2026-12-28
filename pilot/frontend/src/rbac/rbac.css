@@ -1,0 +1,41 @@
+.rbac .rb-title { display:flex; align-items:center; gap:9px }
+.rbac .rb-head { margin-bottom:0; gap:14px }
+.rbac .rb-head p { margin-top:4px; color:var(--muted) }
+.rbac .rb-filters { display:flex; align-items:flex-end; flex-wrap:wrap; gap:10px }
+.rbac .rb-code { font:12px/1.5 ui-monospace,Consolas,monospace; color:var(--muted); overflow-wrap:anywhere }
+.rbac .rb-hint { font-size:12px; color:var(--muted) }
+.rbac .rb-choices { display:flex; flex-wrap:wrap; gap:8px }
+.rbac .rb-choices button[aria-pressed=true]{color:var(--accent);border-color:var(--aqua);background:var(--tint)}
+.rbac .rb-choices button:focus-visible { outline-offset:1px }
+.rbac .rb-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:14px }
+.rbac .rb-alert { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+.rbac .rb-list { max-height:62vh }
+.rbac td.wrap { white-space:normal; overflow-wrap:anywhere; min-width:126px; max-width:280px }
+.rbac .rb-name { font-weight:600; color:var(--text); overflow-wrap:anywhere }
+.rbac .rb-chips { display:flex; flex-wrap:wrap; gap:5px; align-items:center; overflow-wrap:anywhere }
+.rbac .rb-status::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor }
+.rbac .rb-box { background:var(--subtle); border:1px solid var(--line); border-radius:10px; padding:14px;
+  display:grid; gap:10px; min-width:0; overflow-wrap:anywhere }
+.rbac .rb-grid input,.rbac .rb-grid select { width:100% }
+.rbac .rb-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px }
+.rbac .rb-footer { display:flex; justify-content:flex-end; column-gap:10px; row-gap:8px; flex-wrap:wrap }
+.rbac .rb-check { height:15px; width:15px; margin:0; flex-shrink:0 }
+.rbac .rb-label { display:flex; gap:8px; align-items:center; cursor:pointer }
+.rbac .rb-content { min-width:0; max-width:100%; word-break:break-word }
+.rbac .rb-money { font-variant-numeric:tabular-nums }
+.rbac .rb-toast { animation:surface-in 160ms var(--ease) }
+.rbac details summary { cursor:pointer; color:var(--accent); font-weight:550 }
+.rbac fieldset { border:none; min-width:0; padding:0; margin:0; width:100% }
+.rbac legend { font-weight:600; padding:0; margin-bottom:7px; color:var(--secondary); font-size:12px }
+.rbac [role="alert"] { overflow-wrap:anywhere }
+.rbac .rb-diff { width:100%; overflow-wrap:anywhere; display:grid; row-gap:8px; padding:14px; border:1px solid var(--aqua);
+  background:var(--tint); border-radius:10px; animation:surface-in 150ms var(--ease) }
+.rbac .rb-diff p { margin:0; color:var(--secondary); font-size:12px }
+.rbac .rb-diff h3 { color:var(--accent) }
+.rbac .rb-quiet { border:none; background:transparent; font-size:12px; min-height:28px; padding-inline:7px; color:var(--muted) }
+.rbac .rb-limited { max-height:clamp(120px,24vh,270px); overflow:auto; overscroll-behavior:contain }
+.rbac .rb-loading { cursor:progress }
+@media(max-width:1100px) {
+  .rbac .rb-list td,.rbac .rb-list th { padding:10px }
+  .rbac .rb-list .toolbar { gap:5px }
+}

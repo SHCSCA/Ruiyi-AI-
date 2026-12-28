@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { defineAsyncComponent, h, onMounted, onUnmounted, ref } from 'vue'
 import { api, acceptSession, ApiError, can, destination, hasMenu, session, type Session } from './api'
 import LoginView from './views/LoginView.vue'
 import AppHeader from './components/AppHeader.vue'
@@ -10,6 +10,12 @@ import AuditView from './views/AuditView.vue'
 
 const path = location.pathname
 const audit = path === '/admin/audit'
+const rbac = path === '/admin/rbac'
+const RbacManageView = defineAsyncComponent({
+  loader: () => import('./rbac/RbacManageView.vue'),
+  loadingComponent: () => h(StateFeedback, {state:'loading'}),
+  errorComponent: () => h(StateFeedback, {state:'error', message:'页面资源未就绪。', onRetry:()=>location.reload()}),
+})
 const showLogin = ref(false)
 const problem = ref('')
 const forbidden = ref(false)
@@ -23,7 +29,7 @@ async function start() {
     const data = await api<Session>('/api/v2/auth/me')
     acceptSession(data)
     if (path === '/login') { location.replace(destination()); return }
-    document.title = (audit ? '数据审计与同步中心' : '运营工作台') + ' · 锐一 AI'
+    document.title = (audit ? '数据审计与同步中心' : rbac ? '权限与账号管理' : '运营工作台') + ' · 锐一 AI'
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       if (path !== '/login') { location.replace('/login'); return }
@@ -61,9 +67,10 @@ onUnmounted(() => window.removeEventListener('pageshow', restore))
       <AppHeader />
       <main id="main" tabindex="-1">
         <AuditView v-if="audit && hasMenu(path) && can('audit:read')" />
-        <StateFeedback v-else-if="audit || !hasMenu(path)" state="forbidden" title="403 · 无权访问此页面"
-          :message="audit ? '当前账号缺少管理员审计权限。' : '请使用已获授权的账号访问。'">
-          <a v-if="audit && hasMenu('/workbench-next')" class="btn" href="/workbench-next">返回运营工作台</a>
+        <RbacManageView v-else-if="rbac && hasMenu(path) && can('rbac:manage') && session.user.role==='admin'" />
+        <StateFeedback v-else-if="audit || rbac || !hasMenu(path)" state="forbidden" title="403 · 无权访问此页面"
+          :message="audit ? '当前账号缺少管理员审计权限。' : rbac ? '当前账号没有管理账号与权限的授权。' : '请使用已获授权的账号访问。'">
+          <a v-if="(audit || rbac) && hasMenu('/workbench-next')" class="btn" href="/workbench-next">返回运营工作台</a>
         </StateFeedback>
         <Workspace v-else />
       </main>

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from lx_contract import (
     CONTRACT_PATH, ENCODED, VERSION, V1_SHA256, V2_CONTRACT_PATH, V2_SHA256, V2_VERSION,
-    V3_CONTRACT_PATH, V3_SHA256, V3_VERSION, _type, encoded_fields, load_contract, strict_loads, walk_row,
+    V3_CONTRACT_PATH, V3_SHA256, V3_VERSION, _type, encoded_fields, load_contract, snapshot_bytes, strict_loads, walk_row,
 )
 
 STATUS = {"已返回明细": "observed", "本次所选日期或条件返回空": "empty", "本次未实查": "unverified"}
@@ -696,7 +696,7 @@ def main():
     expected = {VERSION: V1_SHA256, V2_VERSION: V2_SHA256, V3_VERSION: V3_SHA256}[bundle["version"]]
     require(_digest(raw) == expected, "immutable contract differs")
     if out.exists():
-        require(out.read_bytes().replace(b"\r\n", b"\n") == raw, "refusing to overwrite an existing file")
+        require(snapshot_bytes(out, bundle["version"]) == raw, "refusing to overwrite an existing file")
     else:
         with out.open("xb") as stream:
             stream.write(raw)

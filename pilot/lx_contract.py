@@ -26,6 +26,8 @@ V3_CONTRACT_PATH = CONTRACT_PATH.with_name("lx_contract_v3.json")
 V1_SHA256 = "89b5dbc6e6a4bf6df9fa34638c9c47ebd8e49c0b4ff87555f27f736203d010b1"
 V2_SHA256 = "36b1eba05a84ee706f2029316deb12456d283ddcd8fffb4a6f9c3caaac1d9358"
 V3_SHA256 = "8e1da2df3157514a81c4c82e20ce73c3933069b7ef503057626f234d71ea47e5"
+V3_INDEX_SHA256 = "f8faebdcd96953c4520a3d6c0ef8bbf478076450298f2eae4f80d3292ce40f6e"
+V3_CANONICAL_SHA256 = "b6eda7181b9ec7a40fe898b3c2e5539269a2afa150a0397f3414b243b7a1fd32"
 # Keep the wire string independently of the additional paths it encodes.
 ENCODED = frozenset({"bidding", "expression", "resolved_expression"})
 _REDACTED = "[REDACTED]"
@@ -193,6 +195,43 @@ def walk_row(row: dict, emit, flag, *, encoded_keys=ENCODED) -> None:
     walk(row, "")
 
 
+def v3_bytes(path: Path) -> bytes:
+    """Return the original LF snapshot, accepting either its sealed parts or its historical bytes."""
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest == V3_INDEX_SHA256:
+        index = strict_loads(raw)
+        if (index["schema"] != "lx-ads/3.parts.1" or index["historical_sha256"] != V3_SHA256
+                or index["canonical_sha256"] != V3_CANONICAL_SHA256):
+            raise ValueError("Lingxing contract manifest mismatch")
+        blocks = []
+        for part in index["parts"]:
+            file = path.with_name(part["file"])
+            if file.is_symlink() or not file.is_file():
+                raise ValueError("missing Lingxing contract part")
+            data = file.read_bytes().replace(b"\r\n", b"\n")
+            if hashlib.sha256(data).hexdigest() != part["sha256"]:
+                raise ValueError("Lingxing contract part digest mismatch")
+            entries = strict_loads(data)
+            if (not all(e["group"] == part["group"] for e in entries)
+                    or [e["id"] for e in entries] != part["ids"]):
+                raise ValueError("Lingxing contract part identity mismatch")
+            blocks.append(data.removeprefix(b"[\n").removesuffix(b"\n]\n"))
+        header = json.dumps(index["metadata"], ensure_ascii=False).encode()[:-1]
+        raw = header + b',\n  "endpoints": [\n' + b",\n".join(blocks) + b"\n  ]\n}\n"
+    if hashlib.sha256(raw).hexdigest() != V3_SHA256:
+        raise ValueError("Lingxing contract digest mismatch")
+    canonical = json.dumps(json.loads(raw), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if hashlib.sha256(canonical.encode()).hexdigest() != V3_CANONICAL_SHA256:
+        raise ValueError("Lingxing normalized contract mismatch")
+    return raw
+
+
+def snapshot_bytes(path: Path, version: str) -> bytes:
+    """The deterministic builder and the runtime loader must observe identical bytes."""
+    return v3_bytes(path) if version == V3_VERSION else path.read_bytes().replace(b"\r\n", b"\n")
+
+
 @lru_cache(maxsize=3)
 def _snapshot(version: str) -> dict:
     versions = {
@@ -204,7 +243,7 @@ def _snapshot(version: str) -> dict:
         raise ValueError("unsupported Lingxing contract version")
     # Git can materialize CRLF on Windows. Pin the canonical LF bytes.
     path, expected, parent = versions[version]
-    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    raw = snapshot_bytes(path, version)
     if hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError("Lingxing contract digest mismatch")
     result = strict_loads(raw)

@@ -66,7 +66,10 @@ def page(status=200):
 @router.get("/login")
 @router.get("/workbench-next")
 @router.get("/admin/audit")
+@router.get("/admin/rbac")
 def shell(request: Request):
+    if request.url.path == "/admin/rbac" and not request.state.access.allows("rbac:manage", admin=True):
+        return page(403)
     if request.url.path == "/admin/audit" and not request.state.access.allows("audit:read", admin=True):
         return page(403)
     return page()

@@ -161,6 +161,11 @@ def _base(config):
     if not 0<int(config['port'])<=65535:raise RuntimeError('invalid_ssh_port')
     identity=Path(config['identity']).resolve(strict=True)
     hosts=Path(config['known_hosts']).resolve(strict=True)
+    # Resolve junctions and short Windows aliases before comparing the two paths.
+    cred_dir=(private_dir().parent/'ssh').resolve(strict=True)
+    if (cred_dir!=(private_dir().parent.resolve(strict=True)/'ssh') or
+            any(p.parent!=cred_dir or not p.is_file() for p in (identity,hosts)) or identity==hosts):
+        raise RuntimeError('private_ssh_directory_required')
     return [str(Path(os.environ['WINDIR'])/'System32'/'OpenSSH'/'ssh.exe'),'-F','NUL','-T',
             '-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','ExitOnForwardFailure=yes',
             '-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=40','-o','ServerAliveInterval=20',

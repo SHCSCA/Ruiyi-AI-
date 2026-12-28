@@ -5,6 +5,7 @@ import w3_monitor
 import w3_reviews
 import w3_settings
 import w3_web
+import w6_rbac
 
 
 def mount(app):
@@ -14,5 +15,5 @@ def mount(app):
     if not any(m.kwargs.get("dispatch") is authentication for m in app.user_middleware):
         raise RuntimeError("missing W3 authentication gateway")
     app.state.w3_enabled = True
-    for module in (w3_web,w3_auth,w3_reviews,w3_evidence,w3_monitor,w3_settings):
+    for module in (w3_web,w3_auth,w3_reviews,w3_evidence,w3_monitor,w3_settings,w6_rbac):
         app.include_router(module.router)

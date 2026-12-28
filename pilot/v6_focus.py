@@ -368,6 +368,16 @@ class BusinessScope:
             from starlette.datastructures import QueryParams
             from starlette.responses import JSONResponse
             if not permits(scope["path"],QueryParams(scope.get("query_string",b""))):
+                # The strict allowlist can run outside authentication. Audit the rejection
+                # in exactly one independent transaction even when no handler is called.
+                state=scope.setdefault("state",{})
+                if (independent() and getattr(getattr(scope.get("app"),"state",None),"w3_enabled",False)
+                        and not state.get("gateway_active")):
+                    from starlette.requests import Request
+                    from w3_auth import authentication
+                    state["focus_denied"]=True
+                    reply=await authentication(Request(scope),None)
+                    return await reply(scope,receive,send)
                 detail={"detail":"当前仅开放四个试点父体及其已核验的子体。"}
                 if scope["path"].startswith("/api/v2/admin/"):
                     from w3_policy import registered

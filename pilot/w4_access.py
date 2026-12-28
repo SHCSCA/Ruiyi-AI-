@@ -21,6 +21,7 @@ PARAMS=(
     ("PUT",r"products/[A-Z0-9]{10}/core-keywords","keywords:write"),
     ("PUT",r"products/[A-Z0-9]{10}/target-acos","profile:write"),
     ("PUT",r"products/parents/[A-Z0-9]{10}/category","category:write"),
+    ("GET",r"products/parents/[A-Z0-9]{10}/category-impact","category:write"),
     ("GET",r"ads/campaigns/[1-9][0-9]{0,30}/(hourly-performance|placements|timeline)","ads:read"),
     ("GET",r"ads/groups/[1-9][0-9]{0,30}/(terms|targetings|negatives)","terms:read"),
 )
@@ -41,11 +42,29 @@ def deny(permission):
 
 def scope(request,permission):
     access=getattr(request.state,"access",None)
-    if not access or not access.allows(permission):
+    if not access or not (access.allows(permission) or context_allowed(request,access,permission)):
         deny(permission)
     if "export" in request.query_params and not access.allows("export:csv"):
         deny("export:csv")
     return access
+
+
+def context_allowed(request,access,permission):
+    # Date context and minimal selectors are shared by multiple operating pages.
+    # No report, export or numerical filter can be opened by these exceptions.
+    if not access.permissions & identity.OP_READ:
+        return False
+    path=getattr(getattr(request,"url",None),"path","")
+    if permission=="overview:read" and path==ROOT+"operations/context":
+        return True
+    if (path!=ROOT+"entities" or permission not in {"ads:read","matrix:read"}
+            or set(request.query_params)-{"q","kind","parent_asin","child_asin","category",
+                                        "release_id","start_date","end_date","campaign_id"}):
+        return False
+    kind=request.query_params.get("kind")
+    if kind in ("campaign","group"):
+        return bool({"ads:read","terms:read"} & access.permissions)
+    return kind in ("product","category") and permission=="matrix:read"
 
 
 def authorize(db,request,permission,*,lock=False):

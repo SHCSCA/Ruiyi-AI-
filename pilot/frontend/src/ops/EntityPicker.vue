@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { api, ApiError } from '../api'
+import { api, ApiError, can } from '../api'
 import Icon from '../components/Icon.vue'
 import StateFeedback from '../components/StateFeedback.vue'
 import { useOps, type Entity } from './context'
@@ -151,7 +151,7 @@ onBeforeUnmount(()=>close())
         <div v-else-if="!items.length" class="none">暂无匹配项<button class="btn ghost sm" @click="keyword=''">重置搜索</button></div>
         <button type="button" v-for="(item,index) in items" :key="item.id" :id="listId+'-'+index"
           role="option" :aria-selected="item.id===value" class="choice" :class="{focus:index===focus}" @click="choose(item)">
-          <ThumbImage v-if="imageAsin(item)" :asin="imageAsin(item) || ''" :size="44" width="32" height="32" />
+          <ThumbImage v-if="can('matrix:read') && imageAsin(item)" :asin="imageAsin(item) || ''" :size="44" width="32" height="32" />
           <span class="caption"><strong>{{ display(item.label || item.name || item.id) }}</strong>
             <small class="mono" v-if="kind!=='category' && item.label!==item.id">{{ item.id }}</small>
           </span>

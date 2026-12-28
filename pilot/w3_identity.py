@@ -1,9 +1,11 @@
-"""Server-side, store-scoped browser sessions. Only opaque random IDs go to the browser."""
+"""Store-local server sessions bound to signed JWT IDs and authorization versions."""
+from contextvars import ContextVar
 from dataclasses import dataclass
 import hashlib
 import hmac
 import re
 import secrets
+from psycopg.types.json import Jsonb
 
 from cryptography.exceptions import InvalidKey
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
@@ -19,6 +21,9 @@ PERMISSIONS = frozenset("""
 overview:read matrix:read ads:read terms:read keywords:write terms:tag export:csv
 audit:read audit:recheck model:config rbac:manage profile:write category:write audit:supplement
 """.split())
+ADMIN_ONLY=frozenset({"audit:read","audit:recheck","model:config","rbac:manage","audit:supplement"})
+OP_READ=frozenset({"overview:read","matrix:read","ads:read","terms:read"})
+request_id=ContextVar("request_id",default=None)
 
 
 def encode(password):
@@ -44,13 +49,16 @@ class Access:
     admin: bool
     roster: tuple=()
     scope_version: int=0
+    role_code: str=""
+    role_name: str=""
 
     @property
     def unrestricted(self):
         return self.mode == "ALL_PILOT" and (bool(self.roster) if self.scope_version else self.parents == v6_focus.PARENTS)
 
     def allows(self, permission, *, admin=False):
-        return permission in self.permissions and (not admin or (self.admin and self.unrestricted))
+        return permission in self.permissions and (
+            not (admin or permission in ADMIN_ONLY) or (self.admin and self.unrestricted))
 
     def permits_product(self, parent=None, child=None):
         if not parent and not child:
@@ -60,22 +68,25 @@ class Access:
         return any((not parent or p == parent) and (not child or child in v6_focus.members(p)) for p in self.parents)
 
 
-def audit(db, actor, action, outcome, permission=None):
-    db.execute("""INSERT INTO w3.auth_audit(store_id,actor,action,permission,outcome)
-                  VALUES (%s,%s,%s,%s,%s)""", (STORE, actor, action, permission, outcome))
+def audit(db, actor, action, outcome, permission=None, *, target=None,reason=None,before=None,after=None):
+    db.execute("""INSERT INTO w3.auth_audit(store_id,actor,action,permission,outcome,
+                  target,reason,request_id,before_state,after_state)
+                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               (STORE,actor,action,permission,outcome,target,reason,request_id.get(),
+                Jsonb(before) if before is not None else None,Jsonb(after) if after is not None else None))
 
 
 def role_scope(db, username, role, version, session):
     data = db.execute("""
-        SELECT g.scope_mode,r.is_admin,
+        SELECT g.scope_mode,r.is_admin AND r.code='admin',r.code,r.label,
           ARRAY(SELECT p.permission FROM w3.sys_role_permission p WHERE p.role_code=g.role_code),
           ARRAY(SELECT i.scope_key FROM w3.sys_scope_item i
                 WHERE i.username=g.username AND i.store_id=g.store_id)
         FROM w3.sys_user_scope g JOIN w3.sys_role r ON r.code=g.role_code
-        WHERE g.username=%s AND g.store_id=%s""", (username, STORE)).fetchone()
+        WHERE g.username=%s AND g.store_id=%s AND r.retired_at IS NULL""", (username, STORE)).fetchone()
     if not data:
         return None
-    mode, admin, perms, entries = data
+    mode, admin, role_code, role_name, perms, entries = data
     if bool(admin) != (role == "admin") or role not in pilot_auth.ROLE:
         return None
     import os
@@ -90,16 +101,20 @@ def role_scope(db, username, role, version, session):
     elif mode == "CUSTOM_ASIN":
         parents = approved.intersection(entries)
     elif mode == "CATEGORY":
-        # No inference from labels, missing category or a historic profile.
+        # The unclassified scope must be explicitly selected, including parents with no override.
         parents = frozenset(r[0] for r in db.execute("""
-            SELECT parent_asin FROM v6.dim_parent_categories
-             WHERE store_id=%s AND parent_asin=ANY(%s::text[]) AND category=ANY(%s::text[])
-        """, (STORE, sorted(approved), entries)))
+            SELECT p.asin FROM unnest(%s::text[]) p(asin)
+            LEFT JOIN v6.dim_parent_categories c ON c.store_id=%s AND c.parent_asin=p.asin
+             WHERE coalesce(c.category,'unclassified')=ANY(%s::text[])
+        """, (sorted(approved), STORE, entries)))
     else:
         return None
+    if not admin:
+        perms=set(perms)-ADMIN_ONLY
     return Access(pilot_auth.Principal(username, role, session),
                   PERMISSIONS.intersection(perms), version, mode, parents, admin,
-                  members if mode=="ALL_PILOT" else tuple((p,c) for p,c in members if p in parents), version_id)
+                  members if mode=="ALL_PILOT" else tuple((p,c) for p,c in members if p in parents),
+                  version_id,role_code,role_name)
 
 
 def resolve(session, scope):
@@ -112,7 +127,7 @@ def resolve(session, scope):
             FROM w3.sys_session s JOIN w3.sys_user u USING(username,auth_version)
             JOIN v6.sys_accounts a ON a.username=s.username
             WHERE s.session_hash=%s AND s.store_id=%s AND s.scope_name=%s AND a.active
-              AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
+              AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND u.retired_at IS NULL
         """, (v6_auth.session_digest(session), STORE, scope)).fetchone()
         return role_scope(db, *row, session) if row else None
 
@@ -124,7 +139,7 @@ def _attempt(db, name, secret):
                u.legacy_pending,CASE WHEN u.legacy_pending THEN a.salt END,
                CASE WHEN u.legacy_pending THEN a.password_hash END,u.locked_until IS NOT NULL
         FROM w3.sys_user u JOIN v6.sys_accounts a USING(username)
-        WHERE u.username=%s FOR UPDATE OF u
+        WHERE u.username=%s AND u.retired_at IS NULL FOR UPDATE OF u
     """, (name,)).fetchone()
     if not row or not row[3] or row[2]:
         encode(secret)
@@ -181,7 +196,7 @@ def change_password(access, current_password, new_password):
               AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE""",
                           (v6_auth.session_digest(actor.session_id), actor.username)).fetchone()
         if not identity or identity[1] != access.auth_version or not live:
-            audit(db, actor.username, "password", 403)
+            # The gateway writes the refusal after this transaction closes.
             return False
         db.execute("""UPDATE w3.sys_user SET verifier=%s,auth_version=auth_version+1,
                    changed_at=clock_timestamp() WHERE username=%s""", (encode(new_password), actor.username))
@@ -195,11 +210,15 @@ def csrf(secret, actor):
     return hmac.digest(secret, ("w3/csrf/" + actor.session_id).encode(), "sha256").hex()
 
 
-def category_changed(db, store):
+def category_changed(db, store, affected=None):
     # Must be called under the same store lock as the profile writes.
-    db.execute("""UPDATE w3.sys_user u SET auth_version=auth_version+1
-                  FROM w3.sys_user_scope s WHERE s.username=u.username
-                    AND s.store_id=%s AND s.scope_mode='CATEGORY'""", (store,))
+    db.execute("""WITH changed AS (
+                  UPDATE w3.sys_user u SET auth_version=auth_version+1,changed_at=clock_timestamp()
+                  FROM w3.sys_user_scope s WHERE s.username=u.username AND u.retired_at IS NULL
+                    AND s.store_id=%s AND s.scope_mode='CATEGORY'
+                    AND (%s::text[] IS NULL OR u.username=ANY(%s::text[])) RETURNING u.username)
+                  UPDATE w3.sys_session SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL
+                  AND username IN (SELECT username FROM changed)""",(store,affected,affected))
 
 
 def save_categories_with_scope(access, store, change, release_id):
