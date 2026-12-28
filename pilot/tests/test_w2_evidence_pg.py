@@ -1,10 +1,14 @@
 """Isolated gate, session and immutable-history checks. No remote credentials."""
 from datetime import date, timedelta
+from pathlib import Path
+import secrets
 from unittest import TestCase
 from unittest.mock import patch
 
 import test_v6_supplement_gate_pg as fixture
 import v6_template_once as once
+from v6_auth import session_digest
+from w3_identity import encode, STORE
 from v6_historical_evidence import archive_notes, HOLDS
 from v6_metrics import InvalidEvidence
 from v6_store import connect
@@ -17,15 +21,27 @@ class ApprovalAndHistory(TestCase):
         self.addCleanup(case.doCleanups)
         case.setUp()
         self.db = case.db
-        self.db.execute("""
-            CREATE SCHEMA v6;
-            CREATE TABLE v6.sys_accounts(username text PRIMARY KEY,role text,active boolean);
-            CREATE TABLE v6.sys_account_sessions(username text,session_id text PRIMARY KEY,expires_epoch bigint);
-            INSERT INTO v6.sys_accounts VALUES ('reviewer','admin',true);
-            INSERT INTO v6.sys_account_sessions VALUES
-                ('reviewer',repeat('a',64),extract(epoch FROM clock_timestamp())::bigint+1200);
-        """)
-        self.command = dict(username="reviewer",session="a"*64,release_id=1000000001,day=str(case.today))
+        # Use the real registry and permission view in the fixture's rollback-only transaction.
+        root=Path(__file__).resolve().parents[1]
+        self.db.execute("CREATE SCHEMA v6")
+        registry=(root/"v6_pg_schema.sql").read_text("utf8")
+        first=registry.index("CREATE TABLE IF NOT EXISTS v6.sys_accounts (")
+        self.db.execute(registry[first:registry.index(";",first)+1])
+        self.db.execute("CREATE ROLE ruiyi_pc_app NOLOGIN")
+        self.db.execute((root/"w3_security.sql").read_text("utf8"))
+        self.db.execute("""INSERT INTO v6.sys_accounts(username,role,active,salt,password_hash)
+            VALUES ('reviewer','admin',true,uuid_send(gen_random_uuid()),sha256(uuid_send(gen_random_uuid())))""")
+        self.db.execute("INSERT INTO w3.sys_user(username,verifier) VALUES ('reviewer',%s)",
+                        (encode(secrets.token_urlsafe(24)),))
+        self.db.execute("""INSERT INTO w3.sys_user_scope(username,store_id,role_code,scope_mode)
+            VALUES ('reviewer',%s,'admin','ALL_PILOT')""",(STORE,))
+        token=session_digest(secrets.token_hex(24))
+        self.db.execute("""INSERT INTO w3.sys_session
+            (username,store_id,session_hash,auth_version,scope_name,expires_at)
+            SELECT username,%s,%s,auth_version,'hosted',clock_timestamp()+interval '20 minutes'
+            FROM w3.sys_user WHERE username='reviewer'""",(STORE,token))
+        self.assertEqual(self.db.execute(once.ADMIN,("reviewer",token)).fetchone(),(True,))
+        self.command = dict(username="reviewer",session=token,release_id=1000000001,day=str(case.today))
 
     def test_real_session_and_lock_refuse_another_request_then_charge_first_slot(self):
         scope=("GOTONOVO-US",11,"22")
