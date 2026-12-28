@@ -1,0 +1,26 @@
+[Unit]
+Description=Ruiyi pilot Xiyou PostgreSQL cache and audit
+After=local-fs.target
+
+[Service]
+Type=exec
+User=ruiyi-pilot
+Group=ruiyi-pilot
+UMask=0077
+StateDirectory=ruiyi-xiyou-postgres
+StateDirectoryMode=0700
+RuntimeDirectory=ruiyi-xiyou-postgres
+RuntimeDirectoryMode=0700
+ExecStart=/www/server/pgsql/bin/postgres -D /var/lib/ruiyi-xiyou-postgres -c listen_addresses= -c unix_socket_directories=/run/ruiyi-xiyou-postgres -c unix_socket_permissions=0700 -p 55471 -c shared_buffers=32MB -c max_connections=24
+Restart=on-failure
+RestartSec=2s
+KillSignal=SIGINT
+TimeoutStopSec=30s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

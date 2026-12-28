@@ -1,0 +1,157 @@
+"""Owner-only, atomic promotion of verified child, parent, advertising and rank evidence."""
+from datetime import timedelta
+from pathlib import Path
+import shutil
+import v6_focus as focus
+from v6_context import current
+from v6_deployment import STORE,HISTORY_LIMIT_MIB,DATA_RESERVE_MIB
+from v6_lingxing_pg import bound
+from v6_release import days,require
+from v6_store import digest,canonical
+
+HOME=Path(__file__).parent
+DDL=("w5_schema.sql","w5_session.sql","w5_products.sql","w5_ads.sql","w5_ads_logs.sql")
+STORE_ID=STORE.upper()
+DAY=timedelta(days=1)
+
+
+def capacity(db):
+    size=db.execute("SELECT pg_database_size(current_database())").fetchone()[0]
+    require(size<(HISTORY_LIMIT_MIB-64)*1048576 and
+            shutil.disk_usage("/data").free>(DATA_RESERVE_MIB+128)*1048576,"projection_capacity")
+    return size
+
+
+def fixed(db):
+    row=db.execute("""SELECT current_database(),current_user,current_setting('port'),
+                current_setting('server_version_num')::int/10000,pg_is_in_recovery()""").fetchone()
+    require(row==("ruiyi","ruiyi","5432",18,False),"owner_connection_required")
+    focus.require_private_roster()
+    require(focus.independent(),"pilot_required")
+    db.execute("SET LOCAL statement_timeout='180s'")
+    db.execute("SET LOCAL lock_timeout='2500ms'")
+    require(db.execute("SELECT pg_try_advisory_xact_lock(hashtextextended('ruiyi:w5-project',0))").fetchone()[0],
+            "another_projector")
+    return capacity(db)
+
+
+def initialize(db):
+    """Only the existing owner may add tables. No business schema mutation."""
+    if db.execute("""SELECT EXISTS(SELECT FROM pg_namespace WHERE nspname='w5'
+                          AND nspowner<>current_user::regrole)""").fetchone()[0]:
+        raise RuntimeError("unexpected schema")
+    for file in DDL:
+        db.execute((HOME/file).read_text("utf8"))
+    store,sid,_=bound(db)
+    require(store==STORE_ID,"wrong_store")
+    db.execute("""INSERT INTO w5.preference_version(store_id) VALUES(%s) ON CONFLICT DO NOTHING""",(store,))
+    if not db.execute("SELECT 1 FROM w5.sys_scope_rule WHERE store_id=%s LIMIT 1",(store,)).fetchone():
+        with db.cursor() as c:
+            c.executemany("""INSERT INTO w5.sys_scope_rule(store_id,sid,marketplace,parent_asin,child_asin)
+                            VALUES (%s,%s,'US',%s,%s)""",
+                          [(store,sid,p,a) for p in focus.PARENTS for a in focus.members(p)])
+
+
+def _scope(db,ctx):
+    rows=db.execute("""SELECT parent_asin,child_asin,scope_version FROM w5.sys_scope_rule
+        WHERE store_id=%s AND sid=%s AND marketplace='US' AND active ORDER BY parent_asin,child_asin""",
+        (ctx["store_id"],ctx["sid"])).fetchall()
+    # This installation has no authority to promote any family outside the approved pilot.
+    require(len({r[2] for r in rows})==1 and len(rows)==len(focus.CHILDREN)==28 and
+            {(p,c) for p,c,_ in rows}=={(p,c) for p in focus.PARENTS for c in focus.members(p)}
+            and len(focus.PARENTS)==4,"scope_registry_mismatch")
+    ctx.update(scope_version=rows[0][2],marketplace="US",first=ctx["closed_through"]-364*DAY)
+    require(all(d in ctx["batches"] for d in days(ctx["first"],ctx["last"])),"short_calendar")
+    return digest(canonical(rows))
+
+
+def _proofs(db,ctx):
+    records=db.execute("""SELECT report_date,child_batch,source_sha256 FROM w4.parent_receipt
+       WHERE store_id=%s AND sid=%s AND scope_id=%s AND report_date BETWEEN %s AND %s
+       AND anchor_release<=%s AND verified_at<=transaction_timestamp()
+       ORDER BY report_date""",(ctx["store_id"],ctx["sid"],ctx["scope_id"],ctx["first"],
+                                ctx["last"],ctx["release_id"]))
+    return {d:h for d,b,h in records if ctx["batches"].get(d)==b}
+
+
+def _keywords(db,ctx,scope_hash):
+    from w5_rank_project import watermark
+    slot,marker=watermark(db,ctx)
+    return slot,digest(canonical(["w5-rank/1",scope_hash,marker]))
+
+
+def maps(db,ctx):
+    import w5_ads_project
+    scope_hash=_scope(db,ctx)
+    proof=_proofs(db,ctx)
+    slot,rank_key=_keywords(db,ctx,scope_hash)
+    dates=list(days(ctx["first"],ctx["last"]))
+    product={d:digest(canonical(["w5-products/1",scope_hash,str(d),ctx["batches"][d],proof.get(d)])) for d in dates}
+    ads=w5_ads_project.fingerprints(db,ctx)
+    require(set(ads)==set(product),"ad_days_missing")
+    ad_days={d:digest(canonical([scope_hash,ads[d]])) for d in dates}
+    mapping={"product":product,"parent":{d:proof.get(d,"absent") for d in dates},
+             "ads":ad_days,"xiyou":{d:rank_key for d in dates}}
+    signature=digest(canonical([ctx["release_id"],ctx["manifest_sha256"],scope_hash,
+        [[domain,str(d),batch] for domain,values in mapping.items() for d,batch in values.items()]]))
+    ctx.update(publish_days=product,ad_days=ad_days,rank_cutoff=slot,rank_key=rank_key)
+    return signature,mapping
+
+
+def _stage(db,ctx,signature,mapping,prior):
+    previous=prior[0] if prior else 1500000000
+    head=previous+1
+    require(head<2000000000,"publication_limit")
+    ctx["publish_id"]=head
+    store,sid=ctx["store_id"],ctx["sid"]
+    db.execute("""INSERT INTO w5.publish_manifest
+        (store_id,sid,marketplace,release_id,source_release_id,scope_id,scope_version,
+         manifest_sha256,product_digest,ad_cutoff,rank_cutoff,first_day,last_day,
+         closed_through,published_at,head,data_version)
+        VALUES (%s,%s,'US',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,false,%s)""",
+        (store,sid,head,ctx["release_id"],ctx["scope_id"],ctx["scope_version"],signature,
+         ctx["manifest_sha256"],ctx["published"],ctx["rank_cutoff"],ctx["first"],ctx["last"],
+         ctx["closed_through"],ctx["published"],head))
+    entries=[(k,d,b,ctx["batches"][d] if k=="product" else None)
+             for k,values in mapping.items() for d,b in values.items()]
+    cols=list(map(list,zip(*entries)))
+    count=db.execute("""INSERT INTO w5.publish_day(store_id,sid,marketplace,release_id,domain,pacific_date,
+                 batch_id,source_batch,data_version)
+        SELECT %s,%s,'US',%s,n.domain,n.day,n.batch,n.src,
+          CASE WHEN o.batch_id=n.batch THEN o.data_version ELSE %s END
+        FROM unnest(%s::text[],%s::date[],%s::text[],%s::text[]) n(domain,day,batch,src)
+        LEFT JOIN w5.publish_day o ON o.store_id=%s AND o.release_id=%s
+                AND o.domain=n.domain AND o.pacific_date=n.day""",(store,sid,head,head,*cols,store,previous)).rowcount
+    require(count==len(entries),"incomplete_batch_map")
+
+
+def publish(db,*,install=False):
+    """Called after a committed source publication. The previous approved head remains live until commit."""
+    import w5_product_project,w5_ads_project,w5_rank_project
+    with db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        start=fixed(db)
+        if install:
+            initialize(db)
+        ctx=current(db,STORE_ID)
+        require(ctx["release_kind"]=="focus" and ctx["stage"]=="preview","wrong_lane")
+        signature,mapping=maps(db,ctx)
+        prior=db.execute("""SELECT release_id,manifest_sha256 FROM w5.publish_manifest
+                          WHERE store_id=%s AND head FOR UPDATE""",(STORE_ID,)).fetchone()
+        if prior and prior[1]==signature:
+            return dict(unchanged=True,release_id=prior[0])
+        _stage(db,ctx,signature,mapping,prior)
+        product=w5_product_project.project(db,ctx)
+        capacity(db)
+        advertising=w5_ads_project.project(db,ctx)
+        rank=w5_rank_project.project(db,ctx)
+        end=capacity(db)
+        if prior:
+            require(db.execute("""UPDATE w5.publish_manifest SET head=false WHERE store_id=%s
+                AND release_id=%s AND head""",(STORE_ID,prior[0])).rowcount==1,"publish_conflict")
+        require(db.execute("""UPDATE w5.publish_manifest SET head=true WHERE store_id=%s
+            AND release_id=%s AND NOT head""",(STORE_ID,ctx["publish_id"])).rowcount==1,"not_promoted")
+        return dict(release_id=ctx["publish_id"],source_release_id=ctx["release_id"],
+               before_bytes=start,after_bytes=end,change_bytes=end-start,first=str(ctx["first"]),
+               last=str(ctx["last"]),scope_version=ctx["scope_version"],days=len(ctx["publish_days"]),
+               product=product,ads=advertising,keywords=rank,manifest=signature)

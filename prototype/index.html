@@ -9,6 +9,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
+    html:not([data-v6-pg]) .pg-matrix-ratio {display:none}
+    html[data-v6-pg] #parentMatrixBody :is([data-parent-identity],[data-child-identity]) {max-width:230px;white-space:normal;overflow-wrap:anywhere}
+    html[data-v6-pg] #parentMatrixBody :is([data-parent-identity],[data-child-identity]) > div:first-child {overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+    @media (min-width:1280px) {html[data-settlement-off] #lxMetricCardsGrid {grid-template-columns:repeat(8,minmax(0,1fr))}}
+    html:not([data-pilot-live]) [data-pilot-only], html[data-settlement-off] [data-finance], html[data-settlement-off] #subtab-matrix :is([data-col="profit"],[data-col="beAcos"],[data-col="reserve"],[data-alert="LOW_MARGIN"]) { display:none !important; }
+    .pilot-filter { border:1px solid #cbd5e1; border-radius:.5rem; padding:.35rem .55rem; font-size:.75rem; background:white; color:#334155; }
+    .pilot-filter:focus-visible { outline:2px solid #60a5fa; outline-offset:1px; }
+    .pilot-filter:disabled { opacity:.55; cursor:not-allowed; }
     body {
       font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
       background-color: #f1f5f9;
@@ -51,6 +59,48 @@
       position: relative;
       z-index: 1;
     }
+    /* Product matrix actions share the V5 segmented control treatment. */
+    #subtab-matrix { --matrix-main-action-width: 128px; }
+    html[data-settlement-off] #subtab-matrix { --matrix-main-action-width: 96px; }
+    .matrix-actions-cell { width: 1%; padding: 8px 12px; text-align: left; white-space: nowrap; }
+    .matrix-row-actions {
+      display: inline-flex; align-items: stretch; vertical-align: middle; white-space: nowrap;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 7px;
+    }
+    .matrix-row-actions button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      min-height: 27px; padding: 0 9px; border: 0; background: transparent;
+      font-size: 12px; line-height: 1; font-weight: 500; color: #475569;
+    }
+    .matrix-row-actions button + button { border-left: 1px solid #e2e8f0; }
+    .matrix-row-actions button:first-child {
+      width: var(--matrix-main-action-width); border-radius: 6px 0 0 6px; font-weight: 600;
+      color: #0f766e; background: #f0fdfa;
+    }
+    .matrix-row-actions button:last-child { border-radius: 0 6px 6px 0; }
+    .matrix-row-actions button:only-child { width: auto; min-width: 64px; border-radius: 6px; }
+    .matrix-row-actions button:hover { background: #f1f5f9; color: #0f172a; }
+    .matrix-row-actions button:first-child:hover { background: #ccfbf1; color: #115e59; }
+    .matrix-disclosure {
+      display: inline-grid; flex: none; place-items: center; align-self: center;
+      height: 24px; width: 24px; color: #64748b; border-radius: 5px;
+    }
+    .matrix-disclosure:hover { background: #e2e8f0; color: #0f172a; }
+    .matrix-disclosure svg, .matrix-row-actions svg {
+      width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor;
+      stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .matrix-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+    .matrix-disclosure:focus-visible, .matrix-row-actions button:focus-visible {
+      position: relative; z-index: 1; outline: 2px solid #2563eb; outline-offset: 2px;
+    }
+    @media (max-width: 640px) {
+      #subtab-matrix .sticky-col { position: static; }
+    }
+    @media (pointer: coarse) {
+      .matrix-row-actions button, .matrix-disclosure { min-height: 36px; }
+      .matrix-disclosure { width: 30px; }
+    }
     /* Clickable Lingxing Metric Card */
     .lx-metric-card {
       position: relative;
@@ -86,9 +136,85 @@
     .lx-metric-card.selected .lx-card-stripe {
       opacity: 1;
     }
+    html[data-pilot-live] :is(.lx-metric-card,#dailyKpiGrid>div) {container-type:inline-size; overflow-wrap:anywhere}
+    html[data-pilot-live] .lx-metric-card .truncate {white-space:normal; overflow:visible}
+    html[data-pilot-live] .lx-metric-card>div:nth-child(3),html[data-pilot-live] #dailyKpiGrid>div>div:nth-child(2) {
+      font-size:clamp(11px,calc(153cqi / var(--digits,11)),17px); line-height:23px;
+    }
+    html[data-pilot-live] :is(.lx-metric-card>div:last-child,#dailyKpiGrid>div>div:first-child) {flex-wrap:wrap; gap:2px}
+    html[data-pilot-live] #pilotDataWindow {border-color:#cbd5e1;color:#475569;background:#f8fafc}
+    html[data-pilot-live] #lxDatePresets {flex-wrap:wrap}
+    @media (max-width:1580px) {
+      html[data-pilot-live] header div:has(>span>#dateDaysSpan)>span:nth-child(n+2) {display:none}
+      html[data-pilot-live] #storeSelector {max-width:195px}
+    }
+    @media (min-width:1240px) and (max-width:1540px) {
+      html[data-settlement-off] #lxMetricCardsGrid {grid-template-columns:repeat(8,minmax(0,1fr));gap:7px}
+      html[data-pilot-live] .lx-metric-card {padding:12px 8px}
+      html[data-pilot-live] #dailyKpiGrid {gap:8px}
+      html[data-pilot-live] #dailyKpiGrid>div {padding:12px 9px}
+    }
+    .pilot-metric-i {display:inline-grid; place-items:center; width:17px; height:17px; flex:none; border:1px solid #cbd5e1; border-radius:50%; font-size:10px; color:#64748b}
+    .pilot-metric-i:hover,.pilot-metric-i:focus-visible {color:#2563eb; border-color:#2563eb; background:#eff6ff}
+    .pilot-basis-strip {display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 14px; padding:9px 12px; background:#f8fafc; color:#475569; border-radius:8px; line-height:1.75}
+    .pilot-basis-strip>:first-child {flex:1 1 320px; overflow-wrap:anywhere}
+    .pilot-basis-strip summary {cursor:pointer}
+    .pilot-basis-strip details p {font-variant-numeric:tabular-nums; padding:6px 0 0 14px}
+    .pilot-basis-strip button {font-weight:600; color:#1d4ed8; white-space:nowrap}
+    .pilot-basis-strip button:hover {text-decoration:underline}
+    .pilot-basis-warning {color:#92400e; background:#fffbeb; border:1px solid #fde68a; padding:9px 12px; border-radius:8px}
+    #pilotMetricBasis {position:fixed; inset:0 0 0 auto; margin:0; padding:0; width:min(520px,100vw); max-width:100vw; height:100%; max-height:100%; border:none; box-shadow:-8px 0 28px #0f172a16; color:#334155; background:white}
+    #pilotMetricBasis::backdrop {background:#0f172a52}
+    #pilotMetricBasis form {position:sticky; top:0; display:flex; align-items:center; justify-content:space-between; background:white; border-bottom:1px solid #e2e8f0; padding:14px 20px}
+    #pilotMetricBasis h2 {font-size:15px; color:#0f172a; font-weight:650}
+    #pilotMetricBasis form button {font-size:21px; width:30px; height:30px; color:#64748b; border-radius:6px}
+    #pilotMetricBasis form button:hover {background:#f1f5f9}
+    #pilotBasisBody {padding:16px 20px 26px; overflow-wrap:anywhere; font-size:12px; line-height:1.65; color:#475569; font-variant-numeric:tabular-nums}
+    #pilotBasisBody dl {display:grid; grid-template-columns:auto 1fr; gap:7px 12px; margin:14px 0}
+    #pilotBasisBody dd {color:#0f172a; text-align:right; font-weight:500}
+    #pilotBasisBody h3,#pilotBasisBody h4 {color:#1e293b; font-weight:600}
+    .pilot-formula {margin-top:8px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:9px}
+    .pilot-formula.is-focus {border-color:#99f6e4; background:#f0fdfa; color:#0f766e}
+    .pilot-formula.is-focus h4 {color:#115e59}
+    html[data-v6-pg] .pilot-basis-strip {background:transparent; color:#64748b; padding:4px 0; gap:6px 16px; font-size:11.5px}
+    html[data-v6-pg] .pilot-basis-strip details p {max-width:830px; line-height:1.9; padding:8px 0 0}
+    html[data-v6-pg] .pilot-basis-strip button,html[data-v6-pg] .released-audit {font-weight:600; color:#0f766e; font-size:12px}
+    html[data-v6-pg] .pilot-basis-strip.pilot-basis-warning {background:#fffbeb; color:#92400e; padding:6px 10px}
+    html[data-v6-pg] #pilotMetricBasis {width:min(580px,100vw)}
+    html[data-v6-pg] #pilotMetricBasis form {z-index:1; padding:17px 22px}
+    html[data-v6-pg] #pilotBasisBody {padding:20px 22px 30px; line-height:1.7}
+    html[data-v6-pg] #pilotBasisBody .released-scope {background:#f0fdfa; color:#115e59; font-weight:550; font-size:13px; padding:11px 12px; border-radius:10px; margin-bottom:12px}
+    html[data-v6-pg] #pilotBasisBody small {display:block; font-size:10.5px; font-weight:400; color:#64748b}
+    html[data-v6-pg] #pilotBasisBody table {width:100%; table-layout:fixed; border-collapse:collapse; margin:12px 0 22px; font-size:11.5px}
+    html[data-v6-pg] #pilotBasisBody :is(th,td) {text-align:left; padding:8px; border-bottom:1px solid #e2e8f0}
+    html[data-v6-pg] #pilotBasisBody th {background:#f8fafc; color:#475569; font-weight:600}
+    html[data-v6-pg] #pilotBasisBody :is(th,td):first-child {width:23%}
+    html[data-v6-pg] #pilotBasisBody :is(th,td):last-child {width:25%; text-align:right; font-weight:650}
+    html[data-v6-pg] #pilotBasisBody tr.is-focus {background:#f0fdfa; color:#0f766e}
+    html[data-v6-pg] #pilotBasisBody h3 {margin:18px 0 9px; font-size:13px; font-weight:650}
+    html[data-v6-pg] .released-costs {display:flex; flex-wrap:wrap; gap:5px 14px}
+    html[data-v6-pg] .released-note {color:#92400e; margin-bottom:6px}
+    html[data-v6-pg] .released-ratio {white-space:nowrap; color:#0f766e; text-decoration:underline dotted #94a3b8; text-underline-offset:4px}
+    html[data-v6-pg] .released-ratio:hover {color:#1d4ed8}
+    html[data-v6-pg] .lx-metric-card:focus-visible {outline:2px solid #0d9488; outline-offset:2px}
+    html[data-v6-pg] #dailyAnomalyCount {color:#475569; background:#f1f5f9; border-color:#cbd5e1}
+    html[data-v6-pg] #dailyLogBody td {white-space:nowrap}
+    @media(max-width:640px) {
+      html[data-v6-pg] #pilotBasisBody {padding:14px}
+      html[data-v6-pg] #pilotBasisBody :is(th,td) {padding:7px 4px}
+      html[data-v6-pg] #pilotBasisBody :is(th,td):last-child {width:29%}
+    }
   </style>
 </head>
 <body class="flex h-screen overflow-hidden text-[13px]">
+
+  <dialog id="pilotMetricBasis" data-pilot-only aria-labelledby="pilotBasisTitle">
+    <form method="dialog">
+      <h2 id="pilotBasisTitle">指标口径</h2>
+      <button type="submit" aria-label="关闭指标口径" autofocus>×</button>
+    </form>
+    <div id="pilotBasisBody"></div>
+  </dialog>
 
   <!-- Mobile Sidebar Backdrop -->
   <div id="mobileSidebarOverlay" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden" onclick="toggleMobileSidebar(false)"></div>
@@ -100,7 +226,7 @@
         <div class="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">锐</div>
         <div>
           <div class="text-white font-bold text-sm tracking-wide">锐一 AI 广告工作台</div>
-          <div class="text-[11px] text-slate-400">Phase 1 · 领星+西柚 V5</div>
+          <div id="sidebarVersion" class="text-[11px] text-slate-400">Phase 1 · 领星+西柚 V5</div>
         </div>
       </div>
       <button onclick="toggleMobileSidebar(false)" class="lg:hidden text-slate-400 hover:text-white p-1 text-lg">&times;</button>
@@ -148,24 +274,25 @@
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/></svg>
           数仓同步与对账中心
         </span>
-        <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 tabular-nums">99.6%</span>
+        <span id="navAuditBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 tabular-nums">—</span>
       </button>
     </nav>
 
     <div class="p-4 border-t border-slate-800 bg-slate-950/40 text-[11px] space-y-1.5">
       <div class="flex items-center justify-between">
-        <span class="flex items-center gap-1.5 text-emerald-400 font-medium">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>领星 OpenAPI 在线
+        <span class="flex items-center gap-1.5 text-slate-300 font-medium">
+          <span class="w-2 h-2 rounded-full bg-slate-400"></span><span id="sidebarLingxingStatus">领星 · 待核实</span>
         </span>
-        <span class="text-slate-500">PST 时区</span>
+        <span class="text-slate-500">美西时区</span>
       </div>
       <div class="flex items-center justify-between">
         <span class="flex items-center gap-1.5 text-orange-300 font-medium">
-          <span class="w-2 h-2 rounded-full bg-orange-400"></span>西柚 MCP 已挂载
+          <span class="w-2 h-2 rounded-full bg-orange-400"></span><span id="sidebarXiyouStatus">西柚 · 待核实</span>
         </span>
-        <span class="text-slate-500">24h 缓存</span>
+        <span id="sidebarCacheNote" class="text-slate-500">24h 缓存</span>
       </div>
-      <div class="text-slate-400 pt-0.5">每日自动校准：今日 02:51</div>
+      <div id="sidebarPacificClock" data-pilot-only class="text-slate-300 tabular-nums"></div>
+      <div id="sidebarLastSync" class="text-slate-400 pt-0.5">最近采集 —</div>
     </div>
   </aside>
 
@@ -201,24 +328,20 @@
 
           <!-- Lingxing + Xiyou Caliber Info Tooltip -->
           <div class="relative group flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-help">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            <span>同步：02:51 PST</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+            <span id="headerLastSync">最近采集 —</span>
             <span class="w-4 h-4 rounded-full bg-slate-200 text-slate-600 inline-flex items-center justify-center font-bold text-[10px]">i</span>
             <div class="absolute left-0 top-full mt-2 w-80 p-3 rounded-xl bg-slate-900 text-slate-100 text-[11.5px] leading-relaxed shadow-xl opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-150 z-50">
-              <div class="font-semibold text-teal-300 mb-1">双源融合口径说明</div>
-              <p class="text-slate-300 mb-1.5">• <strong>内部账本（领星）</strong>：严格遵循亚马逊官方归因规则（SP 7天 / SB·SD 14天），每日凌晨滚动回刷近 14 天；图表最后 3 天虚线代表归因暂定。</p>
-              <p class="text-slate-300">• <strong>外部情报（西柚 MCP）</strong>：按需拉取 ABA 排名、月搜索量与自然/广告坑位，后端 24 小时缓存防限流。</p>
+              <div id="headerBasisTitle" class="font-semibold text-teal-300 mb-1">双源融合口径说明</div>
+              <p id="headerBasisInfo" class="text-slate-300 mb-1.5"><strong>领星报表</strong>　按美西业务日统计。最近采集时间可能来自销售或库存快照。点击卡片 i 查看该指标的覆盖范围、取数时间和计算依据。</p>
+              <p id="headerBasisExtra" class="text-slate-300">• <strong>外部情报（西柚 MCP）</strong>：按需拉取 ABA 排名、月搜索量与自然/广告坑位，后端 24 小时缓存防限流。</p>
             </div>
           </div>
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
-          <!-- Orders / Units Switch -->
-          <div class="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200" id="metricSwitch" title="切换转化率/单量统计口径">
-            <button data-mode="orders" class="px-2.5 py-1 text-xs rounded-md bg-white text-blue-600 font-semibold shadow-sm">Orders (按单)</button>
-            <button data-mode="units" class="px-2.5 py-1 text-xs rounded-md text-slate-600 font-medium hover:text-slate-900">Units (按件)</button>
-          </div>
-
+          <span id="activeModelBadge" data-pilot-only class="text-xs text-slate-600 whitespace-nowrap" aria-live="polite">模型读取中…</span>
+          <span id="pilotIdentity" data-pilot-only class="text-xs text-slate-600"></span>
           <button id="openMcpBtn" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition">
             <span class="text-teal-400">✦</span> AI 双核问数 <span class="text-[10px] px-1.5 py-0.2 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">领星+西柚</span>
           </button>
@@ -246,7 +369,7 @@
               <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
             </button>
             <div id="customDatePopover" class="hidden absolute left-0 top-full mt-1.5 w-72 bg-white rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3">
-              <div class="text-xs font-bold text-slate-800">自定义统计区间 (PST)</div>
+              <div class="text-xs font-bold text-slate-800">自定义统计区间（美西）</div>
               <div class="grid grid-cols-2 gap-2 text-xs">
                 <div>
                   <label class="block text-[11px] text-slate-500 mb-1">开始日期</label>
@@ -264,8 +387,9 @@
             </div>
           </div>
 
+          <div id="pilotDataWindow" class="hidden rounded-md border border-rose-500 px-3 py-1.5 text-xs font-medium text-rose-800 tabular-nums"></div>
           <span id="realtimeBadge" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-medium">
-            <span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>领星实时接口 · 未结算数据
+            <span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span>盘中观察 · 未结算
           </span>
         </div>
 
@@ -279,6 +403,7 @@
 
     <!-- Scrollable Main Area -->
     <main class="flex-1 overflow-y-auto p-4 lg:p-6 space-y-5">
+      <div id="pilotEmptyRange" role="status" class="hidden rounded-xl border border-slate-200 bg-white px-5 py-10 text-center text-sm text-slate-600">所选日期暂无数据</div>
 
       <!-- ===================================================================== -->
       <!-- TAB 1: 运营总览                                                        -->
@@ -291,7 +416,7 @@
                 业绩走势
                 <span class="text-slate-400 font-normal">›</span>
               </h2>
-              <span class="text-xs text-slate-500 hidden sm:inline">点击下方指标卡片可自由叠加 / 隐藏走势曲线（最多同时对比 4 项）</span>
+              <span id="trendHint" class="text-xs text-slate-500 hidden sm:inline">点击下方指标卡片可自由叠加 / 隐藏走势曲线（最多同时对比 4 项）</span>
             </div>
 
             <div class="flex items-center gap-2.5 flex-wrap">
@@ -306,24 +431,26 @@
           </div>
 
           <!-- 8 Clickable Lingxing-Style Metric Cards -->
-          <div id="lxMetricCardsGrid" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-9 gap-2.5"></div>
+          <div id="lxMetricCardsGrid" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-10 gap-2.5"></div>
+          <div id="overviewSalesBasis" data-pilot-only class="text-xs text-slate-600"></div>
 
           <!-- Active Mode Hint & Legend Bar -->
           <div class="flex items-center justify-between flex-wrap gap-2 pt-1 text-xs">
             <div id="chartActiveLegend" class="flex items-center gap-4 flex-wrap"></div>
             <div class="flex items-center gap-3 flex-wrap">
-              <span id="provisionalLegendPill" class="inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded font-medium">
-                <span class="w-3.5 h-0 border-t-2 border-dashed border-amber-600 inline-block"></span>右侧虚线段：近 3 天归因暂定 (T-3~T-1)
+              <span id="provisionalLegendPill" class="hidden inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded font-medium">
+                <span class="w-3.5 h-0 border-t-2 border-dashed border-amber-600 inline-block"></span><span id="provisionalText">右侧虚线段含广告归因暂定日</span>
               </span>
               <span id="chartModeHint" class="text-[11px] text-slate-400">
-                指标对比模式：左轴金额和单量，右轴百分比和倍数
+                指标对比模式下，左轴显示金额和单量，右轴显示百分比和 ROAS
               </span>
             </div>
           </div>
 
           <!-- Trend Chart Canvas -->
-          <div class="h-64 w-full">
-            <canvas id="trendChart"></canvas>
+          <div class="h-64 w-full relative">
+            <canvas id="trendChart" aria-label="经营指标按美西日变化趋势"></canvas>
+            <div hidden id="releasedNoTrend" role="status" style="position:absolute;inset:43% 0 auto;text-align:center;font-size:12px;color:#64748b"></div>
           </div>
         </div>
 
@@ -333,7 +460,7 @@
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h2 class="text-sm font-bold text-slate-900">经营风险与优先待办 (Action Center)</h2>
-                <p class="text-xs text-slate-500 mt-0.5">结合领星内部利润/库存规则与西柚大词保护阈值自动巡检</p>
+                <p id="actionCenterDescription" class="text-xs text-slate-500 mt-0.5">结合领星内部利润/库存规则与西柚大词保护阈值自动巡检</p>
               </div>
               <button onclick="switchTab('rules')" class="text-xs font-semibold text-blue-600 hover:text-blue-800">调整规则 →</button>
             </div>
@@ -343,8 +470,8 @@
           <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col">
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
-                <h2 class="text-sm font-bold text-slate-900">卫浴细分品类经营贡献</h2>
-                <p class="text-xs text-slate-500 mt-0.5">对比各品类销售额、广告占比与预提退货后真实利润</p>
+                <h2 id="categoryContributionTitle" class="text-sm font-bold text-slate-900">卫浴细分品类经营贡献</h2>
+                <p id="categoryContributionDescription" class="text-xs text-slate-500 mt-0.5">对比各品类销售额、广告占比与预提退货后真实利润</p>
               </div>
               <button onclick="switchTab('adsdata', 'matrix')" class="text-xs font-semibold text-slate-600 hover:text-slate-900">查看父体明细 →</button>
             </div>
@@ -359,7 +486,7 @@
       <section id="tab-daily" class="tab-panel hidden space-y-5">
         <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-center justify-between flex-wrap gap-3">
           <div class="flex items-center gap-3 flex-wrap">
-            <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold tabular-nums">最新结算日 T-1：2026-11-29 (周日)</span>
+            <span id="dailyDateBadge" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold tabular-nums">最新结算日 T-1：2026-11-29 (周日)</span>
             <div class="lx-seg-group" id="dailyGranularitySwitch">
               <button data-gran="day" class="lx-seg-btn active">按日汇总</button>
               <button data-gran="week" class="lx-seg-btn">按周汇总</button>
@@ -379,23 +506,24 @@
             </div>
             <button onclick="copyMorningBrief()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm transition">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
-              一键复制早会简报
+              <span id="dailyBriefLabel">一键复制早会简报</span>
             </button>
           </div>
         </div>
 
-        <div id="dailyKpiGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5"></div>
+        <div id="dailyKpiGrid" class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3.5"></div>
+        <div id="dailySalesBasis" data-pilot-only class="text-xs text-slate-600"></div>
 
         <!-- Yesterday Anomaly Watchlist -->
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
             <div>
-              <h2 class="text-sm font-bold text-slate-900">昨日重点异动巡检（早会优先关注）</h2>
-              <p class="text-xs text-slate-500 mt-0.5">支持一键调起领星 + 西柚双 MCP 联合排查自然坑位与库存关联原因</p>
+              <h2 id="dailyAnomalyTitle" class="text-sm font-bold text-slate-900">昨日重点异动巡检（早会优先关注）</h2>
+              <p id="dailyAnomalyHelp" class="text-xs text-slate-500 mt-0.5">支持一键调起领星 + 西柚双 MCP 联合排查自然坑位与库存关联原因</p>
             </div>
-            <span class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full font-medium">检测到 3 条异动</span>
+            <span id="dailyAnomalyCount" class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full font-medium">检测到 3 条异动</span>
           </div>
-          <div class="divide-y divide-slate-100">
+          <div id="dailyAnomaliesList" class="divide-y divide-slate-100">
             <div class="p-4 flex items-center justify-between flex-wrap gap-3 hover:bg-slate-50 transition">
               <div class="flex items-start gap-3">
                 <span class="mt-0.5 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold shrink-0">库存红线</span>
@@ -444,27 +572,28 @@
           <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
             <div>
               <h2 id="dailyTableTitle" class="text-sm font-bold text-slate-900">按日经营明细流水（近 14 天）</h2>
-              <p class="text-xs text-slate-500 mt-0.5">支持按日 / 按周 / 按月自由汇总，数据口径与领星 ERP 保持一致</p>
+              <p id="dailyScopeHelp" class="text-xs text-slate-500 mt-0.5">广告与自然单占比按试点子体统计。展开指标口径可核对最近一期的销售与广告范围。</p>
             </div>
-            <button onclick="exportDailyCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">导出当前报表 CSV</button>
+            <div class="flex gap-2"><button type="button" hidden data-pilot-only id="dailyDetailExport" onclick="PilotV5.exportDaily(true)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs">试点子体明细 CSV</button><button onclick="exportDailyCsv()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">导出当前报表 CSV</button></div>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
               <thead>
                 <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
-                  <th id="dailyPeriodColHead" class="py-2.5 px-4 whitespace-nowrap">日期 (PST)</th>
+                  <th id="dailyPeriodColHead" class="py-2.5 px-4 whitespace-nowrap">日期（美西）</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">总销售额</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">总订单</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">总件数</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">自然单占比</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">广告花费</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">广告点击</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">CPC</th>
-                  <th class="py-2.5 px-3 text-right whitespace-nowrap">广告订单</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">广告订单 / 件数</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">CVR</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">ACOS</th>
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">ROAS</th>
-                  <th class="py-2.5 px-3 text-right whitespace-nowrap">TACOS</th>
-                  <th class="py-2.5 px-4 text-right whitespace-nowrap">贡献利润</th>
+                  <th id="dailyTacosLabel" class="py-2.5 px-3 text-right whitespace-nowrap">试点 TACOS</th>
+                  <th data-finance class="py-2.5 px-4 text-right whitespace-nowrap">贡献利润</th>
                 </tr>
               </thead>
               <tbody id="dailyLogBody" class="divide-y divide-slate-100 tabular-nums text-xs"></tbody>
@@ -496,6 +625,14 @@
           </div>
         </div>
 
+        <dialog id="categoryDialog" data-pilot-only class="rounded-xl border border-slate-200 p-5 shadow-xl w-[28rem] max-w-[94vw]">
+          <form method="dialog" class="flex justify-between items-center mb-3"><h2 class="font-bold text-slate-900">调整父体分类</h2><button class="pilot-filter" aria-label="关闭分类窗口">关闭</button></form>
+          <input id="categoryParentSearch" aria-label="搜索要分类的父 ASIN" placeholder="搜索父 ASIN" class="pilot-filter w-full">
+          <label class="flex gap-2 items-center my-3 text-xs"><input type="checkbox" id="categorySelectAll">选择当前搜索结果</label>
+          <div id="categoryParents" class="max-h-56 overflow-auto divide-y divide-slate-100"></div>
+          <div class="flex gap-2 items-center mt-4"><select id="categoryChoice" aria-label="目标分类" class="pilot-filter flex-1"></select><button id="categoryApply" type="button" class="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold">应用分类</button></div>
+          <div id="categoryFeedback" role="status" class="mt-2 text-xs text-slate-500"></div>
+        </dialog>
         <!-- SUB-TAB A: Parent-Child Matrix -->
         <div id="subtab-matrix" class="ads-subpanel bg-white rounded-xl border border-slate-200 shadow-sm overflow-visible">
           <div class="p-4 border-b border-slate-200 space-y-3">
@@ -505,6 +642,7 @@
                 <p class="text-xs text-slate-500 mt-0.5">点击父体行展开变体对比「子体直接 ACOS vs 父体统筹 ACOS」；自定义列配置自动记忆</p>
               </div>
               <div class="flex items-center gap-2 relative">
+                <button id="editCategories" data-pilot-only type="button" class="pilot-filter">调整父体分类</button>
                 <button id="customColBtn" onclick="toggleColPopover()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-blue-400 hover:text-blue-600 text-xs font-medium text-slate-700 transition">
                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                   自定义列 <span class="text-[10px] text-slate-400">(已记忆)</span>
@@ -551,7 +689,7 @@
                 <span>排序：</span>
                 <select id="sortSelect" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white text-slate-700 outline-none">
                   <option value="spend_desc">按广告花费 (高→低)</option>
-                  <option value="profit_desc">按贡献利润 (高→低)</option>
+                  <option data-finance value="profit_desc">按贡献利润 (高→低)</option>
                   <option value="acos_desc">按父体 ACOS (高→低)</option>
                   <option value="dos_asc">按可售天数 (低→高)</option>
                 </select>
@@ -568,16 +706,17 @@
                   <th class="py-2.5 px-3 text-right whitespace-nowrap">广告花费</th>
                   <th data-col="clicks" class="py-2.5 px-3 text-right whitespace-nowrap">点击 / CTR</th>
                   <th data-col="cpc" class="py-2.5 px-3 text-right whitespace-nowrap">CPC</th>
-                  <th id="thVolCol" data-col="vol" class="py-2.5 px-3 text-right whitespace-nowrap">广告 Orders</th>
+                  <th id="thVolCol" data-col="vol" class="py-2.5 px-3 text-right whitespace-nowrap">广告订单 / 件数</th>
                   <th data-col="cvr" class="py-2.5 px-3 text-right whitespace-nowrap">CVR</th>
                   <th data-col="directAcos" class="py-2.5 px-3 text-right whitespace-nowrap">子体直接 ACOS</th>
                   <th data-col="parentAcos" class="py-2.5 px-3 text-right whitespace-nowrap">父体统筹 ACOS</th>
                   <th data-col="beAcos" class="py-2.5 px-3 text-right whitespace-nowrap">盈亏平衡 ACOS</th>
                   <th data-col="tacos" class="py-2.5 px-3 text-right whitespace-nowrap">TACOS</th>
+                  <th class="pg-matrix-ratio py-2.5 px-3 text-right whitespace-nowrap">ROAS</th>
                   <th data-col="reserve" class="py-2.5 px-3 text-right whitespace-nowrap">退货预提</th>
                   <th data-col="profit" class="py-2.5 px-3 text-right whitespace-nowrap">广告后贡献利润</th>
                   <th data-col="dos" class="py-2.5 px-3 text-right whitespace-nowrap">FBA 可售 / DOS</th>
-                  <th class="py-2.5 px-3 text-center whitespace-nowrap">操作</th>
+                  <th scope="col" class="matrix-actions-cell">操作</th>
                 </tr>
               </thead>
               <tbody id="parentMatrixBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
@@ -608,6 +747,8 @@
 
             <div class="flex items-center justify-between flex-wrap gap-3">
               <div class="flex items-center gap-2 flex-wrap">
+                <select id="termProduct" data-pilot-only aria-label="搜索词归属商品" class="pilot-filter max-w-64"></select>
+                <label data-pilot-only class="text-xs text-slate-600"><input id="termPending" type="checkbox"> 仅待复核</label>
                 <input id="stSearchInput" type="text" placeholder="搜索客户搜索词..." class="px-3 py-1.5 w-48 border border-slate-300 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500" />
                 <select id="stMatchFilter" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700">
                   <option value="ALL">匹配方式：全部</option>
@@ -630,11 +771,12 @@
 
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
+              <caption id="termScopeNote" data-pilot-only class="caption-top px-4 text-left text-xs text-blue-700"></caption>
               <thead>
                 <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
                   <th class="py-2.5 px-3 w-10 text-center"><input type="checkbox" id="stCheckAll" /></th>
                   <th class="py-2.5 px-3">客户搜索词 (Search Term)</th>
-                  <th class="py-2.5 px-3">归属父体 / 匹配</th>
+                  <th class="py-2.5 px-3">商品归属 / 匹配</th>
                   <th class="py-2.5 px-3 text-right">点击</th>
                   <th class="py-2.5 px-3 text-right">花费</th>
                   <th class="py-2.5 px-3 text-right">Orders / Units</th>
@@ -652,12 +794,22 @@
 
         <!-- SUB-TAB C: Campaign List Preview -->
         <div id="subtab-campaigns" class="ads-subpanel hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div id="campaignFilters" data-pilot-only class="flex flex-wrap items-center gap-2 px-4 pt-4">
+            <select id="campaignProduct" aria-label="广告商品" class="pilot-filter max-w-64"></select>
+            <input id="campaignSku" aria-label="搜索商品 ASIN 或 MSKU" placeholder="父 / 子 ASIN 或 MSKU" class="pilot-filter">
+            <input id="campaignSearch" aria-label="搜索广告活动" placeholder="活动名、活动或广告组 ID" class="pilot-filter">
+            <select id="campaignState" aria-label="广告状态" class="pilot-filter"><option value="ALL">全部状态</option><option value="ENABLED">投放中</option><option value="PAUSED">已暂停</option><option value="ARCHIVED">已归档</option><option value="UNKNOWN">状态待同步</option></select>
+            <select id="campaignPortfolio" aria-label="广告组合" class="pilot-filter"><option value="">全部组合</option></select>
+            <select id="campaignTargeting" aria-label="投放方式" class="pilot-filter"><option value="">全部投放方式</option></select>
+          </div>
+          <p id="campaignNote" data-pilot-only role="status" class="px-4 pt-2 text-xs text-slate-500"></p>
           <div class="p-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
             <div>
               <h2 class="text-sm font-bold text-slate-900">SP / SB 广告活动明细（第一阶段只读监控 · 阶段二开放调价）</h2>
               <p class="text-xs text-slate-500 mt-0.5">同步领星广告活动结构，联动全局日期区间查看花费、转化与预算消耗率</p>
             </div>
             <div class="flex items-center gap-2">
+              <select id="campaignView" data-pilot-only aria-label="广告明细视图" class="pilot-filter"><option value="product">按商品查看</option><option value="brand">品牌广告与归属缺口</option></select>
               <select id="campTypeFilter" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 outline-none">
                 <option value="ALL">全部活动类型</option>
                 <option value="SP">SP 商品推广</option>
@@ -673,7 +825,7 @@
                   <th class="py-2.5 px-4">广告活动名称 (Campaign)</th>
                   <th class="py-2.5 px-3">类型 / 投放</th>
                   <th class="py-2.5 px-3 text-right">日预算</th>
-                  <th class="py-2.5 px-3 text-right">昨日预算消耗</th>
+                  <th id="campaignBudgetHeading" class="py-2.5 px-3 text-right">昨日预算消耗</th>
                   <th class="py-2.5 px-3 text-right">区间花费</th>
                   <th class="py-2.5 px-3 text-right">广告销售额</th>
                   <th class="py-2.5 px-3 text-right">ACOS</th>
@@ -695,18 +847,19 @@
           <div class="flex items-center justify-between flex-wrap gap-3 border-b border-slate-200 pb-4 mb-5">
             <div>
               <h2 class="text-base font-bold text-slate-900">卫浴类目业务口径与双源预警规则设定中心</h2>
-              <p class="text-xs text-slate-500 mt-1">对应后端表 <code>cfg_business_rules</code>。修改并保存后，将<strong>实时重算</strong>利润、库存红线与西柚大词防误杀分类。</p>
+              <p class="text-xs text-slate-500 mt-1">设置店铺的库存与广告预警阈值，保存后按生效配置查看巡检结果。</p>
             </div>
             <button onclick="saveRules()" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm transition">
-              保存规则并实时重算
+              保存运营规则
             </button>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
-              <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">1. 卫浴细分品类预提退货率 (%)</h3>
-              <p class="text-[11.5px] text-slate-500">解决卫浴售后安装退货滞后问题，用于测算真实的广告后贡献利润。</p>
-              <div class="space-y-2.5 pt-1">
+              <h3 id="ruleCategoryTitle" class="text-xs font-bold text-slate-800 uppercase tracking-wider">1. 卫浴细分品类预提退货率 (%)</h3>
+              <p id="ruleCategoryNote" class="text-[11.5px] text-slate-500">解决卫浴售后安装退货滞后问题，用于测算真实的广告后贡献利润。</p>
+              <div id="ruleCategoryList" data-pilot-only class="flex flex-wrap gap-2"></div>
+              <div id="ruleReserveRates" class="space-y-2.5 pt-1">
                 <div class="flex items-center justify-between">
                   <label class="text-xs font-medium text-slate-700">恒温/淋浴花洒类 (Shower)</label>
                   <div class="flex items-center gap-1"><input id="ruleRetShower" type="number" step="0.5" value="6.5" class="w-20 px-2 py-1 border border-slate-300 rounded text-right text-xs bg-white" /><span class="text-xs text-slate-500">%</span></div>
@@ -760,6 +913,20 @@
               </div>
             </div>
 
+            <div data-pilot-only class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+              <div class="flex items-center justify-between gap-3">
+                <label for="ruleAIProvider" class="text-xs font-bold text-slate-800">AI 模型供应方</label>
+                <select id="ruleAIProvider" disabled class="px-2 py-1 rounded border border-slate-300 bg-white text-xs">
+                  <option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="rules">只读规则</option>
+                </select>
+              </div>
+              <p id="ruleAIProviderNote" class="text-[11.5px] text-slate-500" role="status">正在读取生效配置…</p>
+              <p class="text-xs text-slate-500">测试使用当前已保存的生效配置。</p>
+              <div data-pilot-only id="ruleModelKey" class="space-y-2 text-xs text-slate-600 [&_input]:min-w-0 [&_input]:flex-1 [&_input]:rounded [&_input]:border [&_input]:border-slate-300 [&_input]:px-2 [&_input]:py-1 [&_button]:rounded [&_button]:bg-teal-700 [&_button]:px-2 [&_button]:py-1 [&_button]:text-white [&_button:disabled]:opacity-50" hidden></div>
+              <button type="button" id="ruleModelTest" disabled class="self-start px-2 py-1 rounded border border-slate-300 bg-white text-xs">测试连通性</button>
+              <p id="ruleModelTestResult" class="text-xs text-slate-600" role="status"></p>
+            </div>
+
             <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
               <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">4. 利润底线与生命周期目标</h3>
               <p class="text-[11.5px] text-slate-500">用于高亮贡献利润率跌破底线的父体。</p>
@@ -784,16 +951,16 @@
       <section id="tab-sync" class="tab-panel hidden space-y-5">
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-            <div class="text-xs font-bold text-slate-800 mb-1">1. 领星 OpenAPI 14天滚动校准</div>
-            <p class="text-xs text-slate-600 leading-relaxed">每日 02:30 (PST) 自动执行 T-1 增量 + <strong>近 14 天归因校准</strong>，保障财务与广告数字 100% 同步。</p>
+            <div class="text-xs font-bold text-slate-800 mb-1">1. 领星报表发布与采集</div>
+            <p id="syncScheduleText" class="text-xs text-slate-600 leading-relaxed">—</p>
           </div>
           <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-            <div class="text-xs font-bold text-slate-800 mb-1">2. 每日快照留痕 (dwd_ads_snapshot)</div>
-            <p class="text-xs text-slate-600 leading-relaxed">已沉淀 <strong>30 天</strong> 不可篡改状态切片，完整保留每日真实业务状态，为阶段三回测提供零偏差基准。</p>
+            <div class="text-xs font-bold text-slate-800 mb-1">2. 库存快照与对账范围</div>
+            <p id="syncSnapshotText" class="text-xs text-slate-600 leading-relaxed">—</p>
           </div>
           <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-            <div class="text-xs font-bold text-slate-800 mb-1">3. 多店铺预留状态 (store_id)</div>
-            <p class="text-xs text-slate-600 leading-relaxed">当前激活：<code>US_BATH_01</code>。全库表已建立联合分区键，新增店铺仅需在 <code>dim_store</code> 配置授权。</p>
+            <div class="text-xs font-bold text-slate-800 mb-1">3. 当前店铺</div>
+            <p id="syncStoreText" class="text-xs text-slate-600 leading-relaxed">—</p>
           </div>
           <!-- Fusion Point 4: Xiyou 24h Cache Monitor Card -->
           <div class="bg-orange-50/40 rounded-xl border border-orange-200 p-4 shadow-sm tabular-nums">
@@ -802,8 +969,8 @@
               <span class="text-[10px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-semibold">防限流保护</span>
             </div>
             <p class="text-xs text-slate-700 leading-relaxed">
-              今日总查询：<strong id="syncXyTotal">48</strong> 次（直调 <strong id="syncXyLive" class="text-orange-700">12</strong> / 缓存命中 <strong id="syncXyCache" class="text-emerald-700">36</strong>）<br/>
-              缓存命中率：<strong id="syncXyHitRate" class="text-emerald-700">75.0%</strong> ｜ 剩余额度：<strong id="syncXyQuota" class="text-slate-900">988 / 1,000</strong>
+              今日总查询　<strong id="syncXyTotal">—</strong> 次（直调 <strong id="syncXyLive" class="text-orange-700">—</strong> / 缓存命中 <strong id="syncXyCache" class="text-emerald-700">—</strong>）<br/>
+              缓存命中率　<strong id="syncXyHitRate" class="text-emerald-700">—</strong> ｜ 剩余额度　<strong id="syncXyQuota" class="text-slate-900">—</strong>
             </p>
           </div>
         </div>
@@ -811,11 +978,11 @@
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="p-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-3">
             <div>
-              <h2 class="text-sm font-bold text-slate-900">数仓同步任务与双源对账监控</h2>
-              <p class="text-xs text-slate-500 mt-0.5">目标：核心指标与领星 ERP 对账准确率 ≥ 99%，西柚外部情报 24h TTL 幂等缓存</p>
+              <h2 class="text-sm font-bold text-slate-900">数仓同步任务记录</h2>
+              <p class="text-xs text-slate-500 mt-0.5">任务状态表示采集或发布进度。对账覆盖范围见上方回执。</p>
             </div>
             <button id="btnManualSync" onclick="triggerManualBackfill()" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
-              ↻ 手动触发 14 天回刷校验
+              ↻ 手动请求近 14 天回刷
             </button>
           </div>
           <div class="overflow-x-auto">
@@ -823,60 +990,16 @@
               <thead>
                 <tr class="bg-slate-50 border-b border-slate-200 text-[11.5px] font-semibold text-slate-600">
                   <th class="py-2.5 px-4">同步任务模块</th>
-                  <th class="py-2.5 px-3">目标数仓 / 缓存表</th>
-                  <th class="py-2.5 px-3">校准 / 缓存策略</th>
-                  <th class="py-2.5 px-3">最近更新时间 (PST)</th>
-                  <th class="py-2.5 px-3">影响行数 / 键数</th>
-                  <th class="py-2.5 px-3">对账与质量校验</th>
+                  <th class="py-2.5 px-3">数据来源</th>
+                  <th class="py-2.5 px-3">业务区间</th>
+                  <th class="py-2.5 px-3">完成时间（美西）</th>
+                  <th class="py-2.5 px-3">完成天数</th>
+                  <th class="py-2.5 px-3">失败阶段</th>
                   <th class="py-2.5 px-3 text-center">状态</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-100 tabular-nums text-xs">
-                <tr>
-                  <td class="py-3 px-4 font-semibold text-slate-800">SP/SB 广告活动与推广商品报表</td>
-                  <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dwd_ads_daily</code></td>
-                  <td class="py-3 px-3">近 14 天滚动校准</td>
-                  <td class="py-3 px-3">今日 02:42:18</td>
-                  <td class="py-3 px-3">14,820</td>
-                  <td class="py-3 px-3 text-emerald-600 font-semibold">99.6%（差异：实时点击延迟）</td>
-                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">成功</span></td>
-                </tr>
-                <tr>
-                  <td class="py-3 px-4 font-semibold text-slate-800">搜索词明细报表 (Search Term)</td>
-                  <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dwd_search_term_daily</code></td>
-                  <td class="py-3 px-3">近 14 天滚动校准</td>
-                  <td class="py-3 px-3">今日 02:51:04</td>
-                  <td class="py-3 px-3">38,412</td>
-                  <td class="py-3 px-3 text-emerald-600 font-semibold">99.4%</td>
-                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">成功</span></td>
-                </tr>
-                <tr>
-                  <td class="py-3 px-4 font-semibold text-slate-800">业务报表与 FBA 库存快照</td>
-                  <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dwd_business_inventory</code></td>
-                  <td class="py-3 px-3">T-1 增量 + 实时库存</td>
-                  <td class="py-3 px-3">今日 03:05:11</td>
-                  <td class="py-3 px-3">2,140</td>
-                  <td class="py-3 px-3 text-emerald-600 font-semibold">100.0%</td>
-                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">成功</span></td>
-                </tr>
-                <tr>
-                  <td class="py-3 px-4 font-semibold text-slate-800">父子体成本与退货预提维表</td>
-                  <td class="py-3 px-3"><code class="bg-slate-100 px-1.5 py-0.5 rounded">dim_asin_hierarchy</code></td>
-                  <td class="py-3 px-3">财务锁定 + 变更同步</td>
-                  <td class="py-3 px-3">昨日 18:00:00</td>
-                  <td class="py-3 px-3">42</td>
-                  <td class="py-3 px-3 text-emerald-600 font-semibold">100.0%</td>
-                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">已核验</span></td>
-                </tr>
-                <tr class="bg-orange-50/30">
-                  <td class="py-3 px-4 font-semibold text-orange-900">🍊 西柚 MCP 词库与坑位情报缓存</td>
-                  <td class="py-3 px-3"><code class="bg-orange-100/70 text-orange-900 px-1.5 py-0.5 rounded">redis:xydc_kw_rank</code></td>
-                  <td class="py-3 px-3">按需触发 + 24h TTL 缓存</td>
-                  <td id="syncXyLastTime" class="py-3 px-3">今日 14:20:05</td>
-                  <td id="syncXyKeyCount" class="py-3 px-3">48 词条</td>
-                  <td class="py-3 px-3 text-emerald-600 font-semibold">100.0%（JSON Schema 强校验）</td>
-                  <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 font-semibold">缓存正常</span></td>
-                </tr>
+              <tbody id="syncLogBody" class="divide-y divide-slate-100 tabular-nums text-xs">
+                <tr><td colspan="7" class="py-3 px-4 text-slate-500">暂无任务回执</td></tr>
               </tbody>
             </table>
           </div>
@@ -933,6 +1056,7 @@
         </div>
       </div>
 
+      <div data-pilot-only id="rankFeedback" role="status" class="text-xs text-slate-600 -mt-1"></div>
       <!-- 3. Editable Profile Form -->
       <div class="bg-white rounded-xl p-4 border border-slate-200 space-y-3">
         <div class="text-xs font-bold text-slate-800">3. 单品经营参数覆盖（PATCH /api/v1/asins/{asin}/profile）</div>
@@ -961,6 +1085,7 @@
         <button onclick="saveAsinOverride()" class="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition">
           保存单品参数并重算父体利润
         </button>
+        <div id="profileFeedback" data-pilot-only role="status" class="text-xs text-slate-600"></div>
       </div>
     </div>
   </aside>
@@ -970,10 +1095,11 @@
   <aside id="mcpDrawer" class="fixed top-0 right-0 h-full w-[450px] max-w-[95vw] bg-white shadow-2xl border-l border-slate-200 z-50 transform translate-x-full transition-transform duration-200 flex flex-col">
     <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
       <div>
-        <div class="font-bold text-sm flex items-center gap-1.5">
+        <div id="mcpTitle" class="font-bold text-sm flex items-center gap-1.5">
           <span class="text-teal-400">✦</span> AI 双核问数 <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/30">领星 + 西柚</span>
         </div>
-        <div class="text-[11px] text-slate-400 mt-0.5">内部财务库存 (lingxing-mcp) × 外部词库坑位 (xydc-mcp)</div>
+        <div data-pilot-only id="mcpProviderHeader" class="text-[11px] text-slate-300 mt-1" role="status">正在读取模型配置…</div>
+        <div id="mcpSourceNote" class="text-[11px] text-slate-400 mt-0.5">内部财务库存 (lingxing-mcp) × 外部词库坑位 (xydc-mcp)</div>
       </div>
       <button onclick="toggleMcp(false)" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
     </div>
@@ -986,8 +1112,8 @@
 
     <div class="p-3 bg-white border-t border-slate-200 space-y-1.5">
       <div class="text-[11px] text-slate-400 flex items-center justify-between">
-        <span>快捷诊断场景：</span>
-        <span class="text-[10px] text-orange-600 font-medium">支持双 MCP 路由拼接</span>
+        <span id="mcpQuickLabel">快捷诊断场景：</span>
+        <span id="mcpProviderHint" class="text-[10px] text-orange-600 font-medium">支持双 MCP 路由拼接</span>
       </div>
       <button class="mcp-quick w-full text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-orange-50/60 border border-slate-200 hover:border-orange-300 text-xs text-slate-700 transition" data-q="浴缸瀑布龙头核心词点35次没出单，西柚看要不要否定？">1. [双核] 浴缸龙头词点35次无单，西柚看要不要否定？</button>
       <button class="mcp-quick w-full text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-orange-50/60 border border-slate-200 hover:border-orange-300 text-xs text-slate-700 transition" data-q="反查花洒核心竞品词库，对比我们近30天词表找出漏投词？">2. [双核] 反查花洒竞品出单词，对比找出漏投机会词？</button>
@@ -1006,6 +1132,7 @@
 
   <script>
     // ================= LINGXING DATE PRESET ENGINE =================
+    const pilotMode = document.documentElement.hasAttribute('data-pilot-live');
     const DATE_PRESETS = {
       today:      { label: '今日',   start: '2026-11-30', end: '2026-11-30', days: 1,   scale: 0.024, realtime: true,  points: 12 },
       yesterday:  { label: '昨日',   start: '2026-11-29', end: '2026-11-29', days: 1,   scale: 0.036, realtime: false, points: 24 },
@@ -1017,21 +1144,22 @@
     };
 
     const LX_METRICS = [
-      { key: 'volume',  label: '订单/销量', color: '#6366f1', unit: 'count', axis: 'y',  tip: '当前模式下展示广告与自然总订单量或销量' },
-      { key: 'sales',   label: '销售额',     color: '#22c55e', unit: 'money', axis: 'y',  tip: '全店总销售额 (自然订单 + 广告订单)' },
+      { key: 'volume', label: '总订单量', color: '#6366f1', unit: 'count', axis: 'y', tip: '所选父体的销售订单数' },
+      { key: 'units', label: '总件数', color: '#ca8a04', unit: 'count', axis: 'y', tip: '所选父体的销量，一单可以包含多件商品' },
+      { key: 'sales',   label: '销售额',     color: '#22c55e', unit: 'money', axis: 'y',  tip: '领星完整 Listing 下所选父体的销售额（美元）' },
       { key: 'spend',   label: '广告花费',   color: '#0284c7', unit: 'money', axis: 'y',  tip: 'SP / SB / SD 全渠道广告总花费' },
       { key: 'adSales', label: '广告销售额', color: '#8b5cf6', unit: 'money', axis: 'y',  tip: '亚马逊官方归因口径下的广告成交额' },
       { key: 'acos',    label: 'ACOS',       color: '#f43f5e', unit: 'pct',   axis: 'y1', tip: '父体统筹口径：广告花费 ÷ 广告销售额' },
       { key: 'roas',    label: 'ROAS',       color: '#0f766e', unit: 'ratio', axis: 'y2', tip: '归因广告销售额合计 ÷ 广告花费合计' },
       { key: 'reserve', label: '退款/预提',  color: '#64748b', unit: 'money', axis: 'y',  tip: '按卫浴细分类目退货率预提的售后准备金' },
       { key: 'profit',  label: '贡献利润',   color: '#0d9488', unit: 'money', axis: 'y',  tip: '扣减采购、FBA费用、退货预提及广告花费后的净贡献利润' },
-      { key: 'tacos',   label: 'TACOS',      color: '#f59e0b', unit: 'pct',   axis: 'y1', tip: '全店广告占比：广告总花费 ÷ 店铺总销售额' }
+      { key: 'tacos',   label: '试点 TACOS', color: '#f59e0b', unit: 'pct',   axis: 'y1', tip: '试点子体广告花费 ÷ 同一批试点子体销售额' }
     ];
 
     const MATRIX_COLS = [
       { key: 'clicks',     label: '点击 / CTR',    defaultOn: false },
       { key: 'cpc',        label: 'CPC 单次点击',  defaultOn: false },
-      { key: 'vol',        label: '广告单量/销量', defaultOn: true  },
+      { key: 'vol',        label: '广告订单 / 件数', defaultOn: true  },
       { key: 'cvr',        label: '转化率 (CVR)',  defaultOn: true  },
       { key: 'directAcos', label: '子体直接 ACOS', defaultOn: true  },
       { key: 'parentAcos', label: '父体统筹 ACOS', defaultOn: true  },
@@ -1056,6 +1184,7 @@
     }
 
     function persistCols(setObj) {
+      if (pilotMode) return PilotV5.saveColumns(setObj);
       try {
         localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(Array.from(setObj)));
       } catch (e) {}
@@ -1071,7 +1200,6 @@
       scale: 1.0,
       realtime: false,
       globalCategory: 'ALL',
-      metricMode: 'orders',
       chartCompareMode: 'metric',
       selectedMetrics: ['sales', 'spend', 'acos'],
       primaryTimeMetric: 'sales',
@@ -1132,8 +1260,6 @@
       document.getElementById('syncXyCache').textContent = xiyouStats.cacheHits;
       document.getElementById('syncXyHitRate').textContent = hitRate + '%';
       document.getElementById('syncXyQuota').textContent = `${remain.toLocaleString()} / ${xiyouStats.dailyQuota.toLocaleString()}`;
-      document.getElementById('syncXyLastTime').textContent = xiyouStats.lastUpdated;
-      document.getElementById('syncXyKeyCount').textContent = `${total} 词条`;
     }
 
     // Base 30-day realistic bathroom dataset + Top 5 Xiyou Keyword Ranks per Child ASIN
@@ -1364,6 +1490,7 @@
     }
 
     function computeParents(ignoreGlobalCat = false) {
+      if (pilotMode) return PilotV5.parents(ignoreGlobalCat);
       const scale = state.scale;
       return parentsData
         .filter(p => ignoreGlobalCat || state.globalCategory === 'ALL' || p.category === state.globalCategory)
@@ -1407,8 +1534,8 @@
     }
 
     function fmtMoney(v) {
-      const sign = v < 0 ? '-' : '';
-      return sign + '$' + Math.abs(Math.round(v)).toLocaleString('en-US');
+      if (v == null) return '—';
+      return formatSales(v);
     }
 
     function roasValue(adSales, spend) {
@@ -1416,12 +1543,31 @@
     }
 
     function fmtMetricVal(metricKey, val) {
+      if (val == null) return '—';
       const m = LX_METRICS.find(x => x.key === metricKey);
       if (!m) return val;
+      if (metricKey === 'sales') return formatSales(val);
       if (m.unit === 'money') return fmtMoney(val);
-      if (m.unit === 'pct') return val.toFixed(1) + '%';
-      if (m.unit === 'ratio') return val === null ? '—' : `${val.toFixed(2)} 倍`;
+      if (m.unit === 'pct') return val.toFixed(2) + '%';
+      if (m.unit === 'ratio') return val.toFixed(2);
       return Math.round(val).toLocaleString('en-US');
+    }
+
+    function fmtFixed(value, digits, suffix = '', prefix = '') {
+      if (prefix === '$') return formatSales(value);
+      return value == null ? '—' : prefix + Number(value).toFixed(suffix === '%' ? 2 : digits) + suffix;
+    }
+
+    function formatSales(value) {
+      return value == null ? '—' : Number(value).toLocaleString('en-US', {style:'currency', currency:'USD'});
+    }
+
+    function orderUnits(orders, units) {
+      return fmtQuantity(orders) + ' / ' + fmtQuantity(units);
+    }
+
+    function fmtQuantity(value) {
+      return value == null ? '—' : Number(value).toLocaleString('en-US');
     }
 
     // ================= TAB 1: LINGXING CARDS + CHART (WITH PROVISIONAL DASHED LINE) =================
@@ -1435,42 +1581,46 @@
       const reserve = computed.reduce((s, p) => s + p.retReserve, 0);
       const adOrders = computed.reduce((s, p) => s + p.orders, 0);
       const adUnits = computed.reduce((s, p) => s + p.units, 0);
-      const volume = state.metricMode === 'orders' ? Math.round(adOrders * 2.55) : Math.round(adUnits * 2.58);
+      const volume = Math.round(adOrders * 2.55);
+      const units = Math.round(adUnits * 2.58);
       const acos = adSales > 0 ? (spend / adSales * 100) : 0;
       const tacos = sales > 0 ? (spend / sales * 100) : 0;
-      return { volume, sales, spend, adSales, acos, roas: roasValue(adSales, spend), reserve, profit, tacos };
+      return { volume, units, sales, spend, adSales, acos, roas: roasValue(adSales, spend), reserve, profit, tacos };
     }
 
-    function renderLxMetricCards(summary) {
+    function renderLxMetricCards(summary, comparison, coverage = {}) {
       const grid = document.getElementById('lxMetricCardsGrid');
-      const deltas = {
+      const deltas = comparison ?? {
         volume: '+6.2%', sales: '+8.4%', spend: '+4.1%', adSales: '+9.2%',
         acos: '-1.6%', reserve: '+2.3%', profit: '+11.5%', tacos: '-0.6%'
       };
       const goodNegative = new Set(['spend', 'acos', 'reserve', 'tacos']);
 
-      grid.innerHTML = LX_METRICS.map(m => {
+      grid.innerHTML = LX_METRICS.filter(m => !pilotMode || !document.documentElement.hasAttribute('data-settlement-off') || !['profit','reserve'].includes(m.key)).map(m => {
         const isSelected = state.chartCompareMode === 'metric'
           ? state.selectedMetrics.includes(m.key)
           : state.primaryTimeMetric === m.key;
         const val = summary[m.key];
         const deltaStr = deltas[m.key] ?? '—';
+        const note = coverage[m.key];
         const isNeg = deltaStr.startsWith('-');
         const isGood = goodNegative.has(m.key) ? isNeg : !isNeg;
         const deltaCls = deltaStr === '—' ? 'text-slate-400' : isGood ? 'text-emerald-600' : 'text-rose-500';
-        const label = m.key === 'volume' ? (state.metricMode === 'orders' ? '总订单量' : '总销量') : m.label;
+        const label = m.label;
+        const formatted = fmtMetricVal(m.key, val);
 
         return `
-          <div onclick="toggleMetricCard('${m.key}')" class="lx-metric-card ${isSelected ? 'selected' : ''}" title="${m.tip}">
+          <div onclick="toggleMetricCard('${m.key}')" class="lx-metric-card ${isSelected ? 'selected' : ''}" title="${pilotMode && document.documentElement.dataset.v6Pg === undefined ? '点击切换走势，点 i 查看指标口径' : m.tip}">
             <div class="lx-card-stripe" style="background:${m.color}"></div>
             <div class="flex items-center justify-between text-[11.5px] text-slate-500">
               <span class="font-medium truncate">${label}</span>
-              <span class="w-3.5 h-3.5 rounded-full border border-slate-300 text-[9px] inline-flex items-center justify-center text-slate-400 shrink-0">i</span>
+              ${pilotMode ? `<button type="button" class="pilot-metric-i" title="查看指标口径" aria-label="查看${label}口径" aria-haspopup="dialog" onclick="event.stopPropagation();PilotV5.openMetricBasis('${m.key}')">i</button>` :
+                '<span class="w-3.5 h-3.5 rounded-full border border-slate-300 text-[9px] inline-flex items-center justify-center text-slate-400 shrink-0">i</span>'}
             </div>
-            <div class="text-[17px] font-bold text-slate-900 mt-1.5 tabular-nums truncate">${fmtMetricVal(m.key, val)}</div>
+            <div class="text-[17px] font-bold text-slate-900 mt-1.5 tabular-nums truncate" style="--digits:${formatted.length}">${formatted}</div>
             <div class="flex items-center justify-between mt-1.5 text-[10.5px] tabular-nums">
-              <span class="text-slate-400">环比</span>
-              <span class="font-semibold ${deltaCls}">${deltaStr}</span>
+              <span class="${note ? 'text-amber-700' : 'text-slate-400'}">${note ?? '环比'}</span>
+              ${note ? '' : `<span class="font-semibold ${deltaCls}">${deltaStr}</span>`}
             </div>
           </div>
         `;
@@ -1557,30 +1707,31 @@
       return { labels, currentSeries, prevSeries, hasProvisionalTail };
     }
 
-    function renderTrendChart(summary) {
+    function renderTrendChart(summary, observedSeries) {
       const canvas = document.getElementById('trendChart');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
-      const { labels, currentSeries, prevSeries, hasProvisionalTail } = generateSeriesData(summary);
+      const { labels, currentSeries, prevSeries, hasProvisionalTail, provisionalStartIndex } = observedSeries ?? generateSeriesData(summary);
+      const released = Boolean(observedSeries?.pgTooltip);
 
       const provPill = document.getElementById('provisionalLegendPill');
       if (provPill) provPill.classList.toggle('hidden', !hasProvisionalTail);
 
       // Fix 1: Dashed line segment + subtle background shade for last 3 days (T-3 ~ T-1)
-      const provStartIndex = hasProvisionalTail ? labels.length - 3 : 9999;
+      const provStartIndex = hasProvisionalTail ? provisionalStartIndex ?? labels.length - 3 : 9999;
 
       const provisionalZonePlugin = {
         id: 'provisionalZone',
         beforeDatasetsDraw(chart) {
           if (!hasProvisionalTail) return;
           const { ctx, chartArea: { top, bottom, right }, scales: { x } } = chart;
-          const startX = x.getPixelForValue(provStartIndex - 0.5);
+          const startX = released && provStartIndex === 0 ? chart.chartArea.left : x.getPixelForValue(provStartIndex - 0.5);
           ctx.save();
           ctx.fillStyle = 'rgba(254, 243, 199, 0.42)';
           ctx.fillRect(startX, top, right - startX, bottom - top);
           ctx.fillStyle = '#b45309';
           ctx.font = '600 10px Inter, sans-serif';
-          ctx.fillText('归因暂定', startX + 6, top + 14);
+          ctx.fillText(released ? '盘中暂定' : '归因暂定', Math.min(startX + 6,right-47), top + 14);
           ctx.restore();
         }
       };
@@ -1588,7 +1739,7 @@
       let datasets = [];
       const legendBox = document.getElementById('chartActiveLegend');
       const hintBox = document.getElementById('chartModeHint');
-      const unitLabels = { pct: ' (%)', money: ' ($)', ratio: ' (倍)' };
+      const unitLabels = { pct: ' (%)', money: ' ($)' };
 
       if (state.chartCompareMode === 'metric') {
         const activeMeta = state.selectedMetrics.map(k => LX_METRICS.find(m => m.key === k));
@@ -1663,6 +1814,15 @@
       }
 
       const visibleAxes = new Set(datasets.map(series => series.yAxisID));
+      if (released) {
+        const empty = document.getElementById('releasedNoTrend');
+        empty.hidden = datasets.some(series => series.data?.some(value => value != null));
+        empty.textContent = empty.hidden ? '' : '所选指标暂无可用趋势数据';
+        for (const dataset of datasets) {
+          dataset.spanGaps = false;
+          dataset.cubicInterpolationMode = 'monotone';
+        }
+      }
       if (trendChartInstance) trendChartInstance.destroy();
       trendChartInstance = new Chart(ctx, {
         type: 'line',
@@ -1671,13 +1831,23 @@
           responsive: true,
           maintainAspectRatio: false,
           interaction: { mode: 'index', intersect: false },
+          ...(released ? {
+            onHover(event, points) {
+              canvas.style.cursor = points.length ? 'pointer' : '';
+            },
+            onClick(event, points, chart) {
+              if (!points.length) return;
+              const point = chart.getElementsAtEventForMode(event, 'nearest', {intersect:false}, true)[0];
+              if (point) observedSeries.onPoint({datasetIndex:point.datasetIndex, dataIndex:point.index});
+            }
+          } : {}),
           plugins: {
             legend: { display: false },
             tooltip: {
-              callbacks: {
+              callbacks: observedSeries?.pgTooltip ?? {
                 afterTitle(items) {
                   if (hasProvisionalTail && items.length && items[0].dataIndex >= provStartIndex) {
-                    return '⚠ 近 3 天归因暂定数据（随次日校准收敛）';
+                    return '⚠ 广告归因暂定，后续数据可能修订';
                   }
                   return '';
                 }
@@ -1702,7 +1872,7 @@
               display: visibleAxes.has('y2'),
               position: 'right',
               grid: { drawOnChartArea: !visibleAxes.has('y') && !visibleAxes.has('y1'), color: '#f1f5f9' },
-              ticks: { font: { size: 10.5 }, color: '#64748b', callback: v => v + ' 倍' }
+              ticks: { font: { size: 10.5 }, color: '#64748b', callback: v => v }
             }
           }
         },
@@ -1711,6 +1881,7 @@
     }
 
     function renderOverview() {
+      if (pilotMode) return PilotV5.loadOverview();
       const computed = computeParents();
       const summary = getOverviewSummary(computed);
       renderLxMetricCards(summary);
@@ -1833,6 +2004,7 @@
     }
 
     function renderDailyReport() {
+      if (pilotMode) return PilotV5.loadDaily();
       const factor = getDailyParentFactor();
       const scaledDays = baseDailyLogs.map((d, idx) => enrichLogRow(
         d.dateStr, d.weekday,
@@ -1874,16 +2046,7 @@
         { title: '广告转化率 (CVR)', val: yest.cvr.toFixed(1) + '%', sub: `${baseLabel} ${base.cvr.toFixed(1)}%`, badge: deltaBadge(yest.cvr, base.cvr) }
       ];
 
-      document.getElementById('dailyKpiGrid').innerHTML = cards.map(c => `
-        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
-          <div class="flex items-center justify-between text-[11.5px] text-slate-500">
-            <span>${c.title}</span>
-            ${c.badge}
-          </div>
-          <div class="text-xl font-bold text-slate-900 mt-1.5 tabular-nums">${c.val}</div>
-          <div class="text-[11px] text-slate-400 mt-1.5 tabular-nums">${c.sub}</div>
-        </div>
-      `).join('');
+      renderDailyCards(cards);
 
       let rows = [];
       const titleEl = document.getElementById('dailyTableTitle');
@@ -1935,6 +2098,23 @@
         ));
       }
 
+      renderDailyRows(rows);
+    }
+
+    function renderDailyCards(cards) {
+      document.getElementById('dailyKpiGrid').innerHTML = cards.map(c => `
+        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+          <div class="flex items-center justify-between text-[11.5px] text-slate-500">
+            <span>${c.title}</span>
+            ${c.badge}
+          </div>
+          <div class="text-xl font-bold text-slate-900 mt-1.5 tabular-nums" style="--digits:${String(c.val).length}">${c.val}</div>
+          <div class="text-[11px] text-slate-400 mt-1.5 tabular-nums">${c.sub}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderDailyRows(rows) {
       document.getElementById('dailyLogBody').innerHTML = rows.map(d => `
         <tr class="${d.isLatest ? 'bg-blue-50/40 font-medium' : 'bg-white'} hover:bg-slate-50 transition">
           <td class="py-2.5 px-4 whitespace-nowrap text-slate-800">
@@ -1942,23 +2122,25 @@
             ${d.subLabel ? `<span class="ml-1.5 text-[11px] text-slate-400">${d.subLabel}</span>` : ''}
             ${d.isLatest ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px] font-bold">最新</span>' : ''}
           </td>
-          <td class="py-2.5 px-3 text-right font-semibold text-slate-900">${fmtMoney(d.sales)}</td>
-          <td class="py-2.5 px-3 text-right text-slate-700">${d.totalOrders.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right text-slate-600">${d.orgShare.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-right font-semibold text-slate-900">${formatSales(d.sales)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(d.totalOrders)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${fmtQuantity(d.units)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(d.orgShare, 1, '%')}</td>
           <td class="py-2.5 px-3 text-right font-medium text-slate-800">${fmtMoney(d.spend)}</td>
-          <td class="py-2.5 px-3 text-right text-slate-600">${d.clicks.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right text-slate-600">$${d.cpc.toFixed(2)}</td>
-          <td class="py-2.5 px-3 text-right text-slate-700">${d.adOrders.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right text-slate-700">${d.cvr.toFixed(1)}%</td>
-          <td class="py-2.5 px-3 text-right font-medium ${d.acos > rules.targetAcosMature ? 'text-amber-600' : 'text-slate-800'}">${d.acos.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${fmtQuantity(d.clicks)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(d.cpc, 2, '', '$')}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${orderUnits(d.adOrders,d.adUnits)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700">${fmtFixed(d.cvr, 1, '%')}</td>
+          <td class="py-2.5 px-3 text-right font-medium ${d.acos > rules.targetAcosMature ? 'text-amber-600' : 'text-slate-800'}">${fmtFixed(d.acos, 1, '%')}</td>
           <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${fmtMetricVal('roas', d.roas)}</td>
-          <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${d.tacos.toFixed(1)}%</td>
-          <td class="py-2.5 px-4 text-right font-semibold text-emerald-600">${fmtMoney(d.profit)}</td>
+          <td class="py-2.5 px-3 text-right font-semibold text-teal-700">${fmtFixed(d.tacos, 1, '%')}</td>
+          <td data-finance class="py-2.5 px-4 text-right font-semibold text-emerald-600">${fmtMoney(d.profit)}</td>
         </tr>
       `).join('');
     }
 
     function copyMorningBrief() {
+      if (pilotMode) return PilotV5.copyBrief();
       const factor = getDailyParentFactor();
       const d = baseDailyLogs[0];
       const sales = Math.round(d.sales * factor);
@@ -1991,7 +2173,7 @@
     // ================= TAB 3: MATRIX + XIYOU ENRICHED SEARCH TERMS =================
     function renderCustomColChecklist() {
       const box = document.getElementById('customColChecklist');
-      box.innerHTML = MATRIX_COLS.map(c => `
+      box.innerHTML = MATRIX_COLS.filter(c => !pilotMode || !document.documentElement.hasAttribute('data-settlement-off') || !['profit','reserve','beAcos'].includes(c.key)).map(c => `
         <label class="flex items-center justify-between px-2 py-1 rounded hover:bg-slate-50 cursor-pointer">
           <span>${c.label}</span>
           <input type="checkbox" ${state.visibleCols.has(c.key) ? 'checked' : ''} onchange="toggleMatrixCol('${c.key}', this.checked)" class="rounded text-blue-600 focus:ring-blue-500" />
@@ -2032,11 +2214,12 @@
     }
 
     function renderParentMatrix() {
+      const pg = pilotMode && document.documentElement.dataset.v6Pg !== undefined;
       const computed = computeParents();
-      document.getElementById('adsWindowBadge').textContent = `${state.dateStart} - ${state.dateEnd}`;
-      document.getElementById('thVolCol').textContent = state.metricMode === 'orders' ? '广告 Orders' : '广告 Units';
+      document.getElementById('adsWindowBadge').textContent = pilotMode ? PilotV5.matrixPeriod() : `${state.dateStart} - ${state.dateEnd}`;
+      document.getElementById('thVolCol').textContent = '广告订单 / 件数';
 
-      let filtered = computed.filter(p => {
+      let filtered = pg ? computed : computed.filter(p => {
         if (state.stage !== 'ALL' && p.stage !== state.stage) return false;
         if (state.alertFilter !== 'ALL' && !p.alerts.includes(state.alertFilter)) return false;
         if (state.search.trim()) {
@@ -2048,7 +2231,7 @@
         return true;
       });
 
-      filtered.sort((a, b) => {
+      if (!pg) filtered.sort((a, b) => {
         if (state.sortBy === 'spend_desc') return b.spend - a.spend;
         if (state.sortBy === 'profit_desc') return b.postAdProfit - a.postAdProfit;
         if (state.sortBy === 'acos_desc') return b.parentAcos - a.parentAcos;
@@ -2067,74 +2250,92 @@
 
       filtered.forEach(p => {
         const isOpen = state.expanded.has(p.id);
-        const vol = state.metricMode === 'orders' ? p.orders : p.units;
-        const acosOver = p.parentAcos > p.targetAcos;
-        const marginLow = p.postAdMargin < rules.minMargin;
-        const dosColor = p.minDos < rules.dosCrit ? 'bg-rose-100 text-rose-700' : (p.minDos < rules.dosWarn ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700');
+        const vol = orderUnits(p.orders, p.units);
+        const acosOver = p.parentAcos != null && p.targetAcos != null && p.parentAcos > p.targetAcos;
+        const marginLow = p.postAdMargin != null && p.postAdMargin < rules.minMargin;
+        const dosColor = p.minDos == null ? 'bg-slate-100 text-slate-600' : (p.minDos < rules.dosCrit ? 'bg-rose-100 text-rose-700' : (p.minDos < rules.dosWarn ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'));
 
         const tr = document.createElement('tr');
         tr.className = 'bg-white hover:bg-slate-50/90 transition cursor-pointer';
         tr.innerHTML = `
           <td class="py-3 px-4 sticky-col bg-white border-r border-slate-100">
             <div class="flex items-start gap-2">
-              <span class="mt-0.5 w-5 h-5 rounded border border-slate-300 bg-slate-50 flex items-center justify-center text-slate-600 font-bold shrink-0">${isOpen ? '−' : '+'}</span>
-              <div>
+              <button type="button" class="matrix-disclosure" aria-expanded="${isOpen}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+              </button>
+              <div data-parent-identity>
                 <div class="font-bold text-slate-900 leading-snug">${p.name}</div>
-                <div class="text-[11px] text-slate-400 font-mono mt-0.5">Parent: ${p.parentAsin}</div>
+                <div class="text-[11px] text-slate-400 font-mono mt-0.5">${p.parentAsin ? 'Parent: '+p.parentAsin : '父体待归属'}</div>
               </div>
             </div>
           </td>
           <td class="py-3 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium text-[11px]">${p.stageLabel}</span></td>
           <td class="py-3 px-3 text-right font-semibold text-slate-900">${fmtMoney(p.spend)}</td>
-          <td data-col="clicks" class="py-3 px-3 text-right text-slate-600">${p.clicks.toLocaleString()} / ${p.ctr.toFixed(1)}%</td>
-          <td data-col="cpc" class="py-3 px-3 text-right text-slate-600">$${p.cpc.toFixed(2)}</td>
-          <td data-col="vol" class="py-3 px-3 text-right font-semibold text-slate-900">${vol.toLocaleString()}</td>
-          <td data-col="cvr" class="py-3 px-3 text-right text-slate-700">${p.cvr.toFixed(1)}%</td>
+          <td data-col="clicks" class="py-3 px-3 text-right text-slate-600">${fmtQuantity(p.clicks)} / ${fmtFixed(p.ctr, 1, '%')}</td>
+          <td data-col="cpc" class="py-3 px-3 text-right text-slate-600">${fmtFixed(p.cpc, 2, '', '$')}</td>
+          <td data-col="vol" class="py-3 px-3 text-right font-semibold text-slate-900">${vol}</td>
+          <td data-col="cvr" class="py-3 px-3 text-right text-slate-700">${fmtFixed(p.cvr, 1, '%')}</td>
           <td data-col="directAcos" class="py-3 px-3 text-right text-slate-400 text-xs">展开看变体</td>
           <td data-col="parentAcos" class="py-3 px-3 text-right">
-            <div class="font-bold ${acosOver ? 'text-amber-600' : 'text-slate-900'}">${p.parentAcos.toFixed(1)}%</div>
-            <div class="text-[10px] text-slate-400">目标 ≤${p.targetAcos}%</div>
+            <div class="font-bold ${acosOver ? 'text-amber-600' : 'text-slate-900'}">${fmtFixed(p.parentAcos, 1, '%')}</div>
+            <div class="text-[10px] text-slate-400">目标 ${p.targetAcos == null ? '—' : `≤${p.targetAcos}%`}</div>
           </td>
-          <td data-col="beAcos" class="py-3 px-3 text-right text-slate-600">${p.breakEvenAcos.toFixed(1)}%</td>
-          <td data-col="tacos" class="py-3 px-3 text-right font-semibold text-teal-700">${p.tacos.toFixed(1)}%</td>
-          <td data-col="reserve" class="py-3 px-3 text-right text-slate-500">-${fmtMoney(p.retReserve)}</td>
+          <td data-col="beAcos" class="py-3 px-3 text-right text-slate-600">${fmtFixed(p.breakEvenAcos, 1, '%')}</td>
+          <td data-col="tacos" class="py-3 px-3 text-right font-semibold text-teal-700">${fmtFixed(p.tacos, 1, '%')}</td>
+          ${pg ? `<td class="py-3 px-3 text-right font-semibold">${fmtMetricVal('roas',p.roas)}</td>` : ''}
+          <td data-col="reserve" class="py-3 px-3 text-right text-slate-500">${p.retReserve == null ? '—' : '-' + fmtMoney(p.retReserve)}</td>
           <td data-col="profit" class="py-3 px-3 text-right">
             <div class="font-bold ${marginLow ? 'text-rose-600' : 'text-emerald-600'}">${fmtMoney(p.postAdProfit)}</div>
-            <div class="text-[10px] ${marginLow ? 'text-rose-500' : 'text-slate-400'}">净率 ${p.postAdMargin.toFixed(1)}%</div>
+            <div class="text-[10px] ${marginLow ? 'text-rose-500' : 'text-slate-400'}">净率 ${fmtFixed(p.postAdMargin, 1, '%')}</div>
           </td>
           <td data-col="dos" class="py-3 px-3 text-right whitespace-nowrap">
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${dosColor}">最低 ${p.minDos} 天</span>
-            <div class="text-[10px] text-slate-400 mt-0.5">可售 ${p.fbaAvail} / 在途 ${p.fbaInbound}</div>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${dosColor}">${p.minDos == null ? (p.stockMissing ? '无历史快照' : '暂无 DOS') : `最低 ${p.minDos} 天`}</span>
+            <div class="text-[10px] text-slate-400 mt-0.5">可售 ${fmtQuantity(p.fbaAvail)} / 在途 ${fmtQuantity(p.fbaInbound)}</div>
           </td>
-          <td class="py-3 px-3 text-center whitespace-nowrap">
-            <div class="inline-flex items-center gap-1.5">
-              <button onclick="event.stopPropagation(); askMcpDirect('分析父体 ${p.name} (${p.parentAsin}) 在 ${state.dateStart}~${state.dateEnd} 的广告与利润表现')" class="px-2 py-1 rounded bg-slate-900 text-white hover:bg-slate-800 text-[10.5px] font-medium">✦ 诊断</button>
-              <span class="text-[11px] text-blue-600 font-semibold">${isOpen ? '收起' : '展开'}</span>
+          <td class="matrix-actions-cell">
+            <div class="matrix-row-actions" role="group" aria-label="父体操作">
+              <button type="button" data-diagnose>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg>诊断
+              </button>
             </div>
           </td>
         `;
-        tr.addEventListener('click', () => {
-          if (state.expanded.has(p.id)) state.expanded.delete(p.id);
+        const toggle = tr.querySelector('.matrix-disclosure');
+        toggle.id = 'matrix-toggle-' + p.id;
+        toggle.title = `${isOpen ? '收起' : '展开'} ${p.parentAsin} 的款式`;
+        toggle.setAttribute('aria-label', toggle.title);
+        tr.querySelector('[data-diagnose]').addEventListener('click', () => {
+          if (pg && !p.parentAsin) return askMcpDirect(`核对子体 ${p.children[0].asin} 的广告花费与三率`);
+          askMcpDirect(`分析父体 ${p.parentAsin} 的广告归因`, p.parentAsin);
+        });
+        if (pilotMode) {
+          PilotV5.addThumbnail(tr.querySelector('[data-parent-identity]'), p.thumbnail, p.parentAsin);
+          PilotV5.rowLinks(tr, p.parentAsin || p.children[0]?.asin);
+        }
+        tr.addEventListener('click', event => {
+          if (event.target.closest('.matrix-row-actions')) return;
+          if (isOpen) state.expanded.delete(p.id);
           else state.expanded.add(p.id);
           renderParentMatrix();
+          if (toggle.contains(event.target)) document.getElementById(toggle.id)?.focus({preventScroll: true});
         });
         tbody.appendChild(tr);
 
         if (isOpen) {
           p.children.forEach(c => {
-            const cVol = state.metricMode === 'orders' ? c.orders : c.units;
+            const cVol = orderUnits(c.orders, c.units);
             const roleBadge = c.role === '引流变体'
               ? 'bg-sky-50 text-sky-700 border border-sky-200'
               : (c.role === '收割变体' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600');
-            const cDosClass = c.dos < rules.dosCrit ? 'text-rose-600 font-bold' : (c.dos < rules.dosWarn ? 'text-amber-600 font-bold' : 'text-slate-700');
+            const cDosClass = c.dos != null && c.dos < rules.dosCrit ? 'text-rose-600 font-bold' : (c.dos != null && c.dos < rules.dosWarn ? 'text-amber-600 font-bold' : 'text-slate-700');
 
             const cTr = document.createElement('tr');
             cTr.className = 'bg-slate-50/80 hover:bg-blue-50/40 transition';
             cTr.innerHTML = `
               <td class="py-2.5 px-4 pl-10 sticky-col bg-slate-50 border-r border-slate-100">
                 <div class="flex items-center gap-2">
-                  <span class="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0" style="background:${c.color}"></span>
-                  <div>
+                  <span class="${pilotMode ? 'hidden' : 'w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0'}" style="background:${c.color}"></span>
+                  <div data-child-identity>
                     <div class="font-medium text-slate-800">${c.variant}</div>
                     <div class="text-[11px] text-slate-400 font-mono">${c.asin}</div>
                   </div>
@@ -2142,26 +2343,35 @@
               </td>
               <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] font-medium ${roleBadge}">${c.role}</span></td>
               <td class="py-2.5 px-3 text-right text-slate-700">${fmtMoney(c.spend)}</td>
-              <td data-col="clicks" class="py-2.5 px-3 text-right text-slate-500">${c.clicks.toLocaleString()} / ${c.ctr.toFixed(1)}%</td>
-              <td data-col="cpc" class="py-2.5 px-3 text-right text-slate-500">$${c.cpc.toFixed(2)}</td>
-              <td data-col="vol" class="py-2.5 px-3 text-right text-slate-700">${cVol.toLocaleString()}</td>
-              <td data-col="cvr" class="py-2.5 px-3 text-right text-slate-600">${c.cvr.toFixed(1)}%</td>
-              <td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold ${c.directAcos > 45 ? 'text-amber-600' : 'text-emerald-600'}">${c.directAcos.toFixed(1)}%</td>
-              <td data-col="parentAcos" class="py-2.5 px-3 text-right text-slate-400 text-[11px]">归入父体 (${p.parentAcos.toFixed(1)}%)</td>
-              <td data-col="beAcos" class="py-2.5 px-3 text-right text-slate-500">${c.breakEvenAcos.toFixed(1)}%</td>
-              <td data-col="tacos" class="py-2.5 px-3 text-right text-slate-400">-</td>
-              <td data-col="reserve" class="py-2.5 px-3 text-right text-slate-500">-${fmtMoney(c.retReserve)} (${c.retRate}%)</td>
+              <td data-col="clicks" class="py-2.5 px-3 text-right text-slate-500">${fmtQuantity(c.clicks)} / ${fmtFixed(c.ctr, 1, '%')}</td>
+              <td data-col="cpc" class="py-2.5 px-3 text-right text-slate-500">${fmtFixed(c.cpc, 2, '', '$')}</td>
+              <td data-col="vol" class="py-2.5 px-3 text-right text-slate-700">${cVol}</td>
+              <td data-col="cvr" class="py-2.5 px-3 text-right text-slate-600">${fmtFixed(c.cvr, 1, '%')}</td>
+              ${pg ? `<td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold text-slate-800">${fmtMetricVal('acos',c.parentAcos)}<div class="text-[10px] text-slate-400">${c.ratioSources.acos==='lingxing'?'领星直返':c.parentAcos==null?'无计算依据':'金额汇总'}</div></td>` : `<td data-col="directAcos" class="py-2.5 px-3 text-right font-semibold ${c.directAcos > 45 ? 'text-amber-600' : 'text-emerald-600'}">${c.directAcos == null && pilotMode ? `<span class="text-slate-500" title="${c.directSales === 0 ? '同子体直接归因销售额为零' : '同子体直接归因销售额缺失或口径未核齐'}">${c.directSales === 0 ? '无归因销售' : '缺直接归因'}</span>` : fmtFixed(c.directAcos, 2, '%')}</td>`}
+              <td data-col="parentAcos" class="py-2.5 px-3 text-right text-slate-400 text-[11px]">归入父体 (${fmtFixed(p.parentAcos, 1, '%')})</td>
+              <td data-col="beAcos" class="py-2.5 px-3 text-right text-slate-500">${fmtFixed(c.breakEvenAcos, 1, '%')}</td>
+              <td data-col="tacos" class="py-2.5 px-3 text-right text-slate-600">${pilotMode && c.tacos == null ? `<span title="TACOS = 子体广告花费 ÷ 同一子体总销售额">${c.totalSales === 0 ? '无销售' : '缺数据'}</span>` : fmtFixed(c.tacos, 2, '%')}</td>
+              ${pg ? `<td class="py-2.5 px-3 text-right">${fmtMetricVal('roas',c.roas)}</td>` : ''}
+              <td data-col="reserve" class="py-2.5 px-3 text-right text-slate-500">${c.retReserve == null ? '—' : '-' + fmtMoney(c.retReserve) + ` (${c.retRate}%)`}</td>
               <td data-col="profit" class="py-2.5 px-3 text-right font-medium text-slate-800">${fmtMoney(c.postAdProfit)}</td>
               <td data-col="dos" class="py-2.5 px-3 text-right">
-                <span class="${cDosClass}">${c.dos} 天</span>
-                <div class="text-[10px] text-slate-400">${c.fbaAvail} / +${c.fbaInbound}</div>
+                <span class="${cDosClass}">${c.dos == null ? c.dosLabel ?? '待覆盖' : `${c.dos} 天`}</span>
+                <div class="text-[10px] text-slate-400">${fmtQuantity(c.fbaAvail)} / ${c.fbaInbound == null ? '—' : '+' + fmtQuantity(c.fbaInbound)}</div>
               </td>
-              <td class="py-2.5 px-3 text-center">
-                <button onclick="openAsinDrawer('${p.id}', '${c.asin}')" class="px-2.5 py-1 rounded bg-white border border-slate-300 hover:border-orange-400 hover:text-orange-700 text-[11px] font-semibold text-slate-700 shadow-sm">
-                  利润 / 坑位 / 调参
-                </button>
+              <td class="matrix-actions-cell">
+                <div class="matrix-row-actions" role="group" aria-label="款式操作">
+                  <button type="button" data-profile>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+                    ${pilotMode && document.documentElement.hasAttribute('data-settlement-off') ? '坑位 / 调参' : '利润 / 坑位 / 调参'}
+                  </button>
+                </div>
               </td>
             `;
+            cTr.querySelector('[data-profile]').addEventListener('click', () => openAsinDrawer(p.id, c.asin));
+            if (pilotMode) {
+              PilotV5.addThumbnail(cTr.querySelector('[data-child-identity]'), c.thumbnail, c.asin);
+              PilotV5.rowLinks(cTr, p.parentAsin, c.asin);
+            }
             tbody.appendChild(cTr);
           });
         }
@@ -2201,7 +2411,8 @@
       return { cat: 'NORMAL', label: '正常观察中', cls: 'bg-slate-100 text-slate-600' };
     }
 
-    function renderSearchTerms() {
+    function renderSearchTerms(observedRows) {
+      if (pilotMode && !observedRows) return PilotV5.loadTerms();
       const scale = Math.max(0.15, state.scale);
       document.getElementById('stRuleSummary').textContent =
         `当前规则（${state.dateStart} ~ ${state.dateEnd}）：高点击无单 ≥ ${rules.clickWaste} 次 ｜ 西柚核心大词保护 ABA ≤ ${rules.abaProtect.toLocaleString()} ｜ 偶然出单 Orders < ${rules.accidentalOrdersLt}`;
@@ -2213,7 +2424,7 @@
         REVIEWED: { text: '已复核保留', cls: 'bg-blue-50 text-blue-700' }
       };
 
-      const scaledRows = searchTerms
+      const scaledRows = observedRows ?? searchTerms
         .filter(st => state.globalCategory === 'ALL' || st.category === state.globalCategory)
         .map(st => {
           const clicks = Math.max(1, Math.round(st.clicks * scale));
@@ -2226,10 +2437,12 @@
         });
 
       const pendingCount = scaledRows.filter(r => r.status === 'PENDING').length;
-      document.getElementById('navBadgeAds').textContent = pendingCount;
-      document.getElementById('subTabStBadge').textContent = pendingCount;
+      if (!observedRows) {
+        document.getElementById('navBadgeAds').textContent = pendingCount;
+        document.getElementById('subTabStBadge').textContent = pendingCount;
+      }
 
-      const filtered = scaledRows.filter(st => {
+      const filtered = observedRows ?? scaledRows.filter(st => {
         if (state.stCat !== 'ALL' && st.meta.cat !== state.stCat) return false;
         if (state.stMatch !== 'ALL' && st.match !== state.stMatch) return false;
         if (state.stSearch.trim() && !st.term.toLowerCase().includes(state.stSearch.toLowerCase())) return false;
@@ -2237,8 +2450,8 @@
       });
 
       document.getElementById('stTableBody').innerHTML = filtered.map(st => {
-        const cvr = st.clicks > 0 ? (st.orders / st.clicks * 100).toFixed(1) + '%' : '0.0%';
-        const acos = st.adSales > 0 ? (st.spend / st.adSales * 100).toFixed(1) + '%' : '∞';
+        const cvr = observedRows ? fmtFixed(st.cvr, 1, '%') : (st.clicks > 0 ? (st.orders / st.clicks * 100).toFixed(1) + '%' : '0.0%');
+        const acos = observedRows ? fmtFixed(st.acos, 1, '%') : (st.adSales > 0 ? (st.spend / st.adSales * 100).toFixed(1) + '%' : '∞');
         const stBadge = statusMap[st.status];
 
         // Xiyou enriched cells
@@ -2247,8 +2460,8 @@
         if (st.xiyouEnriched) {
           const isTopAba = st.abaRank <= rules.abaProtect;
           abaCellHtml = `
-            <div class="font-semibold ${isTopAba ? 'text-indigo-700' : 'text-slate-800'}">#${st.abaRank.toLocaleString()}</div>
-            <div class="text-[10.5px] text-slate-400">月搜 ${st.searchVol.toLocaleString()}</div>
+            <div class="font-semibold ${isTopAba ? 'text-indigo-700' : 'text-slate-800'}">${st.abaRank == null ? '—' : '#' + fmtQuantity(st.abaRank)}</div>
+            <div class="text-[10.5px] text-slate-400">${observedRows ? '周搜' : '月搜'} ${fmtQuantity(st.searchVol)}</div>
           `;
           rankCellHtml = `
             <div class="font-medium text-slate-800">自然 ${st.orgRank}</div>
@@ -2268,9 +2481,9 @@
             <td class="py-2.5 px-3 text-center"><input type="checkbox" class="st-chk" value="${st.id}" /></td>
             <td class="py-2.5 px-3 font-semibold text-slate-900">${st.term}</td>
             <td class="py-2.5 px-3 text-xs text-slate-600">${st.parent} <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono">${st.match}</span></td>
-            <td class="py-2.5 px-3 text-right">${st.clicks.toLocaleString()}</td>
-            <td class="py-2.5 px-3 text-right">$${st.spend.toFixed(1)}</td>
-            <td class="py-2.5 px-3 text-right"><strong class="text-slate-900">${st.orders}</strong> / <span class="text-slate-500">${st.units}</span></td>
+            <td class="py-2.5 px-3 text-right">${fmtQuantity(st.clicks)}</td>
+            <td class="py-2.5 px-3 text-right">${fmtFixed(st.spend, 1, '', '$')}</td>
+            <td class="py-2.5 px-3 text-right"><strong class="text-slate-900">${fmtQuantity(st.orders)}</strong> / <span class="text-slate-500">${fmtQuantity(st.units)}</span></td>
             <td class="py-2.5 px-3 text-right">
               <div>${cvr}</div>
               <div class="text-[10.5px] text-slate-400">ACOS ${acos}</div>
@@ -2285,6 +2498,7 @@
     }
 
     function enrichSingleSearchTerm(stId) {
+      if (pilotMode) return PilotV5.enrichTerms([stId]);
       const st = searchTerms.find(x => x.id === stId);
       if (!st) return;
       st.xiyouEnriched = true;
@@ -2299,6 +2513,7 @@
     }
 
     function batchEnrichXiyouTerms() {
+      if (pilotMode) return PilotV5.enrichTerms();
       const checked = Array.from(document.querySelectorAll('.st-chk:checked')).map(el => el.value);
       const targets = checked.length > 0
         ? searchTerms.filter(st => checked.includes(st.id) && !st.xiyouEnriched)
@@ -2333,18 +2548,19 @@
       }, 450);
     }
 
-    function renderCampaigns() {
-      const scale = state.scale;
-      const filtered = campaignsData.filter(c => {
+    function renderCampaigns(observedRows) {
+      if (pilotMode && !observedRows) return PilotV5.loadCampaigns();
+      const scale = observedRows ? 1 : state.scale;
+      const filtered = observedRows ?? campaignsData.filter(c => {
         if (state.globalCategory !== 'ALL' && c.category !== state.globalCategory) return false;
         if (state.campType !== 'ALL' && c.typeCode !== state.campType) return false;
         return true;
       });
       document.getElementById('campaignTableBody').innerHTML = filtered.map(c => {
-        const sp = c.spend30 * scale;
-        const sa = c.sales30 * scale;
-        const acos = sa > 0 ? (sp / sa * 100) : 0;
-        const util = Math.min(100, Math.round(c.spendYesterday / c.budget * 100));
+        const sp = observedRows ? c.spend30 : c.spend30 * scale;
+        const sa = observedRows ? c.sales30 : c.sales30 * scale;
+        const acos = observedRows ? c.acos : (sa > 0 ? (sp / sa * 100) : 0);
+        const util = observedRows ? c.utilization : Math.min(100, Math.round(c.spendYesterday / c.budget * 100));
         const statusCls = c.status === '投放中'
           ? 'bg-emerald-50 text-emerald-700'
           : (c.status === '低库存关注' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800');
@@ -2352,15 +2568,15 @@
           <tr class="hover:bg-slate-50">
             <td class="py-3 px-4 font-semibold text-slate-900 font-mono text-[12px]">${c.name}</td>
             <td class="py-3 px-3 text-slate-600">${c.type}</td>
-            <td class="py-3 px-3 text-right">$${c.budget}</td>
+            <td class="py-3 px-3 text-right">${c.budget == null ? '—' : '$' + c.budget}</td>
             <td class="py-3 px-3 text-right">
-              <span class="font-semibold ${util >= 95 ? 'text-amber-600' : 'text-slate-700'}">${util}%</span>
-              <span class="text-[10.5px] text-slate-400 ml-1">($${c.spendYesterday})</span>
+              <span class="font-semibold ${util >= 95 ? 'text-amber-600' : 'text-slate-700'}">${fmtFixed(util, observedRows ? 1 : 0, '%')}</span>
+              <span class="text-[10.5px] text-slate-400 ml-1">${c.spendYesterday == null ? '' : '($' + c.spendYesterday + ')'}</span>
             </td>
             <td class="py-3 px-3 text-right font-semibold text-slate-900">${fmtMoney(sp)}</td>
             <td class="py-3 px-3 text-right text-slate-700">${fmtMoney(sa)}</td>
-            <td class="py-3 px-3 text-right font-semibold ${acos > rules.targetAcosMature ? 'text-amber-600' : 'text-emerald-600'}">${acos.toFixed(1)}%</td>
-            <td class="py-3 px-3 text-right font-semibold text-teal-700">${fmtMetricVal('roas', roasValue(sa, sp))}</td>
+            <td class="py-3 px-3 text-right font-semibold ${acos > rules.targetAcosMature ? 'text-amber-600' : 'text-emerald-600'}">${fmtFixed(acos, 1, '%')}</td>
+            <td class="py-3 px-3 text-right font-semibold text-teal-700">${fmtMetricVal('roas', observedRows ? c.roas : roasValue(sa, sp))}</td>
             <td class="py-3 px-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${statusCls}">${c.status}</span></td>
           </tr>
         `;
@@ -2368,6 +2584,7 @@
     }
 
     function batchMarkStatus(newStatus) {
+      if (pilotMode) return PilotV5.markTerms(newStatus);
       const checked = Array.from(document.querySelectorAll('.st-chk:checked')).map(el => el.value);
       if (checked.length === 0) return showToast('请先勾选至少一条搜索词');
       searchTerms.forEach(st => { if (checked.includes(st.id)) st.status = newStatus; });
@@ -2382,7 +2599,7 @@
       const tbody = document.getElementById('drawerKeywordRankBody');
       const kws = child.topKeywords || [];
       tbody.innerHTML = kws.map(item => {
-        let deltaHtml = `<span class="text-slate-400 ml-1">0</span>`;
+        let deltaHtml = `<span class="text-slate-400 ml-1">${item.delta == null ? '' : '0'}</span>`;
         if (item.delta > 0) deltaHtml = `<span class="text-emerald-600 font-bold ml-1">+${item.delta}↑</span>`;
         else if (item.delta < 0) deltaHtml = `<span class="text-rose-600 font-bold ml-1">${item.delta}↓</span>`;
 
@@ -2390,8 +2607,8 @@
           <tr class="hover:bg-orange-50/30">
             <td class="py-2 px-2.5 font-medium text-slate-800">${item.kw}</td>
             <td class="py-2 px-2 text-right">
-              <div class="font-semibold text-slate-800">#${item.aba.toLocaleString()}</div>
-              <div class="text-[10px] text-slate-400">${item.searchVol.toLocaleString()}/月</div>
+              <div class="font-semibold text-slate-800">${item.aba == null ? '—' : '#' + fmtQuantity(item.aba)}</div>
+              <div class="text-[10px] text-slate-400">${item.searchVol == null ? '' : fmtQuantity(item.searchVol) + '/月'}</div>
             </td>
             <td class="py-2 px-2 text-right font-semibold text-slate-900">${item.orgRank}${deltaHtml}</td>
             <td class="py-2 px-2.5 text-right text-slate-600 font-medium">${item.spRank}</td>
@@ -2401,6 +2618,7 @@
     }
 
     function openAsinDrawer(parentId, childAsin) {
+      if (pilotMode) return PilotV5.openDetail(parentId, childAsin);
       const computed = computeParents(true);
       const parent = computed.find(p => p.id === parentId);
       const child = parent.children.find(c => c.asin === childAsin);
@@ -2437,6 +2655,7 @@
     }
 
     function refreshDrawerRanks() {
+      if (pilotMode) return PilotV5.refreshRanks();
       if (!state.editingTarget) return;
       const btn = document.getElementById('btnRefreshRank');
       btn.disabled = true;
@@ -2463,6 +2682,7 @@
     document.getElementById('asinDrawerOverlay').addEventListener('click', closeAsinDrawer);
 
     function saveAsinOverride() {
+      if (pilotMode) return PilotV5.saveProfile();
       if (!state.editingTarget) return;
       const p = parentsData.find(x => x.id === state.editingTarget.parentId);
       const c = p.children.find(x => x.asin === state.editingTarget.childAsin);
@@ -2476,6 +2696,7 @@
 
     // ================= RULES & SYNC =================
     function saveRules() {
+      if (pilotMode) return PilotV5.saveRules();
       rules.retShower = parseFloat(document.getElementById('ruleRetShower').value) || 6.5;
       rules.retFaucet = parseFloat(document.getElementById('ruleRetFaucet').value) || 5.8;
       rules.retTub = parseFloat(document.getElementById('ruleRetTub').value) || 7.2;
@@ -2493,34 +2714,37 @@
     }
 
     function triggerManualBackfill() {
+      if (pilotMode) return PilotV5.backfill();
       const btn = document.getElementById('btnManualSync');
       btn.disabled = true;
-      btn.textContent = '正在执行近 14 天校准...';
+      btn.textContent = '正在演示回刷请求…';
       setTimeout(() => {
         btn.disabled = false;
-        btn.textContent = '↻ 手动触发 14 天回刷校验';
-        showToast('领星 OpenAPI 近 14 天校准完成，抽样对账准确率 99.6%');
+        btn.textContent = '↻ 手动请求近 14 天回刷';
+        showToast('当前为原型演示，未发起实际回刷');
       }, 900);
     }
 
-    function exportParentCsv() { showToast('已生成《卫浴父子体利润库存报表.csv》（模拟导出）'); }
-    function exportSearchTermsCsv() { showToast('已导出含 ABA 排名的已标记搜索词 CSV（模拟导出）'); }
-    function exportDailyCsv() { showToast('已导出当前粒度运营汇总报表 CSV（模拟导出）'); }
+    function exportParentCsv() { return pilotMode ? PilotV5.exportMatrix() : showToast('已生成《卫浴父子体利润库存报表.csv》（模拟导出）'); }
+    function exportSearchTermsCsv() { return pilotMode ? PilotV5.exportTerms() : showToast('已导出含 ABA 排名的已标记搜索词 CSV（模拟导出）'); }
+    function exportDailyCsv() { return pilotMode ? PilotV5.exportDaily() : showToast('已导出当前粒度运营汇总报表 CSV（模拟导出）'); }
 
     // ================= FUSION POINT 3: DUAL MCP ASSISTANT =================
     function toggleMcp(open) {
+      if (open && pilotMode) PilotV5.loadModelStatus();
       document.getElementById('mcpOverlay').classList.toggle('hidden', !open);
       document.getElementById('mcpDrawer').classList.toggle('translate-x-full', !open);
     }
     document.getElementById('openMcpBtn').addEventListener('click', () => toggleMcp(true));
     document.getElementById('mcpOverlay').addEventListener('click', () => toggleMcp(false));
 
-    function askMcpDirect(question) {
+    function askMcpDirect(question, parentAsin) {
       toggleMcp(true);
-      sendMcpQuery(question);
+      sendMcpQuery(question, parentAsin ? { parent_asin: parentAsin, intent: 'get_parent_attribution' } : {});
     }
 
-    function sendMcpQuery(q) {
+    function sendMcpQuery(q, context) {
+      if (pilotMode) return PilotV5.ask(q, context);
       if (!q.trim()) return;
       const body = document.getElementById('mcpChatBody');
       body.innerHTML += `<div class="bg-slate-800 text-white rounded-xl p-3 ml-8">${q}</div>`;
@@ -2588,7 +2812,7 @@
     });
 
     // ================= DATE FILTER HANDLERS =================
-    function applyDatePreset(presetKey) {
+    function applyDatePreset(presetKey, update = true) {
       if (presetKey === 'custom') {
         toggleCustomDatePopover(true);
         return;
@@ -2604,7 +2828,7 @@
 
       document.querySelectorAll('#lxDatePresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === presetKey));
       updateDateDisplayUI();
-      renderAll();
+      if (update) renderAll();
     }
 
     function toggleCustomDatePopover(force) {
@@ -2625,14 +2849,14 @@
       state.dateStart = s;
       state.dateEnd = e;
       state.days = diffDays;
-      state.scale = Number((diffDays / 30).toFixed(3));
-      state.realtime = (e === '2026-11-30');
+      state.scale = pilotMode ? 1 : Number((diffDays / 30).toFixed(3));
+      state.realtime = !pilotMode && e === DATE_PRESETS.today.end;
 
       document.querySelectorAll('#lxDatePresets button').forEach(b => b.classList.toggle('active', b.dataset.preset === 'custom'));
       toggleCustomDatePopover(false);
       updateDateDisplayUI();
       renderAll();
-      showToast(`已应用自定义区间：${s} 至 ${e}（共 ${diffDays} 天）`);
+      if (!pilotMode || PilotV5.hasCoverage()) showToast(`已应用自定义区间：${s} 至 ${e}（共 ${diffDays} 天）`);
     }
 
     function updateDateDisplayUI() {
@@ -2670,6 +2894,8 @@
     }
 
     function switchTab(tabId, subTabId = null) {
+      if (pilotMode && document.documentElement.dataset.v6Pg !== undefined) window.PilotV6Products?.close?.();
+      if (pilotMode && tabId === 'adsdata' && !subTabId) return PilotV5.openProducts();
       state.activeTab = tabId;
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
       const panel = document.getElementById('tab-' + tabId);
@@ -2683,11 +2909,13 @@
       });
 
       if (tabId === 'adsdata' && subTabId) switchAdsSubTab(subTabId);
-      if (tabId === 'overview') setTimeout(() => renderOverview(), 50);
+      else if (pilotMode) PilotV5.loadActive();
+      else if (tabId === 'overview') setTimeout(() => renderOverview(), 50);
       toggleMobileSidebar(false);
     }
 
     function switchAdsSubTab(subId) {
+      if (pilotMode && subId !== 'matrix') return PilotV5.openProducts();
       state.adsSubTab = subId;
       document.querySelectorAll('.ads-subpanel').forEach(el => el.classList.add('hidden'));
       const target = document.getElementById('subtab-' + subId);
@@ -2702,6 +2930,7 @@
         b.classList.toggle('text-slate-600', !active);
         b.classList.toggle('font-medium', !active);
       });
+      if (pilotMode && state.activeTab === 'adsdata') PilotV5.loadActive();
     }
 
     function jumpToAdsWithFilter(alertKey) {
@@ -2738,16 +2967,6 @@
       });
     });
 
-    document.querySelectorAll('#metricSwitch button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#metricSwitch button').forEach(b => b.className = 'px-2.5 py-1 text-xs rounded-md text-slate-600 font-medium hover:text-slate-900');
-        btn.className = 'px-2.5 py-1 text-xs rounded-md bg-white text-blue-600 font-semibold shadow-sm';
-        state.metricMode = btn.dataset.mode;
-        renderOverview();
-        renderParentMatrix();
-      });
-    });
-
     document.querySelectorAll('#dailyGranularitySwitch button').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('#dailyGranularitySwitch button').forEach(b => b.classList.remove('active'));
@@ -2771,15 +2990,19 @@
       });
     });
 
-    document.getElementById('asinSearchInput').addEventListener('input', e => { state.search = e.target.value; renderParentMatrix(); });
-    document.getElementById('stageFilter').addEventListener('change', e => { state.stage = e.target.value; renderParentMatrix(); });
-    document.getElementById('sortSelect').addEventListener('change', e => { state.sortBy = e.target.value; renderParentMatrix(); });
+    function refreshMatrixFilter(delay=0) {
+      if (pilotMode && document.documentElement.dataset.v6Pg !== undefined) return PilotV5.filterMatrix(delay);
+      renderParentMatrix();
+    }
+    document.getElementById('asinSearchInput').addEventListener('input', e => { state.search = e.target.value; refreshMatrixFilter(260); });
+    document.getElementById('stageFilter').addEventListener('change', e => { state.stage = e.target.value; refreshMatrixFilter(); });
+    document.getElementById('sortSelect').addEventListener('change', e => { state.sortBy = e.target.value; refreshMatrixFilter(); });
     document.querySelectorAll('#alertFilterBar button').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('#alertFilterBar button').forEach(b => b.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200');
         btn.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-white';
         state.alertFilter = btn.dataset.alert;
-        renderParentMatrix();
+        refreshMatrixFilter();
       });
     });
 
@@ -2809,6 +3032,7 @@
     }
 
     function renderAll() {
+      if (pilotMode) return PilotV5.loadActive();
       renderOverview();
       renderDailyReport();
       renderParentMatrix();
@@ -2817,10 +3041,10 @@
       renderSyncStats();
     }
 
-    // Initial Boot
+    // The authenticated workspace binds the same controls before its first paint.
     renderCustomColChecklist();
     updateDateDisplayUI();
-    renderAll();
+    if (!pilotMode) renderAll();
   </script>
 </body>
 </html>

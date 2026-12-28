@@ -1,0 +1,216 @@
+{
+  "schema": "lx-ads/3.parts.1",
+  "historical_sha256": "8e1da2df3157514a81c4c82e20ce73c3933069b7ef503057626f234d71ea47e5",
+  "canonical_sha256": "b6eda7181b9ec7a40fe898b3c2e5539269a2afa150a0397f3414b243b7a1fd32",
+  "metadata": {
+    "version": "lx-ads/3.0.0",
+    "review_date": "2026-12-14",
+    "counts": {
+      "observed": 39,
+      "documented_keys": 1345,
+      "draft_same_name": 704,
+      "observed_keys": 847,
+      "baseline_paths": 478,
+      "baseline_decoded_paths": 15,
+      "decoded_paths": 34,
+      "fields": 1430,
+      "receipts": 208,
+      "unverified": 14,
+      "empty": 13
+    },
+    "base_version": "lx-ads/2.0.0",
+    "base_sha256": "36b1eba05a84ee706f2029316deb12456d283ddcd8fffb4a6f9c3caaac1d9358",
+    "intake_01": {
+      "ledger_sha256": "2f56d182c3a6542f5739e7d8354e6e031013492989f5367a326295b0182ffda3",
+      "inventory_sha256": "35574c7c18ad95b64ea4bab5ae833fab4d38a7ec32bd3b518f31dc73a7e47b07",
+      "scopes": {
+        "complete": 35,
+        "empty": 35,
+        "failed": 6,
+        "partial": 5
+      },
+      "changes": {
+        "complete_type_changes": 101,
+        "first_complete_paths": 362,
+        "first_partial_paths": 10,
+        "new_paths": 14,
+        "partial_type_changes": 2
+      }
+    },
+    "v3_sources": {
+      "intake_02": {
+        "ledger_sha256": "0924de7ec620e4f383a228e703024b746fc2767f7da07ab82969ee48c9f6f4c1",
+        "inventory_sha256": "6606d010ef97bea51c36f017202bb471dbb0cd45ce059b399bb00f432598d5cc",
+        "scopes": {
+          "complete": 3,
+          "empty": 2,
+          "failed": 4
+        }
+      },
+      "intake_03": {
+        "ledger_sha256": "97c564bd805ae50b2c016d2d54b90957272a0ab520d1dbd740d0e3816a3e7c2e",
+        "inventory_sha256": "6d8b3cdfd596fa1048717aefc9875e59c749da4e044639a2a620cae71aaafadb",
+        "scopes": {
+          "complete": 1
+        }
+      },
+      "intake_06": {
+        "ledger_sha256": "a397dac741e0e67d99b40ecb4b9db1beacfab895ffcf78a471c94c7edb414bdb",
+        "inventory_sha256": "ae5ddd2cff1d99244f1f6b8e7e6cda0ec4d3ff2b8c52fb39d2682e72b53adc74",
+        "scopes": {
+          "complete": 2
+        }
+      }
+    },
+    "v3_changes": {
+      "complete_type_changes": 3,
+      "first_complete_paths": 71,
+      "new_paths": 46
+    }
+  },
+  "parts": [
+    {
+      "file": "lx_contract_v3.operations.json",
+      "group": "操作记录",
+      "ids": [
+        1,
+        2
+      ],
+      "sha256": "03443e9cb9a55fda1f4068636e397b8c4d0044286cf787ec01daec066a4b0b28"
+    },
+    {
+      "file": "lx_contract_v3.reports-sp.json",
+      "group": "报告",
+      "ids": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "sha256": "30f5d4e426092a11c2fa0ca5b938f17d94fb6b320949d048bc829d9171c64389"
+    },
+    {
+      "file": "lx_contract_v3.reports-sb.json",
+      "group": "报告",
+      "ids": [
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "sha256": "b7e99fd32539da32c4061350319b42be3ed40a716442ae3cf9f17f037d5fcdea"
+    },
+    {
+      "file": "lx_contract_v3.reports-sd.json",
+      "group": "报告",
+      "ids": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25
+      ],
+      "sha256": "090814f4e8231397da868427d1c0e981bc1b9fb4d5434b75a74545545cccfb05"
+    },
+    {
+      "file": "lx_contract_v3.reports-hourly.json",
+      "group": "报告",
+      "ids": [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37
+      ],
+      "sha256": "1c69f70bd917154cdb16f5104b5d2b99e772102181542665786d744e326d86ce"
+    },
+    {
+      "file": "lx_contract_v3.reports-other.json",
+      "group": "报告",
+      "ids": [
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44
+      ],
+      "sha256": "21c6e5c9b895b4a672b52167e50ec6e63285bcdf857e3ee1021715bd5347b8e3"
+    },
+    {
+      "file": "lx_contract_v3.analytics.json",
+      "group": "分析",
+      "ids": [
+        45,
+        46
+      ],
+      "sha256": "888067255534852791e5ad810fab20b0eb010a24c5a54cbe9e44d61a4896d7be"
+    },
+    {
+      "file": "lx_contract_v3.entities-sp.json",
+      "group": "基础数据",
+      "ids": [
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53
+      ],
+      "sha256": "b79a59dd7acc415582d767f1dd75fb104edc72a2447f826f28f923dd591d3da1"
+    },
+    {
+      "file": "lx_contract_v3.entities-sb.json",
+      "group": "基础数据",
+      "ids": [
+        54,
+        55,
+        56,
+        57,
+        58,
+        59
+      ],
+      "sha256": "596080ab6527174768c9ca30419a11764758ab019644500359f17f5c767b61bb"
+    },
+    {
+      "file": "lx_contract_v3.entities-sd.json",
+      "group": "基础数据",
+      "ids": [
+        60,
+        61,
+        62,
+        63,
+        64,
+        65
+      ],
+      "sha256": "fd07b369ff0316c7ee1a15206c9f862eb9e38128835adef51520b3c4e5e51ee6"
+    },
+    {
+      "file": "lx_contract_v3.download.json",
+      "group": "报表下载",
+      "ids": [
+        66
+      ],
+      "sha256": "e29eecb911ca6c830e4f0628501161c4b6c1e241aff6d78560a25c601fce2340"
+    }
+  ]
+}

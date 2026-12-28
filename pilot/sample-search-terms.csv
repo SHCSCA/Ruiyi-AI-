@@ -1,0 +1,8 @@
+store_id,report_date,campaign_id,ad_group_id,target_asin,category,match_type,keyword,clicks,ad_orders,ad_units,spend,ad_sales
+DEMO,2026-11-29,SAMPLE-1,G1,B0DEMO0001,shower,EXACT,shower head,35,0,0,22.10,0
+DEMO,2026-11-29,SAMPLE-1,G1,B0DEMO0001,shower,PHRASE,outdoor shower hose,42,0,0,14.50,0
+DEMO,2026-11-29,SAMPLE-2,G2,B0DEMO0002,faucet,BROAD,bathroom filler extension,36,0,0,21.25,0
+DEMO,2026-11-29,SAMPLE-2,G2,B0DEMO0002,faucet,EXACT,brass kitchen tap bulk,18,1,5,12.00,65.00
+DEMO,2026-11-29,SAMPLE-3,G3,B0DEMO0003,tub,PHRASE,matte black waterfall tub faucet,26,4,4,19.50,130.00
+DEMO,2026-11-29,SAMPLE-3,G3,B0DEMO0003,tub,AUTO,bathtub filler spout,32,,6,15.86,36.00
+DEMO,2026-11-29,SAMPLE-3,G3,B0DEMO0003,tub,BROAD,tub channel mounting parts,38,0,0,19.00,0

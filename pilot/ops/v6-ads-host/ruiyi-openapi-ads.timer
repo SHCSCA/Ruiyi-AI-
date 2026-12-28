@@ -1,0 +1,11 @@
+[Unit]
+Description=Ruiyi US OpenAPI SP collection before product release
+
+[Timer]
+OnCalendar=*-*-* *:06:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=ruiyi-openapi-ads.service
+
+[Install]
+WantedBy=timers.target

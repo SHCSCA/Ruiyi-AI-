@@ -1,0 +1,3 @@
+cryptography>=44
+httpx>=0.27,<1
+tzdata>=2025.2

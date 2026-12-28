@@ -1,0 +1,46 @@
+.ry-center .lsh {
+  min-width:0;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:16px;
+  padding:16px 18px 24px;
+  color:#263b51;
+  font-variant-numeric:tabular-nums;
+}
+.lsh-nav,.lsh-line {display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;min-width:0}
+.lsh-nav {gap:5px}
+.lsh .lsh-nav .ry-btn {border-radius:7px;min-height:33px;padding-inline:14px}
+.lsh .lsh-nav .ry-btn.active {border-color:#132a43;color:white;background:#132a43}
+.lsh .lsh-nav .ry-btn:not(.active) {border-color:transparent;background:#f3f6f9;color:#4b6078}
+.lsh .lsh-nav .ry-btn:not(.active):hover {color:#02639b;background:#e8f2fb}
+.lsh-space {flex:1 0 1px}
+.lsh-body,.lsh-section,.lsh-list,.lsh-records {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.lsh .lsh-title {border-left:3px solid #8ba7c2;padding-left:12px}
+.lsh-title>.lsh-line {margin-bottom:3px}
+.lsh-title strong,.lsh .lsh-line>strong {color:#152d46;font-size:13px}
+.lsh .lsh-sub {color:#60748a;font-size:11.5px;line-height:1.65;overflow-wrap:anywhere}
+.lsh .lsh-note {color:#135680;background:#f0f7fc;padding:10px 13px;border-radius:8px;overflow-wrap:anywhere}
+.lsh .lsh-warning {color:#93480e;background:#fff6e8}
+.lsh .lsh-tiles {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.lsh .lsh-tile {min-width:0;padding:13px 15px;border:1px solid #e0e8ef;border-radius:10px;background:#fff}
+.lsh .lsh-tile strong {display:block;font-size:19px;line-height:1.5;margin:4px 0;color:#182e46;overflow-wrap:anywhere}
+.lsh .lsh-tile:last-child strong {font-size:17px}
+.lsh .lsh-list {margin-top:4px}
+.lsh [data-hub=search] {width:215px}
+.lsh [data-hub=day] {max-width:170px}
+.lsh .lsh-scroll {border:1px solid #dfe7ee;border-radius:9px;max-height:580px;min-width:0}
+.lsh .lsh-scroll .ry-grid :is(th,td) {padding:10px 12px}
+.lsh .lsh-scroll .ry-grid th {position:sticky;top:0;background:#f6f9fc;z-index:1}
+.lsh .lsh-scroll .ry-grid td {vertical-align:top}
+.lsh .lsh-sums .ry-grid :is(th,td):not(:first-child) {text-align:right}
+.lsh .lsh-sums .ry-grid td:first-child {font-weight:600}
+.lsh-wrap {min-width:98px;max-width:235px;white-space:normal;overflow-wrap:anywhere}
+.lsh .lsh-details,.lsh .lsh-details summary {white-space:normal;overflow-wrap:anywhere;max-width:400px}
+.lsh .lsh-details summary {cursor:pointer;font-weight:600;color:#105e8d;min-width:102px}
+.lsh .lsh-details[open] {min-width:205px}
+.lsh .lsh-details[open] summary {padding-bottom:6px}
+.lsh .lsh-details[open] .lsh-sub {white-space:pre-wrap}
+.lsh .lsh-issue {padding:6px 0;border-top:1px solid #e7edf2;white-space:pre-wrap}
+.lsh .lsh-issue+.lsh-issue {margin-top:3px}
+.lsh .ry-btn:disabled {cursor:default}
+.lsh .lxr {padding:0;border-top:none}

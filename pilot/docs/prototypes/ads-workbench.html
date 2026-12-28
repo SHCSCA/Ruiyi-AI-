@@ -1,0 +1,1067 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>商品列表 · 锐一 AI 广告工作台</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #0f172a;
+  --text: #334155;
+  --sub: #64748b;
+  --line: #e2e8f0;
+  --rule: #f1f5f9;
+  --field: #cbd5e1;
+  --paper: #fff;
+  --page: #f1f5f9;
+  --tint: #f8fafc;
+  --blue: #2563eb;
+  --teal: #0d9488;
+  --shadow: 0 1px 2px rgb(15 23 42 / 6%);
+  font: 13px/1.5 Inter, "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+* { box-sizing: border-box; }
+body { margin: 0; -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+h1, h2, h3, p, ul { margin: 0; }
+h1, h2 { font-size: 14px; line-height: 1.45; font-weight: 700; }
+h3 { font-size: 13px; }
+a { color: inherit; text-decoration: none; }
+button, input, select { font: inherit; color: inherit; }
+button, select, summary { cursor: pointer; }
+button, select, input:not([type=checkbox]) {
+  border: 1px solid var(--field); background: white; border-radius: 6px;
+  min-height: 30px; padding: 4px 10px; font-size: 12px;
+}
+button:hover:not(:disabled), select:hover { border-color: #94a3b8; }
+button:disabled { color: #94a3b8; background: var(--tint); cursor: default; }
+:where(a, button, input, select, summary):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+input::placeholder { color: var(--sub); }
+input[type=checkbox] { accent-color: var(--blue); width: 14px; height: 14px; vertical-align: middle; }
+.link { border: 0; min-height: 24px; padding: 0 2px; color: var(--blue); background: none; }
+.link:hover, .crumbLink:hover { text-decoration: underline; }
+.strong { background: var(--teal); border-color: var(--teal); color: white; font-weight: 650; }
+.strong:hover:not(:disabled) { background: #0f766e; border-color: #0f766e; }
+.muted, .sub { color: var(--sub); }
+.sub { font-size: 12px; }
+.icon { display: inline-block; width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.side {
+  position: sticky; top: 0; height: 100vh; height: 100dvh; z-index: 30;
+  display: flex; flex-direction: column; color: #cbd5e1;
+  background: #0f172a; border-right: 1px solid #1e293b;
+}
+.brand { display: flex; align-items: center; gap: 12px; min-height: 70px; padding: 14px 20px; border-bottom: 1px solid #1e293b; }
+.brandMark { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; color: white; background: var(--teal); font-weight: 700; }
+.brand strong, .brand small { display: block; }
+.brand strong { font-size: 14px; color: white; letter-spacing: .03em; }
+.brand small { margin-top: 1px; color: #94a3b8; font-size: 11px; }
+.side nav { flex: 1; overflow: auto; padding: 16px 12px; }
+.navGroup { margin: 0 12px 6px; color: #94a3b8; font-size: 11px; font-weight: 600; }
+.navGroup:not(:first-child) { margin-top: 23px; }
+.sideLink {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; margin: 3px 0;
+  padding: 8px 12px; border: 1px solid transparent; border-radius: 8px; background: none;
+  font-size: 13px; font-weight: 500; color: #cbd5e1; text-align: left;
+}
+.sideLink:hover { color: white; background: #1e293b; }
+.sideLink[aria-current] { color: #5eead4; border-color: #115e59; background: rgb(13 148 136 / 18%); }
+.sideLink > span, .navBadge { white-space: nowrap; }
+.navBadge { flex: none; margin-left: auto; padding: 1px 5px; border-radius: 4px; color: #99f6e4; background: #134e4a; font-size: 10px; }
+.navBadge.sky { color: #bae6fd; background: #0c4a6e; }
+.navBadge.gray { color: #e2e8f0; background: #334155; }
+.sideFoot { display: grid; gap: 5px; margin-top: auto; padding: 14px 16px; background: #0b1223; border-top: 1px solid #1e293b; color: #94a3b8; font-size: 11px; }
+.sideFoot div { display: flex; justify-content: space-between; gap: 10px; }
+.sideFoot b { color: #cbd5e1; font-weight: 500; }
+main { min-width: 0; }
+.top { position: sticky; top: 0; z-index: 12; background: white; border-bottom: 1px solid var(--line); }
+.topLine, .dateLine { display: flex; align-items: center; gap: 10px; padding: 9px 24px; }
+.topLine { min-height: 52px; border-bottom: 1px solid var(--rule); }
+.dateLine { min-height: 42px; justify-content: space-between; color: var(--sub); font-size: 12px; }
+.filterField, .sourceStatus, .calendarChip {
+  display: inline-flex; align-items: center; gap: 9px; min-width: 0; min-height: 32px;
+  padding: 4px 10px; border: 1px solid var(--field); border-radius: 8px; background: var(--tint); font-size: 12px;
+}
+.filterField .fieldName { flex: none; color: var(--sub); }
+.storeField { min-width: min(320px,27vw); }
+.storeField strong { font-weight: 650; }
+.categoryField { min-width: 165px; }
+.categoryField select { min-width: 0; width: 100%; min-height: 22px; border: 0; padding: 0; background: transparent; }
+.sourceStatus { min-height: 29px; border-color: var(--line); font-size: 11px; color: var(--sub); white-space: nowrap; }
+.sourceStatus::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; }
+.sourceStatus[data-snapshot=true]::before { background: #10b981; }
+.askLink { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; padding: 5px 11px; border-radius: 8px; background: var(--ink); color: white; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.askLink:hover { background: #1e293b; }
+.askLink .spark { color: #5eead4; }
+.askLink small { padding: 0 4px; border: 1px solid #92400e; border-radius: 4px; background: #451a03; color: #fdba74; font-size: 10px; }
+.calendarChip { min-height: 28px; border-radius: 6px; background: white; color: var(--text); font-variant-numeric: tabular-nums; }
+.calendarChip .icon { width: 14px; height: 14px; color: var(--sub); }
+.menuToggle, .menuClose, .navBackdrop { display: none; }
+.work { display: grid; gap: 16px; padding: 24px; }
+.panel { min-width: 0; background: white; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.moduleBar, .tabsAndBack { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; }
+.segment { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 4px; background: var(--page); border: 1px solid var(--line); border-radius: 8px; }
+.segment :is(a,button) { display: inline-flex; align-items: center; justify-content: center; min-height: 27px; padding: 4px 12px; background: transparent; border: 0; border-radius: 6px; color: #475569; font-size: 12px; white-space: nowrap; }
+.segment :is(a,button):hover { color: var(--ink); background: #e2e8f0; }
+.segment [aria-current=page] { background: white; color: var(--ink); box-shadow: var(--shadow); font-weight: 650; }
+.crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--sub); font-size: 12px; }
+.crumbLink { background: none; border: 0; padding: 0; color: var(--blue); min-height: 24px; }
+#crumbProduct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catalogPanel { scroll-margin-top: 108px; }
+.sectionHead, .listhead { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 13px 18px 8px; }
+.countLabel { font-size: 11px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.catalogToolbar, .toolbar, .adv { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 18px 14px; }
+.searchField { display: inline-flex; align-items: center; gap: 7px; width: min(300px,100%); min-height: 32px; padding: 0 9px; border: 1px solid var(--field); border-radius: 8px; background: white; }
+.searchField .icon { color: #94a3b8; width: 14px; height: 14px; }
+.searchField input[type=search] { flex: 1; width: 0; min-width: 0; height: 30px; border: 0; padding: 0; background: transparent; }
+.searchField:focus-within { border-color: var(--blue); outline: 2px solid #dbeafe; }
+.searchField input:focus-visible { outline: 0; }
+.catalogTable, .reportTable { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.scroll { width: 100%; min-width: 0; overflow: auto; overscroll-behavior-x: contain; }
+table th, table td { text-align: left; }
+thead th { background: var(--tint); color: #475569; border-block: 1px solid var(--line); padding: 9px 12px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+tbody :is(td,th) { padding: 10px 12px; border-bottom: 1px solid var(--rule); color: var(--text); font-size: 12px; vertical-align: middle; }
+tbody tr:hover { background: var(--tint); }
+table :is(th,td):first-child { padding-left: 18px; }
+table :is(th,td):last-child { padding-right: 18px; }
+table strong { font-weight: 650; color: var(--ink); }
+table small { display: block; margin-top: 2px; font-size: 11px; color: var(--sub); }
+.num { text-align: right; white-space: nowrap; }
+.catalogTable { min-width: 665px; }
+.catalogTable th[scope=row] { font-weight: 400; }
+.catalogTable thead th:first-child { width: 35%; }
+.catalogAction { text-align: right; white-space: nowrap; }
+.catalogName { display: inline-flex; align-items: center; gap: 11px; padding: 0; text-align: left; min-height: 0; border: 0; background: transparent; }
+.catalogName :is(strong,small) { display: block; }
+.catalogName strong { color: var(--ink); font-size: 13px; line-height: 1.5; }
+.catalogName:hover strong { color: var(--blue); }
+.photo { display: block; width: 34px; height: 34px; flex: none; object-fit: contain; border: 1px solid var(--line); border-radius: 5px; background: white; }
+.catalogName .photo { width: 46px; height: 46px; }
+.expandVariants { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; border: 0; background: transparent; padding: 1px 0; color: var(--text); white-space: nowrap; }
+.expandVariants:hover { color: var(--blue); }
+.disclosure { display: inline-grid; width: 17px; height: 17px; place-items: center; border: 1px solid var(--field); border-radius: 4px; color: #475569; background: var(--tint); font-size: 13px; line-height: 1; }
+.catalogTable tr.variant { background: var(--tint); }
+.catalogTable tr.variant th { padding-left: 42px; }
+.variant .catalogName .photo { width: 34px; height: 34px; }
+.variant .catalogName strong { font-size: 12px; }
+.catalogNoChild { color: var(--sub); font-size: 11px; }
+.catalogTable .searchMatch { background: #f0fdfa; }
+.catalogTable .searchMatch th { box-shadow: inset 3px 0 #14b8a6; }
+.catalogTable .lastViewed th { box-shadow: inset 3px 0 #60a5fa; }
+.metricLink { min-width: 24px; text-align: right; font-weight: 600; }
+.enterProduct { color: var(--blue); min-height: 26px; padding: 2px 8px; }
+.enterProduct:hover { background: #eff6ff; }
+.catalogPager, .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 11px 18px; color: var(--sub); font-size: 11px; font-variant-numeric: tabular-nums; }
+.catalogPager label { display: inline-flex; gap: 8px; align-items: center; margin-right: auto; }
+.catalogPager :is(button,select), .pager button { min-height: 27px; font-size: 11px; }
+.empty { text-align: center; padding: 34px 14px; color: var(--sub); }
+.foot { color: var(--sub); font-size: 11px; margin: -4px 2px 6px; }
+#productDetail { display: grid; gap: 16px; min-width: 0; }
+.context { display: flex; align-items: center; gap: 8px; padding: 15px 18px 12px; flex-wrap: wrap; }
+.chosen { flex: 1; min-width: min(230px,100%); }
+.identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.identity > span { min-width: 0; }
+.identity strong, .identity small { display: block; }
+.identity strong { font-size: 12px; line-height: 1.45; color: var(--ink); }
+.identity small, .chosen small { display: block; margin-top: 2px; color: var(--sub); font-size: 11px; }
+.chosen .photo { width: 46px; height: 46px; }
+.stack { display: inline-flex; flex: none; padding-bottom: 5px; }
+.stack .photo { width: 26px; height: 26px; }
+.stack .photo + .photo { margin: 6px 0 -5px -12px; }
+.tabsAndBack { padding: 9px 16px; border-top: 1px solid var(--rule); }
+.backList { white-space: nowrap; }
+.spacer { flex: 1; }
+.toolbar .searchField { width: min(250px,100%); }
+.adv { padding-top: 9px; margin-bottom: 5px; background: var(--tint); border-block: 1px solid var(--line); }
+.adv label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sub); }
+.chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 18px 12px; }
+.chips button { min-height: 24px; background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.chips:empty, .pager:empty, .message:empty, .note:empty { display: none; }
+.banner { margin: 0 18px 12px; padding: 7px 10px; border: 1px solid #bfdbfe; border-radius: 7px; background: #eff6ff; color: #1e40af; font-size: 12px; }
+.sum { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; margin: 0 18px 14px; }
+.sum > span { display: block; background: var(--tint); padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--sub); font-size: 11px; }
+.sum strong { display: block; color: var(--ink); font-size: 17px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.sum > small { grid-column: 1/-1; }
+.reportPanel { overflow: hidden; }
+.reportTable { min-width: 820px; }
+.reportTable tbody tr:last-child td { border-bottom: 0; }
+.reportTable .word { min-width: 150px; overflow-wrap: anywhere; }
+.reportTable .productCol { min-width: 141px; }
+.reportTable .adTitle { display: flex; align-items: baseline; gap: 7px; }
+.adTitle button { flex: none; width: 19px; height: 19px; min-height: 0; padding: 0; background: var(--tint); color: var(--sub); font-size: 10px; }
+.group { background: var(--tint); }
+.group td:first-child { padding-left: 38px; }
+.tag { display: inline-flex; padding: 2px 6px; background: #f1f5f9; border-radius: 4px; color: #475569; font-size: 10.5px; white-space: nowrap; }
+.tag.blue { color: #1d4ed8; background: #eff6ff; }
+.tag.gold, .rowbtn { color: #9a3412; background: #fff7ed; }
+.tag.green { color: #047857; background: #ecfdf5; }
+.tag.red { color: #be123c; background: #fff1f2; }
+.rowbtn { border-color: #fed7aa; min-height: 26px; padding: 2px 8px; }
+.busy { color: #9a3412; white-space: nowrap; }
+.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border: 2px solid #fed7aa; border-top-color: #c2410c; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+dialog { width: min(510px,94vw); max-height: 86dvh; overflow: auto; padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: white; box-shadow: 0 20px 48px rgb(15 23 42 / 20%); }
+dialog::backdrop { background: rgb(15 23 42 / 42%); }
+.dlgHead { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 18px; background: white; border-bottom: 1px solid var(--line); }
+.dlgHead button, .menuClose { min-height: 26px; min-width: 26px; border: 0; background: transparent; color: var(--sub); font-size: 21px; line-height: 1; padding: 2px; }
+.dlgBody { padding: 16px 18px; }
+.dlgBody h3 { margin-top: 17px; margin-bottom: 7px; }
+.dlgBody p { margin: 8px 0; }
+.pickRight { display: grid; gap: 4px; }
+.pickRight button { display: flex; align-items: center; min-height: 38px; border-color: transparent; text-align: left; padding: 6px 9px; }
+.pickRight button:hover { background: var(--tint); }
+.pickRight button.active { background: #f0fdfa; color: #0f766e; border-color: #99e6db; }
+#drawer { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(500px,95vw); max-width: 95vw; border: 0; border-left: 1px solid var(--line); border-radius: 0; }
+#drawer::backdrop { background: rgb(15 23 42 / 40%); }
+#drawer .dlgHead { background: var(--ink); border: 0; color: white; padding: 16px 20px; }
+#drawer .dlgHead button { color: #94a3b8; }
+#drawer .dlgBody { display: grid; gap: 16px; padding: 20px; }
+.drawerCard { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.productCard { background: var(--tint); }
+.rankCard { background: #fffaf5; border-color: #fed7aa; }
+.drawerCardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#drawer .drawerCard h3 { margin: 0; font-size: 12px; }
+#drawer .drawerCard .candidatesTitle { margin-top: 16px; }
+#drawer .photo { width: 46px; height: 46px; }
+#drawer details { margin-top: 9px; color: var(--sub); font-size: 12px; }
+#drawer details[open] summary { margin-bottom: 5px; }
+#drawer .rankCard .note:not(:empty) { margin-top: 10px; border-color: #fed7aa; background: white; padding: 7px 10px; }
+.rankCard .note p { margin: 3px 0; }
+.saveKeywords { width: 100%; margin-top: 12px; min-height: 32px; }
+.kwlist { list-style: none; padding: 0; }
+.kwlist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.kwlist button { min-height: 24px; padding: 1px 7px; white-space: nowrap; }
+.kwBox, .actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.kwBox input { min-width: 0; flex: 1; }
+.note { background: var(--tint); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; color: var(--text); }
+.message { color: #0f766e; font-size: 12px; }
+@media (max-width: 1150px) {
+  .topLine, .dateLine { padding-inline: 16px; }
+  .work { padding: 16px; }
+  .storeField { min-width: 0; }
+}
+@media (max-width: 1023px) {
+  .layout { display: block; }
+  .side { display: none; position: fixed; inset: 0 auto 0 0; width: min(240px,86vw); z-index: 32; }
+  .nav-open .side { display: flex; }
+  .menuToggle { display: inline-grid; flex: none; place-items: center; width: 30px; padding: 0; color: var(--text); }
+  .menuClose { display: inline-block; margin-left: auto; color: #cbd5e1; }
+  .nav-open .navBackdrop { display: block; position: fixed; inset: 0; z-index: 31; border: 0; border-radius: 0; background: rgb(15 23 42 / 48%); }
+  body.nav-open { overflow: hidden; }
+}
+@media (max-width: 700px) {
+  .topLine, .dateLine { padding: 7px 12px; gap: 6px; }
+  .topLine { min-height: 44px; }
+  .filterField { min-height: 29px; gap: 5px; padding: 3px 6px; font-size: 11px; }
+  .categoryField { min-width: 90px; }
+  .categoryField select { font-size: 11px; }
+  .sourceStatus { display: none; }
+  .askLink { padding: 5px 7px; font-size: 11px; }
+  .askLink small { display: none; }
+  .topLine:has(.modelBadge) { flex-wrap: wrap; }
+  .dateLine { min-height: 35px; font-size: 10px; }
+  .calendarChip { min-height: 24px; padding: 2px 6px; font-size: 10px; gap: 5px; }
+  .work { gap: 10px; padding: 12px 10px; }
+  .moduleBar, .tabsAndBack { padding: 8px 10px; }
+  .crumbs { font-size: 11px; }
+  .segment :is(a,button) { padding: 3px 8px; min-height: 24px; font-size: 11px; }
+  .sectionHead, .listhead { padding: 12px 12px 6px; min-height: 38px; }
+  .catalogToolbar, .toolbar, .adv { padding: 4px 12px 10px; }
+  .catalogSearch { width: 100%; }
+  .catalogTable { min-width: 0; }
+  .catalogTable thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .catalogTable tr { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 5px 12px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .catalogTable tbody :is(td,th), .catalogTable tbody :is(td,th):first-child, .catalogTable tbody :is(td,th):last-child { border: 0; padding: 0; min-width: 0; }
+  .catalogTable tbody th { grid-column: 1; grid-row: 1; }
+  .catalogTable .categoryCol { display: none; }
+  .catalogTable .catalogAction { grid-column: 2; grid-row: 1; }
+  .catalogTable .variantsCol { grid-row: 2; grid-column: 1/-1; }
+  .catalogTable .num { text-align: left; }
+  .catalogTable .num::before { content: attr(data-label); color: var(--sub); font-size: 11px; }
+  .catalogTable tr.variant { padding-left: 25px; }
+  .catalogTable tr:is(.lastViewed,.searchMatch) { border-left: 2px solid var(--blue); }
+  .catalogTable :is(.lastViewed,.searchMatch) th { box-shadow: none; }
+  .catalogName { gap: 8px; }
+  .catalogName .photo { width: 36px; height: 36px; }
+  .catalogPager, .pager { padding: 9px 12px; gap: 6px; border-top: 1px solid var(--line); }
+  #productDetail { gap: 10px; }
+  .context { padding: 11px 12px; gap: 6px; }
+  .chosen .photo { width: 38px; height: 38px; }
+  .toolbar .searchField { flex: 1 1 150px; }
+  .sum { margin: 0 12px 10px; gap: 6px; }
+  .sum > span { padding: 6px 7px; }
+  .sum strong { font-size: 14px; }
+  .foot { margin: 0 2px; }
+}
+@media (max-width: 500px) {
+  .storeField .fieldName, .askLink .spark { display: none; }
+  .topLine { flex-wrap: wrap; }
+  .moduleBar { flex-wrap: wrap; gap: 3px; }
+  .crumbs { min-width: 0; max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .busy::before { animation: none; } }
+.dateSelection {display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--sub);font-size:12px}.dateSelection input{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px 6px;background:white}.dateLine:has(.dateSelection){flex-wrap:wrap;height:auto;min-height:42px}
+.lx-seg-group { display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid #cbd5e1; background: #fff; }
+.lx-seg-btn {
+  padding: 5px 10px; font-size: 12px; color: #475569; border: 0; border-right: 1px solid #e2e8f0;
+  background: #fff; white-space: nowrap; transition: .12s ease;
+}
+.lx-seg-btn:last-child { border-right: none; }
+.lx-seg-btn:hover { color: #1d4ed8; background: #f8fafc; }
+.lx-seg-btn.active { color: #2563eb; background: #eff6ff; font-weight: 600; box-shadow: inset 0 0 0 1px #3b82f6; position: relative; z-index: 1; }
+.dateLine.liveDates {justify-content:flex-start;flex-wrap:wrap;gap:8px}.liveDates .spanNote{margin-left:auto}.liveDates .closedTag{border:1px solid #f43f5e;color:#be123c;padding:5px 10px;border-radius:6px}.liveDates form[hidden]{display:none}.sideFoot .sourceLight{color:#34d399}.sideFoot .cacheLight{color:#fbbf24}.sideFoot button{border:0;background:none;text-align:left;color:#cbd5e1;padding:0;font-size:11px}.topLine .identity{margin-left:auto;color:#64748b;font-size:11px}.topLine .modelBadge{color:#475569;font-size:11px;white-space:nowrap}.topLine .modelBadge+.askLink{margin-left:0}
+</style></head><body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><defs>
+  <symbol id="icon-overview" viewBox="0 0 24 24"><path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></symbol>
+  <symbol id="icon-daily" viewBox="0 0 24 24"><path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></symbol>
+  <symbol id="icon-ads" viewBox="0 0 24 24"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></symbol>
+  <symbol id="icon-rules" viewBox="0 0 24 24"><path d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></symbol>
+  <symbol id="icon-sync" viewBox="0 0 24 24"><path d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></symbol>
+  <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"></path></symbol>
+  <symbol id="icon-search" viewBox="0 0 24 24"><path d="m21 21-4.6-4.6M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"></path></symbol>
+</defs></svg>
+<div class="layout">
+  <aside id="sideNav" class="side" aria-label="工作台导航">
+    <div class="brand"><span class="brandMark">锐</span><div><strong>锐一 AI 广告工作台</strong><small>Phase 1 · 领星+西柚 V5</small></div><button id="menuClose" class="menuClose" aria-label="关闭导航">×</button></div>
+    <nav aria-label="主导航">
+      <p class="navGroup">核心经营视图</p>
+      <a class="sideLink" href="https://ruiyi.shcai.top/workbench?view=overview"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-overview"></use></svg><span>运营总览</span><small class="navBadge ">走势</small></a>
+      <a class="sideLink" href="https://ruiyi.shcai.top/workbench?view=daily"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-daily"></use></svg><span>运营日报</span><small class="navBadge sky">巡检</small></a>
+      <button class="sideLink" data-directory aria-current="true"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-ads"></use></svg><span>广告与数据</span></button>
+      <p class="navGroup">口径与数据底座</p>
+      <a class="sideLink" href="https://ruiyi.shcai.top/workbench?view=rules"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-rules"></use></svg><span>业务口径与规则设定</span><small class="navBadge gray">可调参</small></a>
+      <a class="sideLink" href="https://ruiyi.shcai.top/workbench?view=sync"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-sync"></use></svg><span>数仓同步与对账中心</span></a>
+    </nav>
+    <div class="sideFoot"><div><span>当前店铺</span><b>gotonovo 美国站</b></div><div><span>报表时区</span><b>美西</b></div></div>
+  </aside>
+  <button class="navBackdrop" id="navBackdrop" aria-label="收起导航" tabindex="-1"></button>
+  <main id="workspace">
+    <header class="top">
+      <div class="topLine">
+        <button class="menuToggle" id="menuToggle" aria-controls="sideNav" aria-expanded="false" aria-label="打开导航"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-menu"></use></svg></button>
+        <div class="filterField storeField"><span class="fieldName">店铺</span><strong>GOTONOVO-US · 美国站</strong></div>
+        <label class="filterField categoryField"><span class="fieldName">品类</span><select id="catalogCategory" aria-label="筛选商品品类"><option value="">全部卫浴品类</option></select><span id="detailCategory" hidden></span></label>
+        <span class="sourceStatus" id="modeText"></span>
+        <a class="askLink" href="https://ruiyi.shcai.top/workbench?view=ask"><span class="spark" aria-hidden="true">✦</span>AI 双核问数<small>领星+西柚</small></a>
+      </div>
+      <div class="dateLine"><span class="calendarChip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-daily"></use></svg><span id="period"></span></span><span id="today"></span></div>
+    </header>
+    <div class="work">
+      <div class="panel moduleBar">
+        <nav class="segment" aria-label="广告与数据"><a href="https://ruiyi.shcai.top/workbench?view=asin-matrix">父子体归因矩阵</a><button data-directory aria-current="page">商品列表</button></nav>
+        <nav class="crumbs" id="crumbTrail" aria-label="所在位置" hidden><button class="crumbLink" data-directory>商品列表</button><span aria-hidden="true">›</span><span id="crumbProduct"></span></nav>
+      </div>
+      <section id="directory" class="panel catalogPanel" aria-labelledby="directoryTitle">
+        <div class="sectionHead"><h1 id="directoryTitle">商品列表</h1><span id="catalogCount" class="countLabel" aria-live="polite"></span></div>
+        <div class="catalogToolbar">
+          <label class="searchField catalogSearch"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-search"></use></svg><input id="catalogQuery" type="search" aria-label="搜索商品" placeholder="搜索商品名、颜色、尺寸、ASIN 或 MSKU"></label>
+          <button id="catalogReset" class="link" hidden>清空筛选</button>
+        </div>
+        <div class="scroll"><table class="catalogTable"><thead><tr><th scope="col">商品</th><th scope="col" class="categoryCol">品类</th><th scope="col">款式</th><th scope="col" class="num">搜索词条目</th><th scope="col" class="num">相关广告活动</th><th scope="col" class="catalogAction">操作</th></tr></thead><tbody id="catalogRows"></tbody></table></div>
+        <div id="catalogEmpty" class="empty" hidden>没有匹配的商品。 <button class="link" data-clear-catalog>清空筛选</button></div>
+        <nav id="catalogPager" class="catalogPager" aria-label="商品列表分页"><label>每页 <select id="catalogSize" aria-label="每页商品数"><option value="10">10 个商品</option><option value="25">25 个商品</option><option value="50">50 个商品</option></select></label><span id="catalogPosition"></span><button id="catalogPrev">上一页</button><button id="catalogNext">下一页</button></nav>
+      </section>
+      <div id="productDetail" hidden>
+        <section class="panel" aria-label="所选商品">
+          <div class="context" id="context"></div>
+          <div class="tabsAndBack"><nav class="segment" aria-label="商品详情"><button data-page="terms">搜索词</button><button data-page="campaigns">相关广告</button></nav><button class="link backList" data-directory>← 返回商品列表</button></div>
+        </section>
+        <section class="panel reportPanel" aria-labelledby="listTitle">
+          <div class="listhead"><h2 id="listTitle"></h2><span class="countLabel" id="count"></span><div class="spacer"></div><button id="batch" class="rowbtn" hidden>批量查词</button></div>
+          <div class="toolbar"><label class="searchField"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-search"></use></svg><input type="search" id="query" aria-label="搜索列表"></label><select id="quick" aria-label="主要筛选"></select><button id="more" aria-expanded="false" aria-controls="adv">更多筛选 ▾</button><button class="link" id="reset" hidden>重置筛选</button></div>
+          <div class="adv" id="adv" hidden></div><div class="chips" id="chips"></div><div class="banner" id="refer" hidden></div><div class="banner" id="progress" role="status" aria-live="polite" hidden></div>
+          <div class="sum" id="summary" hidden></div>
+          <div class="scroll"><table class="reportTable"><thead id="head"></thead><tbody id="body"></tbody></table></div>
+          <div id="empty" class="empty" hidden></div><div class="pager" id="pager"></div>
+        </section>
+      </div>
+      <footer class="foot" id="note"></footer>
+    </div>
+  </main>
+</div>
+<dialog id="picker" aria-labelledby="pickTitle"><div class="dlgHead"><h2 id="pickTitle">选择款式</h2><button data-close="picker" aria-label="关闭款式选择">×</button></div><div class="dlgBody"><div id="variants" class="pickRight"></div></div></dialog>
+<dialog id="drawer" aria-labelledby="drawTitle"><div class="dlgHead"><h2 id="drawTitle">商品与核心词</h2><button data-close="drawer" aria-label="关闭商品档案">×</button></div><div class="dlgBody" id="drawBody"></div></dialog>
+<dialog id="detail" aria-labelledby="dtTitle"><div class="dlgHead"><h2 id="dtTitle">搜索词明细</h2><button data-close="detail" aria-label="关闭搜索词明细">×</button></div><div id="dtBody" class="dlgBody"></div></dialog>
+<script id="productCatalog" type="application/json">{"families":[{"id":"B0FHH716BR","name":"瀑布面盆龙头","detail":"4 英寸中置双把","cover":"B0F2YXDWPS","category":"faucet"},{"id":"B0HTHQH5V6","name":"浴缸组合花洒","detail":"手持花洒配浴缸出水口","cover":"B0B6CN11LY","category":"shower"},{"id":"B0HS3P2G2D","name":"方形滑杆花洒","detail":"顶喷配可调滑杆","cover":"B09JWH4CG2","category":"shower"}],"products":[{"id":"B0F2YXDWPS","family":"B0FHH716BR","spec":"纯黑","img":1,"localName":"瀑布水龙头-纯黑","skus":["DEMO-01"]},{"id":"B0F2YYR78B","family":"B0FHH716BR","spec":"拉丝镍","img":2,"localName":"瀑布水龙头-拉丝镍","skus":["DEMO-02"]},{"id":"B0F3D4SZ36","family":"B0FHH716BR","spec":"拉丝金","img":6,"localName":"瀑布水龙头-纯金","skus":["DEMO-03"]},{"id":"B0FJRQRQLH","family":"B0FHH716BR","spec":"黑金","img":0,"localName":"瀑布水龙头-黑金","skus":["DEMO-04"]},{"id":"B0FJRSWYRP","family":"B0FHH716BR","spec":"黑配拉丝镍","img":5,"localName":"瀑布水龙头-拉丝镍+黑","skus":["DEMO-05"]},{"id":"B0D94HGM3H","family":"B0HTHQH5V6","spec":"亮铬","img":8,"localName":"组合花洒-镀铬","skus":["DEMO-06"]},{"id":"B0B6CN11LY","family":"B0HTHQH5V6","spec":"哑光黑","img":3,"localName":"组合花洒-黑色","skus":["DEMO-07"]},{"id":"B09JWH4CG2","family":"B0HS3P2G2D","spec":"12 英寸 · 拉丝镍","img":4,"localName":"组合花洒-方形-拉丝镍","skus":["DEMO-08"]},{"id":"B0F1CZR1QS","family":"B0HS3P2G2D","spec":"12 英寸 · 哑光黑","img":7,"localName":"组合花洒-方形-黑色","skus":["DEMO-09"]},{"id":"B0F66XSJSM","family":"B0HS3P2G2D","spec":"12 英寸 · 亮铬","img":7,"localName":"组合花洒-方形-镀铬","skus":["DEMO-10"]},{"id":"B0HS3G8ZQ9","family":"B0HS3P2G2D","spec":"10 英寸 · 拉丝金","img":9,"localName":"","skus":["DEMO-11"]},{"id":"B0HS3JTF8W","family":"B0HS3P2G2D","spec":"10 英寸 · 拉丝镍","img":10,"localName":"","skus":["DEMO-12"]},{"id":"B0HS3LF5QW","family":"B0HS3P2G2D","spec":"12 英寸 · 拉丝金","img":9,"localName":"","skus":["DEMO-13"]},{"id":"B0HS3V7CF4","family":"B0HS3P2G2D","spec":"10 英寸 · 哑光黑","img":9,"localName":"","skus":["DEMO-14"]}],"images":["data:image/jpeg;base64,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","data:image/jpeg;base64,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","data:image/jpeg;base64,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","data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAUFBQkGCQkJCQwTDg4MDg4ZEg4SEBcOEBAXEBcXEBQXFBQaFxMTFxoUFxgjGBwZHxoYIRgjGCMiIiQnKCMXJzUBCQkFCQkJDAkJEyEXDhoiHAwYKSIoGiIkIiIZLCIoISIUIyIaHx8aGhwYHCIaJCQjDhkkIRcvGRoXIiEnHxckKv/AABEIAEsASwMBIgACEQEDEQH/xACCAAADAQADAQEAAAAAAAAAAAAABwgGAQIECQUQAAIBAgUDAwIEAwkAAAAAAAECAwQRAAUGEiEHEzEiQWFCUQgUMnF0kpMVIyYzNFJzobEBAQEBAQEAAAAAAAAAAAAAAAACBAEDEQEAAQQCAwEAAAAAAAAAAAAAAQIDERIxQRMhMoH/2gAMAwEAAhEDEQA/ALLwYMGAMGDBgDGA6pdSI9D0KOiCarqSwghJ2pxbc8h9kS4+WJA9yRv8Rp19qzHqqPvGyRZdAYx+8suAytbrbUWalqqrzacN7R08ppIk3XIAWIqTt+7liQMUJ0h1/XZlO+VZnIZm7W+GZgA/Fro5Hk2IZT5IBJJxK9IwhERQIih7Mx4K7irbCSqWZV4IJsRe3G+zq6GZKa/OTmKBu1SQvz4XfLdEUcte67mbnj9mXAVfgwYMAYy/UPWsejMqlzF4+6+5VjivsDu33axsFUFj8LjUYyvUXQ0WtsqfLnlMLB0eOXbv2Olxyt1uCpKkXHnAL7px10otUSS02Y9mjlGztEzWScsdpVN4X1g+FBYth14nvTP4b8tpKSugzWXvvOAEeMGLsfKXLglvcEFcY3M9X6l6d0Ndp2vYv6FFFmfusRNn+WKJfZyWhbhtydpiD01X1iyDTU7Uckr1FUvmmpk7zp8ObrEh+GcHE8dZNf5fqijy6qoKOZK2CoKnugKRCwuysUeSMh32FeboVwq8upTTHiNVV0Zi7X8blDEsC4bZfdvHBvc2OPaytIgihXcZz6fYguAPFjwWNltuva3BV7g2dC9E6zPqSizWsqxBFVxxSCNF7kuxgCOTtRC68+HtcD25qrTmmqHTVHHQ5fEI4kJPy7Hyzn3Y49sUaxKqKLBQAB8DjBgDBgwYDrnGbQZNR1NdUttip43dz72QXsB7k+APc4gnVHUvN9R1LyzTPGr/AKKOORlhhX6QwFu6/uzt7/pCiwxVnXJ2TS1eR43027+qmPnfWxyyT8hijP6gvm2ApXpd1Sr8szKmoq6Z5Kad1Qq7F+0X9KshY3UKfIw6uv2nBm2nJ6pSA+Xnui5sGUcSLiOcgyoV9XBS0pkDzTQLGst7gs6xmzG3HO742nD6625GmosxzWsilAORUFJvVgpF5pTK3L+CkHqG31SMVGAnyKoRwJd3dEzHcdqqVBV/qO8oVF2cktcL72VsbXp7Ec21LlVGjqdtQjOFTaqinLVQHk+QpWx/Tj09Nei9fqehTNaaeGCOThGlTvlypKuQoI2hTxh2dGdKzQ5pnNc9RG60FRU0g7dKtMZmj7bO7WJ4B9ITAUFgwYMAYMGDAdM6yenzqiqqCrXdFURujj3swtcH2I8g+xxFWZ9EdUZPUNHSU6ZhF9MySxwN8b0kdLN+xcYtiuq0ooJ6h77YY3Y25NkBY2xCkPWDUr1zV7Vr2c8U6BDAg8hAhU/zX34D26m0JmWiKDLM6rHAq2zKmWKmiO8J6JJvU31OXQABeB92uLVjr2jpaHItTVscCLLNl9SZZAgDymKF1Te3l9o4GFHk/wCIPKqxQmeUuxoiHV0TupuTlSEN3RvZTdsbvX+fxZvoXNcygDLHVZfIUDgB7SjaLgE4DYaAokocgyWBECBKKmuFAUXKKWP7sxJOMB0yz6ky/Jpqypcr+fzLNZeEZ73qmhvwD7lRhuZTD2KSli/2Qxj+VQMS7pulkk0bpeZRuZRVOUvYvvqQ+OVVYiZdiMzhQ2a6mohCiJUAPOyKgF1e7m32uptfzbH5+h8zMtM6Szl+0sZZncu6sSysGZifdcJbOpknpMqzak3tNJ+X7VMbFiZF7qhhtvuT6gL4nF9dV8ldPXwzBLk/3a8Qqq/ZPnli3liSTjJavV3b8zHzHp712qbdqM8y+kYIYAjkHHOI10h1qz6ijeqnpF/s2kkjWeygMgdlDMBfeSN4NgNqXxZSsHAZTcEcEcg42YntnzDggMCDhB6g/DjllUzSZTVSUJJ/yiPzMA/ZSUkH9TD9wYCA9edOsw0YsD5q0E8M7kRSRM24Mg3i4ZVKH9i+NBkOaytoPVtGgPYhejER5KXqJVSRFPjiwYqPBfFt1VJDWRvDPGskbizI6h1YfYqbg4WPWiCODSlVDEgRBNlwCKAqgfmocAzpm7cbkfSp/wChjAdGIQmksg/hVwwMw/08/wDxv/4cYjpCP8J6f/gocBra/JoJkdo4U7hsQ20BuGDfq8+RiWdQ/hvnrI5KvLJhBNIXL0kxDRktySki32fCENisMGJ8Ub798K3nXX9TB0z0NqKImlzbLUihu4leWdHWQFi3piUSBzyVN9gZcU/SwCnijiHhFUCwsPSLcDBgxSMRD//Z","data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAUFBQkGCQkJCQwTDg4MDg4ZEg4SEBcOEBAXEBcXEBQXFBQaFxMTFxoUFxgjGBwZHxoYIRgjGCMiIiQnKCMXJzUBCQkFCQkJDAkJEyEXDhoiHAwYKSIoGiIkIiIZLCIoISIUIyIaHx8aGhwYHCIaJCQjDhkkIRcvGRoXIiEnHxckKv/AABEIAEsAPAMBIgACEQEDEQH/xACBAAACAwADAQAAAAAAAAAAAAAFBgAEBwECAwgQAAIBAwIDBAcHBAMAAAAAAAECAwAEEQUSBiExEyJRoTI0NUFxc7IHI1JhYnKCFkJ0gZGxswEBAQEBAAAAAAAAAAAAAAAAAAECAxEBAQACAgMBAAAAAAAAAAAAAAECEQMhBBIyQf/aAAwDAQACEQMRAD8A+xhrVt38sRtZgcqeqnBqtc8TWFtkNMCfBQX8wCKVf6OnS9vbvtPWHPQg4XJIHeXlVq40qC2OV0yWb9TSowP8e0b6am6rvPx7bLyjiY/mxEY/7Y1yeKJmjaUpsjAyWWN5MfyAIoaddubL1fSRB+ewge7wRR7/ACNL+o8WXmoRvBIsYRwMptPx6lsj3efhTY0/QLm5uomlnztc5jJABKHmpwOY5eIBq7WQ2muX8XZLHPtWNcKgUFccgMg5Pnnzpog4m1IAfciX4IwPlkeVNmjtUpftuJbtyBJps4/NcH6uzpgt5jMu4oyfpbGfIkVUSpXD3cUciRM6h39FSwDN1PIdTyBP+qoS6+qvIqJvVWwHDAg8gT/weX+qAhUdFcYYAjwPOhw4gT3xN5URsdSS9LhFYbMZyAOufAnwoIqBeQGKWtF4ol1N4WaNY43VieZYrgE+l3R5Uy0m6zZwafcL2EaoFtpyAoA6JJUDlDPHON0bhx4qQwqUA4K9UkPjK30rR+qEn7RpWs7eK8hVTNCJthYbhnYTzFJ/CmsyXWlWty6gNKHZlX0QSxyBkk4pq+066ktbW0kQgATHcxYKwXac9n4yfhXnmk7Sry1ewiuI5e2iAdhJgKW2khjgcuRyKxeaXL0/Z26TxsphOW/N6e+kcSy3huVnZUZHO2PAVsAkDkTuORg5rSOF5jK1znwj891IWllb0zPGVYK2FdBybmRyzhuWMHPXwFPHCi7JLxPwiHz3GrGDHSpxR6wP8W4/85Ka6y+811766BmCKTGyiAJcGXDqUbvCFgSMnmOlWjQeHJO0t2bAH3jdBjwq/Qbg5w9gjA7sse/seMP+pVdUYCjNWIB8UcOSa8bSLthHCjkyqEDvIMclBOVHxwazXUdMt9JM+nRehGTgfMHanzatmqUoxDhlpbSKVHJPe7rMDuYEs3Mn0iM9a0nhLe0t9IykKwh2sQQrY3A7T0OK9uKrSK4a07SfsecgH3ZkLE4PuIwABzNGtDtktrOGNJRKuGIkHIMGJbxPjUkXb2oPe+1rH9j/AEvRigt97Xsf2P8AS9VF3hj2bZfKWrtUeF/Ztl8pavUEqVKlAt8ZWTGFLyItvhIBQNtR1Zh168wehApk06ySxgjgjGAo6fE7j5mhnFvs25/h9a0TqCUjaVq76xf2FwyBO6/INu/tenmolhbo4lWJQ4zhgoB51QP4UOdLsflLRCqPC/s20/ZV6g//2Q==","data:image/jpeg;base64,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","data:image/jpeg;base64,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","data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAUFBQkGCQkJCQwTDg4MDg4ZEg4SEBcOEBAXEBcXEBQXFBQaFxMTFxoUFxgjGBwZHxoYIRgjGCMiIiQnKCMXJzUBCQkFCQkJDAkJEyEXDhoiHAwYKSIoGiIkIiIZLCIoISIUIyIaHx8aGhwYHCIaJCQjDhkkIRcvGRoXIiEnHxckKv/AABEIAEsAPAMBIgACEQEDEQH/xACAAAADAQADAQEAAAAAAAAAAAAGBwgABAUJAQIQAAIBAwMCAgUKBQUAAAAAAAECAwAEBQYREgcTITEINlJxdBQiI0FDYaOxsrNCUXOBoRYyZZG0AQEBAAAAAAAAAAAAAAAAAAAAAhEBAQACAgMAAAAAAAAAAAAAAAECEgMxExQy/9oADAMBAAIRAxEAPwCjJesumILmezmve3LBPJG4aGUKHjYxsOfApsGFbK9ZtJ4vwlykT/dBvd/tCQUgM36OuZv81ksh3bYw3d9PJx7zq/CaUyeXY2BC0wpeneGwbt8i0hLdbfaTXMM0bfeFe4nf8Kg4WU9KHDQ7pY2c87/Vy4QI3+Xk/DoXynXPWE8D3VnhBa26jxmlhmnVfdIewlE3+us3h0EeP0mlgP6bsg3MXn24IU8O57X2T0tNT9UNQais5sfe9iGKdVDxJCYXK7cypaSSQp5oCf4PpPqjagozo/l9RZjGteZ9RtP2ntnARe5FIgcMQh/UFNMqoWxWvtR4uG3tLTJusVvGiRx9mFgqIOKjZ4y31fW3IbBCw4XDKz8T1V1gSu9gt0v3Wk6ufH21JX8IfmoCmq1K/EdR81deF1pq7T+k6t+8LSmhj7t7uJZXgeAnzjl4cx7+DyJ/0xoNWr493FHIkTOod/8AapYBm8z4DzPgCf7UmdU9drTT2Uu8a1k83ycoDKkibMXRZKBz1pI1lUq6hgfMEbikMnpJYj+Oxu/7CFvzmWmLoLqXYa4N6LKGaI2nZ5iZUXfu89uPF5PYoDNI1jGygAfyA2FTzonrveaqz9tjjZRW1s/ykOxlMsg7KO+4baNPNaoep819jLHTmbxj4+2itlGNzjssMSwhikBIJCgUFA4rNWWYiM1hcxXMYOxeGVZkB2B23Ukb7Gv1SY9HiJU0/MU8mu3/AMRQx/mtOegCeosrWdvFeQqpmhEvAsOQ34E+IqD9UZN76/ubmQAPKImKrvxBMabgbknYVdXU66ktbW0kQgATHkxYKwXid+3/ADk9ldjvUL62v4nyt9LbTd2Nli+k2A57RIG8B4eDAip80uek77X62UwnLfm3UN4O7FxJKl34DwC+IjCkkgEnY7qPM1VHoyHeXUY+A/O4qVcYi3YlLttx4+Q3B5b/AJbVVXozEm41Lud/DH+/7eqQqCkJ1m8MpYn/AIfUH/mp91Hua11f6oytlLe4WSPa2vYlsNrkTypdIIZd3Fr5oN23QNQOT0fTvplPirr9dN6lV0FgaDS9qrwtGTJMeTBlEwc8xKiuFYK1NWg6PVGnJM8bSLvCOFJCZVCB3kG3goJ3Ue/Y1A3VjCrjNSZawtI2ZUMGwVCx+fDG5r0VrUHljjrG6xsbfKIJIQ+3AyRtHz4778eQG/Hcb7eW4qsvRjsrhDnrmSF1inFl2pWQqkvAzh+D+T8KKuu2msZmThXyWYTG9s3KoHhM5m7vaJ2AdCoTh4tTN6dYGDT+Cx9jbXQu4kVylyoAWUSu0wI2LDb51AS0sdT+uuk/h8p+haZ1K/U/rtpL4fKfoWgKum3q5hPg4P00TUMdNfVzC/CQ0T0GrVq1AifSI0kuQxIzEXM3Fh4KgICOtw8aNzpyaR07FprF2WMhJZbeMDk3mxO7Ox8wOTEnah7qt6uZP3RfupRnQapW0p1LOutZYF3thA1qMkgCv3Q4ZD9y+xVU1wI9K4mK8XIJYwLdLy2uBAizDkOJ+eAG8RQdP019XcN8LFRPQx019XcN8LHRPQf/2Q==","data:image/jpeg;base64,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","data:image/jpeg;base64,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","data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAUFBQkGCQkJCQwTDg4MDg4ZEg4SEBcOEBAXEBcXEBQXFBQaFxMTFxoUFxgjGBwZHxoYIRgjGCMiIiQnKCMXJzUBCQkFCQkJDAkJEyEXDhoiHAwYKSIoGiIkIiIZLCIoISIUIyIaHx8aGhwYHCIaJCQjDhkkIRcvGRoXIiEnHxckKv/AABEIAEsASwMBIgACEQEDEQH/xAB/AAABBQEBAQAAAAAAAAAAAAAEAAEFBgcDCAIQAAIBAwMBBAcHBAMAAAAAAAECAwAEEQUSITEGMlFxExQzQYGxsgciI2FykqE0QlJ0ZLPBAQEBAQAAAAAAAAAAAAAAAAABAAIRAQACAgIDAAAAAAAAAAAAAAABEQMhAkESMTL/2gAMAwEAAhEDEQA/APZYu4TIYhIu9eqbhuGRnkdehprrUba09vMkeegZwpNY52x7J6reatc3kJcwMqhYRlkc7EBYqG6jBXkVarf7P7WyGZJJZSfcihc/P50XJpY5e19ivsy0n6UI/ltoqLm7YsciONV8C77j+0Y+qkdOsrPaBZM5IcgOWYnYNxH9yA+GSM18jXo4PZRBB1ysJQ7SO/4kKeGG3cvXbVtAZdV1W89kJMH3RxbF/cwyP3VXtJkvbzVntCCZLeMs5lnJK7i8fGBJyCviBgirDca5LdIUZiCQnHpDHhs5K749h2yL7OUHzHuoSGaG3mluoVKysE/EyTI6Lw8b7i+54sk4OQ3BHTNVK2iqMACnqrprVwpIEofEiDJAYbZBlGG0J1PGPM5o2DXLliAYg+TIOAUA2Hb4v3uopCbpUNbanNKFZrZhuA6HJGfHOyiUJYAkYyOh6j5ipFTb1ztyM+FVPt1qOpaYtnc2EqhRLtkidcq4P3vAv0Ujgry2ecYNLj1FNUkmupCmXfBKd0FFCEc85Ugg/mKk2C6z93yb5VCSO2D5L8qz8X1mjKomTczABVO5sngcDJHn0qXgkkEkQLMAWAwScHnFFmkzPGGyCoxyOnuqOdAWB2jlifiOKmZTQLdR5mkIPUe0aaRdRWwh3NKts4OdigRqMjoa0T1qK3CelkVA0s4G5guTuZsDP5An4VnXa/T4JbC8uGjBljjtQkh7yhwoIBqY1Ym71G3tlziMPux/yZSM+arEf30FdoTlEP5CnpRd1fIUqQqn2g82UH+wn0PWbadALmGQyfhDe/UAcdAT59fnzmtC+0t3j01Hj7yy5/ZHI2PN8bR15NZdpO6G2x6RnKyS/ePBOGPy6VmckX4d+2owTU5evl0sfs9js7z11bhi2QduxccMH68N/NXQSM08SsRkOvQY6nzNZL2T1KW81gGZ3LZkDKXJTADlcJ0HT41rsrL6W3AABMqdBiqEsMmKHKiiJF5+JoYitshu0SD1C5/VY/NKbTJDNr16PdHPj4CBH+pzVb7TdpEjkl0/8Jf6Qu89ytqMIEl/CBB9ISvXldpqc7GXUWoajfXMckbb2ZgI5lnwGwh3FendwvXIrJaDD3E8hT00PcTyFPSFZ7Ydm7vXn0+OK4WKCOYmdCu5nXBGF6rnz6ZJ54rNtR05NJuJ7KHlYmXAAxw6hunNbfSomLMcpjTzN2ctZotTkmkgdUycSNGyrzxwxGK0obpZrfYpbbIhJAzgeJ8BVz7Uz27JDZyzejec5QBTIx9GQ5O0e4dCxwBmoey0xbQO6yF9yjwA8aI4qxstCmiZB8zQxrYcdd5sp8+59P8AqQ1PaMuJ9RP+V6/8RRJ/5UHrYzZXH67D6kqf0j2t5/ty/QlCSsPcTyFPTQ9xPIU9SKlSpVJS+2ca6ZKmsHe4EaxNCibzhnBVwcjaFJIfqCCOmOZFIjFHtPXgn4jNdO2rY06fHu2fWtd5x3vhRWzYGWhDR8g5+NBkcr5tWggu0OsLC/qGwlp1tXDZAUCPaTmrloxzcaiP8b1/5hiagX0i1vm3zxhmT1QBuQwDYBGQQcGj9K/q9R/2F/6wKEl4e4nkKelF3E8hSqT/2Q=="]}</script>
+<script id="reviewData" type="application/json">{"mode":"example","period":"示例区间 · 美西 11/30 – 12/06","terms":[{"id":"w0","word":"black waterfall bathroom faucet","owners":["B0F2YXDWPS"],"match":"EXACT","campaign":"SP-01","group":"G-01","clicks":47,"cost":38.2,"sales":205,"orders":3,"units":4},{"id":"w1","word":"4 inch centerset bathroom faucet","owners":["B0F2YYR78B"],"match":"PHRASE","campaign":"SP-01","group":"G-02","clicks":35,"cost":29.4,"sales":156,"orders":3,"units":4},{"id":"w2","word":"matte black tub shower faucet set","owners":["B0B6CN11LY"],"match":"PHRASE","campaign":"SP-06","group":"G-07","clicks":29,"cost":25.7,"sales":189,"orders":2,"units":3},{"id":"w3","word":"rain shower faucet with slide bar","owners":["B09JWH4CG2","B0F1CZR1QS"],"match":"BROAD","campaign":"SP-03","group":"G-04","clicks":38,"cost":29.6,"sales":128,"orders":1,"units":1},{"id":"w4","word":"black faucet replacement handle","owners":["B0F2YXDWPS"],"match":"BROAD","campaign":"SP-01","group":"G-01","clicks":34,"cost":18,"sales":0,"orders":0,"units":0},{"id":"w5","word":"brushed gold bathroom faucet","owners":["B0F3D4SZ36"],"match":"EXACT","campaign":"SP-08","group":"G-08","clicks":23,"cost":15.8,"sales":101,"orders":1,"units":2},{"id":"w6","word":"shower faucet set black","owners":["B0B6CN11LY","B0D94HGM3H"],"match":"PHRASE","campaign":"SP-06","group":"G-07","clicks":16,"cost":9.4,"sales":0,"orders":0,"units":0},{"id":"w7","word":"waterfall sink tap brushed nickel","owners":["B0F2YYR78B"],"match":"EXACT","campaign":"SP-01","group":"G-02","clicks":12,"cost":6.1,"sales":65,"orders":1,"units":1},{"id":"w8","word":"bathroom shower trim set","owners":[],"match":"BROAD","campaign":"SP-09","group":"G-09","clicks":6,"cost":4.6,"sales":0,"orders":0,"units":0}],"campaigns":[{"id":"SP-01","name":"瀑布龙头 · 核心搜索词","type":"SP","status":"enabled","budget":35,"groups":[{"id":"G-01","name":"黑色款 · 精准匹配","parts":{"B0F2YXDWPS":{"cost":56.2,"sales":323,"orders":5,"units":6}},"totals":{"cost":56.2,"sales":323,"orders":5,"units":6}},{"id":"G-02","name":"拉丝镍款 · 词组匹配","parts":{"B0F2YYR78B":{"cost":29.45,"sales":182,"orders":3,"units":4}},"totals":{"cost":29.45,"sales":182,"orders":3,"units":4}}],"related":[],"totals":{"cost":85.65,"sales":505,"orders":8,"units":10}},{"id":"SBV-02","name":"浴缸花洒 · 安装视频","type":"SBV","status":"enabled","budget":50,"groups":[{"id":"G-03","name":"安装视频","parts":{},"totals":{"cost":79.18,"sales":416,"orders":3,"units":4}}],"related":["B0B6CN11LY","B0D94HGM3H"],"totals":{"cost":79.18,"sales":416,"orders":3,"units":4}},{"id":"SP-03","name":"滑杆花洒 · 买家搜索","type":"SP","status":"enabled","budget":30,"groups":[{"id":"G-04","name":"顶喷套装","parts":{"B09JWH4CG2":{"cost":52.7,"sales":295,"orders":2,"units":2},"B0F1CZR1QS":{"cost":15,"sales":128,"orders":1,"units":1}},"totals":{"cost":67.7,"sales":423,"orders":3,"units":3}}],"related":[],"totals":{"cost":67.7,"sales":423,"orders":3,"units":3}},{"id":"SB-04","name":"品牌系列 · 商品集","type":"SB","status":"enabled","budget":45,"groups":[{"id":"G-05","name":"卫浴商品集","parts":{},"totals":{"cost":57,"sales":319,"orders":3,"units":4}}],"related":[],"totals":{"cost":57,"sales":319,"orders":3,"units":4}},{"id":"SD-05","name":"瀑布龙头 · 商品再营销","type":"SD","status":"paused","budget":25,"groups":[{"id":"G-06","name":"拉丝金款","parts":{"B0F3D4SZ36":{"cost":34.58,"sales":101,"orders":1,"units":2}},"totals":{"cost":34.58,"sales":101,"orders":1,"units":2}}],"related":[],"totals":{"cost":34.58,"sales":101,"orders":1,"units":2}},{"id":"SP-06","name":"组合花洒 · 词组匹配","type":"SP","status":"enabled","budget":22,"groups":[{"id":"G-07","name":"浴缸组合","parts":{"B0B6CN11LY":{"cost":28.4,"sales":189,"orders":2,"units":3}},"totals":{"cost":28.4,"sales":189,"orders":2,"units":3}}],"related":[],"totals":{"cost":28.4,"sales":189,"orders":2,"units":3}}],"heat":{"black waterfall bathroom faucet":{"aba":19600,"volume":1895,"week":"示例周报"},"4 inch centerset bathroom faucet":{"aba":25050,"volume":824,"week":"示例周报"}},"ranks":{"B0F2YXDWPS|black waterfall bathroom faucet":{"organic":55,"ad":18,"day":"示例观察日"}},"core":{"B0F2YXDWPS":["black waterfall bathroom faucet"],"B0F2YYR78B":["4 inch centerset bathroom faucet"],"B0B6CN11LY":["gotonovo shower faucet set"]}}</script>
+<script>
+'use strict';
+  const $ = id => document.getElementById(id);
+  const catalog = JSON.parse($('productCatalog').textContent);
+  const data = JSON.parse($('reviewData').textContent);
+  const products = new Map(catalog.products.map(item => [item.id, item]));
+  const families = new Map(catalog.families.map(item => [item.id, item]));
+  const owned = owners => [...new Set(owners)].filter(id => products.has(id));
+  const isLiveSample = data.mode === 'snapshot';
+  const isProduction = data.mode === 'live';
+  const termMap = new Map(data.terms.map(item => [item.id, item]));
+  const campaignMap = new Map(data.campaigns.map(item => [item.id, item]));
+  const core = Object.assign(Object.create(null), data.core);
+  const lookups = new Map(), marks = new Set(data.marks || []), picked = new Set(), expanded = new Set();
+  const filters = () => ({q:'', quick:'', scope:'', status:'', match:'', heat:'', campaign:'', review:'', page:1});
+  const state = {page:'products', product:'', terms:filters(), campaigns:filters(),
+    more:false, returnTo:null, drawer:null, draft:[], activeTerm:null, activeBatch:false};
+  const PAGE_SIZE = 12;
+  const termRules = isProduction ? {negative:'浪费待核',protected:'核心词保护',accidental:'偶然出单',scale:'高转化',watch:'观察中',unknown:'指标待覆盖'} : {negative:'高点击无单', scale:'有转化', watch:'观察中'};
+  const matchTypes = {EXACT:'精准', PHRASE:'词组', BROAD:'广泛', AUTO:'自动', UNKNOWN:'未提供'};
+  const statuses = {enabled:'投放中', paused:'已暂停', archived:'已归档', unknown:'状态未提供'};
+  const ownersText = {single:'单款', shared:'多款共享', unknown:'商品待识别'};
+  const html = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const money = value => value == null ? '—' : '$' + Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const quantity = value => value == null ? '—' : Number(value).toLocaleString('en-US');
+  const ratio = (a,b,factor=100) => a == null || b == null || b <= 0 ? '—' : (a/b*factor).toFixed(2) + (factor===100?'%':'×');
+  const norm = s => (s || '').trim().toLowerCase();
+  const tag = (text,color='') => `<span class="tag ${color}">${html(text)}</span>`;
+  const emptyMetrics = () => ({cost:0,sales:0,orders:0,units:0});
+  const addMetrics = items => Object.fromEntries(Object.keys(emptyMetrics()).map(key=>[key, items.length && items.every(v=>v[key]!=null) ? items.reduce((n,v)=>n+Number(v[key]),0) : null]));
+  function description(id) {
+    if (families.has(id)) return families.get(id).name;
+    const p=products.get(id);
+    return p ? `${families.get(p.family).name} · ${p.spec}` : '全部商品';
+  }
+  function photo(id) {
+    const item=products.get(id) || products.get(families.get(id)?.cover);
+    const uri = item ? catalog.images[item.img] : "";
+    return typeof uri === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(uri) ? `<img class="photo" src="${html(uri)}" alt="${html(description(id))}首图" width="38" height="38">` : '';
+  }
+  function label(id) {
+    const item=products.get(id), family=families.get(id);
+    if (item) return `<div class="identity">${photo(id)}<span><strong>${html(families.get(item.family).name)}</strong><small>${html(item.spec)}</small></span></div>`;
+    if (family) return `<div class="identity">${photo(id)}<span><strong>${html(family.name)}</strong><small>${catalog.products.filter(p=>p.family===id).length} 款 · ${html(family.detail)}</small></span></div>`;
+    return '全部商品';
+  }
+  function ownerKind(ids,outside=false) {return !ids.length ? 'unknown' : ids.length===1 && !outside ? 'single' : 'shared';}
+  function groupIdentity(ids, outside=false) {
+    const known=owned(ids);
+    if (!known.length) return `<span class="muted">商品待识别</span>`;
+    if (known.length===1 && !outside) return label(known[0]);
+    const series=[...new Set(known.map(id=>products.get(id).family))];
+    const title=series.length===1 && !outside ? families.get(series[0]).name : '多系列商品';
+    const specs=known.map(id=>products.get(id).spec).slice(0,2).join(' / ');
+    return `<div class="identity"><span class="stack">${known.slice(0,2).map(photo).join('')}</span><span><strong>${html(title)}</strong><small>共享 · ${html(specs)}${known.length>2?' 等':''}${outside?' ＋其他商品':''}</small></span></div>`;
+  }
+  function currentIds(){
+    if (!state.product) return null;
+    if (products.has(state.product)) return new Set([state.product]);
+    return new Set(catalog.products.filter(p=>p.family===state.product).map(p=>p.id));
+  }
+
+  const categoryTitles = {faucet:'面盆水龙头', shower:'淋浴花洒', tub:'浴缸龙头', unclassified:'待分类'};
+  const directory = {query:'', category:'', page:1, size:10, expanded:new Set(), collapsed:new Set(), scroll:0, focus:''};
+  const byFamily = new Map(catalog.families.map(f => [f.id, []]));
+  for (const product of catalog.products) byFamily.get(product.family)?.push(product);
+
+  function catalogSearch(id) {
+    const p = products.get(id), f = families.get(id);
+    const fields = p ? [p.id, p.family, description(id), p.localName, ...(p.skus || [])] : [f.id, f.name, f.detail];
+    return norm(fields.join(' ')).replace(/\s+/g,'');
+  }
+
+  function makeCounts() {
+    const counts = new Map([...families.keys(), ...products.keys()].map(id => [id, {terms:0, campaigns:0}]));
+    for (const term of data.terms) {
+      const members = owned(term.owners);
+      const ids = new Set(members.map(id => products.get(id).family));
+      if (members.length === 1 && !term.outside) ids.add(members[0]);
+      for (const id of ids) counts.get(id).terms++;
+    }
+    for (const campaign of data.campaigns) {
+      const members = owned(relatedIds(campaign));
+      const ids = new Set([...members, ...members.map(id => products.get(id).family)]);
+      for (const id of ids) counts.get(id).campaigns++;
+    }
+    return counts;
+  }
+  let productCounts = data.deferred ? new Map() : makeCounts();
+  let countState = data.deferred && data.complete ? 'idle' : 'ready';
+  let activityRequest, loadedProduct, activityError = '', activityStamp = 0;
+  let initialDrawer = data.deferred && new URLSearchParams(location.search).get('core') === '1';
+
+  async function loadCounts() {
+    countState = 'loading';
+    try {
+      const result = await ProductOperations.counts();
+      productCounts = new Map(Object.entries(result.counts));
+      countState = 'ready';
+    } catch {
+      countState = 'error';
+    }
+    if (!state.product) renderDirectory();
+  }
+
+  function loadActivity(id) {
+    if (!data.deferred || activityRequest?.id === id ||
+        (loadedProduct === id && Date.now() - activityStamp < 30000)) return;
+    activityRequest?.controller.abort();
+    const attempt = {id, controller:new AbortController()};
+    activityRequest = attempt;
+    activityError = '';
+    loadedProduct = null;
+    ProductOperations.activity(id, attempt.controller.signal).then(result => {
+      if (activityRequest !== attempt || state.product !== id) return;
+      for (const key of ['terms', 'campaigns', 'heat', 'ranks', 'coverage', 'complete']) data[key] = result[key];
+      Object.assign(core, result.core);
+      marks.clear();
+      for (const key of result.marks) marks.add(key);
+      termMap.clear(); campaignMap.clear();
+      for (const item of data.terms) termMap.set(item.id, item);
+      for (const item of data.campaigns) campaignMap.set(item.id, item);
+      loadedProduct = id;
+      activityStamp = Date.now();
+    }).catch(error => {
+      if (activityRequest === attempt && !attempt.controller.signal.aborted) activityError = error.message;
+    }).finally(() => {
+      if (activityRequest !== attempt) return;
+      activityRequest = null;
+      if (state.product !== id) return;
+      render();
+      if (initialDrawer && loadedProduct === id && products.has(id)) showDrawer(id);
+      initialDrawer = false;
+    });
+  }
+
+  function directoryMatches() {
+    const tokens = norm(directory.query).split(/\s+/).filter(Boolean);
+    const matches = id => tokens.every(token => catalogSearch(id).includes(token));
+    const results = [];
+    for (const family of catalog.families) {
+      if (directory.category && (family.category || 'unclassified') !== directory.category) continue;
+      const children = byFamily.get(family.id);
+      const wholeFamily = !tokens.length || matches(family.id);
+      const matching = wholeFamily ? children : children.filter(p => matches(p.id));
+      if (wholeFamily || matching.length) results.push({family, children, matching, childSearch:!wholeFamily});
+    }
+    return results;
+  }
+
+  function catalogRow(id, counts, options = {}) {
+    const child = products.get(id), family = child ? families.get(child.family) : families.get(id);
+    const title = child ? child.spec : family.name;
+    const brief = child ? family.name : family.detail;
+    const name = description(id);
+    const link = (view, content, cls, action) => `<button class="${cls}" data-product="${html(id)}" data-view="${view}" aria-label="${html(action+' · '+name)}">${content}</button>`;
+    const variants = child ? '<span class="catalogNoChild">款式</span>' :
+      `<button class="expandVariants" data-expand-family="${html(id)}" aria-expanded="${options.open}" aria-label="${options.open?'收起':'展开'}${html(name)}的款式"><span class="disclosure" aria-hidden="true">${options.open?'−':'+'}</span> ${options.size} 款${options.childSearch?' · 命中 '+options.matchCount+' 款':''}</button>`;
+    return `<tr class="${child?'variant':'family'}${options.matched?' searchMatch':''}${directory.focus===id?' lastViewed':''}">
+      <th scope="row">${link('terms',`${photo(id)}<span><strong>${html(title)}</strong><small>${html(brief)}</small></span>`,'catalogName','查看商品')}</th>
+      <td class="categoryCol">${child?'':html(categoryTitles[family.category] || '待分类')}</td>
+      <td class="variantsCol">${variants}</td>
+      <td class="num" data-label="搜索词条目">${link('terms',countState==='loading'?'…':quantity(isProduction && !data.complete ? null : counts?.terms),'link metricLink','查看搜索词')}</td>
+      <td class="num" data-label="相关广告">${link('campaigns',countState==='loading'?'…':quantity(isProduction && !data.complete ? null : counts?.campaigns),'link metricLink','查看相关广告')}</td>
+      <td class="catalogAction">${link('terms','查看商品 →','enterProduct','进入商品详情')}</td></tr>`;
+  }
+
+  function renderDirectory() {
+    const results = directoryMatches();
+    const pages = Math.max(1, Math.ceil(results.length / directory.size));
+    directory.page = Math.min(Math.max(1,directory.page), pages);
+    const start = (directory.page - 1) * directory.size;
+    $('catalogRows').innerHTML = results.slice(start, start + directory.size).map(({family,children,matching,childSearch}) => {
+      const open = childSearch ? !directory.collapsed.has(family.id) : directory.expanded.has(family.id);
+      const main = catalogRow(family.id, productCounts.get(family.id), {open, size:children.length, childSearch, matchCount:matching.length});
+      return main + (open ? matching.map(p => catalogRow(p.id, productCounts.get(p.id), {matched:childSearch})).join('') : '');
+    }).join('');
+    const styles = results.reduce((sum, row) => sum + row.matching.length, 0);
+    $('catalogCount').textContent = `${results.length} 个商品 · ${styles} 款`;
+    if (countState==='error') {
+      const retry=document.createElement('button'); retry.className='link'; retry.textContent='条目数读取失败，重试';
+      retry.onclick=()=>{loadCounts();renderDirectory();}; $('catalogCount').append(' · ',retry);
+    }
+    $('catalogPosition').textContent = `${results.length ? start+1 : 0}–${Math.min(start+directory.size,results.length)} / ${results.length}`;
+    $('catalogPrev').disabled = directory.page === 1;
+    $('catalogNext').disabled = directory.page === pages;
+    $('catalogEmpty').hidden = results.length > 0;
+    $('catalogReset').hidden = !directory.query && !directory.category;
+    $('catalogSize').value = String(directory.size);
+    $('catalogQuery').value = directory.query;
+    $('catalogCategory').value = directory.category;
+  }
+
+  function clearDirectory() {
+    directory.query = ''; directory.category = ''; directory.page = 1; directory.collapsed.clear();
+    renderDirectory();
+    $('catalogQuery').focus();
+  }
+
+  function rememberDirectory() {
+    directory.scroll = window.scrollY;
+    const saved = {...directory, expanded:[...directory.expanded], collapsed:[...directory.collapsed]};
+    history.replaceState({...history.state, directory:saved}, '');
+  }
+
+  function restoreDirectory() {
+    const saved = history.state?.directory;
+    if (!saved) return;
+    Object.assign(directory, saved, {expanded:new Set(saved.expanded), collapsed:new Set(saved.collapsed)});
+  }
+
+  function enter(id, page='terms', {push=true, fromCampaign=false}={}) {
+    if (!families.has(id) && !products.has(id)) return showDirectory(false);
+    if (!state.product && push) {
+      directory.focus = id;
+      rememberDirectory();
+    }
+    if (state.product !== id) {
+      state.terms=filters(); state.campaigns=filters(); expanded.clear(); picked.clear();
+      $('progress').hidden=true;
+    }
+    if (state.product && state.product !== id) initialDrawer = false;
+    if (!fromCampaign) state.returnTo=null;
+    state.product=id; state.page=page==='campaigns'?'campaigns':'terms'; state.more=false;
+    loadActivity(id);
+    const path = '#product/'+encodeURIComponent(id)+'/'+state.page;
+    if (push && location.hash!==path) history.pushState({directory:history.state?.directory},'',path);
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    render();
+    window.scrollTo(0,0);
+  }
+
+  function showDirectory(push=true) {
+    if (push && state.product) history.pushState({directory:history.state?.directory},'','#products');
+    activityRequest?.controller.abort(); activityRequest=null;
+    state.product=''; state.page='products'; state.returnTo=null;
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    restoreDirectory();
+    render();
+    requestAnimationFrame(()=>{
+      if (directory.focus) {
+        const target = Array.from($('catalogRows').querySelectorAll('.catalogName')).find(b => b.dataset.product===directory.focus);
+        target?.focus({preventScroll:true});
+      }
+      window.scrollTo(0,directory.scroll);
+    });
+  }
+
+  function readRoute() {
+    const match = /^#product\/([A-Za-z0-9_-]+)\/(terms|campaigns)$/.exec(location.hash);
+    if (match && (families.has(match[1]) || products.has(match[1]))) enter(match[1],match[2],{push:false});
+    else showDirectory(false);
+  }
+
+  function openPicker() {
+    const family = families.get(products.get(state.product)?.family || state.product);
+    if (!family) return;
+    $('pickTitle').textContent = family.name+' · 选择款式';
+    $('variants').innerHTML = `<button data-select="${html(family.id)}" class="${state.product===family.id?'active':''}">查看本商品全部款式</button>` +
+      byFamily.get(family.id).map(p=>`<button class="${state.product===p.id?'active':''}" data-select="${html(p.id)}">${label(p.id)}</button>`).join('');
+    $('picker').showModal();
+  }
+
+  function renderContext() {
+    const inProduct = Boolean(state.product);
+    $('directory').hidden = inProduct;
+    $('productDetail').hidden = !inProduct;
+    $('crumbTrail').hidden = !inProduct;
+    $('catalogCategory').hidden = inProduct && !isProduction;
+    $('detailCategory').hidden = !inProduct || isProduction;
+    const productName = inProduct ? description(state.product) : '商品列表';
+    document.title = productName+' · 锐一 AI 广告工作台';
+    $('crumbProduct').textContent = inProduct ? productName : '';
+    if (!isProduction) $('modeText').textContent = isLiveSample ? '真实报表样本' : '示例报表';
+    if (!isProduction) $('modeText').dataset.snapshot = String(isLiveSample);
+    const businessDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    $('today').textContent = '美西今天 '+businessDay;
+    $('period').textContent = data.period;
+    $('note').textContent = isProduction ? data.coverage : isLiveSample
+      ? (inProduct ? '复核和核心词编辑仅在本次评审生效。' : '搜索词与广告活动数按报表日的推广商品归属统计。')
+      : '商品首图与中文名称取自试点 Listing。报表指标为交互示例。';
+    if (!inProduct) return;
+    const child = products.get(state.product);
+    const family = child ? families.get(child.family) : families.get(state.product);
+    const category = categoryTitles[family.category] || '待分类';
+    $('detailCategory').textContent = category;
+    const subtitle = child ? family.detail : `${byFamily.get(family.id).length} 款 · ${family.detail}`;
+    $('context').innerHTML = `<div class="chosen"><div class="identity">${photo(state.product)}<div><h1>${html(productName)}</h1><small>${html(subtitle)}</small></div></div></div><button data-variants>选择款式</button>${child ? `<button data-drawer="${html(child.id)}">商品与核心词</button>` : ''}`;
+    document.querySelectorAll('[data-page]').forEach(b=>b.setAttribute('aria-current',b.dataset.page===state.page?'page':'false'));
+  }
+  function options(items,selected,first) {
+    return `<option value="">${html(first)}</option>`+Object.entries(items).map(([k,v])=>`<option value="${html(k)}" ${selected===k?'selected':''}>${html(v)}</option>`).join('');
+  }
+  const types = {SP:'SP 商品推广',SB:'SB 品牌推广',SBV:'SBV 品牌视频',SD:'SD 展示推广'};
+  function renderFilters(){
+    const f=state[state.page], terms=state.page==='terms';
+    $('listTitle').textContent=terms?'客户搜索词':'广告活动';
+    $('query').placeholder=terms?'搜索客户搜索词':'搜索活动名、活动或广告组编号';
+    if ($('query').value!==f.q) $('query').value=f.q;
+    $('quick').innerHTML=terms?options(termRules,f.quick,'全部建议'):options(types,f.quick,'全部广告类型');
+    $('more').setAttribute('aria-expanded',String(state.more)); $('adv').hidden=!state.more;
+    const fields=terms?[['match','匹配方式',matchTypes],['scope','商品归属',ownersText],['review','复核状态',{open:'待复核',done:'已复核'}],['heat','词热度',{checked:'有周报',missing:'待补全'}]]:[['status','活动状态',statuses],['scope','商品归属',ownersText]];
+    $('adv').innerHTML=fields.map(([key,title,values])=>`<label>${title}<select data-filter="${key}">${options(values,f[key],'全部')}</select></label>`).join('');
+    const chipInfo={q:f.q,quick:(terms?termRules:types)[f.quick],campaign:campaignMap.get(f.campaign)?.name,...Object.fromEntries(fields.map(([key,,dict])=>[key,dict[f[key]]]))};
+    $('chips').innerHTML=Object.entries(chipInfo).filter(([,v])=>v).map(([key,val])=>`<button data-remove="${key}" aria-label="移除${html(val)}">${html(val)} ×</button>`).join('');
+    $('reset').hidden=!Object.values(chipInfo).some(Boolean);
+    $('batch').hidden=!terms; $('batch').disabled=state.activeBatch;
+  }
+  function rule(t) {if(isProduction)return ({WASTE:'negative',PROTECTED:'protected',ACCIDENTAL:'accidental',SCALE:'scale',NORMAL:'watch'})[t.rule]||'unknown';return t.orders===0 && t.clicks>=30?'negative':t.orders>0?'scale':'watch';}
+  function termHeat(t) {return lookups.get(t.word) || (data.heat[t.word]?.aba!=null?{state:'done',value:data.heat[t.word]}:{state:'idle'});}
+  function visibleTerms(){
+    const f=state.terms, active=currentIds(), isChild=products.has(state.product);
+    return data.terms.filter(t=>{
+      const kind=ownerKind(t.owners,t.outside), related=t.owners.some(id=>active?.has(id));
+      if (active && (!related || (isChild && kind==='shared' && f.scope!=='shared'))) return false;
+      return (!f.q || norm(t.word).includes(norm(f.q))) && (!f.campaign || t.campaign===f.campaign) &&
+        (!f.quick || f.quick===rule(t)) && (!f.match || f.match===t.match) && (!f.scope || f.scope===kind) &&
+        (!f.review || (f.review==='done')===marks.has(t.id)) && (!f.heat || (f.heat==='checked')===(termHeat(t).state==='done'));
+    }).sort((a,b)=>b.cost-a.cost||a.word.localeCompare(b.word));
+  }
+  function pageSlice(rows,f){
+    const pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE)); f.page=Math.max(1,Math.min(pages,f.page));
+    $('count').textContent=`${rows.length} 条`;
+    $('pager').innerHTML=rows.length>PAGE_SIZE?`<button data-move="-1" ${f.page===1?'disabled':''}>上一页</button>第 ${f.page} / ${pages} 页<button data-move="1" ${f.page===pages?'disabled':''}>下一页</button>`:'';
+    $('empty').hidden=rows.length>0;
+    if (!rows.length) $('empty').innerHTML=`${state.page==='terms'?'当前商品和筛选下暂无搜索词':'当前商品和筛选下暂无广告活动'} <button class="link" data-reset>清空筛选</button>`;
+    return rows.slice((f.page-1)*PAGE_SIZE,f.page*PAGE_SIZE);
+  }
+
+function renderTerms(){
+    const rows=visibleTerms(), current=state.product;
+    $('summary').hidden=true;
+    const tips=[];
+    if (state.returnTo) tips.push(`<button class="link" data-back>← 返回广告活动</button> ${html(campaignMap.get(state.terms.campaign)?.name || '')}`);
+    const shared=products.has(current) && data.terms.some(t=>t.owners.includes(current)&&ownerKind(t.owners,t.outside)==='shared');
+    if (shared && !state.terms.scope) tips.push(`<span>此款参与了共享广告组。 <button class="link" data-shared>查看参与的共享词</button></span>`);
+    $('refer').hidden=!tips.length; $('refer').innerHTML=tips.join(' ');
+    $('head').innerHTML=`<tr><th><input type="checkbox" id="checkPage" aria-label="勾选本页搜索词"></th><th>推广商品</th><th>客户搜索词</th><th class="num">点击 / 花费</th><th class="num">订单 / 件数</th><th>运营建议</th><th>ABA / 周搜索量</th><th>操作</th></tr>`;
+    const page=pageSlice(rows,state.terms);
+    $('body').innerHTML=page.map(t=>{
+      const h=termHeat(t), k=rule(t), rk=t.owners.length===1 && !t.outside ? data.ranks[t.owners[0]+'|'+t.word] : null;
+      let text=`<button class="rowbtn" data-lookup="${html(t.id)}">查词</button>`;
+      if(h.state==='loading') text='<span class="busy load" role="status">查询中</span>';
+      if(h.state==='done') text=`<span>#${quantity(h.value.aba)} / ${quantity(h.value.volume)}</span><small>${html(h.value.week || '留存周报')}${isProduction?(h.value.cache_hit?' · 缓存':' · 西柚'):''}</small>`;
+      if(h.state==='empty') text=`<span class="muted">${isProduction?'所选日期暂无周报':isLiveSample?'暂无周报快照':'暂无周报'}</span>`;
+      if(h.state==='error') text=`<span class="muted">${html(h.message || '暂未取到')}</span> <button class="link" data-lookup="${html(t.id)}">重试</button>`;
+      return `<tr><td><input type="checkbox" data-pick="${html(t.id)}" aria-label="选择 ${html(t.word)}" ${picked.has(t.id)?'checked':''}></td><td class="productCol">${groupIdentity(t.owners,t.outside)}</td><td class="word"><strong>${html(t.word)}</strong><small>${html(matchTypes[t.match]||'未提供')}${marks.has(t.id)?' · 已复核':''}</small></td><td class="num">${quantity(t.clicks)}<small>${money(t.cost)}</small></td><td class="num">${quantity(t.orders)} 单 / ${quantity(t.units)} 件</td><td>${tag(termRules[k],k==='negative'?'red':k==='scale'?'green':'')}</td><td>${text}${rk?`<small>自然 ${quantity(rk.organic)} · 广告 ${quantity(rk.ad)}</small>`:''}</td><td><button class="link" data-term="${html(t.id)}">明细</button></td></tr>`;
+    }).join('');
+    const check=$('checkPage'); check.checked=page.length>0&&page.every(t=>picked.has(t.id));
+    check.indeterminate=page.some(t=>picked.has(t.id))&&!check.checked;
+    $('batch').textContent=`批量查词${picked.size?' ('+picked.size+')':''}`;
+  }
+  function relatedIds(c) {
+    return [...new Set([...(c.related||[]),...c.groups.flatMap(g=>[...Object.keys(g.parts),...(g.related||[])])])];
+  }
+  function campaignView(c,active){
+    const whole=relatedIds(c);
+    if(!active) return {c,owners:whole,groups:c.groups,metrics:c.totals,include:true,whole:true};
+    if (!whole.some(id=>active.has(id))) return null;
+    const groups=c.groups.filter(g=>[...Object.keys(g.parts),...(g.related||[])].some(id=>active.has(id)));
+    const slices=groups.flatMap(g=>Object.entries(g.parts).filter(([id])=>active.has(id)).map(([,v])=>v));
+    if (!slices.length) return {c,owners:whole,groups,metrics:c.totals,include:false,whole:true};
+    return {c,owners:whole,groups,metrics:addMetrics(slices),include:true,whole:false};
+  }
+  function visibleAds(){
+    const f=state.campaigns, active=currentIds();
+    return data.campaigns.map(c=>campaignView(c,active)).filter(Boolean).filter(row=>{
+      const c=row.c;const ownership=ownerKind(row.owners,c.outside);
+      return (!f.quick||f.quick===c.type)&&(!f.status||f.status===c.status)&&(!f.scope||f.scope===ownership)&&(!f.q||norm([c.name,c.id,c.sourceId||'',...c.groups.flatMap(g=>[g.name,g.id])].join(' ')).includes(norm(f.q)));
+    }).sort((a,b)=>(b.metrics.cost??-1)-(a.metrics.cost??-1)||a.c.name.localeCompare(b.c.name));
+  }
+  function metricCells(m){
+    return `<td class="num">${money(m.cost)}</td><td class="num">${money(m.sales)}</td><td class="num">${quantity(m.orders)} / ${quantity(m.units)}</td><td class="num">${ratio(m.cost,m.sales)}<small>ROAS ${ratio(m.sales,m.cost,1)}</small></td>`;
+  }
+  function renderCampaigns(){
+    const rows=visibleAds(), active=currentIds(), counted=rows.filter(row=>row.include);
+    const sum=addMetrics(counted.map(row=>row.metrics));
+    $('summary').hidden=false;
+    $('summary').innerHTML=`<span>${state.product?'所选商品花费':'当前筛选活动花费'}<strong>${money(sum.cost)}</strong></span><span>归因销售额<strong>${money(sum.sales)}</strong></span><span>订单 / 件数<strong>${quantity(sum.orders)} / ${quantity(sum.units)}</strong></span>${rows.length>counted.length?`<small class="sub">${rows.length-counted.length} 个活动仅提供整活动金额，未计入所选商品</small>`:''}`;
+    $('refer').hidden=true; $('refer').textContent='';
+    $('head').innerHTML='<tr><th>广告活动 / 广告组</th><th>推广商品</th><th>类型 / 状态</th><th class="num">广告花费</th><th class="num">归因销售额</th><th class="num">订单 / 件数</th><th class="num">ACOS / ROAS</th><th>操作</th></tr>';
+    $('body').innerHTML=pageSlice(rows,state.campaigns).map(row=>{
+      const {c,owners,metrics,include}=row, open=expanded.has(c.id);
+      const ids=active&&include?owners.filter(id=>active.has(id)):owners;
+      const desc=!include?'活动总额 · 未计入当前商品汇总':c.outside||owners.length>1?(active?'仅计所选商品明细':'共享活动 · 金额计一次'):'';
+      const terms=data.terms.some(t=>t.campaign===c.id && t.owners.some(id=>active?.has(id)));
+      const title=`<div class="adTitle"><button data-expand="${html(c.id)}" aria-label="${open?'收起':'展开'} ${html(c.name)}" aria-expanded="${open}">${open?'▾':'▸'}</button><span><strong>${html(c.name)}</strong>${desc?`<small>${html(desc)}</small>`:''}</span></div>`;
+      let out=`<tr><td class="word">${title}</td><td class="productCol">${groupIdentity(ids,!active&&c.outside)}${!owners.length?'<small>来源未提供推广商品</small>':''}</td><td>${tag(c.type,c.type.startsWith('SB')?'gold':'blue')}<small>${html(statuses[c.status]||statuses.unknown)}</small></td>${metricCells(metrics)}<td>${terms?`<button class="link" data-campterms="${html(c.id)}">看搜索词</button>`:''}</td></tr>`;
+      if(open){
+        out+=`<tr class="group"><td colspan="8"><span class="sub">活动日预算 ${money(c.budget)}${c.budget!=null?' · 活动级设置快照':''} ${row.groups.length?'':' · 暂无广告组明细'}</span></td></tr>`;
+        for(const g of row.groups){
+          const members=[...new Set([...Object.keys(g.parts),...(g.related||[])])];
+          const shown=active&&include?members.filter(id=>active.has(id)):members;
+          const stats=active&&include?addMetrics(shown.map(id=>g.parts[id]).filter(Boolean)):g.totals;
+          out+=`<tr class="group"><td><div class="adTitle"><span>${html(g.name||'广告组名称未同步')}<small>广告组 ID ${html(g.id)}</small></span></div></td><td>${groupIdentity(shown,!active&&g.outside)}</td><td><small>广告组</small></td>${metricCells(stats)}<td></td></tr>`;
+        }
+      }
+      return out;
+    }).join('');
+  }
+  function showTerm(id){
+    const t=termMap.get(id); if(!t) return;
+    state.activeTerm=id;
+    const single=t.owners.length===1&&!t.outside&&products.has(t.owners[0])?t.owners[0]:'';
+    const rk=single?data.ranks[single+'|'+t.word]:null;
+    $('dtBody').innerHTML=`${groupIdentity(t.owners,t.outside)}<h3 style="margin:14px 0">${html(t.word)}</h3><p>${html(matchTypes[t.match]||'未提供')} · ${html(campaignMap.get(t.campaign)?.name||'活动名称未提供')}</p><p class="note">点击 ${quantity(t.clicks)} · 花费 ${money(t.cost)} · ${quantity(t.orders)} 单 / ${quantity(t.units)} 件 · ACOS ${ratio(t.cost,t.sales)}</p><p>${rk?`自然位 ${quantity(rk.organic)} · 广告位 ${quantity(rk.ad)}<small class="sub">　观察日 ${html(rk.day)}</small>`:single?'此款与该词暂无排名快照':'选择具体款式后可查看它的自然位与广告位'}</p><div class="actions" style="margin-top:14px"><button data-mark="${html(id)}">${marks.has(id)?'撤销复核':'标记已复核'}</button>${single?`<button class="strong" data-drawer="${html(single)}">管理此款核心词</button>`:''}</div>`;
+    if(!$('detail').open) $('detail').showModal();
+  }
+  function drawKeywords() {
+    const p = products.get(state.drawer);
+    if (!p) return;
+    const candidates = [...new Set(data.terms.filter(t=>t.owners.length===1 && !t.outside && t.owners[0]===p.id)
+      .sort((a,b)=>b.orders-a.orders || b.clicks-a.clicks).map(t=>t.word))].slice(0,5);
+    const selected = state.draft.map((word,i)=>`<li>${html(word)} <button data-delkw="${i}">移除</button></li>`).join('');
+    const suggested = candidates.map((word,i)=>{
+      const added=state.draft.includes(word);
+      return `<li>${html(word)} <button data-addkw="${i}" ${added?'disabled':''}>${added?'已选':'加入'}</button></li>`;
+    }).join('');
+    $('drawBody').innerHTML = `
+      <section class="drawerCard productCard">
+        ${label(p.id)}
+        <details><summary>查看商品编号</summary><div>ASIN ${html(p.id)}</div><div>父 ASIN ${html(p.family)}</div>${p.skus?.length?`<div>MSKU ${p.skus.map(html).join(' / ')}</div>`:''}</details>
+      </section>
+      <section class="drawerCard rankCard">
+        <div class="drawerCardHead"><h3>核心词坑位监控</h3><div><button class="rowbtn" data-rank>查看已存排名</button>${isProduction?'<button class="rowbtn" data-refresh-rank>刷新坑位</button>':''}</div></div>
+        <div id="rankText" class="note" aria-live="polite"></div>
+      </section>
+      <section class="drawerCard">
+        <h3>已选核心词 · ${state.draft.length} / 5</h3>
+        <ul class="kwlist">${selected || '<li class="muted">还没有核心词，可手填或从下方挑选。</li>'}</ul>
+        <form class="kwBox" id="addForm"><input id="manual" maxlength="150" placeholder="输入要监控的核心词" aria-label="输入核心词"><button type="submit">添加</button></form>
+        <h3 class="candidatesTitle">此款的搜索词候选</h3>
+        <ul class="kwlist">${suggested || '<li class="muted">暂无直接关联此款的候选词。</li>'}</ul>
+        <button class="strong saveKeywords" data-savekw>确认保存</button><p class="message" id="kwMsg" role="status"></p>
+      </section>`;
+    $('drawBody')._candidates=candidates;
+  }
+  function showDrawer(id){
+    if(!products.has(id))return;
+    if($('detail').open) $('detail').close();
+    state.drawer=id; state.draft=[...(core[id]||[])]; drawKeywords();
+    if(!$('drawer').open)$('drawer').showModal();
+  }
+  function addKeyword(word){
+    word=norm(word).replace(/\s+/g,' ');
+    if(!word||word.length>150||state.draft.includes(word)||state.draft.length>=5){
+      $('kwMsg').textContent=!word?'请输入一个核心词':state.draft.includes(word)?'该词已在列表中':'每款最多保存 5 个词，每词最长 150 字符'; return;
+    }
+    state.draft.push(word); drawKeywords(); $('kwMsg').textContent='已加入待保存列表';
+  }
+  async function liveRanks(button, refresh) {
+    const id=state.drawer, output=$('rankText'); button.disabled=true;
+    output.textContent=refresh?'正在向西柚查询坑位…':'正在读取已存排名…';
+    try {
+      const result=await ProductOperations.ranks(id,refresh);
+      const items=result.xiyou_top5_ranks?.items || [];
+      for(const row of items) {
+        const day=row.organic.rank_date;
+        if(row.organic.rank!=null || row.advertising.rank!=null)
+          data.ranks[id+'|'+row.keyword]={organic:row.organic.rank,ad:row.advertising.rank,day};
+      }
+      if(state.drawer===id && output.isConnected){
+        const formatRank=(entry)=>entry?.rank == null ? '暂无' : `${quantity(entry.rank)}（${entry.rank_date}）`;
+        const label=refresh ? ({OK:'查询完成', PARTIAL:'部分核心词有结果', NO_DATA:'西柚未返回所选日排名',
+          EMPTY:'西柚未返回所选日排名'}[result.status] || '查询完成') + (result.cache_hit ? ' · 本次命中缓存' : '')
+          : '最近已保存排名';
+        output.replaceChildren();
+        const stateLabel=document.createElement('p');stateLabel.textContent=label;output.append(stateLabel);
+        for (const row of items) {
+          const records=refresh ? row : row.latest;
+          const text=document.createElement('p');
+          text.textContent=`${row.keyword} · 自然 ${formatRank(records?.organic)} / 广告 ${formatRank(records?.advertising)}`;
+          output.append(text);
+        }
+        if(!items.length) output.textContent='请先保存本款核心词';
+        render();
+      }
+    } catch(error) {output.textContent=error.message;} finally {button.disabled=false;}
+  }
+  async function saveKeywords(button) {
+    const id=state.drawer, words=[...state.draft], feedback=$('kwMsg');
+    button.disabled=true;feedback.textContent='正在保存…';
+    try {
+      const response=await ProductOperations.save(id,words);
+      if(response.status!=='saved') throw Error('保存未完成，请重试');
+      core[id]=response.profile.rank_keywords;
+      feedback.textContent='已保存 '+core[id].length+' 个核心词';
+    } catch(error) {feedback.textContent=error.message;} finally {button.disabled=false;}
+  }
+  async function saveReview(button,id) {
+    button.disabled=true;button.textContent='正在保存…';
+    try {
+      const result=await ProductOperations.review(id,!marks.has(id));
+      if(result.reviewed) marks.add(id);else marks.delete(id);
+      if(state.activeTerm===id && $('detail').open) showTerm(id);
+      renderTerms();
+    } catch(error) {button.textContent=error.message+' · 重试';button.disabled=false;}
+  }
+  function showRanks(){
+    const words=core[state.drawer] || [];
+    $('rankText').innerHTML=words.length?words.map(w=>{const r=data.ranks[state.drawer+'|'+w];return `<p>${html(w)} · ${r?`${html(r.day)}　自然 ${quantity(r.organic)} / 广告 ${quantity(r.ad)}`:'暂无该商品与词的排名快照'}</p>`;}).join(''):'先添加并保存该款核心词';
+  }
+  function lookup(id){
+    const t=termMap.get(id);if(!t)return Promise.resolve();
+    const prev=lookups.get(t.word);if(prev?.state==='loading')return prev.promise;
+    if(isProduction) {
+      const promise=ProductOperations.heat(t.id).then(result=>{
+        lookups.set(t.word,result.status==='ready'?{state:'done',value:result}:{state:'empty',week:result.week});
+      }).catch(error=>lookups.set(t.word,{state:'error',message:error.message})).finally(render);
+      lookups.set(t.word,{state:'loading',promise}); render(); return promise;
+    }
+    const promise=new Promise(resolve=>setTimeout(()=>{
+      const value=data.heat[t.word];
+      if(isLiveSample) lookups.set(t.word,value&&value.aba!=null?{state:'done',value}:{state:'empty'});
+      else if(value?.aba!=null) lookups.set(t.word,{state:'done',value});
+      else if(t.id==='w4'&&!prev) lookups.set(t.word,{state:'error'});
+      else if(t.id==='w8') lookups.set(t.word,{state:'empty'});
+      else lookups.set(t.word,{state:'done',value:{aba:142000,volume:2400,week:'示例周报'}});
+      render();resolve();
+    },isLiveSample?200:440));
+    lookups.set(t.word,{state:'loading',promise}); render();return promise;
+  }
+  async function batchLookup(){
+    if(state.activeBatch)return;
+    const candidates=visibleTerms().filter(t=>(!picked.size||picked.has(t.id))&&termHeat(t).state!=='done');
+    const rows=[...new Map(candidates.map(t=>[t.word,t])).values()];
+    if(isProduction && !picked.size && rows.length>20){$('progress').hidden=false;$('progress').textContent='请勾选要查询的搜索词，每批最多 20 个。';return;}
+    if(isProduction && rows.length>20){$('progress').hidden=false;$('progress').textContent='每批最多 20 个词，请减少勾选。';return;}
+    $('progress').hidden=false;
+    if(!rows.length){$('progress').textContent='所选搜索词已补全，或当前筛选下没有待查词。';return;}
+    state.activeBatch=true; let count=0;
+    for(const t of rows){$('progress').textContent=`查询中 ${count} / ${rows.length}`;await lookup(t.id);count++;}
+    const hit=rows.filter(t=>termHeat(t).state==='done').length, failed=rows.filter(t=>termHeat(t).state==='error').length;
+    $('progress').textContent=`已处理 ${count} 个词 · 有周报 ${hit} · 暂无 ${count-hit-failed} · 可重试 ${failed}`;
+    state.activeBatch=false;render();
+  }
+
+function resetFilters(){
+    state[state.page]=filters();state.returnTo=null;picked.clear();expanded.clear();$('progress').hidden=true;render();
+  }
+  function render(){
+    renderContext();
+    if (!state.product) { if(countState==='idle') loadCounts(); renderDirectory(); return; }
+    renderFilters();
+    if (data.deferred && loadedProduct !== state.product) {
+      const drawer = $('context').querySelector('[data-drawer]');
+      if (drawer) drawer.disabled = true;
+      for (const id of ['body','head','pager','count','summary','refer','progress']) {
+        const el = $(id); if (el) el.replaceChildren();
+      }
+      $('summary').hidden = $('refer').hidden = $('progress').hidden = true;
+      $('batch').disabled = true;
+      const empty = $('empty'); empty.hidden = false;
+      empty.textContent = activityError || '正在读取该商品的搜索词与广告…';
+      if (activityError) {
+        const retry=document.createElement('button'); retry.className='link'; retry.textContent='重试';
+        retry.onclick=()=>{loadActivity(state.product);render();}; empty.append(' ',retry);
+      }
+      return;
+    }
+    if (state.page==='terms') renderTerms(); else {renderCampaigns(); $('progress').hidden=true;}
+  }
+  function openTermsForCampaign(id){
+    const c=campaignMap.get(id);if(!c)return;
+    state.returnTo={product:state.product,campaigns:{...state.campaigns},expanded:new Set(expanded),priorTerms:{...state.terms}};
+    state.terms={...filters(),campaign:id}; picked.clear();
+    if (products.has(state.product) && !visibleTerms().length) state.terms.scope='shared';
+    enter(state.product,'terms',{fromCampaign:true});
+  }
+  function returnToAds(){
+    const prev=state.returnTo;if(!prev)return;
+    state.product=prev.product;state.campaigns=prev.campaigns;state.terms=prev.priorTerms;expanded.clear();prev.expanded.forEach(id=>expanded.add(id));
+    enter(state.product,'campaigns');
+  }
+
+  const narrowViewport = window.matchMedia('(max-width: 1023px)');
+  function setNavigation(open, restoreFocus=true) {
+    const show = open && narrowViewport.matches;
+    document.body.classList.toggle('nav-open',show);
+    $('menuToggle').setAttribute('aria-expanded',String(show));
+    $('workspace').inert = show;
+    if (show) $('menuClose').focus();
+    else if (restoreFocus && narrowViewport.matches) $('menuToggle').focus();
+  }
+  $('menuToggle').addEventListener('click',()=>setNavigation(true));
+  $('menuClose').addEventListener('click',()=>setNavigation(false));
+  $('navBackdrop').addEventListener('click',()=>setNavigation(false));
+  $('sideNav').addEventListener('click',e=>{
+    if (e.target.closest('a,[data-directory]') && document.body.classList.contains('nav-open')) setNavigation(false);
+  });
+  document.addEventListener('keydown',e=>{
+    if (!document.body.classList.contains('nav-open')) return;
+    if (e.key==='Escape') {e.preventDefault();setNavigation(false);return;}
+    if (e.key!=='Tab') return;
+    const first=$('menuClose'), last=$('sideNav').querySelector('nav a:last-child');
+    if (e.shiftKey && document.activeElement===first) {e.preventDefault();last.focus();}
+    if (!e.shiftKey && document.activeElement===last) {e.preventDefault();first.focus();}
+  });
+  narrowViewport.addEventListener('change',()=>setNavigation(false,false));
+
+  const categoryOptions = [...new Set(catalog.families.map(f=>f.category || 'unclassified'))];
+  for (const code of categoryOptions) $('catalogCategory').add(new Option(categoryTitles[code] || '待分类',code));
+  $('catalogQuery').addEventListener('input',e=>{
+    directory.query=e.target.value; directory.page=1; directory.collapsed.clear(); renderDirectory();
+  });
+  $('catalogCategory').addEventListener('change',e=>{
+    if(isProduction){ProductOperations.changeCategory(e.target.value);return;}
+    directory.category=e.target.value; directory.page=1; directory.collapsed.clear(); renderDirectory();
+  });
+  $('catalogSize').addEventListener('change',e=>{
+    directory.size=Number(e.target.value); directory.page=1; renderDirectory();
+  });
+  $('catalogReset').addEventListener('click',clearDirectory);
+  for (const [id,step] of [['catalogPrev',-1],['catalogNext',1]]) {
+    $(id).addEventListener('click',()=>{
+      directory.page+=step; renderDirectory(); $('directory').scrollIntoView({block:'start'});
+    });
+  }
+  $('query').addEventListener('input',e=>{state[state.page].q=e.target.value;state[state.page].page=1;picked.clear();render();});
+  $('quick').addEventListener('change',e=>{state[state.page].quick=e.target.value;state[state.page].page=1;picked.clear();render();});
+  $('more').addEventListener('click',()=>{state.more=!state.more;renderFilters();});
+  $('reset').addEventListener('click',resetFilters);
+  $('batch').addEventListener('click',batchLookup);
+  document.addEventListener('change',e=>{
+    const el=e.target,f=state[state.page];
+    if(el.dataset.filter){f[el.dataset.filter]=el.value;f.page=1;picked.clear();render();return;}
+    if(el.dataset.pick){if(el.checked)picked.add(el.dataset.pick);else picked.delete(el.dataset.pick);renderTerms();return;}
+    if(el.id==='checkPage'){const page=visibleTerms().slice((f.page-1)*PAGE_SIZE,f.page*PAGE_SIZE);page.forEach(t=>el.checked?picked.add(t.id):picked.delete(t.id));renderTerms();}
+  });
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    const d=b.dataset,f=state[state.page];
+    if(d.close) {$(d.close).close();return;}
+
+    if ('directory' in d) {if(state.product) showDirectory(); return;}
+    if ('clearCatalog' in d) {clearDirectory(); return;}
+    if (d.expandFamily) {
+      const match=directoryMatches().find(r=>r.family.id===d.expandFamily);
+      if (!match) return;
+      const opened=b.getAttribute('aria-expanded')==='true';
+      if (match.childSearch) {
+        if (opened) directory.collapsed.add(d.expandFamily); else directory.collapsed.delete(d.expandFamily);
+      } else if (opened) directory.expanded.delete(d.expandFamily); else directory.expanded.add(d.expandFamily);
+      renderDirectory();
+      $('catalogRows').querySelector(`[data-expand-family="${CSS.escape(d.expandFamily)}"]`)?.focus({preventScroll:true});
+      return;
+    }
+    if (d.product) {enter(d.product,d.view); return;}
+    if ('variants' in d) {openPicker(); return;}
+    if (d.page && state.product) {if(d.page!==state.page) enter(state.product,d.page); return;}
+    if (d.select) {enter(d.select,state.page); return;}
+    if(d.remove){f[d.remove]='';f.page=1;picked.clear();render();return;}
+    if('reset' in d){resetFilters();return;}
+    if(d.move){f.page+=Number(d.move);render();return;}
+    if(d.expand){expanded.has(d.expand)?expanded.delete(d.expand):expanded.add(d.expand);renderCampaigns();return;}
+    if(d.campterms){openTermsForCampaign(d.campterms);return;}
+    if('back' in d){returnToAds();return;}
+    if('shared' in d){state.terms.scope='shared';state.terms.page=1;render();return;}
+    if(d.term){showTerm(d.term);return;}
+    if(d.lookup){lookup(d.lookup);return;}
+    if(d.mark){if(isProduction){saveReview(b,d.mark);return;}marks.has(d.mark)?marks.delete(d.mark):marks.add(d.mark);showTerm(d.mark);renderTerms();return;}
+    if(d.drawer){showDrawer(d.drawer);return;}
+    if('delkw' in d){state.draft.splice(Number(d.delkw),1);drawKeywords();return;}
+    if('addkw' in d){addKeyword($('drawBody')._candidates[Number(d.addkw)]);return;}
+    if('savekw' in d){if(isProduction){saveKeywords(b);return;}core[state.drawer]=[...state.draft];$('kwMsg').textContent=`本次评审已保存 ${state.draft.length} 个核心词`;return;}
+    if('rank' in d || 'refreshRank' in d){if(isProduction) liveRanks(b,'refreshRank' in d);else showRanks();return;}
+  });
+  document.addEventListener('submit',e=>{if(e.target.id==='addForm'){e.preventDefault();addKeyword($('manual').value);}});
+  window.addEventListener('popstate',readRoute);
+  if(isProduction){
+    ProductOperations.mountShell();
+    const selectedCategory=new URLSearchParams(location.search).get('category');
+    if(categoryOptions.includes(selectedCategory)) {directory.category=selectedCategory;$('catalogCategory').value=selectedCategory;}
+  }
+  readRoute();
+  if (!data.deferred && isProduction && products.has(state.product) && new URLSearchParams(location.search).get('core')==='1') showDrawer(state.product);
+</script></body></html>

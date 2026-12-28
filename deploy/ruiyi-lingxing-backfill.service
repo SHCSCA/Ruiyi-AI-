@@ -1,0 +1,23 @@
+[Unit]
+Description=Ruiyi pilot LingXing manual backfill worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ruiyi-pilot
+Group=ruiyi-pilot
+UMask=0077
+WorkingDirectory=/opt/ruiyi-pilot/backfill-current
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=RUIYI_LINGXING_BACKFILL_DB=/var/lib/ruiyi-pilot/backfill/queue.sqlite3
+Environment=RUIYI_LINGXING_BACKFILL_RUNS_DIR=/var/lib/ruiyi-pilot/backfill-runs
+EnvironmentFile=-/etc/ruiyi-pilot/lingxing-openapi.env
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python lingxing_backfill_worker.py
+TimeoutStartSec=45min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ruiyi-pilot/backfill /var/lib/ruiyi-pilot/backfill-runs
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

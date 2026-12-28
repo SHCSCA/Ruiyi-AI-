@@ -1,5 +1,6 @@
 """Validate the static prototype with the Python and Node.js runtimes."""
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -11,19 +12,24 @@ class PrototypeParser(HTMLParser):
         self.has_title = False
         self.in_inline_script = False
         self.inline_scripts = []
+        self.in_json = False
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
         if tag == "title":
             self.has_title = True
         if tag == "script" and "src" not in attributes:
-            self.in_inline_script = True
+            self.in_json = attributes.get("type") == "application/json"
+            self.in_inline_script = not self.in_json
 
     def handle_endtag(self, tag):
         if tag == "script":
             self.in_inline_script = False
+            self.in_json = False
 
     def handle_data(self, text):
+        if self.in_json and text.strip():
+            json.loads(text)
         if self.in_inline_script and text.strip():
             self.inline_scripts.append(text)
 

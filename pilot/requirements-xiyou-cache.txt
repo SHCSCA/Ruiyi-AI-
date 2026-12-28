@@ -1,0 +1,4 @@
+-r requirements-postgresql.txt
+pydantic>=2,<3
+redis>=5,<8
+tzdata>=2025.2

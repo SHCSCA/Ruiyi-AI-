@@ -1,0 +1,11 @@
+[Unit]
+Description=Ruiyi SP negative snapshot check after PC publication
+
+[Timer]
+OnCalendar=*-*-* *:22:41 UTC
+AccuracySec=1s
+Persistent=false
+Unit=ruiyi-openapi-negatives.service
+
+[Install]
+WantedBy=timers.target

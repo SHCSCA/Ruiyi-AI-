@@ -1,0 +1,11 @@
+[Unit]
+Description=One Xiyou refresh per four-hour window, no startup backfill
+
+[Timer]
+OnCalendar=*-*-* 00,04,08,12,16,20:41:00 UTC
+AccuracySec=1min
+Persistent=false
+Unit=ruiyi-w4-xiyou.service
+
+[Install]
+WantedBy=timers.target

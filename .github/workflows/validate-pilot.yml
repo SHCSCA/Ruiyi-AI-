@@ -1,0 +1,35 @@
+name: Validate pilot
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-pilot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pilot-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare the test runtime
+        shell: bash
+        run: |
+          if ! command -v redis-server >/dev/null; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends -y redis-server
+          fi
+          python3 -m venv "$RUNNER_TEMP/ruiyi-venv"
+          "$RUNNER_TEMP/ruiyi-venv/bin/python" -m pip install -r pilot/requirements-openapi.txt -r pilot/requirements-xiyou-cache.txt
+          echo "RUIYI_TEST_PYTHON=$RUNNER_TEMP/ruiyi-venv/bin/python" >> "$GITHUB_ENV"
+      - name: Validate pilot pages and run PostgreSQL and Redis integration tests
+        run: bash scripts/test_pilot_linux.sh

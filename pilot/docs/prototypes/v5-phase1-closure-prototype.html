@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>锐一 AI 广告工作台 V5 · 一期 100% 收官与交互一体化原型稿</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #0f172a;
+  --text: #334155;
+  --sub: #64748b;
+  --line: #e2e8f0;
+  --rule: #f1f5f9;
+  --field: #cbd5e1;
+  --paper: #ffffff;
+  --page: #f1f5f9;
+  --tint: #f8fafc;
+  --blue: #2563eb;
+  --teal: #0d9488;
+  --green: #10b981;
+  --rose: #e11d48;
+  --amber: #d97706;
+  --shadow: 0 1px 3px rgb(15 23 42 / 6%);
+  font: 13px/1.5 Inter, "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+* { box-sizing: border-box; }
+body { margin: 0; -webkit-font-smoothing: antialiased; background: var(--page); color: var(--ink); }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; }
+button, select, input { font: inherit; color: inherit; }
+button, select { cursor: pointer; }
+
+/* Shell */
+.layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.side {
+  position: sticky; top: 0; height: 100vh; z-index: 30;
+  display: flex; flex-direction: column;
+  background: #0f172a; color: #cbd5e1; border-right: 1px solid #1e293b;
+}
+.brand { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 14px 18px; border-bottom: 1px solid #1e293b; }
+.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--teal); color: #fff; font-weight: 700; font-size: 14px; flex: none; }
+.brand strong { display: block; color: #fff; font-size: 14px; letter-spacing: .02em; }
+.brand small { display: block; color: #94a3b8; font-size: 11px; margin-top: 1px; }
+.side nav { flex: 1; overflow: auto; padding: 14px 12px; }
+.nav-group { margin: 0 10px 6px; color: #64748b; font-size: 11px; font-weight: 600; letter-spacing: .03em; }
+.nav-group:not(:first-child) { margin-top: 20px; }
+.side-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; margin: 3px 0;
+  padding: 8px 12px; border: 1px solid transparent; border-radius: 8px; background: transparent;
+  color: #cbd5e1; font-size: 13px; font-weight: 500; text-align: left; transition: .15s ease;
+}
+.side-btn:hover { color: #fff; background: #1e293b; }
+.side-btn.active { color: #5eead4; border-color: #115e59; background: rgb(13 148 136 / 18%); font-weight: 600; }
+.nav-badge { margin-left: auto; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; }
+.badge-teal { color: #99f6e4; background: #134e4a; }
+.badge-sky { color: #bae6fd; background: #0c4a6e; }
+.badge-amber { color: #fde68a; background: #451a03; }
+.badge-slate { color: #e2e8f0; background: #334155; }
+.badge-green { color: #a7f3d0; background: #064e3b; }
+
+.side-foot {
+  margin-top: auto; padding: 13px 16px; background: #0b1223; border-top: 1px solid #1e293b;
+  display: grid; gap: 6px; font-size: 11px; color: #94a3b8;
+}
+.status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.dot-green { background: #10b981; }
+.dot-orange { background: #f97316; }
+.side-meta { color: #94a3b8; font-size: 11px; padding-top: 4px; border-top: 1px solid #1e293b; display: flex; justify-content: space-between; align-items: center; }
+.logout-link { color: #94a3b8; background: none; border: 0; padding: 0; font-size: 11px; }
+.logout-link:hover { color: #fff; text-decoration: underline; }
+
+/* Unified Sticky Header + 9-Segment Date Bar (Shared by ALL views including /workbench/products) */
+main { min-width: 0; display: flex; flex-direction: column; }
+.top-shell { position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid var(--line); }
+.top-row { display: flex; align-items: center; gap: 10px; padding: 9px 24px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+.date-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 24px; flex-wrap: wrap; }
+.pill-field {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px;
+  border: 1px solid var(--field); border-radius: 8px; background: var(--tint); font-size: 12px;
+}
+.pill-field label { color: var(--sub); font-size: 12px; }
+.pill-field select { border: 0; background: transparent; font-weight: 600; color: var(--ink); outline: none; }
+.sync-pill {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 10px;
+  border: 1px solid #bbf7d0; border-radius: 999px; background: #f0fdf4; color: #166534; font-size: 11px; font-weight: 500;
+}
+.top-right { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
+.user-chip { font-size: 12px; color: var(--text); font-weight: 500; }
+.ask-btn {
+  display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 0; border-radius: 8px;
+  background: #0f172a; color: #fff; font-size: 12px; font-weight: 600;
+}
+.ask-btn:hover { background: #1e293b; }
+.ask-btn .spark { color: #5eead4; }
+.ask-btn .tag { padding: 1px 5px; border-radius: 4px; border: 1px solid #92400e; background: #451a03; color: #fdba74; font-size: 10px; }
+
+/* V5 9-Segment Date Bar */
+.date-left { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lx-seg-group { display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid #cbd5e1; background: #fff; }
+.lx-seg-btn {
+  padding: 5px 10px; font-size: 12px; color: #475569; border: 0; border-right: 1px solid #e2e8f0;
+  background: #fff; white-space: nowrap; transition: .12s ease;
+}
+.lx-seg-btn:last-child { border-right: none; }
+.lx-seg-btn:hover { color: #1d4ed8; background: #f8fafc; }
+.lx-seg-btn.active { color: #2563eb; background: #eff6ff; font-weight: 600; box-shadow: inset 0 0 0 1px #3b82f6; position: relative; z-index: 1; }
+.range-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #334155; font-size: 12px;
+}
+.pst-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border: 1px solid #fda4af; border-radius: 6px; background: #fff1f2; color: #be123c; font-size: 11px; font-weight: 600;
+}
+.date-meta { color: var(--sub); font-size: 11px; }
+
+/* Prototype Banner */
+.proto-banner {
+  margin: 14px 24px 0; padding: 10px 14px; border-radius: 10px;
+  background: linear-gradient(90deg, #eff6ff, #f0fdfa); border: 1px solid #bfdbfe;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.proto-banner strong { color: #0f172a; font-size: 12px; }
+.proto-banner span { color: #334155; font-size: 12px; }
+.proto-tag { padding: 2px 8px; border-radius: 999px; background: #0d9488; color: #fff; font-size: 11px; font-weight: 600; }
+
+/* Content & Cards */
+.content { padding: 16px 24px 36px; display: grid; gap: 16px; }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; box-shadow: var(--shadow); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.panel-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+.panel-sub { font-size: 12px; color: var(--sub); margin-top: 2px; }
+
+/* KPI Grid (8 cards, 2 decimals enforced) */
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 1320px) { .kpi-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+.lx-metric-card {
+  position: relative; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;
+  padding: 12px 13px; overflow: hidden;
+}
+.lx-metric-card.selected { background: #fff; border-color: #cbd5e1; box-shadow: 0 2px 8px rgb(15 23 42 / 5%); }
+.lx-stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+.kpi-label { font-size: 11px; color: var(--sub); display: flex; justify-content: space-between; }
+.kpi-val { font-size: 19px; font-weight: 700; color: var(--ink); margin: 5px 0 4px; letter-spacing: -.01em; }
+.kpi-delta { font-size: 11px; display: flex; justify-content: space-between; color: var(--sub); }
+.delta-up { color: #059669; font-weight: 600; }
+.delta-warn { color: #e11d48; font-weight: 600; }
+
+.parity-bar {
+  margin-top: 12px; padding: 9px 12px; border-radius: 8px;
+  background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; font-size: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+
+/* Action Center & Cards */
+.two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+.alert-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 11px 13px; border-radius: 10px; border: 1px solid #fecdd3; background: #fff1f2;
+}
+.alert-item + .alert-item { margin-top: 8px; }
+.pill-crit { padding: 2px 7px; border-radius: 5px; background: #ffe4e6; color: #be123c; font-size: 11px; font-weight: 700; }
+.pill-snap { padding: 2px 7px; border-radius: 5px; background: #fff; border: 1px solid #e2e8f0; color: #475569; font-size: 11px; }
+.btn-dark { padding: 5px 10px; border-radius: 6px; border: 0; background: #0f172a; color: #fff; font-size: 12px; font-weight: 600; }
+.btn-outline { padding: 5px 10px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12px; font-weight: 500; }
+.btn-teal { padding: 6px 14px; border-radius: 7px; border: 0; background: var(--teal); color: #fff; font-size: 12px; font-weight: 600; }
+
+/* Subtab bar & Table */
+.subtab-shell { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.subtab-group { display: inline-flex; padding: 3px; border-radius: 8px; background: #f1f5f9; gap: 4px; }
+.subtab-btn { padding: 6px 14px; border: 0; border-radius: 6px; background: transparent; color: #475569; font-size: 12px; font-weight: 500; }
+.subtab-btn.active { background: #fff; color: #0f172a; font-weight: 700; box-shadow: 0 1px 2px rgb(15 23 42 / 8%); }
+
+.search-box { width: 320px; max-width: 100%; padding: 6px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12px; background: #fff; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th { text-align: left; padding: 9px 12px; font-size: 12px; font-weight: 600; color: #64748b; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
+td { padding: 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; font-size: 13px; }
+th.num, td.num { text-align: right; }
+.prod-cell { display: flex; align-items: center; gap: 11px; }
+.prod-thumb { width: 40px; height: 40px; border-radius: 8px; background: #f1f5f9; border: 1px solid #e2e8f0; display: grid; place-items: center; font-size: 11px; color: #64748b; font-weight: 700; flex: none; }
+.prod-name { font-weight: 700; color: var(--ink); }
+.prod-spec { font-size: 11px; color: var(--sub); }
+.count-link { color: var(--blue); font-weight: 700; }
+
+/* Rules Grid */
+.rules-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.rule-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; background: #f8fafc; }
+.rule-card.highlight { border-color: #99f6e4; background: #f0fdfa; }
+.rule-card h3 { font-size: 13px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+.field-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 12px; color: #334155; }
+.field-row select, .field-row input { padding: 5px 9px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; min-width: 150px; }
+.note-box { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: #fff; border: 1px solid #e2e8f0; font-size: 11px; color: #475569; }
+
+/* Sync Grid */
+.sync-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.sync-kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 13px 15px; background: #f8fafc; }
+.sync-kpi .k { font-size: 11px; color: var(--sub); }
+.sync-kpi .v { font-size: 20px; font-weight: 700; margin: 4px 0; color: var(--ink); }
+.sync-kpi .s { font-size: 11px; color: #059669; font-weight: 500; }
+
+.toast {
+  position: fixed; right: 20px; bottom: 20px; z-index: 60; padding: 10px 14px;
+  border-radius: 8px; background: #0f172a; color: #fff; font-size: 12px; font-weight: 500;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 22%);
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <!-- Unified V5 Sidebar (100% identical across /workbench and /workbench/products) -->
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-mark">锐</div>
+      <div>
+        <strong>锐一 AI 广告工作台</strong>
+        <small>Phase 1 · 领星+西柚 V5</small>
+      </div>
+    </div>
+    <nav>
+      <div class="nav-group">核心经营视图</div>
+      <button class="side-btn" data-view="overview">
+        <span>运营总览</span><span class="nav-badge badge-teal">走势</span>
+      </button>
+      <button class="side-btn active" data-view="products">
+        <span>广告与数据</span><span class="nav-badge badge-amber">91</span>
+      </button>
+      <div class="nav-group">口径与数据底座</div>
+      <button class="side-btn" data-view="rules">
+        <span>业务口径与规则设定</span><span class="nav-badge badge-slate">可调参</span>
+      </button>
+      <button class="side-btn" data-view="sync">
+        <span>数仓同步与对账中心</span><span class="nav-badge badge-green">100%</span>
+      </button>
+    </nav>
+    <div class="side-foot">
+      <div class="status-row">
+        <span><i class="dot dot-green"></i>领星 OpenAPI 已接入</span><span>PST 时区</span>
+      </div>
+      <div class="status-row">
+        <span><i class="dot dot-orange"></i>西柚 MCP 已挂载</span><span>24h 缓存</span>
+      </div>
+      <div class="side-meta">
+        <span>最近校准：12/07 17:59 美西</span>
+        <button class="logout-link" onclick="showToast('已模拟退出登录入口（所有页面统一保留）')">退出登录</button>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- Unified V5 Two-Row Sticky Header (100% consistent across ALL views) -->
+    <header class="top-shell">
+      <div class="top-row">
+        <div class="pill-field">
+          <label>店铺</label>
+          <select aria-label="店铺"><option>US GOTONOVO-US · 美国站</option></select>
+        </div>
+        <div class="pill-field">
+          <label>品类</label>
+          <select aria-label="品类">
+            <option>全部卫浴品类</option>
+            <option>淋浴花洒类</option>
+            <option>面盆水龙头类</option>
+            <option>浴缸龙头类</option>
+          </select>
+        </div>
+        <span class="sync-pill"><i class="dot dot-green"></i>同步：12/07 17:59 美西（已结至 12/06）</span>
+        <div class="top-right">
+          <span class="user-chip">ruiyi-viewer · 管理员</span>
+          <button class="ask-btn" onclick="showToast('已打开 AI 双核问数抽屉 · 当前暂定模型方：DeepSeek（deepseek-flash）')">
+            <span class="spark">✦</span> AI 双核问数 <span class="tag" id="headerModelTag">DeepSeek</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Unified 9-Segment Date Bar (Replaces raw start/end inputs in /workbench/products) -->
+      <div class="date-row">
+        <div class="date-left">
+          <div class="lx-seg-group" id="dateSegGroup">
+            <button class="lx-seg-btn" data-preset="today">今日</button>
+            <button class="lx-seg-btn" data-preset="yesterday">昨日</button>
+            <button class="lx-seg-btn" data-preset="7d">近7天</button>
+            <button class="lx-seg-btn active" data-preset="30d">近30天</button>
+            <button class="lx-seg-btn" data-preset="this_month">本月</button>
+            <button class="lx-seg-btn" data-preset="last_month">上月</button>
+            <button class="lx-seg-btn" data-preset="this_year">今年</button>
+            <button class="lx-seg-btn" data-preset="annual">近一年</button>
+            <button class="lx-seg-btn" data-preset="custom">自定义</button>
+          </div>
+          <span class="range-chip tabular-nums" id="activeRangeLabel">2026-11-07 - 2026-12-06</span>
+          <span class="pst-chip tabular-nums">美西今天 2026-12-07 · 已结数据截至 2026-12-06</span>
+        </div>
+        <span class="date-meta" id="activeSpanMeta">当前跨度：30 天 | 全站 5 大模块全局联动</span>
+      </div>
+    </header>
+
+    <div class="proto-banner">
+      <div>
+        <span class="proto-tag">UI/UX 评审原型稿</span>
+        <strong>一期看板 100% 收官交互规范</strong>
+        <span>点击左侧 4 个导航项即可切换预览：商品列表壳层统一、2 位小数领星精度对齐、FBA 快照一致性、DeepSeek 模型配置与 100% 对账中心。</span>
+      </div>
+    </div>
+
+    <div class="content">
+      <!-- VIEW 1: /workbench/products Unified V5 Shell -->
+      <section id="view-products">
+        <div class="subtab-shell">
+          <div class="subtab-group">
+            <button class="subtab-btn" onclick="showToast('无缝切换至：父子体归因矩阵（保留当前日期区间与筛选）')">父子体归因矩阵</button>
+            <button class="subtab-btn active">商品列表</button>
+          </div>
+          <span class="panel-sub">共享顶部 9 档快捷日期条与统一左导，切换不再跳出工作台</span>
+        </div>
+
+        <div class="panel" style="margin-top:14px;">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">商品列表 <span style="font-weight:400;color:#64748b;">3 个商品 · 14 款</span></div>
+              <div class="panel-sub">按首图与中文简称快速进入单品搜索词、广告活动与核心词坑位</div>
+            </div>
+            <input class="search-box" id="prodSearch" placeholder="搜索商品名、颜色、尺寸、ASIN 或 MSKU" oninput="filterProducts(this.value)">
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>商品</th>
+                <th>品类</th>
+                <th>款式</th>
+                <th class="num">搜索词条目</th>
+                <th class="num">相关广告活动</th>
+                <th class="num">操作</th>
+              </tr>
+            </thead>
+            <tbody id="prodTableBody">
+              <tr data-kw="瀑布面盆龙头 面盆水龙头 B0FHH716BR">
+                <td><div class="prod-cell"><div class="prod-thumb">面盆</div><div><div class="prod-name">瀑布面盆龙头</div><div class="prod-spec">4 英寸中置双把 · B0FHH716BR</div></div></div></td>
+                <td>面盆水龙头</td>
+                <td><button class="btn-outline">+ 5 款</button></td>
+                <td class="num tabular-nums"><span class="count-link">423</span></td>
+                <td class="num tabular-nums"><span class="count-link">12</span></td>
+                <td class="num"><button class="btn-outline" onclick="showToast('进入「瀑布面盆龙头」商品详情，自动沿用当前日期区间')">查看商品 →</button></td>
+              </tr>
+              <tr data-kw="浴缸组合花洒 淋浴花洒 B0HS3P2G2D">
+                <td><div class="prod-cell"><div class="prod-thumb">花洒</div><div><div class="prod-name">浴缸组合花洒</div><div class="prod-spec">手持花洒配浴缸出水口 · B0HS3P2G2D</div></div></div></td>
+                <td>淋浴花洒</td>
+                <td><button class="btn-outline">+ 2 款</button></td>
+                <td class="num tabular-nums"><span class="count-link">398</span></td>
+                <td class="num tabular-nums"><span class="count-link">2</span></td>
+                <td class="num"><button class="btn-outline" onclick="showToast('进入「浴缸组合花洒」商品详情，自动沿用当前日期区间')">查看商品 →</button></td>
+              </tr>
+              <tr data-kw="方形滑杆花洒 淋浴花洒 B0HTHQH5V6">
+                <td><div class="prod-cell"><div class="prod-thumb">滑杆</div><div><div class="prod-name">方形滑杆花洒</div><div class="prod-spec">顶喷配可调滑杆 · B0HTHQH5V6</div></div></div></td>
+                <td>淋浴花洒</td>
+                <td><button class="btn-outline">+ 7 款</button></td>
+                <td class="num tabular-nums"><span class="count-link">274</span></td>
+                <td class="num tabular-nums"><span class="count-link">5</span></td>
+                <td class="num"><button class="btn-outline" onclick="showToast('进入「方形滑杆花洒」商品详情，自动沿用当前日期区间')">查看商品 →</button></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="panel-sub" style="margin-top:12px;">推广商品与搜索词按日关联，已结数据截至 2026-12-06；品牌归属及日预算参考 2026-12-07 设置快照。</div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: Overview Parity (2-Decimal Currency + Unified Latest FBA Snapshot) -->
+      <section id="view-overview" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">业绩走势 · 领星 100% 同口径 2 位小数金额展示</div>
+              <div class="panel-sub">修复原版广告花费/广告销售额四舍五入取整问题，与领星 ERP 保留到美分 100% 一致</div>
+            </div>
+          </div>
+          <div class="kpi-grid">
+            <div class="lx-metric-card"><div class="kpi-label">总订单量</div><div class="kpi-val tabular-nums">252</div><div class="kpi-delta"><span>环比</span><span class="delta-up">+27.9%</span></div></div>
+            <div class="lx-metric-card"><div class="kpi-label">总件数</div><div class="kpi-val tabular-nums">329</div><div class="kpi-delta"><span>环比</span><span class="delta-up">+31.6%</span></div></div>
+            <div class="lx-metric-card selected"><div class="lx-stripe" style="background:#10b981"></div><div class="kpi-label">销售额</div><div class="kpi-val tabular-nums">$20,144.15</div><div class="kpi-delta"><span>环比</span><span class="delta-up">+38.4%</span></div></div>
+            <div class="lx-metric-card selected"><div class="lx-stripe" style="background:#2563eb"></div><div class="kpi-label">广告花费</div><div class="kpi-val tabular-nums">$3,748.38</div><div class="kpi-delta"><span>环比</span><span class="delta-warn">+50.2%</span></div></div>
+            <div class="lx-metric-card"><div class="kpi-label">广告销售额</div><div class="kpi-val tabular-nums">$12,519.52</div><div class="kpi-delta"><span>环比</span><span class="delta-up">+51.7%</span></div></div>
+            <div class="lx-metric-card selected"><div class="lx-stripe" style="background:#e11d48"></div><div class="kpi-label">ACOS</div><div class="kpi-val tabular-nums">29.94%</div><div class="kpi-delta"><span>环比</span><span class="delta-up">-1.0%</span></div></div>
+            <div class="lx-metric-card"><div class="kpi-label">ROAS</div><div class="kpi-val tabular-nums">3.34 倍</div><div class="kpi-delta"><span>环比</span><span class="delta-up">+0.9%</span></div></div>
+            <div class="lx-metric-card"><div class="kpi-label">试点 TACOS</div><div class="kpi-val tabular-nums">19.33%</div><div class="kpi-delta"><span>环比</span><span class="delta-warn">+8.3%</span></div></div>
+          </div>
+          <div class="parity-bar tabular-nums">
+            <span><strong>领星公式实时验算：</strong> ACOS = $3,748.38 ÷ $12,519.52 = 29.94% · ROAS = $12,519.52 ÷ $3,748.38 = 3.34 倍 · 试点 TACOS = $3,748.38 ÷ $19,396.23 = 19.33%</span>
+            <span>口径误差：0.00%</span>
+          </div>
+        </div>
+
+        <div class="two-col" style="margin-top:14px;">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">经营风险与优先待办 (Action Center)</div>
+                <div class="panel-sub">修复跨页库存快照差异：总览、日报、矩阵统一读取最新 FBA 快照并显式标注快照日期</div>
+              </div>
+              <span class="pill-snap tabular-nums">FBA 快照：2026-12-07 美西</span>
+            </div>
+            <div class="alert-item">
+              <div>
+                <span class="pill-crit">断货高危</span> <strong style="margin-left:6px;">B0F66XSJSM</strong>
+                <div class="panel-sub tabular-nums" style="margin-top:4px;">FBA 可售 0 件 · 在途 0 件 · DOS 0 天（快照 2026-12-07，与运营日报/矩阵 100% 一致）</div>
+              </div>
+              <div style="display:flex;gap:6px;"><button class="btn-dark">✦ 双核诊断</button><button class="btn-outline">去处理 →</button></div>
+            </div>
+            <div class="alert-item">
+              <div>
+                <span class="pill-crit">断货高危</span> <strong style="margin-left:6px;">B0F3D4SZ36</strong>
+                <div class="panel-sub tabular-nums" style="margin-top:4px;">FBA 可售 11 件 · 在途 96 件 · DOS 6 天（快照 2026-12-07）</div>
+              </div>
+              <div style="display:flex;gap:6px;"><button class="btn-dark">✦ 双核诊断</button><button class="btn-outline">去处理 →</button></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">卫浴细分品类经营贡献</div>
+                <div class="panel-sub">全站金额统一 2 位小数展示，结算利润按一期节奏不开启</div>
+              </div>
+            </div>
+            <div class="note-box tabular-nums" style="margin-top:0;">
+              <div><strong>淋浴花洒类</strong> · 销售额 $8,727.40（占 43.3%）· 广告花费 $1,266.15 · TACOS 15.90%</div>
+              <div style="margin-top:8px;"><strong>面盆水龙头类</strong> · 销售额 $11,416.75（占 56.7%）· 广告花费 $2,482.23 · TACOS 21.74%</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: Rules + DeepSeek Provider Config (Settlement Off) -->
+      <section id="view-rules" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">卫浴类目业务口径与双源预警规则设定中心</div>
+              <div class="panel-sub">新增 AI 模型供应方配置项（暂定 DeepSeek），结算利润按现有节奏保持关闭</div>
+            </div>
+            <button class="btn-teal" onclick="saveModelDemo()">保存规则配置</button>
+          </div>
+          <div class="rules-grid">
+            <div class="rule-card highlight">
+              <h3><span>1. AI 双核问数模型供应方（新增配置项）</span><span class="nav-badge badge-teal">当前暂定 DeepSeek</span></h3>
+              <div class="field-row">
+                <label for="protoModelProvider">模型供应方</label>
+                <select id="protoModelProvider">
+                  <option value="deepseek" selected>DeepSeek（默认暂定 · deepseek-flash）</option>
+                  <option value="openai">OpenAI（gpt-4.1-mini）</option>
+                  <option value="rules">仅本地只读规则（不调用外部模型）</option>
+                </select>
+              </div>
+              <div class="note-box">
+                <strong>服务端状态：</strong>模型名与 HTTPS 基址支持服务端环境变量覆盖；密钥仅由服务端注入，不在数据库和浏览器保存。未注入密钥时自动回退只读规则路由，所有经营数字严格来自领星与西柚核验数据。
+              </div>
+            </div>
+
+            <div class="rule-card">
+              <h3><span>2. 搜索词清洗与西柚大词保护阈值</span></h3>
+              <div class="field-row"><span>高点击无单阈值（次）</span><input class="tabular-nums" value="30"></div>
+              <div class="field-row"><span>西柚 ABA 核心大词保护线</span><input class="tabular-nums" value="50000"></div>
+              <div class="field-row"><span>扩词机会 ACOS 上限 (%)</span><input class="tabular-nums" value="28"></div>
+            </div>
+
+            <div class="rule-card">
+              <h3><span>3. FBA 库存可售天数 (DOS) 预警红线</span></h3>
+              <div class="field-row"><span>库存关注预警线（天）</span><input class="tabular-nums" value="30"></div>
+              <div class="field-row"><span>断货高危红线（天）</span><input class="tabular-nums" value="20"></div>
+            </div>
+
+            <div class="rule-card">
+              <h3><span>4. 结算利润模块状态（一期节奏）</span><span class="nav-badge badge-slate">暂不开启</span></h3>
+              <div class="note-box">
+                按当前项目节奏，<strong>结算利润模块本期不开启</strong>，仅保留底层数据结构预留。成熟期目标 ACOS（35%）继续用于广告超标关注提醒。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: Sync & 100% LingXing Reconciliation Center -->
+      <section id="view-sync" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">数仓同步与领星 100% 对账中心</div>
+              <div class="panel-sub">修复旧版停留在 12/03 与历史 77201 遗留记录的问题，直接反映当前已发布年度数仓与当日采集真相</div>
+            </div>
+            <span class="sync-pill"><i class="dot dot-green"></i>对账准确率：100.00%（0 差额）</span>
+          </div>
+          <div class="sync-cards tabular-nums">
+            <div class="sync-kpi"><div class="k">已发布已结业务日</div><div class="v">364 天</div><div class="s">2025-12-08 至 2026-12-06（美西）</div></div>
+            <div class="sync-kpi"><div class="k">当日销售暂估采集</div><div class="v">$269.49</div><div class="s">2026-12-07 17:59 美西 · 5 单 / 6 件</div></div>
+            <div class="sync-kpi"><div class="k">领星逐项零差核验</div><div class="v">19,782 项</div><div class="s">日明细 19,656 + 月父体 117 + 区间 9 全部通过</div></div>
+            <div class="sync-kpi"><div class="k">最新 FBA 库存快照</div><div class="v">2026-12-07</div><div class="s">覆盖 14 个运营子体 · 全站统一引用</div></div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>领星核验维度</th>
+                <th>对比范围与口径</th>
+                <th class="num">核验项数</th>
+                <th class="num">领星一致率</th>
+                <th class="num">状态</th>
+              </tr>
+            </thead>
+            <tbody class="tabular-nums">
+              <tr><td>逐日子体销售（销售额/订单/件数）</td><td>364 天 × 18 款完整 Listing · 销量统计 vs 产品表现</td><td class="num">19,656</td><td class="num">100.00%</td><td class="num" style="color:#059669;font-weight:700;">零差通过</td></tr>
+              <tr><td>13 个自然月直接父体控制报表</td><td>3 个主力父体 × 13 月 × 3 指标（美元 / PST）</td><td class="num">117</td><td class="num">100.00%</td><td class="num" style="color:#059669;font-weight:700;">零差通过</td></tr>
+              <tr><td>运营四入口交叉核对（总览/日报/问数/CSV）</td><td>11/02–12/02 截图区间 · $20,328.55 / 267 单 / 342 件</td><td class="num">9</td><td class="num">100.00%</td><td class="num" style="color:#059669;font-weight:700;">零差通过</td></tr>
+              <tr><td>广告花费/归因销售/ACOS/ROAS/TACOS</td><td>2 位小数展示对齐 · 先汇总分子分母再求比</td><td class="num">全周期</td><td class="num">100.00%</td><td class="num" style="color:#059669;font-weight:700;">口径一致</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script>
+const PRESETS = {
+  today: ['2026-12-07 - 2026-12-07', '当前跨度：1 天（当日暂估） | 全站 5 大模块全局联动'],
+  yesterday: ['2026-12-06 - 2026-12-06', '当前跨度：1 天 | 全站 5 大模块全局联动'],
+  '7d': ['2026-11-30 - 2026-12-06', '当前跨度：7 天 | 全站 5 大模块全局联动'],
+  '30d': ['2026-11-07 - 2026-12-06', '当前跨度：30 天 | 全站 5 大模块全局联动'],
+  this_month: ['2026-12-01 - 2026-12-07', '当前跨度：本月至今 | 全站 5 大模块全局联动'],
+  last_month: ['2026-11-01 - 2026-11-30', '当前跨度：30 天（上月） | 全站 5 大模块全局联动'],
+  this_year: ['2026-01-01 - 2026-12-07', '当前跨度：今年至今 | 全站 5 大模块全局联动'],
+  annual: ['2025-12-08 - 2026-12-06', '当前跨度：364 天（近一年已结） | 全站 5 大模块全局联动'],
+  custom: ['2026-11-02 - 2026-12-02', '当前跨度：31 天（自定义区间） | 全站 5 大模块全局联动']
+};
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+document.querySelectorAll('.side-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.side-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const target = btn.dataset.view;
+    ['products', 'overview', 'rules', 'sync'].forEach(v => {
+      document.getElementById('view-' + v).hidden = v !== target;
+    });
+  });
+});
+document.querySelectorAll('#dateSegGroup .lx-seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#dateSegGroup .lx-seg-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const [range, meta] = PRESETS[btn.dataset.preset];
+    document.getElementById('activeRangeLabel').textContent = range;
+    document.getElementById('activeSpanMeta').textContent = meta;
+    showToast('已同步全局日期区间：' + range);
+  });
+});
+function filterProducts(q) {
+  const kw = q.trim().toLowerCase();
+  document.querySelectorAll('#prodTableBody tr').forEach(tr => {
+    tr.hidden = !!kw && !tr.dataset.kw.toLowerCase().includes(kw);
+  });
+}
+function saveModelDemo() {
+  const val = document.getElementById('protoModelProvider').value;
+  const label = { deepseek: 'DeepSeek', openai: 'OpenAI', rules: '只读规则' }[val];
+  document.getElementById('headerModelTag').textContent = label;
+  showToast('已保存店铺模型供应方配置：' + label + '（与双核问数实时联动）');
+}
+</script>
+</body>
+</html>

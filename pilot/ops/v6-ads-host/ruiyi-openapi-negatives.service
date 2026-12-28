@@ -1,0 +1,44 @@
+[Unit]
+Description=Ruiyi US SP campaign negative snapshots after the daily focus release
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/data
+AssertPathIsMountPoint=/data
+AssertPathIsDirectory=/data/PgSQL/data
+
+[Service]
+Type=oneshot
+User=ruiyi-pilot
+Group=ruiyi-pilot
+WorkingDirectory=/data/ruiyi-ads-negatives-v1/pilot
+EnvironmentFile=/etc/ruiyi-pilot/ads-host.env
+EnvironmentFile=/etc/ruiyi-pilot/lingxing-openapi.env
+Environment=RUIYI_FOCUS_OPENAPI=relay
+LoadCredentialEncrypted=pg_api_password:/etc/ruiyi-pilot/ads-credentials/pg_api_password
+LoadCredentialEncrypted=lx-relay:/etc/ruiyi-pilot/ads-credentials/lx-relay
+ExecStartPre=/usr/bin/mountpoint -q /data
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u v6_focus_negative_tick.py --today
+TimeoutStartSec=181s
+TimeoutStopSec=8s
+KillMode=control-group
+Restart=no
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/data /var/tmp -/dev/shm
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
+StandardOutput=journal
+StandardError=journal
+LogRateLimitIntervalSec=60s
+LogRateLimitBurst=20

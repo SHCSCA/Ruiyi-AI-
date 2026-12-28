@@ -1,0 +1,37 @@
+[Unit]
+Description=Single administrator-triggered timing template request
+RequiresMountsFor=/data
+AssertPathIsMountPoint=/data
+AssertPathIsDirectory=/data/PgSQL/data
+
+[Service]
+Type=exec
+User=ruiyi-pilot
+Group=ruiyi-pilot
+WorkingDirectory=/data/ruiyi-w2/pilot
+EnvironmentFile=/etc/ruiyi-pilot/ads-host.env
+Environment=RUIYI_V6_DEPLOYMENT=gotonovo-us-test
+LoadCredentialEncrypted=pg_password:/etc/ruiyi-pilot/ads-credentials/pg_password
+LoadCredentialEncrypted=lingxing_mcp_key:/etc/ruiyi-pilot/ads-credentials/lingxing_mcp_key
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u v6_template_once.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+Restart=no
+RuntimeMaxSec=205
+TimeoutStopSec=10
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/data /tmp /var/tmp -/dev/shm
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
