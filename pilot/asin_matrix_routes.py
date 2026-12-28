@@ -95,7 +95,11 @@ def edit_categories(body: CategoryChange, request: Request, store_id: str, relea
     if pg_enabled():
         from v6_profiles import actor
         try:
-            revisions = save_categories(None, store_id, body, actor=actor(request),release_id=release_id)
+            if getattr(request.state, "access", None) is not None:
+                from w3_identity import save_categories_with_scope
+                revisions = save_categories_with_scope(request.state.access, store_id, body, release_id)
+            else:
+                revisions = save_categories(None, store_id, body, actor=actor(request),release_id=release_id)
         except InvalidEvidence as exc:
             if str(exc) == "product_not_in_release":
                 raise HTTPException(422, "所选父 ASIN 超出当前店铺发布范围") from None

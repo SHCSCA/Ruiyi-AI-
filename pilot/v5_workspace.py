@@ -170,6 +170,9 @@ def workbench(request: Request = None):
         if v6_focus.active():
             config=json.dumps(v6_focus.public_config(ctx),ensure_ascii=True,separators=(",",":"))
             page=page.replace("<head>",'<head><script>window.RuiyiFocus='+config+';</script>',1)
+    if request is not None and getattr(request.state, "csrf", None):
+        from w3_web import protect_legacy
+        page = protect_legacy(page, request.state.csrf)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 

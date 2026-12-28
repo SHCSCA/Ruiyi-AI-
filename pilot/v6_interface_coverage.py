@@ -79,7 +79,7 @@ _EVIDENCE = """
     ), catalogue AS (
         SELECT x.endpoint_id,x.path,x.valid FROM registry x CROSS JOIN requested r
         WHERE x.version=%s AND (r.wanted IS NULL OR x.endpoint_id=r.wanted)
-    ), evidence AS (
+    ), evidence AS MATERIALIZED (
         SELECT c.endpoint_id,b.batch_id,b.first_day,b.last_day,b.received_at,b.received_rows,b.page_count,
             CASE WHEN b.state='partial' THEN 'partial'
                  WHEN b.state='quarantine' THEN 'quarantined'
@@ -152,21 +152,31 @@ def _item(spec, verified, first, last, counts, details):
 
 
 def inventory(db, ctx, endpoint_id=None):
+    # PG estimates one row for the version-filtered JSON catalogue. Fence
+    # page proofs above so the outer catalogue cannot run them 66 times.
+    # Count each evidence row once before retaining the empty interfaces.
     args = _args(ctx,endpoint_id,narrow=False)
     rows = db.execute(_EVIDENCE+"""
         , validation AS (
             SELECT count(*) FILTER(WHERE valid) AS verified,
                    (SELECT count(*) FROM v6.sys_contract WHERE version=%s) AS registered
             FROM registry WHERE version=%s
-        )
-        SELECT c.endpoint_id,c.valid,v.verified,v.registered,
+        ), totals AS MATERIALIZED (
+        SELECT e.endpoint_id,
                min(e.first_day) FILTER(WHERE category IN ('observed','empty')),
                max(e.last_day) FILTER(WHERE category IN ('observed','empty')),
                count(*) FILTER(WHERE category='observed'),count(*) FILTER(WHERE category='empty'),
                count(*) FILTER(WHERE category='extracted'),count(*) FILTER(WHERE category='partial'),
                count(*) FILTER(WHERE category='quarantined'),count(*) FILTER(WHERE category='invalid')
-        FROM catalogue c CROSS JOIN validation v LEFT JOIN evidence e USING(endpoint_id)
-        GROUP BY c.endpoint_id,c.valid,v.verified,v.registered ORDER BY c.endpoint_id""",
+        FROM evidence e GROUP BY e.endpoint_id
+        )
+        SELECT c.endpoint_id,c.valid,v.verified,v.registered,t.first_day,t.last_day,
+               coalesce(t.observed,0),coalesce(t.empty_count,0),coalesce(t.extracted,0),
+               coalesce(t.partial_count,0),coalesce(t.quarantined,0),coalesce(t.invalid_count,0)
+        FROM catalogue c CROSS JOIN validation v
+        LEFT JOIN totals AS t(endpoint_id,first_day,last_day,observed,empty_count,extracted,
+                              partial_count,quarantined,invalid_count) USING(endpoint_id)
+        ORDER BY c.endpoint_id""",
         (*args,CURRENT,CURRENT)).fetchall()
     specs,_,_ = _catalogue()
     verified = registered = 0

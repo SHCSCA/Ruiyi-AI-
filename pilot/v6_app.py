@@ -88,6 +88,10 @@ def mount(app, reject_client_model_keys):
     if not 1 <= limit <= 256:
         raise ValueError("invalid_request_budget")
     app.add_middleware(RequestBudget,slots=limit)
+    from v6_focus import independent
+    if independent():
+        from w3_app import mount as mount_w3
+        mount_w3(app)
     app.include_router(pilot_auth.router)
     app.include_router(v6_data_routes.router)
     app.include_router(v6_focus_receipts.router)

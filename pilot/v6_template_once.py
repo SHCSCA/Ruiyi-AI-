@@ -13,9 +13,8 @@ from v6_store import canonical
 
 LOCK = "ruiyi:gotonovo-us:timing-template-once"
 ADMIN = """SELECT EXISTS (
-    SELECT FROM v6.sys_account_sessions s JOIN v6.sys_accounts a USING(username)
-     WHERE s.username=%s AND s.session_id=%s AND a.role='admin' AND a.active
-       AND s.expires_epoch>extract(epoch FROM clock_timestamp()))"""
+    SELECT FROM w3.supplement_session
+     WHERE username=%s AND session_hash=%s AND store_id='GOTONOVO-US')"""
 
 
 def run(db, command):

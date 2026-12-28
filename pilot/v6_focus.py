@@ -236,6 +236,9 @@ def permits(path,params):
     """
     if not active():
         return True
+    if path.startswith(("/api/v2/auth/", "/api/v2/admin/")):
+        from w3_policy import permits as registered
+        return independent() and registered(path, params)
     if path.startswith(REVIEW_ACTIVE_PATH):
         return not params and reviewable_asin(path[len(REVIEW_ACTIVE_PATH):])
     path=path.rstrip("/")
@@ -361,7 +364,12 @@ class BusinessScope:
             from starlette.datastructures import QueryParams
             from starlette.responses import JSONResponse
             if not permits(scope["path"],QueryParams(scope.get("query_string",b""))):
-                reply=JSONResponse({"detail":"当前仅开放四个试点父体及其已核验的子体。"},
+                detail={"detail":"当前仅开放四个试点父体及其已核验的子体。"}
+                if scope["path"].startswith("/api/v2/admin/"):
+                    from w3_policy import registered
+                    code=registered(scope["method"],scope["path"])[1] or "audit:read"
+                    detail=dict(detail="该管理接口或查询条件未获授权。",permission=code,missing_permission=code)
+                reply=JSONResponse(detail,
                                    status_code=403,headers={"Cache-Control":"no-store"})
                 return await reply(scope,receive,send)
         return await self.app(scope,receive,send)

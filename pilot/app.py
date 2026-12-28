@@ -92,6 +92,8 @@ async def validation_error(request, exc):
 
 @app.exception_handler(RequestValidationError)
 async def request_error(request, exc):
+    if request.url.path.startswith(("/api/v2/auth/", "/api/v2/admin/")):
+        return auth_response(422, "输入字段或取值无效，请检查后重试。")
     if request.url.path in (LOGIN, TOKEN):
         return auth_response(422, "请检查用户名和密码格式。")
     if request.url.path.rstrip("/") in ("/api/v1/rules", "/api/v1/ai/mcp-chat", "/api/v1/ai/mcp-chat/capabilities"):

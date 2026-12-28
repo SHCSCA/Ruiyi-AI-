@@ -280,6 +280,9 @@ def request_principal(request):
 
 
 async def authentication(request, call_next):
+    if getattr(request.app.state, "w3_enabled", False):
+        from w3_auth import authentication as secure_gateway
+        return await secure_gateway(request, call_next)
     if not configured():
         return await call_next(request)
     path, method = request.url.path, request.method
