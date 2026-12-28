@@ -1,0 +1,179 @@
+import type { DateRange, Entity, Selection } from '../ops/context'
+
+export type Amount = number | string | null | undefined
+export interface Metric {
+  impressions?: Amount
+  clicks?: Amount
+  spend?: Amount
+  orders?: Amount
+  sales?: Amount
+  ctr?: Amount
+  cpc?: Amount
+  cvr?: Amount
+  acos?: Amount
+  roas?: Amount
+  over_target?: boolean|null
+}
+export interface Page<T> {
+  release_id: number
+  query_id?: string
+  total: number
+  page: number
+  page_size: number
+  items: T[]
+  note?: string|null
+}
+export interface CampaignGroup extends Metric {
+  last_day?: string
+  id: string
+  campaign_id: string
+  group_id: string
+  name: string | null
+  default_bid?: Amount
+  bid?: Amount
+  status?: string | null
+  asins?: string[]
+  shared?: boolean
+}
+export interface Campaign extends Metric {
+  last_day?: string
+  campaign_id: string
+  id: string
+  name: string | null
+  ad_type?: string
+  method?: string
+  budget_tool?: string | null
+  template?: string | null
+  base_budget?: Amount
+  daily_budget?: Amount
+  status?: string | null
+  asins?: string[]
+  groups: CampaignGroup[]
+}
+export interface Term extends Metric {
+  term: string
+  campaign_id: string
+  group_id: string
+  campaign_name?: string | null
+  group_name?: string | null
+  shared?: boolean
+  day?: string
+  status?: string
+  match_type?: string|null
+  target?: string|null
+  asins?: string[]
+  aba?: Amount
+}
+export interface Target extends Metric {
+  text: string|null
+  kind: string|null
+  status: string|null
+  match_type?: string|null
+  bid?: Amount
+  suggested_bid?: Amount
+  aba?: Amount
+  weekly?: Amount
+  difficulty?: Amount
+  level?: string|null
+  source?: string|null
+  effective_at?: string|null
+  observed_at?: string|null
+  created_at?: string|null
+  bid_status?: string|null
+}
+export interface Seen {
+  day: string
+  release_id: number
+  daily_budget?: Amount
+  base_budget?: Amount
+  template?: string|null
+  recent_days?:string[]
+  template_fields?:Record<string,Amount>
+  budget: {hour:number;value:Amount;at?:string|null}[]
+  items: (Metric & {hour:number;clock_issue?:string|null})[]
+  events: {at:string;before:Amount;after:Amount;source?:string|null}[]
+  note?: string|null
+}
+export interface Placement extends Metric {
+  placement: string
+  bid_modifier_pct?: Amount
+  spend_share?: Amount
+}
+export interface Activity {
+  source?:string|null
+  action: string
+  at?: string|null
+  object?: string|null
+  before?: string|number|null
+  after?: string|number|null
+  raw_log_count?: number
+  is_dedup_folded?: boolean
+}
+export type DrawerTab = 'hourly-performance'|'placements'|'timeline'
+export interface Detail {
+  campaign_id: string
+  group_id: string
+  name: string
+  group: string
+  parent_asin?: string
+  child_asin?: string
+  day?:string
+  tab?: DrawerTab
+  window: number
+}
+export interface Filters {
+  search: string
+  method: string
+  budget_tool: string
+  status: string
+  ad_type: string
+  quick: string
+  metrics: Record<string,string>
+  sort: string
+  order:'asc'|'desc'
+  window: number
+}
+export const emptyFilters = ():Filters => ({
+  search:'',method:'',budget_tool:'',status:'',ad_type:'',quick:'',metrics:{},sort:'spend',order:'desc',window:7,
+})
+export function args(filters:Filters, range:DateRange, selected:Selection) {
+  const {metrics,search,...fixed} = filters
+  return {...range,...fixed,...metrics,search:search.trim(),...productParams(selected)}
+}
+export function productParams(selected:Selection) {
+  return { parent_asin:selected.parent_asin, child_asin:selected.child_asin }
+}
+export function setProduct(item:Entity|null):Selection {
+  return item ? {parent_asin:item.parent_asin,child_asin:item.child_asin} : {}
+}
+export const original = (v: Amount) => v != null && v !== '' && Number.isFinite(Number(v))
+export const number = (v: Amount, decimals=0) => original(v)
+  ? Number(v).toLocaleString('en-US',{minimumFractionDigits:decimals,maximumFractionDigits:decimals}) : '--'
+export const usd = (v: Amount) => original(v) ? '$'+number(v,2) : '--'
+export const pct = (v: Amount) => original(v) ? number(v,2)+'%' : '--'
+export const display:Record<string,string> = {
+  SP:'商品推广',SB:'品牌推广',SBV:'品牌视频',SD:'展示推广',
+  ENABLED:'投放中',PAUSED:'已暂停',ARCHIVED:'已归档',DISABLED:'已停用',ACTIVE:'生效中',
+  MANUAL_KW:'手动关键词',MANUAL_ASIN:'手动商品定向',AUTO:'自动投放',MANUAL:'手动投放',
+  TIMING:'分时预算',BID:'分时调价',RULE:'自动规则',
+  EXACT:'精准匹配',BROAD:'广泛匹配',PHRASE:'词组匹配',PRODUCT:'商品定向',KEYWORD:'关键词',
+  NEG_EXACT:'精准否定',NEG_PHRASE:'词组否定',NEG_ASIN:'否定商品',ASIN:'商品 ASIN',
+  CAMPAIGN:'活动级',AD_GROUP:'广告组级',GROUP:'广告组级',
+  READY:'已收齐',EMPTY:'空表',NO_RECORD:'无记录',MISSING:'缺少报表',INTRADAY:'盘中',
+  UNAVAILABLE:'暂无可用数据',UNVERIFIED:'待核对',PARTIAL:'部分可用',EMPTY_TERMS:'原词空表',
+  NO_GROUP_TERMS:'本组无原词',TERMS_UNAVAILABLE:'缺少原词',OBSERVED:'已观测',
+}
+export function label(value:string | null | undefined) {
+  if (!value || typeof value!=='string') return '--'
+  return display[value.toUpperCase()] || (/[\u3400-\u9fff]/.test(value) ? value : '待核实')
+}
+export function stamp(value:string | null | undefined) {
+  if (!value) return '--'
+  if (value.length<=10) return value
+  const time=Date.parse(value)
+  if (Number.isNaN(time) || !/(Z|[+-]\d\d:\d\d)$/.test(value)) return value.replace('T',' ')
+  return formatter.format(time)
+}
+const formatter = new Intl.DateTimeFormat('sv-SE',{
+  timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',
+})

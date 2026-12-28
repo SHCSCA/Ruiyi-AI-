@@ -1,0 +1,26 @@
+[Unit]
+Description=Refresh approved pilot keyword evidence
+RequiresMountsFor=/data
+AssertPathIsMountPoint=/data
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ruiyi-pilot
+Group=ruiyi-pilot
+WorkingDirectory=/data/ruiyi-w4/pilot
+EnvironmentFile=/etc/ruiyi-pilot/ads-host.env
+EnvironmentFile=/etc/ruiyi-pilot/xiyou-token.env
+Environment=RUIYI_V6_DEPLOYMENT=gotonovo-us-test RUIYI_FOCUS_OPENAPI=direct
+LoadCredentialEncrypted=pg_password:/etc/ruiyi-pilot/ads-credentials/pg_password
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u w4_cache_job.py
+TimeoutStartSec=15min
+Restart=no
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitCORE=0

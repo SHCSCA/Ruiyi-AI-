@@ -63,7 +63,8 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   const abort = () => controller.abort()
   // The separately authorized, rate-limited supplement may take up to 210 seconds.
   const supplement = target.pathname === '/api/v2/admin/audit/supplement' && method === 'POST'
-  const timeout = window.setTimeout(abort, supplement ? 225_000 : 45_000)
+  const operations = !write && !/^\/api\/v2\/(admin|auth)\//.test(target.pathname)
+  const timeout = window.setTimeout(abort, supplement ? 225_000 : operations ? 120_000 : 45_000)
   if (options.signal?.aborted) abort()
   options.signal?.addEventListener('abort', abort, { once: true })
   try {

@@ -1,0 +1,18 @@
+.ops-report{--pad:clamp(12px,1.2vw,20px);gap:14px}
+.ops-report .section-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.ops-report .panel{padding:var(--pad)}
+.ops-report .segments{display:inline-flex;align-items:center;padding:3px;border-radius:8px;background:var(--canvas);gap:2px;flex-wrap:wrap}
+.ops-report .segments button{border-color:transparent;min-height:28px;padding:4px 10px;font-size:12px;font-weight:600;color:var(--muted);background:transparent}
+.ops-report .segments button:hover{color:var(--accent)}
+.ops-report .segments button[aria-pressed=true]{background:var(--surface);box-shadow:0 1px 4px #0f172a12;color:var(--accent)}
+.ops-report .better{color:var(--success)}
+.ops-report .worse{color:var(--danger)}
+.ops-report .subvalue{display:block;font-size:11px;color:var(--muted);margin-top:3px}
+.ops-report .pill{padding:5px 11px;border-radius:18px;font-size:12px;min-height:28px}
+.ops-report .pill[aria-pressed=true]{background:var(--tint);border-color:var(--brand);color:var(--accent)}
+.ops-report .screenreader{position:absolute;width:1px;height:1px;white-space:nowrap;clip-path:inset(50%);overflow:hidden}
+.ops-report .recheck{justify-content:space-between;padding-block:7px}
+.ops-report .progress{height:2px;overflow:hidden;position:relative}
+.ops-report .progress.pending::before{content:'';display:block;width:50%;height:100%;background:linear-gradient(90deg,transparent,var(--brand),transparent);animation:report-wait 1s linear infinite}
+@keyframes report-wait{from{transform:translateX(-100%)}to{transform:translateX(200%)}}
+@media(prefers-reduced-motion:reduce){.ops-report .progress.pending::before{animation:none;background:var(--brand);width:100%}}

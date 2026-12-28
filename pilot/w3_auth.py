@@ -188,7 +188,21 @@ async def _guard(request, call_next):
     request.state.access = access
     request.state.csrf = csrf
     registered_route, permission = registered(method,path)
-    if path.startswith("/api/v2/admin/"):
+    from w4_access import required
+    operation = required(method,path)
+    if path == "/api/v2/ads/campaigns" and request.headers.get("x-ruiyi-legacy")=="1":
+        if not _full_admin(access) or method!="GET":
+            return await _deny(access,"ads:read")
+        request.scope["path"]="/_original/campaigns"
+    elif path.startswith("/_original/"):
+        return await _deny(access,"ads:read")
+    elif operation:
+        permission = operation
+        if not access.allows(operation):
+            return await _deny(access,operation)
+        if "export" in request.query_params and not access.allows("export:csv"):
+            return await _deny(access,"export:csv")
+    elif path.startswith("/api/v2/admin/"):
         permission = permission or READ
         if not (registered_route and access.allows(READ,admin=True) and access.allows(permission,admin=True)):
             return await _deny(access,permission)
@@ -216,6 +230,8 @@ async def _guard(request, call_next):
     if path==legacy.LOGOUT and method=="POST":
         return await run_in_threadpool(logout,request)
     response = await call_next(request)
+    if operation and response.status_code == 403:
+        return await _deny(access,operation)
     if method not in READ_METHODS and permission:
         action = "write" if not path.startswith(AUDIT) else "audit/"+path[len(AUDIT):].split("/")[0]
         await run_in_threadpool(_record,access,action,response.status_code,permission)
@@ -227,6 +243,6 @@ async def authentication(request, call_next):
         response = await _guard(request,call_next)
     except (legacy.ConfigUnavailable,v6_auth.Unavailable):
         return _fail(503,"账户服务暂不可用，请稍后重试。")
-    if not request.scope["path"].startswith(PREFIX) or response.status_code != 200:
+    if not request.scope["path"].startswith((PREFIX,"/api/v2/assets/asin-thumb/")) or response.status_code != 200:
         response.headers["Cache-Control"]="private, no-store"
     return response

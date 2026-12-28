@@ -239,6 +239,10 @@ def permits(path,params):
     if path.startswith(("/api/v2/auth/", "/api/v2/admin/")):
         from w3_policy import permits as registered
         return independent() and registered(path, params)
+    if independent() and path.startswith("/api/v2/"):
+        from w4_access import required
+        if required("GET",path) or required("PUT",path):
+            return len(params.multi_items())==len(params)
     if path.startswith(REVIEW_ACTIVE_PATH):
         return not params and reviewable_asin(path[len(REVIEW_ACTIVE_PATH):])
     path=path.rstrip("/")

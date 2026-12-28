@@ -5,7 +5,7 @@ import LoginView from './views/LoginView.vue'
 import AppHeader from './components/AppHeader.vue'
 import AppSidebar from './components/AppSidebar.vue'
 import StateFeedback from './components/StateFeedback.vue'
-import Icon from './components/Icon.vue'
+import Workspace from './ops/Workspace.vue'
 import AuditView from './views/AuditView.vue'
 
 const path = location.pathname
@@ -65,12 +65,7 @@ onUnmounted(() => window.removeEventListener('pageshow', restore))
           :message="audit ? '当前账号缺少管理员审计权限。' : '请使用已获授权的账号访问。'">
           <a v-if="audit && hasMenu('/workbench-next')" class="btn" href="/workbench-next">返回运营工作台</a>
         </StateFeedback>
-        <section v-else class="placeholder panel">
-          <div class="tile"><Icon name="workspace" :size="26" /></div>
-          <h1>运营工作台</h1>
-          <p>新版运营页面正在准备中。</p>
-          <a v-if="hasMenu('/workbench')" class="btn primary" href="/workbench">进入原版工作台 <Icon name="arrow" /></a>
-        </section>
+        <Workspace v-else />
       </main>
     </div>
   </div>
@@ -83,8 +78,5 @@ onUnmounted(() => window.removeEventListener('pageshow', restore))
 #main { padding:24px var(--gutter) 56px; max-width:1780px; margin:auto; outline:none }
 .skip { position:fixed; top:-100px; left:12px; background:var(--surface); z-index:20; padding:10px }
 .skip:focus { top:12px }
-.placeholder { min-height:350px; display:grid; justify-items:center; align-content:center; gap:13px }
-.placeholder p { color:var(--muted) }
-.tile { display:grid; place-items:center; width:56px; height:56px; border-radius:16px; background:var(--tint); color:var(--accent) }
 @media (max-width:850px) { .shell { display:block } }
 </style>

@@ -1,3 +1,4 @@
 -r requirements.txt
 psycopg[binary]>=3.1,<4
 cryptography>=45,<53
+Pillow>=11.3,<14

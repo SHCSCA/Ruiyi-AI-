@@ -92,6 +92,8 @@ def mount(app, reject_client_model_keys):
     if independent():
         from w3_app import mount as mount_w3
         mount_w3(app)
+        from w4_app import mount as mount_w4
+        mount_w4(app)
     app.include_router(pilot_auth.router)
     app.include_router(v6_data_routes.router)
     app.include_router(v6_focus_receipts.router)

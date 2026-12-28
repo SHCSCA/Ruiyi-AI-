@@ -1,0 +1,26 @@
+[Unit]
+Description=Prefetch verified pilot thumbnails
+RequiresMountsFor=/data
+AssertPathIsDirectory=/data/ruiyi-thumbs
+AssertPathIsMountPoint=/data
+
+[Service]
+Type=oneshot
+User=ruiyi-pilot
+Group=ruiyi-pilot
+WorkingDirectory=/data/ruiyi-w4/pilot
+EnvironmentFile=/etc/ruiyi-pilot/ads-host.env
+Environment=RUIYI_V6_DEPLOYMENT=gotonovo-us-test RUIYI_FOCUS_OPENAPI=direct
+LoadCredentialEncrypted=pg_password:/etc/ruiyi-pilot/ads-credentials/pg_password
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u w4_thumb_fetch.py
+TimeoutStartSec=8min
+Restart=no
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/data/ruiyi-thumbs
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitCORE=0

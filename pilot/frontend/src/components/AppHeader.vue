@@ -2,6 +2,13 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { api, session } from '../api'
 import Icon from './Icon.vue'
+import DateBar from '../ops/DateBar.vue'
+import { useOps } from '../ops/context'
+import { pacific } from '../reviews'
+const ops = useOps()
+const operations = location.pathname === '/workbench-next'
+const now = ref(Date.now())
+let clock: number
 
 const roles: Record<string, string> = { admin: '超级管理员', operator: '广告运营', viewer: '只读访客' }
 const user = computed(() => session.value?.user)
@@ -58,18 +65,25 @@ async function finish(action: 'password' | 'logout') {
   }
 }
 onMounted(() => {
+  if (operations) clock = window.setInterval(() => { now.value = Date.now() }, 1000)
   document.addEventListener('pointerdown', outside)
   document.addEventListener('focusin', outside)
 })
 onUnmounted(() => {
+  window.clearInterval(clock)
   document.removeEventListener('pointerdown', outside)
   document.removeEventListener('focusin', outside)
 })
 </script>
 
 <template>
-  <header v-if="user" class="app-header">
-    <div class="store">GOTONOVO-US <span class="badge">美国站</span></div>
+  <header v-if="user" class="app-header" :class="{operations}">
+    <div class="store">GOTONOVO-US <span class="badge">美国站</span>
+      <template v-if="operations && ops.ready">
+        <span class="clock"><Icon name="clock" :size="14"/>美西 {{ pacific(new Date(now+ops.elapsed).toISOString()) }}</span>
+        <span class="fresh">数据更新至 {{ pacific(ops.context.published_at).slice(5,16) }}</span>
+      </template>
+    </div>
     <div ref="menu" class="account" @keydown.esc.stop="closeMenu">
       <button ref="opener" class="account-button" :aria-expanded="menuOpen" aria-controls="account-menu"
         @click="menuOpen = !menuOpen">
@@ -86,6 +100,7 @@ onUnmounted(() => {
         <p v-if="problem" class="notice danger" role="alert">{{ problem }}</p>
       </div>
     </div>
+    <DateBar v-if="operations && ops.ready" />
   </header>
   <dialog ref="form" aria-labelledby="password-title" @cancel="pending && $event.preventDefault()" @close="clear">
     <form class="stack" @submit.prevent="finish('password')">
@@ -122,7 +137,12 @@ onUnmounted(() => {
 }
 .store { font-weight:650; color:var(--secondary); display:flex; align-items:center; gap:11px }
 .store span { font-size:11px; font-weight:500 }
-.account { position:relative; min-width:0 }
+.operations { flex-wrap:wrap; padding-block:9px; z-index:20; gap:7px 10px }
+.operations .store { flex-wrap:wrap; min-width:0; gap:5px 10px }
+.store .clock,.fresh { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:500; color:var(--muted) }
+.store .fresh { padding:3px 9px; color:var(--accent); background:var(--tint); border-radius:6px }
+.fresh::before { content:''; width:6px; height:6px; background:var(--brand); border-radius:99px }
+.account { position:relative; min-width:0; z-index:3 }
 .account-button { gap:9px; border:none; background:none; padding:5px 8px }
 .username { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:14ch }
 .avatar {

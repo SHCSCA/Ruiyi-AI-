@@ -95,6 +95,11 @@ def protect_legacy(page, csrf):
       const req=input instanceof Request;
       const url=new URL(req?input.url:input,location.href);
       const method=(init.method||(req&&input.method)||"GET").toUpperCase();
+      if(url.origin===location.origin&&url.pathname==="/api/v2/ads/campaigns"&&method==="GET"){
+        const headers=new Headers(init.headers||(req?input.headers:undefined));
+        headers.set("X-Ruiyi-Legacy","1");
+        return send(input,{...init,headers});
+      }
       if(url.origin===location.origin&&url.pathname.startsWith("/api/")&&!["GET","HEAD"].includes(method)){
         const headers=new Headers(init.headers||(req?input.headers:undefined));
         headers.set("X-CSRF-Token","%s");
