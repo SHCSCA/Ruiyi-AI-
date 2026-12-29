@@ -52,7 +52,7 @@ def fingerprints(db,ctx):
     """,(*scope[:2],endpoints,last,first,cutoff,cutoff))
     for start,end,bid,state,ep,at in reports:
         if ep==PATHS[10] and state=="captured":
-            parts[start].append("query-visibility/v2")
+            parts[start].append("query-visibility/v3")
         if ep in [PATHS[i] for i in (48,49,50,51,52,53)]:
             parts[at].append("settings:"+bid+":"+state)
         for day in days(max(start,first),min(end,last)):
@@ -186,14 +186,15 @@ def _terms(writer,base,sessions):
             key=(d,c,g,term,match,label,kind,target)
             require(key not in index[w],"duplicated_ad_search_fact")
             index[w][key]=facts
-    counters=defaultdict(int)
+    totals=defaultdict(list)
     for key in index[7]:
         d,c,g,term,match,label,kind,target=key
         group=d,c,g
-        counters[group]+=1
+        totals[group].append(index[7][key])
         writer.add("dm_search_term_daily",d,writer.parents(base.links[group].members),
-                   c,g,term,target,match or "",base.clean(label),kind,counters[group],*_measures(index,key))
-    return {k:"ready" if counters[k] else status.get(k[0],"missing") for k in base.links}
+                   c,g,term,target,match or "",base.clean(label),kind,len(totals[group]),*_measures(index,key))
+    from w12_term_calendar import coverage
+    return coverage(base.links,status,totals)
 
 
 def _settings(writer,base):

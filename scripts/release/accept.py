@@ -10,7 +10,7 @@ import sys
 import time
 import traceback
 
-from promote import ROOT, ENV, assets, digest, git, need, paths
+from promote import ROOT, ENV, assets, digest, git, need, paths, candidate_parent
 
 LOCAL = ("test_w4_products.Measures", "test_w4_products.ReportLocks", "test_w4_products.SettingsVersions",
          "test_w9_channels.Rules", "test_v6_focus_recheck_rules", "test_v6_focus_recheck.Calendar",
@@ -19,20 +19,25 @@ LOCAL = ("test_w4_products.Measures", "test_w4_products.ReportLocks", "test_w4_p
          "test_w8_parent","test_w4_parent","test_w8_parent_closure","test_w3_monitor","test_w3_evidence",
          "test_w9_collect","test_w12_catalog","test_w5_ads.PublishedAds","test_v6_focus_api_ads.FocusApiAds",
          "test_v6_focus_hour_job","test_v6_focus_hour_roster","test_v6_focus_group_hours.GroupHours",
-         "test_v6_midnight_receipts117","test_w12_ads","test_v6_windows_ad_cli","test_v6_schedule")
+         "test_v6_midnight_receipts117","test_w12_ads","test_v6_windows_ad_cli","test_v6_schedule",
+         "test_v6_focus_channels_ads.ChannelReports","test_v6_focus_target_days.TargetDays",
+         "test_v6_annual_native.SelectorContract","test_v6_period_bindings.PeriodScheduler",
+         "test_w4_ads.ArithmeticAndEvidence","test_w4_ads.GroupScope","test_w12_search_repair")
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--base",required=True)
+    p.add_argument("--previous-merge",help="Exact untagged failed-CI main commit, based on the running tag")
     p.add_argument("--evidence",required=True,type=Path)
     args=p.parse_args()
     folder=args.evidence.resolve(strict=True)
     baseline=args.base
+    parent=candidate_parent(baseline,args.previous_merge)
     branch=git("branch","--show-current")
     need(folder.is_dir() and not folder.is_relative_to(ROOT) and not args.evidence.is_symlink(),
          "external evidence required")
-    need(branch.startswith(("feature/","hotfix/","fix/","release/")) and git("rev-parse","HEAD")==baseline
+    need(branch.startswith(("feature/","hotfix/","fix/","release/")) and git("rev-parse","HEAD")==parent
          and not git("diff","--cached","--name-only"),"candidate changed")
     app=ROOT/"pilot/frontend"
     node=shutil.which("node")
@@ -47,7 +52,7 @@ def main():
     need(not receipt.exists() and not events.exists(),"acceptance already started")
     with events.open("x"):
         pass
-    doc=dict(passed=False,base=baseline,branch=branch,inventory=digest(folder/"collector-baseline.json"))
+    doc=dict(passed=False,base=baseline,parent=parent,branch=branch,inventory=digest(folder/"collector-baseline.json"))
     need(json.loads((folder/"collector-baseline.json").read_bytes())["base"]==baseline,"unreviewed inputs")
 
     def record(label,**fields):
@@ -65,7 +70,7 @@ def main():
         record(label,code=result.returncode,seconds=round(time.monotonic()-start,3))
         return result.returncode==0,out.read_text("utf8",errors="replace")
 
-    record("begin",base=baseline,files=len(names))
+    record("begin",base=baseline,parent=parent,files=len(names))
     try:
         ok,log=run_units(run)
         doc["python"]=bool(ok and re.search(r"Ran [1-9]\d* tests",log) and log.strip().endswith("OK"))

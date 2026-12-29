@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import re
 import sys
-from threading import Event
 import time
 
 from v6_metrics import PT, PERFORMANCE
@@ -65,7 +64,7 @@ def recover(db, ctx, policy, key, *, resume_auth=False):
 
 
 def _drive(db, ctx, policy, connection, ad_db, *, once=False):
-    from v6_schedule import (windows_ad_capture,_lock,_identify_sampler,SharedGrant,binding,Ads,
+    from v6_schedule import (Event,windows_ad_capture,_lock,_identify_sampler,SharedGrant,binding,Ads,
                              _emit,_report,_now,ad_authorized,schedule,ad_live,product_once,
                              recent_mode,_release,StorageGuard)
     if connection.get("connector") in ("direct", "relay"):

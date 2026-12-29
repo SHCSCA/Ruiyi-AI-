@@ -106,11 +106,56 @@ class GroupScope(TestCase):
         record=(DAY,"22","33","tap","exact","sink",obj.links[DAY,"22","33"].facts)
         with patch.object(terms,"words",return_value=([record],{DAY:"no_record"})):
             rows=json.loads(terms.terms(obj,"22","33").body)["items"]
-        self.assertEqual(rows[0]["status"],"missing")
-        self.assertIsNone(rows[0]["spend"])
-        self.assertEqual(rows[1]["status"],"ready")
-        self.assertTrue(rows[1]["shared"])
-        self.assertEqual(rows[1]["match_type"],"精准匹配")
+        self.assertEqual([r["day"] for r in rows],[str(DAY)])
+        self.assertEqual(rows[0]["status"],"ready")
+        self.assertTrue(rows[0]["shared"])
+        self.assertEqual(rows[0]["match_type"],"精准匹配")
+
+    def test_term_calendar_distinguishes_verified_zero_from_pending_and_reported_zero(self):
+        for mode in ("daily","compare_daily"):
+            obj=session(mode=mode,term="tap")
+            obj.links[NEXT,"22","33"]=obj.links[DAY,"22","33"]
+            zero={k:0 for k in ("impressions","clicks","spend","orders","sales")}
+            record=(DAY,"22","33","tap","exact","sink",zero)
+            for missing in ("no_record","missing","empty","partial"):
+                with self.subTest(mode=mode,missing=missing),patch.object(
+                        terms,"words",return_value=([record],{DAY:"ready",NEXT:missing})):
+                    result=json.loads(terms.terms(obj,"22","33").body)
+                    complete=missing in ("no_record","empty")
+                    self.assertEqual(result["total"],2 if complete else 1)
+                    category="verified_zero" if complete else "unverified"
+                    self.assertEqual(result["calendar"][category],[str(NEXT)])
+                    if complete:
+                        generated=result["items"][0]
+                        self.assertEqual((generated["status"],generated["impressions"],generated["clicks"]),
+                                         ("verified_zero",0,0))
+                        self.assertIsNone(generated["acos"])
+                    row=result["items"][-1]
+                    self.assertEqual((row["day"],row["clicks"],Decimal(row["spend"])),(str(DAY),0,0))
+            with patch.object(terms,"words",return_value=([],{DAY:"empty"})):
+                self.assertEqual(json.loads(terms.terms(obj,"22","33").body)["items"],[])
+
+    def test_pre_first_and_intraday_are_not_zero_filled(self):
+        s=session(mode="daily",term="tap")
+        last=NEXT+timedelta(days=1)
+        s.dates.append(last)
+        s.ctx.update(closed_through=NEXT)
+        s.links[NEXT,"22","33"]=s.links[DAY,"22","33"]
+        record=(NEXT,"22","33","tap","exact","sink",s.links[DAY,"22","33"].facts)
+        with patch.object(terms,"words",return_value=([record],{DAY:"ready",NEXT:"ready"})):
+            result=json.loads(terms.terms(s,"22","33").body)
+        self.assertEqual(result["calendar"]["before_first"],[str(DAY)])
+        self.assertEqual(result["calendar"]["intraday"],[str(last)])
+        self.assertEqual([row["day"] for row in result["items"]],[str(NEXT)])
+
+    def test_verified_term_coverage_preserves_unallocated_clicks(self):
+        from w12_term_calendar import coverage
+        links=session().links
+        k=(DAY,"22","33")
+        state={DAY:"no_record"}
+        self.assertEqual(coverage(links,state,{})[k],"partial")
+        self.assertEqual(coverage(links,state,{k:[links[k].facts]})[k],"ready")
+        self.assertEqual(coverage(links,{},{k:[links[k].facts]})[k],"missing")
 
     def test_compare_must_start_from_a_word_in_the_selected_group(self):
         obj=session(mode="compare",term="tap")

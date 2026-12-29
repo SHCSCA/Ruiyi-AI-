@@ -113,6 +113,7 @@ class Session:
         self.allowed,self.selected=selection(self)
         self.names=access.parents | self.allowed
         self.links,self.blocked,self.native,self.states={},set(),{},{}
+        self.group_states={}
         self.negatives={}
         if not directory:
             self._read(group_id,campaign_id)
@@ -143,6 +144,7 @@ class Session:
                 continue
             self.links[d,c,g]=Link(members,frozenset(self.selected.intersection(active)),amounts(*values))
             self.negatives[d,c,g]=negative
+            self.group_states[d,c,g]=state
             self.states[d]=state
             self.native[d]=True
             if not wide:
