@@ -48,6 +48,10 @@ const values = computed(() => cards.map(c => ({
 const maxSales = computed(() => Math.max(0,...(data.value?.categories??[]).map(
   c => numberOf(c.metrics.sales)??0)))
 const alertKeys = Object.keys(alerts) as Alert[]
+const showAllMoves=ref(false)
+const moves=computed(()=>data.value?.rank_moves??[])
+const visibleMoves=computed(()=>showAllMoves.value?moves.value:moves.value.slice(0,5))
+watch(()=>moves.value[0]?.day,()=>{showAllMoves.value=false})
 const label = computed(() => compareMode.value==='time'
   ? '选择 1 项指标，本期与等长上期对比。' : '点击指标卡叠加走势，可同时选择 3 项。')
 const changed=computed(()=>defaults.join()!==selected.value.join()||compareMode.value!=='metric')
@@ -129,10 +133,13 @@ watch(() => ops.range.release_id, () => { selected.value=[...defaults] })
             {{ alerts[key] }} <b>{{ data.alerts[key] ?? '—' }}</b>
           </button>
         </div>
-        <button v-for="m in data.rank_moves" :key="[m.child_asin,m.term,m.channel].join(' ')" class="rank-move"
+        <button v-for="(m,i) in visibleMoves" :key="[m.child_asin,m.term,m.channel].join(' ')" class="rank-move" :class="{'motion-row':i>=5}"
           @click="pending=m" :title="m.child_asin+' · '+m.day+' · 查看历史排名'">
           <span>{{m.day.slice(5)}} · {{m.term}} · {{m.child_asin}}</span>
           <b :class="m.page===1?'better':'worse'">{{m.channel}}{{m.page===1?'进入首页':'掉出首页'}} P{{m.previous}} → P{{m.page}}-{{m.page_rank}} ›</b>
+        </button>
+        <button v-if="moves.length>5" class="btn ghost sm more-moves" :aria-expanded="showAllMoves" @click="showAllMoves=!showAllMoves">
+          {{showAllMoves?'收起':'展开其余 '+(moves.length-5)+' 条'}} <span class="caret" aria-hidden="true">⌄</span>
         </button>
         <div v-for="row in data.highlights" :key="(row.child_asin||row.parent_asin)+row.alert" class="item">
           <ProductIdentity :asin="row.child_asin||row.parent_asin" :title="row.title" :finish="row.finish" :size="32"/>
@@ -191,6 +198,7 @@ watch(() => ops.range.release_id, () => { selected.value=[...defaults] })
 .bar strong,.bar span:last-child{text-align:right}
 .track{height:8px;border-radius:8px;background:var(--canvas);overflow:hidden}
 .rank-move{flex-wrap:wrap;justify-content:space-between;font-size:12px;overflow-wrap:anywhere}
+.more-moves{align-self:center;margin-block:-6px}
 .track i{display:block;transform-origin:left;transition:transform var(--t-data) var(--ease-out);height:100%;background:linear-gradient(90deg,#0d9488,#2dd4bf);border-radius:inherit}
 @media(max-width:1400px){.cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:1130px){.bottom{grid-template-columns:1fr}}

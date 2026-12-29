@@ -73,7 +73,7 @@ watch(()=>props.rows,rows=>{
                 :subtitle="t.shared?'整组混投':''"/>
               <span v-else class="muted">{{t.shared?'整组混投':'—'}}</span>
             </td>
-            <td><span class="sub">{{t.match_type||'—'}}</span><small class="sub muted">{{t.target||'—'}}</small></td>
+            <td><span class="sub" :title="t.match_type||undefined">{{t.match_type||'—'}}</span><small class="sub muted" :title="t.target||undefined">{{t.target||'—'}}</small></td>
             <td class="num">{{number(t.impressions)}}<div class="muted">{{pct(t.ctr)}}</div></td>
             <td class="num">{{number(t.clicks)}}<div class="muted">{{usd(t.cpc)}}</div></td>
             <td class="num"><strong>{{usd(t.spend)}}</strong></td>
@@ -116,6 +116,15 @@ strong{color:var(--info)}
 .inline.closing{animation:curtain-out var(--t-instant) var(--ease-in) both;pointer-events:none}
 .over{font-weight:700;color:var(--danger)}
 .actions div{display:flex;align-items:center;gap:4px}
+@media(min-width:1400px){
+  .term-list{container-type:inline-size}
+  .term-list :is(th,td){padding-inline:6px}
+  .expand,.scope .sub{width:clamp(180px,17cqi,240px);max-width:100%}
+  .term-list td:nth-child(3) .sub{max-width:11cqi}
+  .term-list .inline :deep(.history){width:calc(100cqi - 24px);max-width:100%}
+  .actions div{justify-content:center;white-space:nowrap}
+  .actions :deep(.btn.sm){padding-inline:5px}
+}
 @media(max-width:620px){
   .term-list tr:not(.inline)>td:first-child{position:static}
   .term-list tr:not(.inline)>th:first-child{left:auto}
