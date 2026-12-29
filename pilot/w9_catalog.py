@@ -19,6 +19,7 @@ def migrate(db):
     db.execute("SET LOCAL lock_timeout='3s'")
     db.execute(source[source.index("-- W9:"):])
     db.execute((HERE/"w9_ads.sql").read_text("utf8"))
+    db.execute((HERE/"w9_history.sql").read_text("utf8"))
 
 
 def previous(db):
@@ -138,7 +139,7 @@ def projections(book,owners,mapping):
                 ad_channel_coverage=[(*k,v) for k,v in seals.items()],ad_portfolio_day=portfolios)
 
 
-def stage(db,book):
+def stage(db,book,*,restore_scope=None):
     """Called under a single owner transaction for both live and disposable installations."""
     import v6_focus as focus
     require(int(db.info.transaction_status)!=0,"transaction_required")
@@ -156,6 +157,13 @@ def stage(db,book):
     require(book["evidence"]["receipts"] and all(re.fullmatch("[a-f0-9]{64}",s["proof"])
         for s in book["evidence"]["receipts"]),"unverified_source")
     tables=projections(book,members,mapping)
+    from w9_history import retain,bind
+    if restore_scope:
+        from w9_history import signature
+        require(restore_scope[:2]==(STORE,sid) and signature(restore_scope,focus.data_scope(sid),mapping)
+                ==book["evidence"]["scope"],"invalid_history_binding")
+    history=retain(db,book,sid,version,members,restore_scope=restore_scope)
+    book=dict(book,history=history)
     key=digest(canonical([STORE,sid,version,book]))
     if db.execute("""INSERT INTO w5.ad_catalog_receipt(store_id,sid,marketplace,scope_version,
         catalog_id,through_day,evidence) VALUES(%s,%s,'US',%s,%s,%s,%s::jsonb)
@@ -167,4 +175,5 @@ def stage(db,book):
                     with cur.copy(sql.SQL("COPY w5.{} FROM STDIN").format(sql.Identifier(name))) as stream:
                         for row in rows:
                             stream.write_row((STORE,key,*row))
+    bind(db,key,history)
     return key

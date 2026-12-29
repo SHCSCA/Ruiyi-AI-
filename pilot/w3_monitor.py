@@ -11,6 +11,7 @@ import v6_manual_supplement as once
 import v6_sp_log_rejection as rejection
 import w3_monitor_host as host
 import w3_monitor_schedule as schedule
+from w3_ad_clock import advertising
 from v6_ad_routes import LOG, VARIANTS, select_batches
 from v6_capacity import MIB, _db_limit, _state
 from v6_context import current
@@ -108,7 +109,7 @@ def _logs(db, ctx, profile, day):
                          (ctx["store_id"], ctx["sid"], ctx["scope_id"], day, ctx["release_id"])).fetchone()
         if not row:
             return None
-        ctx = current(db, ctx["store_id"], release_id=row[0])
+        ctx = advertising(db, current(db, ctx["store_id"], release_id=row[0]), historical=True)
         if ctx["last"] != day:
             raise InvalidEvidence("wrong_operation_day")
     selected = select_batches(db, ctx, day, day, profile, [LOG])
@@ -150,15 +151,16 @@ def _snapshot(request, *, log_day=None, receipts=False):
                     or ctx["scope_id"] != focus.data_scope(sid)):
                 raise HTTPException(403, "无法核实试点范围。")
             now, server, size = db.execute(_CLOCK).fetchone()
+            ads = advertising(db, ctx)
             result = dict(store_id=shop, release_id=ctx["release_id"], published=ctx["published"],
-                          observed=now, jobs=schedule.read(db, ctx, profile, now))
+                          observed=now, jobs=schedule.read(db, dict(ctx,ad_cutoff=ads["published"]), profile, now))
             if receipts:
                 day = log_day or ctx["last"]
                 if not ctx["first"] <= day <= ctx["last"]:
                     raise HTTPException(422, "请选择试点发布范围内的日期。")
                 result.update(first=ctx["first"], last=ctx["last"], log_day=day,
-                              coverage=_coverage(db, ctx),
-                              operations=_optional(db, lambda: _logs(db, ctx, profile, day)),
+                              coverage=_coverage(db, ads),
+                              operations=_optional(db, lambda: _logs(db, ads, profile, day)),
                               supplement=_optional(db, lambda: _cooled(db, ctx, now, enabled(request))))
     except _MISSING as exc:
         logging.getLogger(__name__).warning("audit snapshot unavailable type=%s sqlstate=%s",

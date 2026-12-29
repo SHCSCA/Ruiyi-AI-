@@ -142,6 +142,7 @@ class NativeTraffic(TestCase):
                 return nullcontext(api)
             report=dict(requests=0,accepted=[],withheld=[])
             with patch.object(sync.primary,"connect",side_effect=connection),patch.object(sync,"guard"), \
+                 patch.object(sync,"ticket",return_value=nullcontext()),patch.object(sync.journal,"finish"), \
                  patch.object(sync,"claim") as claim,patch.object(sync,"append") as write:
                 with self.assertRaises(type(error)):
                     sync.collect(self.db,SCOPE,self.ctx,[END,END-sync.DAY],report)

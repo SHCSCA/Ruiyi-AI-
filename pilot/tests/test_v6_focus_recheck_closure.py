@@ -159,3 +159,33 @@ class ClosurePG(TestCase):
         self.assertEqual(db.execute("SELECT count(*) FROM v6.focus_manifest").fetchone(), (2,))
         self.assertEqual(db.execute("SELECT count(*) FROM lx_source.receipt").fetchone(), (62,))
         self.assertEqual(review.publication.head(db, case.legacy, case.original["release_id"]), case.original)
+
+
+class NovemberPG(TestCase):
+    def test_thirty_days_including_oldest_revisable_day_one_atomic_version(self):
+        import v6_focus_recheck_november as november
+        case=pg.RecheckRetryPG()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        db=case.db
+        plan=review._plan(db,pg.SCOPE,case.today,None)
+        start=review.cap._clock(db)
+        dates=tuple(case.today-age*DAY for age in range(60,30,-1))
+        observed,daily={},{}
+        for day in dates:
+            raw=pg.packet(2 if day in (dates[0],dates[-1]) else 1)
+            observed[day]=review.Observation(review.cap._clock(db),raw)
+            _,daily[day]=api.decode(pg.SCOPE,day,api.query(pg.SCOPE[1],day),raw)
+        totals=december._totals([row for rows in daily.values() for row in rows],november.MEASURES)
+        window=Mock()
+        window._clock.side_effect=lambda:review.cap._clock(db)
+        result=december._apply(db,pg.SCOPE,start,window,plan,observed,daily,dict(lingxing=totals),
+                               dates=dates,measures=november.MEASURES,label=november.LABEL)
+        self.assertEqual(result["checked_cells"],4200)
+        self.assertEqual(result["unequal_cells"],0)
+        self.assertEqual(result["catchup_days"],30)
+        self.assertEqual(result["revised_dates"],[str(dates[0]),str(dates[-1])])
+        self.assertEqual(result["after"],totals)
+        self.assertEqual(db.execute("""SELECT count(*),count(DISTINCT release_id),
+            count(DISTINCT prior_release_id) FROM v6.focus_recheck""").fetchone(),(2,1,1))
+        self.assertEqual(db.execute("SELECT count(*) FROM lx_source.receipt").fetchone(),(62,))

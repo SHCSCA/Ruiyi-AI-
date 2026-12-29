@@ -9,6 +9,7 @@ from w4_ads_settings import Configuration, _filters, _over, targets_for
 from w4_filters import days
 from w8_ads import attach,targeting_ranks
 import w9_ads_read as channels
+from w12_term_scope import MASKED
 
 
 def words(s,links):
@@ -48,6 +49,8 @@ def terms(s,cid,gid):
     phrase=s.q.get("term")
     if mode in ("daily","compare") and not phrase:
         invalid()
+    if phrase==MASKED and mode=="compare":
+        invalid()
     eligible=s.group(cid,gid)
     links={k:v for k,v in s.links.items() if mode=="compare" or k[1:]==(cid,gid)}
     rows,states=words(s,links)
@@ -86,6 +89,8 @@ def terms(s,cid,gid):
                   asins=sorted(asins[key]),match_type=" · ".join(sorted(matches[key])) or None,
                   target=next(iter(texts[key])) if len(texts[key])==1 else "多个投放对象" if texts[key] else None,
                   **total(metrics))
+        if word==MASKED:
+            item.update(masked_product=True,match_type="商品定向",target="按广告组汇总")
         if cfg:
             header=channels.apply_header(cfg.header(campaign),current.get(campaign))
             item.update(status=header["status"],budget_tool=header["budget_tool"],
@@ -107,6 +112,8 @@ def terms(s,cid,gid):
         note=(note or "")+"仅比较目标一致的商品。未设目标或目标不同的共享组不参与。"
     if any(r["shared"] for r in output):
         note=(note or "")+"共享广告组按整组显示，不分摊给单款。"
+    if any(r.get("masked_product") for r in output):
+        note=(note or "")+"商品编号已隐藏的行只汇总领星返回的商品定向明细，不能用于关键词监控。"
     if not output and len(eligible & set(states))==len(s.dates):
         note="所查日期没有匹配的客户搜索词，可查看来源组当日操作。"
     if "export" not in s.q:
@@ -126,7 +133,8 @@ def hot_terms(db,ctx,access,asin):
     data,states=words(s,links)
     grouped=defaultdict(list)
     for d,c,g,term,match,text,metrics in data:
-        grouped[term.strip().casefold()].append(metrics)
+        if term!=MASKED:
+            grouped[term.strip().casefold()].append(metrics)
     output=[]
     for term,entries in grouped.items():
         item=total(entries)
@@ -175,6 +183,8 @@ def _state(raw):
 def targetings(s,cid,gid):
     from w4_keywords import bids
     from v6_metrics import decimal
+    if phrase==MASKED and mode=="compare":
+        invalid()
     eligible=s.group(cid,gid)
     end=max(eligible)
     cfg=Configuration(s,end,{cid},targets=True,templates=False)

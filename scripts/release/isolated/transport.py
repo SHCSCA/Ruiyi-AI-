@@ -23,7 +23,7 @@ from w6_release import allowed
 CASES = ["test_w10_product", "test_w10_refresh.Policy",
     "test_w10_refresh.Admission.test_http_login_origin_permission_csrf_parameters_and_publication",
     "test_w10_refresh.Admission.test_projection_turn_ends_with_transaction_and_releases_other_session",
-    "test_v6_focus_recheck_closure.ClosurePG"]
+    "test_v6_focus_recheck_closure.ClosurePG","test_v6_focus_recheck_closure.NovemberPG"]
 
 
 def require(value, message):
@@ -63,7 +63,8 @@ def package():
         require({"pilot/frontend/dist/.vite/manifest.json", "pilot/frontend/dist/index.html",
                  "pilot/docs/lx_contract_v3.json", "pilot/w6_launch.py", "pilot/w9_ads.sql"}
                 <= set(archive.namelist()), "incomplete runtime bundle")
-        for name in ("dr_host.py","runner.py","exercise.py","cluster.py"):
+        for name in ("dr_host.py","runner.py","exercise.py","cluster.py","checks.py",
+                     "parent_drill.py","catalog_drill.py","ads_drill.py"):
             archive.write(HERE/name,name)
         archive.writestr("cases.json",json.dumps(CASES))
         for unit in ("ruiyi-w10-refresh.service","ruiyi-w10-today.service","ruiyi-w10-today.timer"):
@@ -133,7 +134,7 @@ def execute(out, record):
                         send(proc, "finished")
                     record("browser", result)
                 elif kind in {"scope", "seed", "tests", "snapshot", "web_stopped", "web_not_started", "instance_cleanup",
-                              "isolation_error", "host_error", "intraday"}:
+                              "isolation_error", "host_error", "intraday","parent_drill","ads_drill","catalog_drill"}:
                     record(kind, event)
                 else:
                     raise RuntimeError("unexpected supervisor message")
@@ -167,6 +168,7 @@ def run(out: Path):
         any(name.startswith(case+".") or name==case for case in CASES) for name in ids)
     passed = bool(tests.get("passed") and permitted and ui.get("passed") and cleanup
                   and events.get("intraday", {}).get("passed")
+                  and all(events.get(n+"_drill",{}).get("passed") is True for n in ("ads","parent","catalog"))
                   and events.get("snapshot", {}).get("loaded") and events.get("seed", {}).get("redis_ping")
                   and events.get("transport", {}).get("code") == 0
                   and not {"runner_error", "host_error", "isolation_error", "fixture_error"}.intersection(events))

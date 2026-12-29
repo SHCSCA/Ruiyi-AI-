@@ -79,6 +79,8 @@ class Promotion:
         need(all(doc[k] is True for k in ("passed","tests","browser","build","hygiene","stable",
                                          "python","frontend","intraday","cleanup")),
              "acceptance incomplete")
+        need(doc["inventory"]==digest(self.out/"collector-baseline.json") and
+             all(doc["drills"][k] is True for k in ("ads","catalog","parent")),"collector gate")
         proof = self.read("isolated-result.json")
         need(doc["evidence"]==digest(self.out/"isolated-result.json") and proof["passed"] is True
              and proof["tests"]["passed"] and proof["browser"]["passed"] and proof["cleanup"]

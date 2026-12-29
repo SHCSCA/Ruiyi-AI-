@@ -96,7 +96,7 @@ def seed(root, identity, accounts):
     with psycopg.connect(os.environ["RUIYI_V6_INTEGRATION_DSN"]) as db:
         check_database(db, identity)
         db.execute(PROFILE)
-        for filename in ("w5_ads.sql", "w5_ads_logs.sql", "w9_ads.sql", "w4_cache.sql", "w8_rank_upgrade.sql"):
+        for filename in ("w5_ads.sql", "w5_ads_logs.sql", "w9_ads.sql", "w9_history.sql", "w4_cache.sql", "w8_rank_upgrade.sql"):
             db.execute((root / "pilot" / filename).read_text("utf8"))
         # The ad snapshot must match the product head. Only published W5 ad rows travel.
         with psycopg.connect("host=/tmp port=5432 dbname=ruiyi user=ruiyi application_name=w10-read-ads",
@@ -232,6 +232,8 @@ def main(root):
         try:
             seed(root, identity, accounts)
             focused(root, accounts)
+            from checks import drills
+            drills(root,identity)
             try:
                 from exercise import replay
                 emit("intraday", replay(root, identity, check_database))

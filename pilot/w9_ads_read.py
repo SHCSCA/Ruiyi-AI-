@@ -10,6 +10,21 @@ BRANDS=("SB","SBV")
 TYPES=("SP",*BRANDS,"SD")
 
 
+def _sources(db,ctx,first):
+    """All fragments are constants. Each cold view checks the same release and parent permissions."""
+    daily="""SELECT a.*,d.portfolio_id FROM w5.ad_channel_day a
+               JOIN w5.ad_directory d USING(store_id,catalog_id,ad_type,campaign_id,group_id)
+              WHERE a.parents=d.parents"""
+    coverage="SELECT * FROM w5.ad_channel_coverage"
+    portfolios="SELECT * FROM w5.ad_portfolio_day"
+    if "ad_cutoff" in ctx and ("last" not in ctx or (ctx["last"]-first).days>=31) and db.execute(
+            "SELECT to_regclass('w5.ad_history_bound') IS NOT NULL").fetchone()==(True,):
+        daily+=" UNION ALL SELECT * FROM w5.ad_history_daily"
+        coverage+=" UNION ALL SELECT store_id,catalog_id,ad_type,pacific_date,true FROM w5.ad_history_bound"
+        portfolios+=" UNION ALL SELECT * FROM w5.ad_history_portfolio"
+    return daily,coverage,portfolios
+
+
 def catalog_args(s):
     return dict(params(s),book=s.ctx["catalog_id"])
 
@@ -126,12 +141,15 @@ def extra(s):
     if not set(channels).intersection((*BRANDS,"SD")):
         return
     book=directory(s)
-    args=dict(catalog_args(s),kinds=list(channels))
+    selected_parents=sorted({p for p,a in s.access.roster if a in s.selected}) if set(channels)&set(BRANDS) else []
+    args=dict(catalog_args(s),kinds=list(channels),selected_parents=selected_parents)
     items=defaultdict(list)
-    for k,c,g,day,child,*fields in s.db.execute("""SELECT ad_type,campaign_id,group_id,pacific_date,child_asin,
+    daily,_,_=_sources(s.db,s.ctx,s.dates[0])
+    for k,c,g,day,child,*fields in s.db.execute(f"""SELECT ad_type,campaign_id,group_id,pacific_date,child_asin,
              impressions,clicks,spend,orders[CASE WHEN ad_type='SD' THEN %(part)s::int ELSE 3 END],
              sales[CASE WHEN ad_type='SD' THEN %(part)s::int ELSE 3 END]
-        FROM w5.ad_channel_day WHERE store_id=%(store)s AND catalog_id=%(book)s AND ad_type=ANY(%(kinds)s::text[])
+        FROM ({daily}) facts WHERE store_id=%(store)s AND catalog_id=%(book)s AND ad_type=ANY(%(kinds)s::text[])
+          AND (ad_type NOT IN ('SB','SBV') OR parents <@ %(selected_parents)s::text[])
           AND pacific_date BETWEEN %(first)s AND %(last)s""",args):
         if (k,c,g) in book and (not child or child in s.selected):
             items[k,c,g].append(dict(day=day,child=child,**amounts(*fields)))
@@ -210,18 +228,19 @@ def reference(db,ctx,access,parents,first,last,query):
     args=dict(store=ctx["store_id"],book=ctx["catalog_id"],parents=sorted(parents),first=first,last=last)
     # One SB/SBV campaign-day or one SD child/group-day. A multi-parent campaign
     # must be wholly inside BOTH the RLS scope and the requested category.
-    observed=db.execute("""SELECT a.ad_type,sum(a.spend),bool_and(d.portfolio_id IS NOT NULL OR a.spend=0)
-       FROM w5.ad_channel_day a JOIN w5.ad_directory d USING(store_id,catalog_id,ad_type,campaign_id,group_id)
-       JOIN w5.ad_channel_coverage v ON v.store_id=a.store_id AND v.catalog_id=a.catalog_id
+    daily,seals,costs=_sources(db,ctx,first)
+    observed=db.execute(f"""SELECT a.ad_type,sum(a.spend),bool_and(a.portfolio_id IS NOT NULL OR a.spend=0)
+       FROM ({daily}) a
+       JOIN ({seals}) v ON v.store_id=a.store_id AND v.catalog_id=a.catalog_id
          AND v.ad_type=a.ad_type AND v.pacific_date=a.pacific_date AND v.complete
        WHERE a.store_id=%(store)s AND a.catalog_id=%(book)s AND a.ad_type IN ('SB','SBV','SD')
          AND a.pacific_date BETWEEN %(first)s AND %(last)s
-         AND a.parents <@ %(parents)s::text[] AND d.parents <@ %(parents)s::text[]
+         AND a.parents <@ %(parents)s::text[]
        GROUP BY a.ad_type""",args).fetchall()
     if not full and not observed:
         return None
     days=(last-first).days+1
-    complete=dict(db.execute("""SELECT ad_type,array_agg(pacific_date) FROM w5.ad_channel_coverage
+    complete=dict(db.execute(f"""SELECT ad_type,array_agg(pacific_date) FROM ({seals}) v
         WHERE store_id=%(store)s AND catalog_id=%(book)s AND pacific_date BETWEEN %(first)s AND %(last)s
         AND complete GROUP BY ad_type""",args).fetchall())
     brand_days=set(complete.get("SB",())).intersection(complete.get("SBV",()))
@@ -242,9 +261,9 @@ def reference(db,ctx,access,parents,first,last,query):
     if full:
         # SP portfolio controls include mixed campaigns. Never replace these
         # with single-product attribution or add campaign SP to them again.
-        sp,verified=db.execute("""SELECT sum(cost),array_agg(pacific_date) FROM (
-            SELECT p.pacific_date,sum(p.spend) AS cost FROM w5.ad_portfolio_day p
-            JOIN w5.ad_channel_coverage v USING(store_id,catalog_id,pacific_date)
+        sp,verified=db.execute(f"""SELECT sum(cost),array_agg(pacific_date) FROM (
+            SELECT p.pacific_date,sum(p.spend) AS cost FROM ({costs}) p
+            JOIN ({seals}) v USING(store_id,catalog_id,pacific_date)
             WHERE p.store_id=%(store)s AND p.catalog_id=%(book)s AND v.ad_type='SP' AND v.complete
               AND p.pacific_date BETWEEN %(first)s AND %(last)s AND p.parents <@ %(parents)s::text[]
             GROUP BY p.pacific_date HAVING count(*)=4 AND count(DISTINCT p.parents)=4

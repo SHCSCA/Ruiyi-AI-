@@ -25,6 +25,7 @@ def configuration(args):
         for key in ("version","base","prior","port","prior_port","lane","prior_lane","branch","message"):
             need(getattr(args,key) in (None,cfg[key]), "release arguments changed")
         need(not args.december or cfg["december"], "different reconciliation scope")
+        need(not args.november or cfg.get("november"),"different reconciliation scope")
         if args.interval:
             need(args.interval==cfg["intervals"],"receipt intervals changed")
     else:
@@ -32,10 +33,14 @@ def configuration(args):
         cfg = {k:getattr(args,k) for k in ("version","base","prior","port","prior_port","lane","prior_lane")}
         cfg["branch"] = args.branch or git("branch","--show-current")
         cfg["message"] = args.message or "release "+str(cfg["version"])
+        need(not (args.november and args.december),"one correction interval per operation")
+        cfg["november"]=args.november
         cfg["december"] = args.december
         cfg["intervals"] = args.interval or []
         if args.december:
             cfg["intervals"].extend([["Dec01-12","2026-12-01","2026-12-12"],["Dec01-28","2026-12-01","2026-12-28"]])
+        if args.november:
+            cfg["intervals"].extend([["Nov","2026-11-01","2026-11-30"],["Dec01-28","2026-12-01","2026-12-28"]])
     check(cfg)
     promotion = Promotion(folder,cfg)
     promotion.save("release-config.json",cfg)
@@ -76,6 +81,8 @@ def finish(control, accounts):
     need(not (control.out/"public-live/public-once.json").exists(), "public pass already started")
     if p.cfg["december"]:
         need(not (control.out/"alignment.json").exists(), "alignment already completed")
+    if p.cfg.get("november"):
+        need((control.out/"alignment.json").is_file(),"complete the authorized correction before final audit")
     gate = PublicGate(control)
     control.host("pause")
     try:
@@ -90,11 +97,13 @@ def finish(control, accounts):
             control.host("arm")
     state = control.host("state")
     current, previous = control.cfg["lane"], control.cfg["prior_lane"]
-    tasks = [current+"-today",current+"-project","ruiyi-focus-product","ruiyi-focus-recheck"]
+    tasks = [current+"-today",current+"-project","ruiyi-focus-product","ruiyi-focus-recheck",
+             "ruiyi-w8-parent","ruiyi-w9-ads","ruiyi-openapi-ads","ruiyi-focus-group-hours"]
     need(state["tag"]==p.tag and state["https"] and state["gate"]=="writable" and state["socket"]
          and all(state["timers"][t]=="active" for t in tasks)
          and all(state["timers"][previous+s]=="inactive" for s in ("-today","-project"))
-         and state["hourly"]==state["review"]=="/opt/ruiyi/releases/"+p.tag,
+         and state["hourly"]==state["review"]=="/opt/ruiyi/releases/"+p.tag
+         and all(state["collectors"][s]==state["hourly"] for s in tasks[2:]),
          "unexpected final route")
     p.save("final-state.json",state)
     return data["audit"]
@@ -109,6 +118,7 @@ def main(argv=None, accounts=None):
     parser.add_argument("--port",type=int)
     parser.add_argument("--prior-port",type=int)
     parser.add_argument("--interval",action="append",nargs=3,metavar=("LABEL","START","END"))
+    parser.add_argument("--november",action="store_true",help="authorized November 2026 correction")
     parser.add_argument("--december",action="store_true",help="enable the authorized 2026-12 catch-up and comparisons")
     args = parser.parse_args(argv)
     action = args.action

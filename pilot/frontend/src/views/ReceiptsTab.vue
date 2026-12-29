@@ -22,17 +22,19 @@ const groups: Record<string, string> = {
   targets: '商品定向', negativeKeywords: '否定关键词', negativeTargets: '否定商品',
 }
 const reports: Record<string, string> = {
-  normal_empty: '无记录（已收件）', temporary_rejection: '临时拒绝', recovered_after_rejection: '拒绝后补收',
-  empty: '无记录（已收件）', captured: '已收到', received: '已收到', missing: '未收到', unverified: '待核',
-  needs_close: '待闭日收件',
+  normal_empty: '已拉取 · 无数据', temporary_rejection: '接口暂拒', recovered_after_rejection: '已恢复 · 已补收',
+  empty: '已拉取 · 无数据', captured: '已收到', received: '已收到', missing: '未收到', unverified: '待核实',
+  needs_close: '等待当天结束后同步',
 }
 const labels: Record<string, string> = {
-  observed: '有明细', empty: '无记录（已收件）', extracted: '提取件', partial: '未收齐', quarantine: '隔离待核',
-  unverified: '待核',
+  observed: '有明细', empty: '已拉取 · 无数据', extracted: '从已有数据提取', partial: '部分收到',
+  quarantine: '数据异常 · 待核实', unverified: '待核实',
 }
 const reasons: Record<string, string> = {
-  parameter: '参数', permission: '权限', authentication: '身份', rate_limit: '频率', quota: '额度',
-  day_not_ready: '尚未生成', today_excluded: '当天不可查', date_argument: '日期参数', date_range: '日期范围',
+  parameter: '请求参数异常', permission: '权限不足', authentication: '身份验证失败',
+  rate_limit: '请求过于频繁', quota: '调用额度不足', day_not_ready: '当日数据尚未生成',
+  today_excluded: '暂不支持查询当天', date_argument: '日期参数异常', date_range: '日期范围异常',
+  unclassified: '原因待核实', conflicting: '返回原因不一致',
 }
 const observed = computed(() => data.value?.coverage?.items.filter(x => x.status === 'observed').length)
 const empty = computed(() => data.value?.coverage?.items.filter(x => x.status === 'empty').length)
@@ -71,7 +73,7 @@ async function requestOnce() {
       auditPath + '/supplement?' + params, { method: 'POST' })
     if (reply.status === 'no_verified_gap') result.value = '未证实存在收件缺口，已停止。'
     else if (reply.status === 'observed') result.value = '已收到 ' + reply.matched_campaigns + ' 个试点活动的模板绑定。'
-    else if (reply.status === 'empty_for_pilot') result.value = '本次无记录（已收件），未见试点活动的模板绑定。'
+    else if (reply.status === 'empty_for_pilot') result.value = '已拉取 · 无数据，未见试点活动的模板绑定。'
     else throw new Error('未能确认本次结果，请先核对收件记录。')
   } catch (error) {
     failed.value = true
@@ -91,9 +93,9 @@ async function requestOnce() {
       <button class="btn sm" :disabled="pending || sending" @click="refresh()">{{ pending ? '读取中…' : '刷新收件' }}</button>
     </div>
     <div class="stat-grid">
-      <div class="stat">领星接口合同已核验<strong>{{ data.coverage ? data.coverage.verified + ' / ' + data.coverage.items.length : '待核' }}</strong></div>
+      <div class="stat">已核验接口字段<strong>{{ data.coverage ? data.coverage.verified + ' / ' + data.coverage.items.length : '待核实' }}</strong></div>
       <div class="stat">已有明细<strong>{{ observed ?? '—' }}</strong></div>
-      <div class="stat" :title="emptyTip">无记录（已收件）<strong>{{ empty ?? '—' }}</strong></div>
+      <div class="stat" :title="emptyTip">已拉取 · 无数据<strong>{{ empty ?? '—' }}</strong></div>
       <div class="stat">分时模板补查<strong>{{ !data.supplement ? '待核' : data.supplement.paused ? '已暂停' : data.supplement.may_request ? '需许可' : '暂缓' }}</strong></div>
     </div>
 
@@ -103,7 +105,7 @@ async function requestOnce() {
       <div class="panel-head">
         <div>
           <h3>换日操作日志 · R27</h3>
-          <p>美西 {{ data.log_day }} 日内最后一个试点版本。无记录（已收件）与拒绝分开核对。</p>
+          <p>美西 {{ data.log_day }}。接口返回空表和拒绝请求分开列示。</p>
         </div>
         <form class="toolbar" @submit.prevent="refresh()">
           <input aria-label="操作日志业务日" type="date" :value="chosenDay || data.log_day"
@@ -125,13 +127,13 @@ async function requestOnce() {
             <thead><tr><th>操作类型</th><th>收件状态</th><th>实际收件时间</th><th>最近拒绝记录</th></tr></thead>
             <tbody>
               <tr v-for="item in data.operations.items" :key="item.part">
-                <td>{{ groups[item.part] ?? item.part }}</td>
+                <td>{{ groups[item.part] ?? '操作类型待核实' }}</td>
                 <td>
                   <span class="badge" :title="item.status==='empty'||item.receipt_state==='normal_empty'?emptyTip:undefined" :class="item.received_at ? 'success' : 'warning'">
-                    {{ reports[item.receipt_state ?? item.status] ?? '待核' }}
+                    {{ reports[item.receipt_state ?? item.status] ?? '待核实' }}
                   </span>
-                  <small :title="emptyTip" v-if="item.recovered_after_rejection && item.status === 'empty'"> 无记录（已收件）</small>
-                  <small v-if="item.latest_failed_refresh"> 后续刷新被拒</small>
+                  <small :title="emptyTip" v-if="item.recovered_after_rejection && item.status === 'empty'"> 已拉取 · 无数据</small>
+                  <small v-if="item.latest_failed_refresh"> 后续刷新被拒，保留上次数据</small>
                 </td>
                 <td>{{ stamp(item.received_at) }}</td>
                 <td>{{ problem(item) }}</td>
@@ -139,7 +141,7 @@ async function requestOnce() {
             </tbody>
           </table>
         </div>
-        <p class="muted">依据截至 {{ stamp(data.operations.as_of) }} 的回执。无法从一次拒绝判定固定禁采时段。</p>
+        <p class="muted">广告数据截至 {{ stamp(data.operations.as_of) }}。单次拒绝不能说明每天该时段都无法同步。</p>
       </template>
       <StateFeedback v-else state="empty" title="该日没有可核实的操作日志" message="请确认当天是否已有试点版本。" />
     </section>
@@ -184,32 +186,35 @@ async function requestOnce() {
     <section class="panel stack">
       <div class="panel-head">
         <div>
-          <h3>接口合同覆盖矩阵</h3>
-          <p>按接口统计技术回执，不包含账号级商品明细。无记录（已收件）不代表业务数值为零。</p>
+          <h3>数据接口接入情况</h3>
+          <p>按接口统计已收到的数据批次。已拉取 · 无数据表示领星返回空表，不能据此认定业务数值为零。</p>
         </div>
         <div v-if="data.coverage" class="toolbar">
           <input v-model="search" type="search" aria-label="搜索接口" placeholder="输入编号、分组或接口名" />
           <select v-model="filter" aria-label="筛选回执状态">
             <option value="all">全部状态</option><option value="observed">有明细</option>
-            <option value="empty">无记录（已收件）</option><option value="review">其他待核</option>
+            <option value="empty">已拉取 · 无数据</option><option value="review">其他待核实</option>
           </select>
         </div>
       </div>
       <template v-if="data.coverage">
         <div class="toolbar muted">
           <span>共 {{ visible.length }} 项 · {{ data.coverage.version }} · 截至 {{ stamp(data.coverage.as_of) }}</span>
-          <span v-if="!data.coverage.complete" class="badge warning">合同待核</span>
+          <span v-if="!data.coverage.complete" class="badge warning">接口字段待核实</span>
         </div>
         <div v-if="visible.length" class="table-wrap contracts">
-          <table aria-label="接口回执与合同字段覆盖">
-            <thead><tr><th>编号与接口名</th><th>分组</th><th>合同</th><th>覆盖</th><th>实到日期范围</th><th class="num">明细批</th><th class="num" :title="emptyTip">无记录（已收件）</th><th class="num">提取件</th><th class="num">待核批</th></tr></thead>
+          <table aria-label="数据接口接入情况">
+            <thead><tr><th>编号与接口名</th><th>分组</th><th>字段核验</th><th>数据状态</th>
+              <th>已取得数据的日期范围</th><th class="num">收到数据的批次</th>
+              <th class="num" :title="emptyTip">已拉取 · 无数据</th><th class="num">从已有数据提取</th>
+              <th class="num">待核实批次</th></tr></thead>
             <tbody>
               <tr v-for="x in visible" :key="x.id">
                 <td><span class="mono muted">#{{ x.id }}</span> {{ x.name }}</td>
                 <td>{{ x.group }}</td>
                 <td>{{ x.contract_verified ? x.field_count + ' 字段' : '未核验' }}</td>
                 <td><span class="badge" :title="x.status==='empty'?emptyTip:undefined" :class="x.status === 'observed' ? 'success' : x.status === 'empty' ? 'info' : 'warning'">
-                  {{ x.catalog_only ? '仅目录' : labels[x.status] ?? '待核' }}</span></td>
+                  {{ x.catalog_only ? '未接入' : labels[x.status] ?? '待核实' }}</span></td>
                 <td>{{ x.first && x.last ? x.first + ' 至 ' + x.last : '—' }}</td>
                 <td class="num">{{ x.observed }}</td><td class="num">{{ x.empty }}</td>
                 <td class="num">{{ x.extracted }}</td><td class="num">{{ x.invalid + x.quarantined + x.partial }}</td>
@@ -219,7 +224,7 @@ async function requestOnce() {
         </div>
         <StateFeedback v-else state="empty" title="没有匹配的接口" message="请调整状态或关键词。" />
       </template>
-      <StateFeedback v-else state="error" title="未能核验合同覆盖" @retry="refresh()" />
+      <StateFeedback v-else state="error" title="未能核实数据接口接入情况" @retry="refresh()" />
     </section>
   </div>
 </template>

@@ -35,7 +35,7 @@ STAGED=ETC/(TAG+"-stage.json")
 SOCKET=Path("/run")/LANE/"refresh.sock"
 HOURLY="ruiyi-focus-product"
 REVIEWS="ruiyi-focus-recheck"
-CYCLIC=("ruiyi-w9-ads","ruiyi-w4-xiyou","ruiyi-w8-parent",HOURLY,REVIEWS)
+CYCLIC=("ruiyi-w9-ads","ruiyi-w4-xiyou","ruiyi-w8-parent","ruiyi-openapi-ads","ruiyi-focus-group-hours",HOURLY,REVIEWS)
 STORE="GOTONOVO-US"
 COLD=Path("/data/ruiyi-cold-archive/intraday")
 SITE="e79fd7cd5fcda44e8bfb527c5ab7cf866cbae973b2ad3a2b8a774c19aa5b3b23"
@@ -169,7 +169,10 @@ def install(archive,info):
               and {"w6_launch.py","w9_catalog.py","w5_publish.py","w10_product.py","w10_product_source.py",
                    "w10_product_marker.py","w10_worker.py","w10_projection.py","w10_refresh.py",
                    "v6_focus_capture.py","v6_focus_job.py","v6_product_rolling_trail.py",
-                   "w5_projector.py","w11_intraday.sql","w11_recheck.sql","w11_slot.py","w11_archive.py","w11_close.py",
+                   "w5_projector.py","w11_intraday.sql","w11_recheck.sql","w11_slot.py",
+                   "v6_focus_recheck_november.py","w8_parent_sync.py","w12_hour_repair.py",
+                   "w12_hours.sql","w12_hours.py","w9_history.sql","w9_sync.py","w3_ad_clock.py",
+                   "v6_api_ads_host.py","v6_focus_hour_job.py","v6_focus_hour_roster.py","w11_archive.py","w11_close.py",
                    "v6_focus_recheck.py","frontend/dist/.vite/manifest.json","frontend/dist/index.html"}<=expected,
               "release metadata")
         check(not CONFIG["december"] or "v6_focus_recheck_december.py" in expected,"alignment entry")
@@ -246,7 +249,7 @@ def move_to(tag):
     check(CURRENT.resolve(strict=True)==target and routed(tag),"no verified TLS route")
 
 def wait_idle(name):
-    deadline=time.monotonic()+400
+    deadline=time.monotonic()+910
     while field(name+".service") in ("active","activating","deactivating"):
         check(time.monotonic()<deadline,"projector did not drain")
         time.sleep(.5)
@@ -261,7 +264,7 @@ def migrate():
         capacity(db)
         db.execute(W10_DDL)
         db.execute(DDL)
-        for file in ("w11_intraday.sql","w11_recheck.sql"):
+        for file in ("w11_intraday.sql","w12_hours.sql","w9_history.sql"):
             db.execute((NEW/file).read_text("utf-8"))
         row=db.execute("""SELECT has_table_privilege('lx_source.receipt','INSERT'),
             has_table_privilege('v6.focus_manifest','INSERT'),
@@ -288,8 +291,17 @@ def migrate():
             AND has_table_privilege('ruiyi_pc_app','v6.focus_day_close','INSERT')
             AND has_table_privilege('ruiyi_pc_app','v6.focus_cold_index','INSERT')""").fetchone()==(True,),
             "cold evidence privileges")
+        check(db.execute("""SELECT has_table_privilege('ruiyi_api_collector','v6.hour_group_isolation','INSERT')
+            AND has_table_privilege('ruiyi_api_collector','v6.ad_timeout_evidence','INSERT')
+            AND NOT has_table_privilege('ruiyi_web_reader','v6.hour_group_isolation','SELECT')
+            AND has_table_privilege('ruiyi_web_reader','w5.ad_group_hour_issue','SELECT')
+            AND has_table_privilege('ruiyi_web_reader','w5.ad_history_daily','SELECT')
+            AND NOT has_table_privilege('ruiyi_web_reader','w5.ad_history_seal','SELECT')
+            AND has_table_privilege('ruiyi_pc_app','w5.publish_manifest','SELECT')
+            AND has_any_column_privilege('ruiyi_pc_app','lx_source.sp_log_rejection','SELECT')""").fetchone()
+            ==(True,),"invalid collector authorization")
         usage=capacity(db)
-    event("migration",slots=True,recheck=True,**usage)
+    event("migration",slots=True,hour_isolation=True,catalog_history=True,**usage)
 
 def socket_ready():
     import pwd
@@ -320,7 +332,8 @@ def state():
             for n in (OLDJOB,OLDTODAY,JOB,TODAY,*CYCLIC)}
     return event("state",tag=active,gate=GATE.read_text().strip(),https=routed(active),timers=timers,
                  socket=bool((SYSTEM/REFRESH).exists() and socket_ready()),
-                 hourly=field(HOURLY+".service","WorkingDirectory"),review=field(REVIEWS+".service","WorkingDirectory"))
+                 hourly=field(HOURLY+".service","WorkingDirectory"),review=field(REVIEWS+".service","WorkingDirectory"),
+                 collectors={s:field(s+".service","WorkingDirectory") for s in CYCLIC if s!="ruiyi-w4-xiyou"})
 
 def reference():
     from reconcile import collect_reference

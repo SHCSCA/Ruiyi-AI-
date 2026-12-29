@@ -30,6 +30,7 @@ from v6_metrics import InvalidEvidence, PT, bounds
 import v6_queue as queue
 from v6_release import require
 import v6_schedule as live
+from w12_ad_dispatch import measured,stage,ordered,staged,preserve_timeout
 
 
 IDS = (6, 10, 4, 3, 5, 1, 48, 49, 50, 51, 52)
@@ -153,6 +154,7 @@ def _reopen_timeout(db,task):
     # Only same-PT-day manual close tasks under the collector lock, after
     # _prepare independently proved the gap. Never reset pages, attempts,
     # run identifiers, cooldowns or a different writer's fence.
+    preserve_timeout(db,task)
     row=db.execute("""UPDATE v6.sys_capture_checkpoint q
         SET status='retry',updated_at=clock_timestamp()
         FROM v6.sys_capture_fence f
@@ -180,7 +182,8 @@ def _prepare(db,ctx,profile,ids,ages):
     ids=IDS if ids is None else _selection(ids,IDS+REPORTS)
     ages=_selection(ages,AGES)
     policy=live.Policy(profile,ids,hourly=(),history_days=1,ad_history_days=1,
-                       storage_path="/data",min_free_mib=DATA_RESERVE_MIB,max_db_mib=REPORT_LIMIT_MIB)
+                       storage_path="/data",min_free_mib=max(DATA_RESERVE_MIB,4629),
+                       max_db_mib=min(REPORT_LIMIT_MIB,19982))
     with db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         now=live._now(db)
@@ -192,18 +195,16 @@ def _prepare(db,ctx,profile,ids,ages):
             if not age:
                 continue
             day=today-age*_DAY
-            for endpoint in ids:
-                group={k:v for k,v in approved.items() if v.endpoint_id==endpoint and endpoint not in SETTINGS}
-                if group:
-                    try:
-                        with db.transaction():
-                            # A D-1 receipt is not the final D-2 observation.
-                            # Refresh once on the second PT day, then freeze.
-                            coverage.update(backfill._coverage(db,ctx,group,day,day,now,
-                                fresh_since=bounds(today)[0] if age==2 else None))
-                    except (DatabaseError,InvalidEvidence,ValueError,TypeError,KeyError):
-                        # No reliable coverage assessment means no historical request.
-                        pass
+            group={k:v for k,v in approved.items() if v.endpoint_id not in SETTINGS}
+            if group:
+                try:
+                    with db.transaction():
+                        # Reuse each channel's latest header and page checks within the same cutoff.
+                        coverage.update(backfill._coverage(db,ctx,group,day,day,now,
+                            fresh_since=bounds(today)[0] if age==2 else None))
+                except (DatabaseError,InvalidEvidence,ValueError,TypeError,KeyError):
+                    # No reliable coverage assessment means no historical request.
+                    pass
         items=[]
         for age in ages:
             day=today-age*_DAY
@@ -228,9 +229,11 @@ def _prepare(db,ctx,profile,ids,ages):
                             state,reason=("blocked","closed_evidence_unverified") if age else ("retained","same_slot")
                         elif prior and prior["status"]=="failed":
                             if age and _held_timeout(task,prior,now):
-                                reason="resume_manual_timeout"
+                                reason="resume_staged_timeout" if prior.get("page") else "resume_manual_timeout"
                             else:
                                 state,reason="blocked",prior["reason"] or "failed_task"
+                        elif prior and prior.get("page") and _safe_close_checkpoint(prior):
+                            reason="resume_staged"
                     items.append(_Item(job,task,age,state,reason))
         try:
             policy.guard(db)
@@ -301,9 +304,13 @@ class _Lane(live.Ads):
             require(url==live.collect.API_ORIGIN+job.path and kwargs.get("follow_redirects") is False,
                     "invalid_focus_ad_destination")
             self.authorize()
-            return api.transport.post(url,**kwargs)
+            with stage("network"):
+                return api.transport.post(url,**kwargs)
+        def delay(seconds):
+            with stage("quota_wait"):
+                api.sleep(seconds)
         return SimpleNamespace(transport=SimpleNamespace(post=post),signed_query=sign,
-                               request=api.request,sleep=api.sleep,clock=api.clock)
+                               request=api.request,sleep=delay,clock=api.clock)
 
     def _previous(self,item,key):
         """Resolve only an older D0 slot of this lane under enqueue's row and domain locks."""
@@ -350,7 +357,7 @@ class _Lane(live.Ads):
         # fence commit together. A blocked claim restores the old slot intact.
         db,task=self.db,item.task
         with db.transaction():
-            if item.age and item.reason=="resume_manual_timeout":
+            if item.age and item.reason in ("resume_manual_timeout","resume_staged_timeout"):
                 _reopen_timeout(db,task)
             key=queue.enqueue(db,task)
             if key!=task.task_key:
@@ -397,7 +404,7 @@ class _Lane(live.Ads):
             phase="write"
             self.authorize()
             policy.guard(db)
-            with db.transaction():
+            with stage("database"),db.transaction():
                 result=self._commit(lease,job,pages)
                 if result["status"]=="captured" and item.age:
                     proof=backfill._coverage(db,self.ctx,{task.scope_id:job},task.report_date,
@@ -407,7 +414,8 @@ class _Lane(live.Ads):
                 self.authorize()
             if result["status"]!="captured":
                 return dict(status="failed",reason="validation")
-            return dict(status=result["state"],rows=result["rows"],projection=result.get("projection"))
+            return dict(status=result["state"],rows=result["rows"],projection=result.get("projection"),
+                        isolated_groups=result.get("isolated_groups",0))
         except queue.LeaseLost:
             return dict(status="blocked",reason="lost_lease")
         except live.AdAuthorizationDenied:
@@ -442,36 +450,44 @@ def run(db,api,*,ids=None,ages=None,token=None,max_jobs=44,max_seconds=1200):
     ctx,profile=_session(db)
     live._lock(db,ctx)
     try:
-        policy,now,items,storage=_prepare(db,ctx,profile,ids,ages)
-        lane=_Lane(db,ctx,policy,now,deadline)
-        report=[]
-        attempted=0
-        stopped="storage" if storage!="ready" else None
-        for item in items:
-            info=item.public()
-            report.append(info)
-            if item.state!="due":
-                continue
-            if stopped or attempted>=max_jobs:
-                info.update(status="deferred",reason=stopped or "job_budget")
-                continue
-            attempted+=1
-            try:
-                result=lane.capture(item,api,token)
-            except live.AdAuthorizationDenied:
-                result=dict(status="blocked",reason="ad_profile_not_authorized")
-            except live.StorageGuard:
-                result=dict(status="blocked",reason="storage")
-            except _Expired as exc:
-                result=dict(status="deferred",reason=str(exc))
-            info.update(result)
-            if result.get("reason") in ("auth","rate_limit","storage","slot_changed","time_budget",
-                                        "ad_profile_not_authorized"):
-                stopped=result["reason"]
-        complete=all(r["status"] in ("retained","captured","empty") for r in report)
-        return dict(_summary(ctx,now,storage,report),status="complete" if complete else "incomplete",
-                    attempted=attempted)
+        with measured() as timing:
+            result=_dispatch(db,ctx,api,ids,ages,token,max_jobs,profile,deadline,timing)
+        return dict(result,seconds=timing)
     finally:
         release=db.execute("SELECT pg_advisory_unlock(hashtextextended(%s,0))",
                            ("v6:preview-daemon:"+ctx["store_id"],)).fetchone()
         require(release==(True,),"focus_ad_lock_lost")
+
+
+def _dispatch(db,ctx,api,ids,ages,token,max_jobs,profile,deadline,timing):
+    with stage("preflight"):
+        policy,now,items,storage=_prepare(db,ctx,profile,ids,ages)
+        lane=_Lane(db,ctx,policy,now,deadline)
+        report=[item.public() for item in items]
+        attempted=0
+        stopped="storage" if storage!="ready" else None
+    for index,item in ordered(db,policy,items):
+        info=report[index]
+        if stopped or attempted>=max_jobs:
+            for pending in report:
+                if pending["status"]=="due":
+                    pending.update(status="deferred",reason=stopped or "job_budget")
+            break
+        attempted+=1
+        if staged(item):
+            timing["staged"]+=1
+        try:
+            result=lane.capture(item,api,token)
+        except live.AdAuthorizationDenied:
+            result=dict(status="blocked",reason="ad_profile_not_authorized")
+        except live.StorageGuard:
+            result=dict(status="blocked",reason="storage")
+        except _Expired as exc:
+            result=dict(status="deferred",reason=str(exc))
+        info.update(result)
+        if result.get("reason") in ("auth","rate_limit","storage","slot_changed","time_budget",
+                                    "ad_profile_not_authorized"):
+            stopped=result["reason"]
+    complete=all(r["status"] in ("retained","captured","empty") for r in report)
+    return dict(_summary(ctx,now,storage,report),status="complete" if complete else "incomplete",
+                attempted=attempted)

@@ -5,7 +5,7 @@ import re
 from types import SimpleNamespace
 
 import v6_ad_hours as hourly
-import v6_focus_group_hours as group_hour
+from w12_hours import split,publish_issues
 import v6_sp_group_references as targets_source
 from v6_ad_archive import _negative_query
 from v6_ad_routes import Scope, OK, _negative_page_allowed
@@ -80,10 +80,15 @@ def hours(writer,s):
             batches[ref["batch_id"]]=ref
     for bid,ref in batches.items():
         rows=hourly._rows(s.db,ref,s.profile)
-        if ref["state"]!="captured" or not all(group_hour._valid_row(row) for _,row in rows):
+        if ref["state"]!="captured":
+            continue
+        try:
+            rows,blocked=split(rows)
+        except hourly.InvalidEvidence:
             continue
         from datetime import date
         d=date.fromisoformat(ref["day"])
+        publish_issues(writer,s,refs,d,bid,blocked)
         for _,row in rows:
             c,g=str(row["campaign_id"]),str(row["group_id"])
             key=d,c,g

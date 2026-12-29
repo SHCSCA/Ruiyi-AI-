@@ -13,7 +13,7 @@ const parents = computed(() => props.ledger.parents.filter(key => key.includes(n
 const emptyTip='领星接口正常返回，当日无对应业务记录。'
 function receipt(state:string|null){return state==='empty'||state==='empty_terms'?emptyTip:undefined}
 const hints = [
-  ['2026-07-20', 'R06 销售差额'], ['2025-12-19', 'R07 原词无记录（已收件）'],
+  ['2026-07-20', 'R06 销售差额'], ['2025-12-19', 'R07 原词已拉取 · 无数据'],
   ['2026-12-21', 'R28 关键词差额'], ['2026-12-22', '配置观测'],
 ].filter(([date]) => date >= props.ledger.first && date <= props.ledger.last)
 const {data, busy, problem, denied, load, reset} = useEvidence<Slice<GroupRow>>()
@@ -86,7 +86,7 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
                 :aria-pressed="day===hint[0]" @click="day=hint[0]">{{ hint[1] }} · {{ hint[0] }}</button>
       </div>
     </form>
-    <p class="muted">仅列出当日已核实全部商品归属的广告组。差额按推广商品减原词计算，<span :title="emptyTip">无记录（已收件）</span>和未收件均留空，不拆分共享组金额。</p>
+    <p class="muted">仅列出当日已核实全部商品归属的广告组。差额按推广商品减原词计算，<span :title="emptyTip">已拉取 · 无数据</span>和未收到均留空，不拆分共享组金额。</p>
     <StateFeedback v-if="busy" state="loading"/>
     <StateFeedback v-else-if="problem" :state="denied ? 'forbidden' : 'error'" :message="problem" @retry="find(wanted)"/>
     <StateFeedback v-else-if="data && !data.total" state="empty" message="当前父体和日期未找到完整归属证据，请更换范围。"/>

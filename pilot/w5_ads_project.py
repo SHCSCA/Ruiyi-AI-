@@ -51,6 +51,8 @@ def fingerprints(db,ctx):
           AND first_day<=%s AND last_day>=%s AND received_at<=%s AND verified_at<=%s
     """,(*scope[:2],endpoints,last,first,cutoff,cutoff))
     for start,end,bid,state,ep,at in reports:
+        if ep==PATHS[10] and state=="captured":
+            parts[start].append("query-visibility/v2")
         if ep in [PATHS[i] for i in (48,49,50,51,52,53)]:
             parts[at].append("settings:"+bid+":"+state)
         for day in days(max(start,first),min(end,last)):
@@ -72,6 +74,10 @@ def fingerprints(db,ctx):
     """,args):
         if day and tag:
             parts[day].append(tag)
+    from w12_hours import fingerprints as hour_proofs
+    for day,token in hour_proofs(db,ctx):
+        require(first<=day<=last,"invalid_hour_proof_date")
+        parts[day].append(token)
     from w9_catalog import latest
     catalog=ctx["ad_catalog_id"]=latest(db,ctx)
     if catalog:
@@ -187,7 +193,7 @@ def _terms(writer,base,sessions):
         counters[group]+=1
         writer.add("dm_search_term_daily",d,writer.parents(base.links[group].members),
                    c,g,term,target,match or "",base.clean(label),kind,counters[group],*_measures(index,key))
-    return status
+    return {k:"ready" if counters[k] else status.get(k[0],"missing") for k in base.links}
 
 
 def _settings(writer,base):
@@ -245,7 +251,7 @@ def project(db,ctx):
             writer.add("dm_ad_group_daily",d,writer.parents(link.members),c,g,sorted(link.members),
                 sorted(link.selected),wide.get((d,c)),base.clean(raw.get("name")),legacy._state(raw),
                 legacy.decimal(raw.get("default_bid"),"bid",optional=True),
-                states.get(d,"missing"),cfg.complete and (c,g) in cfg.permitted,
+                states.get((d,c,g),"missing"),cfg.complete and (c,g) in cfg.permitted,
                 coverage.get((d,c,g),False),*_measures(facts,(d,c,g)))
         for day in pending:
             lo,hi=bounds(day)

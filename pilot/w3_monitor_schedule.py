@@ -3,8 +3,8 @@ from datetime import timedelta, timezone
 
 from psycopg import Error as DatabaseError
 
-from lx_collect_routes import PATHS
-from v6_focus_api_ads import IDS, REPORTS
+from lx_collect_routes import PATHS, SETTINGS
+from v6_focus_api_ads import IDS, REPORTS, _jobs
 from v6_focus_recheck_rules import CHECKPOINTS, LEGACY, ROLLING_FROM
 from v6_metrics import PT
 from w3_monitor_host import JOBS
@@ -13,7 +13,7 @@ _DAY = timedelta(days=1)
 # Match regular SP worker slots only. Never infer a receipt from the fact that
 # systemd was running, or credit a historical capture to the hourly worker.
 _CAPTURE = """
-    SELECT q.report_date, max(b.received_at)
+    SELECT q.report_date,q.scope_id,max(b.received_at)
       FROM v6.sys_capture_checkpoint q
       JOIN v6.sys_batch b ON b.store_id=q.store_id AND b.batch_id=q.last_batch
                          AND b.endpoint=q.endpoint AND b.scope_id=q.scope_id
@@ -27,7 +27,11 @@ _CAPTURE = """
        AND b.scope->>'zone'='America/Los_Angeles' AND b.scope->>'profile_id'=%(profile)s
        AND b.first_day=q.report_date AND b.last_day=q.report_date
        AND b.received_at<=b.verified_at AND b.verified_at<=%(clock)s
-     GROUP BY q.report_date ORDER BY q.report_date DESC
+       AND (NOT %(daily)s OR
+            (q.slot AT TIME ZONE 'America/Los_Angeles')::date=%(run_day)s
+            AND (q.phase='intraday' AND q.report_date=%(run_day)s OR
+                 q.phase='manual' AND q.report_date<%(run_day)s))
+     GROUP BY q.report_date,q.scope_id ORDER BY q.report_date DESC
 """
 _RECHECK = """
     SELECT report_date, checked_at FROM v6.focus_recheck
@@ -87,12 +91,29 @@ def _manual(db, args):
                 reviewed_days=count, received_at=at, review_state=state)
 
 
+def _daily(rows, dates, sid, profile):
+    """Only count an entire set of receipt scopes. A single page never proves a complete day."""
+    from v6_schedule import _scope
+    complete = []
+    latest = None
+    for day in dates:
+        expected = {_scope(job) for endpoint in IDS+REPORTS if day==dates[0] or endpoint not in SETTINGS
+                    for job in _jobs(endpoint,sid,profile,day)}
+        seen = {key:at for d,key,at in rows if d==day and key in expected}
+        if seen:
+            latest = max(seen.values()) if latest is None else max(latest,max(seen.values()))
+        if seen.keys()==expected:
+            complete.append(day)
+    return dict(expected=dates,received=complete,received_at=latest)
+
+
 def _proof(db, key, ctx, profile, now):
     store = ctx["store_id"]
     base = (store, ctx["sid"], ctx["scope_id"])
     if key == "product-review":
         return _manual(db, (*base, now))
-    day = _run_day(key, now)
+    clock = ctx.get("ad_cutoff",now) if key in ("openapi-ads","openapi-negatives","focus-group-hours") else now
+    day = _run_day(key, clock)
     dates = [day - age * _DAY for age in range(3)]
     if key == "focus-recheck":
         points = CHECKPOINTS if day >= ROLLING_FROM else LEGACY
@@ -111,9 +132,12 @@ def _proof(db, key, ctx, profile, now):
         else:
             ids = (27,) if key == "focus-group-hours" else IDS + REPORTS
             seconds = [3, 4, 5]
-        rows = db.execute(_CAPTURE, dict(store=store, sid=ctx["sid"], profile=profile,
+        records = db.execute(_CAPTURE, dict(store=store, sid=ctx["sid"], profile=profile,
                                          paths=[PATHS[i] for i in ids], seconds=seconds,
-                                         dates=dates, clock=now)).fetchall()
+                                         dates=dates, clock=clock, daily=key=="openapi-ads", run_day=day)).fetchall()
+        if key=="openapi-ads":
+            return _daily(records,dates,ctx["sid"],profile)
+        rows = [(d, max(at for seen,_,at in records if d==seen)) for d in dates if any(r[0]==d for r in records)]
     return dict(expected=dates, received=[d for d, _ in rows],
                 received_at=max((at for _, at in rows), default=None))
 

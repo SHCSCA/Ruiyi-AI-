@@ -12,7 +12,7 @@ import zipfile
 from promote import ROOT, digest, need
 
 HERE = Path(__file__).resolve().parent
-TASKS = {"prepare","switch","pause","catchup","alignment","project","arm","head","state","protect","reference","hold"}
+TASKS = {"prepare","switch","pause","catchup","alignment","project","arm","head","state","protect","reference","hold","restore_channels","repair_hours","parents","sp_status"}
 DRIVER = r"""
 import fcntl, io, json, os, re, resource, sys, tempfile, traceback, zipfile
 from pathlib import Path
@@ -27,17 +27,25 @@ try:
     with tempfile.TemporaryDirectory(dir="/var/tmp",prefix="ruiyi-release-") as tmp, \
          zipfile.ZipFile(io.BytesIO(raw)) as bundle:
         task = bundle.read("task").decode("ascii")
-        for f in ("settings.json","host.py","lanes.py","reconcile.py"):
+        for f in ("settings.json","host.py","lanes.py","reconcile.py","collectors.py"):
             (Path(tmp)/f).write_bytes(bundle.read(f))
         sys.path.insert(0,tmp)
         import host
         import lanes
         host.root_check()
-        if task in ("prepare","switch","pause","catchup","project","arm"):
+        if task in ("prepare","switch","pause","catchup","project","arm","restore_channels","repair_hours","parents"):
             lock_fd=os.open(host.ROOT,os.O_DIRECTORY|os.O_RDONLY)
             fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if task=="prepare":
+            import collectors
+            collectors.inventory(json.loads(bundle.read("inventory.json")),save=True)
             lanes.prepare(bundle.read("package.zip"),json.loads(bundle.read("info")))
+        elif task in ("parents","sp_status","restore_channels","repair_hours"):
+            import collectors
+            if task in ("parents","sp_status"):
+                getattr(collectors,task)()
+            else:
+                collectors.repair(task)
         elif task in ("state","head","reference"):
             getattr(host,task)()
         elif task=="hold":
@@ -101,12 +109,15 @@ class Control:
         need(task in TASKS, "unknown deployment operation")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            for name in ("host.py","lanes.py","reconcile.py"):
+            for name in ("host.py","lanes.py","reconcile.py","collectors.py"):
                 z.write(HERE/name,name)
             z.writestr("task",task)
             z.writestr("settings.json",json.dumps(self.cfg))
             if task=="prepare":
                 current = self.p.confirmed()
+                baseline=self.out/"collector-baseline.json"
+                need(digest(baseline)==self.p.read("acceptance.json")["inventory"],"collector review drift")
+                z.write(baseline,"inventory.json")
                 meta = self.p.read("release-info.json")
                 archive = self.out/"packages"/(self.p.tag+".zip")
                 need(all(meta.get(k)==v for k,v in current.items()) and digest(archive)==meta["sha256"],
@@ -153,6 +164,9 @@ class Control:
                 need(task=="reference" and ref is None, "unexpected protected response")
                 ref = item["protected"]
             elif "event" in item:
+                if task in ("parents","sp_status","restore_channels","repair_hours") and item.get("event") in (task,"repair_error"):
+                    stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+                    self.p.save(task+"-"+stamp+".json",item)
                 events.append(item)
                 self.log(item)
         failure = next((r for r in events if r["event"]=="failure"),None)

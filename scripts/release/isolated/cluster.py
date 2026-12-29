@@ -73,6 +73,9 @@ def instance(root,socket):
                     CREATE ROLE ruiyi_web_reader LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS""")
                 owner.execute("CREATE DATABASE ruiyi OWNER ruiyi")
                 owner.execute("CREATE DATABASE test_review OWNER ruiyi")
+                owner.execute("CREATE ROLE ruiyi_api_collector LOGIN NOSUPERUSER NOBYPASSRLS")
+                for database in ("test_parent","test_ads","test_catalog"):
+                    owner.execute(f"CREATE DATABASE {database} OWNER ruiyi")
                 owner.execute("""ALTER ROLE ruiyi_pc_app IN DATABASE ruiyi SET search_path=pg_catalog;
                     ALTER ROLE ruiyi_web_reader IN DATABASE ruiyi SET default_transaction_read_only=on""")
             sock=root/"cache.sock"

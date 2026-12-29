@@ -1,11 +1,12 @@
 """One parent-native Lingxing request per missing closed pilot date and child batch."""
 from base64 import b64encode
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 import os
 from pathlib import Path
 import stat
 import sys
+import time
 
 from psycopg import sql
 from lingxing_openapi_probe import (API_ORIGIN, PRODUCT_PERFORMANCE_PATH, PRODUCT_PERFORMANCE_RATE_LIMIT,
@@ -26,6 +27,8 @@ from v6_read import snapshot
 from v6_release import require
 from v6_store import canonical, connect, digest
 import w4_parent as parent
+import w8_parent_journal as journal
+from v6_focus_recheck_pacing import ticket
 from w5_publish import _scope, _proofs, capacity
 from w5_signal import published
 
@@ -39,7 +42,20 @@ _FACTS = """SELECT store_id,sid,scope_id,batch_id,report_date,parent_asin,child_
                    order_items,volume,amount,spend,ad_sales_amount
               FROM v6.focus_product_daily WHERE store_id=%s AND scope_id=%s AND batch_id=%s
               AND report_date=%s AND sid=%s AND currency_code='USD' AND source_scope='asin'"""
-_HOLD = {"parent_control_difference","parent_traffic_missing"}
+_HOLD = journal.REVIEWABLE
+
+
+def november(db,ctx):
+    # Only supplementary corrections authorized for the November close are
+    # eligible outside the rolling window. Never expand to unreviewed history.
+    result=db.execute("""SELECT DISTINCT report_date FROM v6.focus_recheck
+         WHERE store_id=%s AND sid=%s AND scope_id=%s AND checkpoint=0
+           AND report_date BETWEEN DATE '2026-11-01' AND DATE '2026-11-30'
+           AND run_day BETWEEN DATE '2026-12-29' AND DATE '2026-12-31'
+           AND checked_at<=%s AND release_id<=%s AND prior_batch_id<>batch_id
+           AND changes<>'{}'::jsonb ORDER BY report_date""",
+         (ctx["store_id"],ctx["sid"],ctx["scope_id"],ctx["published"],ctx["release_id"]))
+    return tuple(d for d, in result if ctx["first"]<=d<=ctx["closed_through"])
 
 
 @contextmanager
@@ -78,9 +94,12 @@ def missing(db,ctx):
     start=end-(SPAN-1)*DAY
     headers=_proofs(db,ctx)
     rows=parent.read(db,ctx,start,end,focus.PARENTS)
+    extra=[d for d in ctx.get("parent_revisions",()) if d<start]
+    if extra:
+        limited=dict(ctx,batches={d:ctx["batches"][d] for d in extra})
+        rows.update(parent.read(db,limited,min(extra),max(extra),focus.PARENTS))
     needed=[]
-    for offset in range(SPAN):
-        day=end-offset*DAY
+    for day in [end-offset*DAY for offset in range(SPAN)]+sorted(extra,reverse=True):
         require(day in ctx["batches"],"short_calendar")
         present=sum((p,day) in rows for p in focus.PARENTS)
         require(present==(4 if day in headers else 0),"incomplete_parent_proof")
@@ -90,7 +109,9 @@ def missing(db,ctx):
 
 
 def prepare(db,ctx,day):
-    require(ctx["closed_through"]-SPAN*DAY<day<=ctx["closed_through"] and day in ctx["batches"],
+    require(day<=ctx["closed_through"] and day in ctx["batches"] and (
+            ctx["closed_through"]-SPAN*DAY<day or
+            date(2026,11,1)<=day<=date(2026,11,30) and day in ctx.get("parent_revisions",())),
             "outside_parent_window")
     store,sid,batch=ctx["store_id"],ctx["sid"],ctx["batches"][day]
     values=db.execute(_FACTS,(store,ctx["scope_id"],batch,day,sid)).fetchall()
@@ -145,20 +166,11 @@ def append(db,scope,ctx,args):
 
 def marker(ctx,day):
     """No automatic retry after an uncertain transport outcome, including across service restarts."""
-    key=digest(canonical([ctx["store_id"],ctx["scope_id"],str(day),ctx["batches"][day]]))
-    return STATE/(str(day)+"-"+key+".claim")
+    return journal.path_for(STATE,ctx,day,ctx["batches"][day])
 
 
 def claim(path):
-    with path.open("xb") as receipt:
-        receipt.write(b"one attempt\n")
-        receipt.flush()
-        os.fsync(receipt.fileno())
-    directory=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    journal.claim(path)
 
 
 def authenticate(api):
@@ -184,6 +196,9 @@ def fetch(api,token,meta):
 def collect(db,scope,ctx,days,report):
     attempted=set()
     pending=None
+    # An approved historical repair may extend the dates, never the existing
+    # per-run request ceiling. Any excess stays eligible at the next scan.
+    require(len(days)==len(set(days))<=SPAN,"duplicate_parent_call")
     def permit():
         require(pending in days and pending not in attempted and len(attempted)<SPAN,"duplicate_parent_call")
         with snapshot(db):
@@ -198,17 +213,48 @@ def collect(db,scope,ctx,days,report):
             pending=day
             with snapshot(db):
                 meta=prepare(db,ctx,day)
-            response=fetch(api,token,meta)
-            require(day in attempted,"unverified_parent_request")
+            since=time.monotonic()
+            sha=None
+            status="network_unknown"
+            details=()
             try:
+                with ticket(STATE,required=True) as waited:
+                    report["quota_wait_ms"]=report.get("quota_wait_ms",0)+(waited or 0)
+                    response=fetch(api,token,meta)
+                require(day in attempted,"unverified_parent_request")
+                sha=digest(response.content)
+                status="invalid_response"
                 args=validate(meta,response,_clock(db))
+                status="unverified_commit"
+                append(db,scope,ctx,args)
+                report["accepted"].append(str(day))
+                status="success"
+            except RateLimitError:
+                status="rate_limited"
+                raise
             except InvalidEvidence as exc:
                 if str(exc) not in _HOLD:
                     raise
-                report["withheld"].append(dict(day=str(day),reason=str(exc)))
-                continue
-            append(db,scope,ctx,args)
-            report["accepted"].append(str(day))
+                status=str(exc)
+                details=getattr(exc,"differences",())
+                report["withheld"].append(dict(day=str(day),reason=status,source_sha256=sha,
+                                               basis="差额为父体原值减去子体合计",differences=list(details)))
+                # A verified business conflict requires a decision. Persist
+                # every differing field for this date before stopping.
+                break
+            finally:
+                if day in attempted:
+                    journal.finish(STATE,ctx,day,status,since,sha=sha,details=details)
+
+
+def coverage(ctx,needed,report):
+    current=[str(d) for d in needed if d>ctx["closed_through"]-SPAN*DAY]
+    revised=ctx.get("parent_revisions",())
+    historical=[str(d) for d in revised if d in needed]
+    n=len(focus.PARENTS)
+    report.update(expected=SPAN*n,verified=(SPAN-len(current))*n,missing_dates=current,
+                  november_dates=list(map(str,revised)),november_expected=n*len(revised),
+                  november_verified=n*(len(revised)-len(historical)),november_missing=historical)
 
 
 def run(db,report):
@@ -227,14 +273,16 @@ def run(db,report):
                 AND head AND published_at<=transaction_timestamp()""",scope[:2]).fetchone()==(
                     ctx["release_id"],ctx["scope_id"],ctx["scope_version"],ctx["closed_through"]),
                     "projection_pending")
-            days=[]
-            for day in missing(db,ctx):
-                if marker(ctx,day).exists():
-                    report["withheld"].append(dict(day=str(day),reason="already_attempted"))
-                else:
-                    days.append(day)
+            ctx["parent_revisions"]=november(db,ctx)
+            needed=missing(db,ctx)
+            coverage(ctx,needed,report)
+            blocked=journal.classify(db,STATE,ctx,needed)
+            days=[day for day in needed if day not in blocked]
+            report["withheld"].extend(dict(day=str(day),reason=reason) for day,reason in blocked.items())
+            report["withheld"].extend(dict(day=str(day),reason="request_budget") for day in days[SPAN:])
+            days=days[:SPAN]
             report.update(through=str(ctx["closed_through"]),source_release_id=ctx["release_id"],
-                          existing=SPAN-len(days)-len(report["withheld"]))
+                          existing=SPAN-len(report["missing_dates"]))
             if not days:
                 return
             guard(db,scope,ctx,sending=True)
@@ -243,12 +291,18 @@ def run(db,report):
         finally:
             if report["accepted"] and not db.closed:
                 published(db)
+            if not db.closed:
+                with snapshot(db):
+                    coverage(ctx,missing(db,ctx),report)
+        require(report["withheld"] or not (report["missing_dates"] or report["november_missing"]),
+                "incomplete_parent_proof")
 
 
 def main(argv):
     if argv!=["--closed-gaps"]:
         return 2
     report=dict(requests=0,accepted=[],withheld=[])
+    started=None
     try:
         uid=host._runtime()
         info=STATE.lstat()
@@ -258,6 +312,8 @@ def main(argv):
                 and os.environ.get("RUIYI_W5_NOTIFY")=="1","invalid_worker")
         focus.require_private_roster()
         focus.enable(independent=True)
+        started=time.monotonic()
+        report["quota_wait_ms"]=0
         with connect(OWNER) as db:
             run(db,report)
         status="partial" if report["withheld"] else "complete"
@@ -267,10 +323,14 @@ def main(argv):
         status="source_unavailable"
     except InvalidEvidence as exc:
         safe={"collector_busy","projection_capacity","parent_receipt_incomplete","projection_pending",
-              "invalid_parent_binding","invalid_worker","parent_scope_mismatch","parent_membership_mismatch"}
+              "invalid_parent_binding","invalid_worker","parent_scope_mismatch","parent_membership_mismatch",
+              "invalid_parent_claim","invalid_pilot_state","incomplete_parent_proof","parent_child_incomplete"}
         status=str(exc) if str(exc) in safe else "withheld"
     except Exception:
         status="unavailable"
+    if started is not None:
+        report.update(elapsed_ms=round((time.monotonic()-started)*1000))
+        journal.log(STATE,dict(report,event="parent_run",status=status))
     print(canonical(dict(report,status=status)),flush=True)
     return 0 if status=="complete" else 1
 

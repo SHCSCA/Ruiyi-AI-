@@ -79,9 +79,10 @@ class AuditClient:
             if observed is not None and observed != self.reference["head"]["release_id"]:
                 self.gate.issue("version_drift", response_release=observed, path=path)
                 raise Incomplete()
-        if path == "/api/v2/overview/trend" and params and (
-                params["start_date"],params["end_date"]) == ("2026-12-01","2026-12-28"):
-            self.latest = json.loads(data.content, parse_float=Decimal)["summary"]
+        if path == "/api/v2/overview/trend" and params:
+            target=("2026-11-01","2026-11-30") if self.gate.control.cfg.get("november") else ("2026-12-01","2026-12-28")
+            if (params["start_date"],params["end_date"])==target:
+                self.latest = json.loads(data.content, parse_float=Decimal)["summary"]
         self.versions += 1
         if path == "/api/v2/matrix" and params and params.get("view") == "parent":
             self.traffic(params, data.content)
@@ -269,26 +270,33 @@ class PublicGate:
         try:
             if not passed:
                 self.protect("outlet_difference",**evidence)
-            if self.control.cfg["december"]:
+            november=self.control.cfg.get("november")
+            if self.control.cfg["december"] or november:
                 expected = self.control.p.read("alignment.json")
                 delta = {}
                 actual = {}
-                for k,src in (("sales","amount"),("units","volume"),("spend","spend"),("ad_sales","ad_sales_amount")):
+                metrics=[("sales","amount"),("units","volume"),("spend","spend"),("ad_sales","ad_sales_amount")]
+                if november:
+                    metrics.append(("orders","order_items"))
+                for k,src in metrics:
                     value = number(signed.latest[k])
-                    if k!="units":
+                    if k not in ("units","orders"):
                         # The independent period control reports cents. Four-outlet checks above retain full precision.
                         value = value.quantize(Decimal(".01"),rounding=ROUND_HALF_UP)
                     actual[k] = format(value,"f")
                     delta[k] = format(value-number(expected["lingxing"][src]),"f")
-                report["december"] = evidence["december"] = dict(
-                    date_range=["2026-12-01","2026-12-28"], source="Lingxing OpenAPI product performance",
+                label="november" if november else "december"
+                report[label] = evidence[label] = dict(
+                    date_range=["2026-11-01","2026-11-30"] if november else ["2026-12-01","2026-12-28"],
+                    source="Lingxing OpenAPI product performance",
                     source_totals=expected["lingxing"], public_totals=actual, public_minus_source=delta)
                 if expected["release_id"]!=evidence["source"] or any(Decimal(v) for v in delta.values()):
-                    self.protect("alignment_difference",**evidence["december"])
+                    self.protect("alignment_difference",**evidence[label])
         finally:
             self.save("public-reconciliation.json", report)
         self.result["reconciled"] = True
         self.control.log(dict(event="public_reconciliation",**evidence))
+        return ref["head"]["ad_cutoff"]
 
     def read_reference(self):
         try:
@@ -329,7 +337,7 @@ class PublicGate:
         state = self.control.host("state")
         need(state["tag"]==self.version and state["gate"]=="writable" and state["https"] and state["socket"],
              "unexpected public lane")
-        if self.control.cfg["december"]:
+        if self.control.cfg["december"] or self.control.cfg.get("november"):
             self.control.p.read("alignment.json")
         self.out.mkdir(parents=True,exist_ok=True)
         with self.control.pinned():

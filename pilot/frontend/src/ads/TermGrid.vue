@@ -61,7 +61,7 @@ watch(()=>props.rows,rows=>{
           <tr :class="{chosen:history?.key===identity(t)}">
             <td class="scope">
               <button class="expand" :aria-expanded="history?.key===identity(t)&&!closing.has(identity(t))" :disabled="locked"
-                      @click="toggle(t,comparison&&!direct?'compare':'daily')">
+                      @click="toggle(t,comparison&&!direct&&!t.masked_product?'compare':'daily')">
                 <span class="arrow">›</span><span :title="t.term">{{t.term}}</span>
               </button>
               <div class="sub" :title="groupName(t)+' · '+t.group_id">{{groupName(t)}}</div>
@@ -82,10 +82,10 @@ watch(()=>props.rows,rows=>{
             <td class="num" :class="{over:t.over_target}">{{pct(t.acos)}}</td>
             <td class="actions">
               <div>
-                <TermMonitor :row="t" :release="release" :locked="locked" @refresh="(r,w)=>emit('refresh',r,w)"/>
+                <TermMonitor v-if="!t.masked_product" :row="t" :release="release" :locked="locked" @refresh="(r,w)=>emit('refresh',r,w)"/>
                 <button v-if="direct&&can('ads:read')" class="btn sm ghost" :disabled="locked" @click="jump(t)">进入来源组 ›</button>
                 <button v-else class="btn sm ghost" :disabled="locked"
-                    @click="toggle(t,comparison?'daily':'compare')">{{comparison?'逐日':'跨组'}}</button>
+                    @click="toggle(t,comparison||t.masked_product?'daily':'compare')">{{comparison||t.masked_product?'逐日':'跨组'}}</button>
               </div>
             </td>
           </tr>

@@ -88,12 +88,46 @@ def capture(db,backfill):
     return book
 
 
+def restore_local(db):
+    """Append only vetted historical slices from the local PG archive. No relay credentials or calls."""
+    from w9_collect import _preflight,_scope
+    from w9_history import verified
+    _preflight(db)
+    with db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        db.execute("SET LOCAL lock_timeout='3s'")
+        db.execute("SET LOCAL statement_timeout='60s'")
+        db.execute("SELECT pg_advisory_xact_lock(hashtextextended('w9:catalog',0))")
+        scope,ctx,_,today=_scope(db)
+        old,version,book=db.execute("""SELECT c.catalog_id,c.scope_version,c.evidence
+            FROM w5.ad_catalog_receipt c JOIN w5.publish_manifest m USING(store_id,sid,marketplace,scope_version)
+            WHERE m.head AND m.store_id=%s AND m.sid=%s AND m.marketplace='US' AND m.scope_id=%s
+              AND c.through_day=m.last_day AND c.verified_at<=transaction_timestamp()
+            ORDER BY c.verified_at DESC,c.catalog_id LIMIT 1""",(*scope[:2],ctx["scope_id"])).fetchone()
+        verified(book,old,scope[1],version)
+        require(book["through"]==str(today),"stale_history_anchor")
+        before=capacity(db)
+        key=stage(db,book,restore_scope=scope)
+        days=db.execute("""SELECT ad_type,count(*),min(pacific_date)::text,max(pacific_date)::text
+           FROM w5.ad_history_seal s JOIN w5.ad_history_pin b USING(store_id,scope_key)
+           WHERE b.store_id=%s AND b.catalog_id=%s AND s.seq<=b.watermark
+             AND s.pacific_date BETWEEN b.first_day AND b.last_day GROUP BY ad_type ORDER BY ad_type""",
+           (scope[0],key)).fetchall()
+        after=capacity(db)
+    return dict(status="retained" if key==old else "restored",catalog=key,prior=old,
+                requests=0,history=days,change_bytes=after-before)
+
+
 def run():
     import v6_ad_host
     v6_ad_host._runtime()
     focus.require_private_roster()
     focus.enable(independent=True)
+    require(sys.argv[1:] in ([],["--restore-local"]),"invalid_channel_operation")
     with connect(OWNER) as db:
+        if sys.argv[1:]:
+            print(json.dumps(restore_local(db)),flush=True)
+            return
         book=capture(db,False)
         with db.transaction():
             capacity(db)

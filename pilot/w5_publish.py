@@ -12,7 +12,7 @@ from v6_release import days,require
 from v6_store import digest,canonical
 
 HOME=Path(__file__).parent
-DDL=("w5_schema.sql","w5_session.sql","w5_products.sql","w5_ads.sql","w5_ads_logs.sql","w9_ads.sql")
+DDL=("w5_schema.sql","w5_session.sql","w5_products.sql","w5_ads.sql","w5_ads_logs.sql","w9_ads.sql","w9_history.sql")
 STORE_ID=STORE.upper()
 DAY=timedelta(days=1)
 
@@ -98,6 +98,36 @@ def _keywords(db,ctx,scope_hash):
     return slot,digest(canonical(["w5-rank/1",scope_hash,marker]))
 
 
+def capture_clock(ctx,fence,previous):
+    """Do not republish yesterday using today's clock or move a confirmed cutoff backwards."""
+    from v6_metrics import PT
+    if fence.astimezone(PT).date()!=ctx["last"] or fence<ctx["published"]:
+        return None
+    if previous is not None and fence<previous:
+        return None
+    return fence
+
+
+def audit_marker(db,ctx):
+    """Only immutable input changes advance the current-day mapping. Wall time is not an input."""
+    from lx_collect_routes import PATHS
+    args=dict(store=ctx["store_id"],sid=ctx["sid"],cut=ctx["published"],paths=list(PATHS.values()),
+              first=ctx["first"],last=ctx["last"])
+    counts=db.execute("""SELECT count(*),max(verified_at)::text FROM v6.sys_batch
+        WHERE store_id=%(store)s AND sid=%(sid)s AND endpoint=ANY(%(paths)s::text[])
+          AND first_day<=%(last)s AND last_day>=%(first)s
+          AND received_at<=%(cut)s AND verified_at<=%(cut)s""",args).fetchone()
+    rejected=db.execute("""SELECT count(*),max(recorded_at)::text FROM lx_source.sp_log_rejection
+        WHERE store_id=%(store)s AND provider_code=102 AND report_day BETWEEN %(first)s AND %(last)s
+          AND rejected_at<=%(cut)s AND recorded_at<=%(cut)s""",args).fetchone()
+    held=None
+    if db.execute("SELECT to_regclass('lx_source.report_recovery_attempt') IS NOT NULL").fetchone()==(True,):
+        held=db.execute("""SELECT count(*),max(attempted_at)::text FROM lx_source.report_recovery_attempt
+            WHERE store_id=%(store)s AND sid=%(sid)s AND feed IN ('brand','sp') AND state='held'
+              AND report_day<=%(last)s AND attempted_at<=%(cut)s""",args).fetchone()
+    return digest(canonical(["audit/1",counts,rejected,held]))
+
+
 def maps(db,ctx):
     import w5_ads_project
     scope_hash=_scope(db,ctx)
@@ -105,18 +135,12 @@ def maps(db,ctx):
     slot,rank_key=_keywords(db,ctx,scope_hash)
     dates=list(days(ctx["first"],ctx["last"]))
     product={d:digest(canonical(["w5-products/1",scope_hash,str(d),ctx["batches"][d],proof.get(d)])) for d in dates}
-    # On the rolling path, ad intake can advance without another product receipt.
-    # Keep the original product timestamp and bind the ad cutoff to this transaction.
-    from w11_slot import enabled
-    if enabled():
-        from v6_metrics import PT
-        fence=db.execute("SELECT transaction_timestamp()").fetchone()[0]
-        if fence.astimezone(PT).date()==ctx["last"] and fence>=ctx["published"]:
-            ctx["ad_cutoff"]=fence
     ad_ctx=dict(ctx,product_published=ctx["published"],published=ctx.get("ad_cutoff",ctx["published"]))
     ads=w5_ads_project.fingerprints(db,ad_ctx)
     ctx["ad_catalog_id"]=ad_ctx["ad_catalog_id"]
     require(set(ads)==set(product),"ad_days_missing")
+    if ctx.get("ad_cutoff"):
+        ads[ctx["last"]]=digest(canonical([ads[ctx["last"]],audit_marker(db,ad_ctx)]))
     ad_days={d:digest(canonical([scope_hash,ads[d]])) for d in dates}
     mapping={"product":product,"parent":{d:proof.get(d,"absent") for d in dates},
              "ads":ad_days,"xiyou":{d:rank_key for d in dates}}
@@ -167,9 +191,17 @@ def publish(db,*,install=False,before_publish=None):
             before_publish(db)
         ctx=current(db,STORE_ID)
         require(ctx["release_kind"]=="focus" and ctx["stage"]=="preview","wrong_lane")
-        prior=db.execute("""SELECT release_id,manifest_sha256 FROM w5.publish_manifest
+        prior=db.execute("""SELECT release_id,manifest_sha256,ad_cutoff FROM w5.publish_manifest
                           WHERE store_id=%s AND head FOR UPDATE""",(STORE_ID,)).fetchone()
         if before_publish is None:
+            from w11_slot import enabled
+            if enabled():
+                fence=db.execute("SELECT transaction_timestamp()").fetchone()[0]
+                cutoff=capture_clock(ctx,fence,prior[2] if prior else None)
+                if not cutoff:
+                    require(prior is not None,"awaiting_daily_close")
+                    return dict(unchanged=True,release_id=prior[0],pending="awaiting_daily_close")
+                ctx["ad_cutoff"]=cutoff
             signature,mapping=maps(db,ctx)
         else:
             import w10_projection
