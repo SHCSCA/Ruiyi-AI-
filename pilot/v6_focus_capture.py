@@ -267,16 +267,21 @@ def replay(db,day,receipt_id):
 
 
 def _latest(db,scope,day,sha=None,*,origin=MCP_ORIGIN):
-    # The per-hour slot belongs to the product day, not to its transport.
-    # Byte reuse, however, is restricted to an original of the SAME origin.
+    from w10_product_marker import installed,same_hour
+    # Dedicated D0 receipts always contain the full provider response. They are
+    # not candidates for the legacy one-direct-original-per-digest archive.
     require(origin in _OBJECTS,"invalid_focus_provider")
     clause=" AND origin=%s AND object_name=%s AND byte_sha256=%s" if sha is not None else ""
+    if sha is not None and installed(db):
+        clause+=""" AND NOT EXISTS(SELECT 1 FROM v6.focus_intraday_update u
+               WHERE u.store_id=receipt.store_id AND u.receipt_id=receipt.receipt_id)"""
     values=(scope[0],KIND,str(day),str(day))+((origin,_OBJECTS[origin],sha) if sha is not None else ())
     rows=db.execute("""SELECT receipt_id,acquired_at FROM lx_source.receipt
             WHERE store_id=%s AND attrs->>'kind'=%s AND
             (attrs->>'day'=%s OR attrs#>>'{query,start_date}'=%s)"""+clause+
             " ORDER BY acquired_at DESC,receipt_id DESC LIMIT 2",values).fetchall()
-    require(len(rows)<2 or (sha is None and _hour(rows[0][1])>_hour(rows[1][1])),
+    require(len(rows)<2 or (sha is None and (_hour(rows[0][1])>_hour(rows[1][1])
+            or same_hour(db,scope,day,rows[0]))),
             "ambiguous_focus_receipt")
     return rows[0] if rows else None
 

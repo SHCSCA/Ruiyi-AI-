@@ -4,7 +4,7 @@ import sys
 import time
 import v6_focus as focus
 from v6_store import connect
-from w5_publish import publish
+from w5_publish import publish,writer_turn
 
 
 def run():
@@ -13,7 +13,8 @@ def run():
     with connect(os.environ["RUIYI_W5_PROJECT_DSN"]) as db:
         db.execute("LISTEN ruiyi_w5_ready")
         while True:
-            current=publish(db)
+            with writer_turn(db):
+                current=publish(db)
             print("unchanged" if current.get("unchanged") else "promoted",current["release_id"],flush=True)
             if sys.argv[1:]==["--once"]:
                 return

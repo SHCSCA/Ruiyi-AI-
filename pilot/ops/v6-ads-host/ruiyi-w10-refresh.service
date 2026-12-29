@@ -1,0 +1,44 @@
+[Unit]
+Description=Single-store intraday product refresh worker
+RequiresMountsFor=/data
+AssertPathIsMountPoint=/data
+AssertPathExists=/tmp/.s.PGSQL.5432
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ruiyi-pilot
+Group=ruiyi-pilot
+WorkingDirectory=/opt/ruiyi/releases/v1.2.3
+EnvironmentFile=/etc/ruiyi-pilot/lingxing-openapi.env
+Environment=RUIYI_STORAGE_BACKEND=v6_pg RUIYI_V6_DEPLOYMENT=gotonovo-us-test
+Environment=RUIYI_V6_STORE=GOTONOVO-US RUIYI_V6_STAGE=preview RUIYI_FOCUS_OPENAPI=relay
+Environment=PYTHONPATH=/opt/ruiyi/runtime PYTHONUTF8=1 RUIYI_W5_ACTIVE=1
+Environment=RUIYI_WRITE_GATE_FILE=/opt/ruiyi/state/gate
+LoadCredentialEncrypted=lx-relay:/etc/ruiyi-pilot/ads-credentials/lx-relay
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u w10_worker.py --serve
+RuntimeDirectory=ruiyi-w10
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=no
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=145s
+KillMode=control-group
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+BindReadOnlyPaths=/tmp/.s.PGSQL.5432
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -76,7 +76,10 @@ def fingerprints(db,ctx):
     catalog=ctx["ad_catalog_id"]=latest(db,ctx)
     if catalog:
         parts[last].append("verified-catalog:"+catalog)
-    return {day:digest(canonical(["w5-sp/1",str(day),scope,ctx["batches"][day],day==last,
+    # Active-day ads depend on the signed member set (the caller includes
+    # its digest), not on an unrelated re-observation of today's sales.
+    # The daily close continues to bind the exact final product batch.
+    return {day:digest(canonical(["w5-sp/1",str(day),scope,"pilot-intraday-v1" if day==last else ctx["batches"][day],day==last,
                                   sorted(parts[day])])) for day in days(first,last)}
 
 

@@ -1,5 +1,7 @@
 """Owner-only, atomic promotion of verified child, parent, advertising and rank evidence."""
+from contextlib import contextmanager
 from datetime import timedelta
+import time
 from pathlib import Path
 import shutil
 import v6_focus as focus
@@ -20,6 +22,22 @@ def capacity(db):
     require(size<(HISTORY_LIMIT_MIB-64)*1048576 and
             shutil.disk_usage("/data").free>(DATA_RESERVE_MIB+128)*1048576,"projection_capacity")
     return size
+
+
+@contextmanager
+def writer_turn(db):
+    """Wait before taking the repeatable-read snapshot. No open transaction or upstream retry."""
+    require(db.autocommit and not int(db.info.transaction_status),"active_publication_transaction")
+    until=time.monotonic()+20
+    while not db.execute("SELECT pg_try_advisory_lock(hashtextextended('ruiyi:w5-project',0))").fetchone()[0]:
+        require(time.monotonic()<until,"another_projector")
+        time.sleep(.15)
+    try:
+        yield
+    finally:
+        if not db.closed:
+            require(db.execute("SELECT pg_advisory_unlock(hashtextextended('ruiyi:w5-project',0))").fetchone()[0],
+                    "publication_lock_lost")
 
 
 def fixed(db):
@@ -110,7 +128,7 @@ def _stage(db,ctx,signature,mapping,prior):
          closed_through,published_at,head,data_version)
         VALUES (%s,%s,'US',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,false,%s)""",
         (store,sid,head,ctx["release_id"],ctx["scope_id"],ctx["scope_version"],signature,
-         ctx["manifest_sha256"],ctx["published"],ctx["rank_cutoff"],ctx["first"],ctx["last"],
+         ctx["manifest_sha256"],ctx.get("ad_cutoff",ctx["published"]),ctx["rank_cutoff"],ctx["first"],ctx["last"],
          ctx["closed_through"],ctx["published"],head))
     entries=[(k,d,b,ctx["batches"][d] if k=="product" else None)
              for k,values in mapping.items() for d,b in values.items()]
@@ -125,7 +143,7 @@ def _stage(db,ctx,signature,mapping,prior):
     require(count==len(entries),"incomplete_batch_map")
 
 
-def publish(db,*,install=False):
+def publish(db,*,install=False,before_publish=None):
     """Called after a committed source publication. The previous approved head remains live until commit."""
     import w5_product_project,w5_ads_project,w5_rank_project
     with db.transaction():
@@ -133,18 +151,25 @@ def publish(db,*,install=False):
         start=fixed(db)
         if install:
             initialize(db)
+        if before_publish is not None:
+            require(not install,"invalid_intraday_mode")
+            before_publish(db)
         ctx=current(db,STORE_ID)
         require(ctx["release_kind"]=="focus" and ctx["stage"]=="preview","wrong_lane")
-        signature,mapping=maps(db,ctx)
         prior=db.execute("""SELECT release_id,manifest_sha256 FROM w5.publish_manifest
                           WHERE store_id=%s AND head FOR UPDATE""",(STORE_ID,)).fetchone()
+        if before_publish is None:
+            signature,mapping=maps(db,ctx)
+        else:
+            import w10_projection
+            signature,mapping=w10_projection.maps(db,ctx,prior)
         if prior and prior[1]==signature:
             return dict(unchanged=True,release_id=prior[0])
         _stage(db,ctx,signature,mapping,prior)
-        product=w5_product_project.project(db,ctx)
+        product=(w5_product_project.project(db,ctx) if before_publish is None else w10_projection.project(db,ctx))
         capacity(db)
-        advertising=w5_ads_project.project(db,ctx)
-        rank=w5_rank_project.project(db,ctx)
+        advertising=w5_ads_project.project(db,ctx) if before_publish is None else dict(reused=True)
+        rank=w5_rank_project.project(db,ctx) if before_publish is None else dict(reused=True)
         end=capacity(db)
         if prior:
             require(db.execute("""UPDATE w5.publish_manifest SET head=false WHERE store_id=%s

@@ -3,16 +3,12 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { api, session } from '../api'
 import Icon from './Icon.vue'
 import DateBar from '../ops/DateBar.vue'
+import PublicationStatus from './PublicationStatus.vue'
 import { useOps } from '../ops/context'
-import { pacific } from '../reviews'
 import UnsavedPrompt from '../products/UnsavedPrompt.vue'
 import {useEditGuard} from '../products/useEditGuard'
 const ops = useOps()
 const operations = ['/workbench-next','/workbench'].includes(location.pathname)
-const clockTip=ref('')
-function updateTip(){
-  clockTip.value='当前美西时间 '+pacific(new Date(Date.now()+ops.elapsed).toISOString())+' · 数据发布时间 '+pacific(ops.context.published_at)
-}
 
 const roles: Record<string, string> = { admin: '超级管理员', operator: '广告运营', viewer: '只读访客' }
 const user = computed(() => session.value?.user)
@@ -83,9 +79,7 @@ onUnmounted(() => {
 <template>
   <header v-if="user" class="app-header" :class="{operations}">
     <div class="store">GOTONOVO-US <span class="badge">美国站</span>
-      <template v-if="operations && ops.ready">
-        <span class="fresh" tabindex="0" :title="clockTip" @mouseenter="updateTip" @focus="updateTip">数据更新至 {{ pacific(ops.context.published_at).slice(5,16) }}</span>
-      </template>
+      <PublicationStatus v-if="operations && ops.ready"/>
     </div>
     <div ref="menu" class="account" @keydown.esc.stop="closeMenu">
       <button ref="opener" class="account-button" :aria-expanded="menuOpen" aria-controls="account-menu"
@@ -145,9 +139,6 @@ onUnmounted(() => {
 .store span { font-size:11px; font-weight:500 }
 .operations { flex-wrap:wrap; padding-block:9px; z-index:20; gap:7px 10px }
 .operations .store { flex-wrap:wrap; min-width:0; gap:5px 10px }
-.fresh { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:500; color:var(--muted) }
-.store .fresh { padding:3px 9px; color:var(--accent); background:var(--tint); border-radius:6px }
-.fresh::before { content:''; width:6px; height:6px; background:var(--brand); border-radius:99px }
 .account { position:relative; min-width:0; z-index:3 }
 .account-button { gap:9px; border:none; background:none; padding:5px 8px }
 .username { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:14ch }

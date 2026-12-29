@@ -7,7 +7,7 @@ import {toast,reduced} from '../motion'
 import { can } from '../api'
 import StateFeedback from '../components/StateFeedback.vue'
 import ProductIdentity from '../ops/ProductIdentity.vue'
-import { useOps, shift } from '../ops/context'
+import { holdPublication, useOps, shift } from '../ops/context'
 import TrendChart from '../products/TrendChart.vue'
 import { useReport } from '../products/report'
 import {
@@ -21,6 +21,7 @@ interface RankMove {
 }
 const CoreKeywords=defineAsyncComponent(()=>import('./CoreKeywords.vue'))
 const pending=ref<RankMove>()
+holdPublication(()=>!!pending.value)
 const modes=[{value:'metric',label:'指标对比'},{value:'time',label:'时间对比'}] as const
 const ops = useOps()
 const compareMode = ref<'time'|'metric'>('metric')
@@ -88,7 +89,6 @@ function reset() {
   if (ops.range.category) ops.setCategory(null)
   ops.setRange([ops.context.first_day,shift(closed.value,-6)].sort()[1],closed.value,'7d')
 }
-watch(() => ops.range.release_id, () => { selected.value=[...defaults] })
 </script>
 <template>
   <section class="ops-report stack" :class="{'is-refreshing':!!data && (dirty || busy)}">

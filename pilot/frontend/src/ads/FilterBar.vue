@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import MetricFilters from '../ops/MetricFilters.vue'
 import { can } from '../api'
-import { useOps } from '../ops/context'
+import { holdPublication, useOps } from '../ops/context'
 import { adTypes, channelOption, isBrand } from '../ops/adLabels'
 import InfoTip from '../components/InfoTip.vue'
 import { attribution, campaignSort, changed, display, sortFields, type Filters } from './model'
@@ -15,6 +15,7 @@ const emit=defineEmits<{
   'update:modelValue':[filters:Filters]; editing:[value:boolean]; save:[]; reset:[]
 }>()
 const editing=ref(false)
+holdPublication(()=>editing.value)
 const ops=useOps()
 const filters=computed({get:()=>props.modelValue,set:value=>emit('update:modelValue',value)})
 const search=computed({get:()=>props.modelValue.search,set:v=>update({search:v})})

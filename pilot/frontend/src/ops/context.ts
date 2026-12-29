@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { onScopeDispose, reactive, watch } from 'vue'
 import { api, can } from '../api'
 
 export type View = 'overview' | 'daily' | 'matrix' | 'ads' | 'terms'
@@ -69,7 +69,10 @@ const state = reactive({
   context, range, view: 'overview' as View, selection: {} as Selection, preset: '7d' as Preset,
   ready: false, elapsed: 0, categoryLabel: '', key: 0, navigate, setCategory, setRange, refresh,
 })
-let latest: AbortController | undefined
+let reading: {request:AbortController; promise:Promise<void>} | undefined
+let serverClock: {time:number; at:number} | undefined
+let waiting: OpsContext | undefined
+const locks = new Set<symbol>()
 let memoryKey = Number.isSafeInteger(history.state?.ops) ? Number(history.state.ops) : 0
 const historyMap = new Map<number, { view: View; range: DateRange; preset: Preset; selection: Selection; category: string }>()
 function remember(push: boolean) {
@@ -96,9 +99,9 @@ export function previous() {
   if (!state.ready || location.hash === '#main') return
   const old = historyMap.get(history.state?.ops)
   const view = currentView()
-  if (old && old.view === view && old.range.release_id === context.release_id &&
+  if (old && old.view === view &&
       validRange(old.range.start_date, old.range.end_date)) {
-    Object.assign(range, old.range)
+    Object.assign(range, old.range, {release_id:context.release_id})
     if (!old.range.category) delete range.category
     state.preset = old.preset
     state.selection = { ...old.selection }
@@ -134,20 +137,43 @@ function setCategory(id: string | null, label?: string) {
   state.categoryLabel = label || id || ''
   remember(false)
 }
-export function cancelContext() { latest?.abort() }
-async function refresh() {
-  latest?.abort()
-  const request = new AbortController()
-  latest = request
-  const data = await api<OpsContext>('/api/v2/operations/context', {signal: request.signal})
-  if (request.signal.aborted) return
+export function presetRange(key: Exclude<Preset,'custom'>) {
+  const { first_day, closed_through, today } = context
+  const month = today.slice(0,7) + '-01'
+  let end = closed_through
+  let start = end
+  switch (key) {
+    case 'today': end = start = today; break
+    case 'yesterday': end = start = shift(today,-1); break
+    case 'lastMonth': end = shift(month,-1); start = end.slice(0,7)+'-01'; break
+    case 'month': start = month; if (end < start) end = today; break
+    case 'year': start = today.slice(0,4)+'-01-01'; if (end < start) end = today; break
+    default: start = shift(end,1-parseInt(key,10))
+  }
+  if (start < first_day && end >= first_day) start = first_day
+  if (dates(start,end) > 365) start = shift(end,-364)
+  return {start,end}
+}
+function apply(data:OpsContext) {
   const first = !state.ready
-  Object.assign(context, data)
-  state.elapsed = Date.parse(data.server_time) - Date.now()
-  if (!Number.isFinite(state.elapsed)) state.elapsed = 0
-  state.view = first ? currentView() : state.view
+  const calendar = first || context.closed_through!==data.closed_through || context.last_day!==data.last_day
+  if (!first && !calendar && data.release_id===context.release_id) {
+    // A heartbeat must not invalidate active paging tokens, searches or reports.
+    context.today=data.today
+    context.server_time=data.server_time
+    return
+  }
+  Object.assign(context,data)
+  if(first)state.view=currentView()
+  if(calendar && state.preset!=='custom'){
+    const next=presetRange(state.preset)
+    if(validRange(next.start,next.end)){
+      range.start_date=next.start
+      range.end_date=next.end
+    }
+  }
   range.release_id = data.release_id
-  if (first || !validRange(range.start_date, range.end_date)) {
+  if (!validRange(range.start_date, range.end_date)) {
     range.end_date = data.closed_through
     range.start_date = [shift(range.end_date, -6), data.first_day].sort()[1]
     state.preset = '7d'
@@ -155,5 +181,58 @@ async function refresh() {
   state.ready = true
   if (first) state.key++
   remember(false)
+}
+export function serverNow() {
+  return serverClock ? serverClock.time+Math.max(0, performance.now()-serverClock.at) : NaN
+}
+export function cancelContext() {
+  reading?.request.abort()
+  reading=undefined
+  waiting=undefined
+}
+// Delay a new release while a form owns a revision or an export owns a signed cursor.
+// Only the latest pending publication is applied. No edits or writes are replayed.
+export function holdPublication(when:()=>boolean) {
+  const key=Symbol()
+  function release(){
+    if(locks.delete(key) && !locks.size && waiting){
+      const data=waiting
+      waiting=undefined
+      apply(data)
+    }
+  }
+  watch(when,active=>{if(active)locks.add(key);else release()},{immediate:true,flush:'sync'})
+  onScopeDispose(release)
+}
+export function publicationHeld(){return locks.size>0}
+async function readContext(request:AbortController,minimum:number){
+  const data=await api<OpsContext>('/api/v2/operations/context',{signal:request.signal})
+  if(request.signal.aborted)return
+  const time=Date.parse(data.server_time)
+  if(!Number.isSafeInteger(data.release_id) || data.release_id<=0 ||
+     data.release_id<Math.max(context.release_id,waiting?.release_id??0,minimum) ||
+     !Number.isFinite(time) || !Number.isFinite(Date.parse(data.published_at)) ||
+     (state.ready && data.store_id!==context.store_id)){
+    throw new Error('更新信息暂时无法核实，请稍后再试。')
+  }
+  serverClock={time,at:performance.now()}
+  state.elapsed=time-Date.now()
+  if(state.ready && publicationHeld())waiting=data
+  else apply(data)
+}
+async function refresh(minimum=0):Promise<void> {
+  if(reading){
+    // A manual result can arrive while a passive GET is returning the old release.
+    const previous=reading
+    await previous.promise
+    if(previous.request.signal.aborted || Math.max(context.release_id,waiting?.release_id??0)>=minimum)return
+    return refresh(minimum)
+  }
+  const request=new AbortController()
+  const promise=readContext(request,minimum).finally(()=>{
+    if(reading?.request===request)reading=undefined
+  })
+  reading={request,promise}
+  return promise
 }
 export function useOps() { return state }
