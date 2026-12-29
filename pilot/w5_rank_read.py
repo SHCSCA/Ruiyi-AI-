@@ -41,7 +41,7 @@ def history(db,ctx,asin,words):
              for d in days(first,last)} for w in set(normalized.values())}
     if words:
         db.execute("SELECT set_config('w5.selected_child',%s,true)",(asin,))
-        args=(ctx["store_id"],ctx["release_id"],asin,list(data),first,last)
+        args=(ctx["store_id"],ctx.get("base_id",ctx["release_id"]),asin,list(data),first,last)
         for w,d,status,natural,ad,at,op,opr,ap,apr in db.execute(_OBS,args):
             data[w][d]=dict(day=d,status=status,organic=natural,advertising=ad,observed_at=at,
                             organic_page=op,organic_page_rank=opr,ad_page=ap,ad_page_rank=apr)

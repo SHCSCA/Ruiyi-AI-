@@ -1,4 +1,4 @@
-import {format,numberOf,type Metrics,type Field} from './metrics'
+import {format,numberOf,type Metrics,type Field} from './metrics.ts'
 
 /** Presentation only. A missing numerator is not evidence for a zero point. */
 export function plot(field:Field,metrics?:Metrics|null) {

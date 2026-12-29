@@ -5,7 +5,7 @@ from psycopg import Error as DatabaseError
 
 from lx_collect_routes import PATHS
 from v6_focus_api_ads import IDS, REPORTS
-from v6_focus_recheck_rules import CHECKPOINTS
+from v6_focus_recheck_rules import CHECKPOINTS, LEGACY, ROLLING_FROM
 from v6_metrics import PT
 from w3_monitor_host import JOBS
 
@@ -49,12 +49,27 @@ _PRODUCTS = """
      WHERE store_id=%s AND sid=%s AND scope_id=%s AND batch_id=ANY(%s::text[])
        AND received_at<=%s AND verified_at<=%s ORDER BY report_date DESC
 """
+_CLOSE = """
+    WITH first_release AS (
+        SELECT store_id,sid,scope_id,batches,published_at FROM v6.focus_manifest
+        WHERE store_id=%s AND sid=%s AND scope_id=%s AND last_day=%s
+          AND release_id<=%s AND published_at<=%s
+        ORDER BY release_id LIMIT 1
+    )
+    SELECT o.report_date,o.received_at FROM first_release m
+    JOIN v6.focus_origin o USING(store_id,sid,scope_id)
+    WHERE o.report_date=ANY(%s::date[]) AND o.batch_id=m.batches->>o.report_date::text
+      AND o.received_at<=o.verified_at AND o.verified_at<=m.published_at
+      AND (o.received_at AT TIME ZONE 'America/Los_Angeles')::date=%s
+    ORDER BY o.report_date DESC
+"""
 
 
 def _run_day(key, clock):
-    if key == "focus-recheck":
+    if key in ("focus-product","focus-recheck"):
         local = clock.astimezone(PT)
-        return local.date() if (local.hour, local.minute) >= (18, 35) else local.date() - _DAY
+        at = (0, 22) if key == "focus-product" else (18, 35)
+        return local.date() if (local.hour, local.minute) >= at else local.date() - _DAY
     _, _, minute, second = JOBS[key]
     # Before this hour's run the previous hour remains the last due slot.
     utc = clock.astimezone(timezone.utc)
@@ -80,8 +95,12 @@ def _proof(db, key, ctx, profile, now):
     day = _run_day(key, now)
     dates = [day - age * _DAY for age in range(3)]
     if key == "focus-recheck":
-        dates = [day - age * _DAY for age in CHECKPOINTS if day - age * _DAY >= ctx["first"]]
-        rows = db.execute(_RECHECK, (*base, day, list(CHECKPOINTS), now)).fetchall()
+        points = CHECKPOINTS if day >= ROLLING_FROM else LEGACY
+        dates = [day - age * _DAY for age in points if day - age * _DAY >= ctx["first"]]
+        rows = db.execute(_RECHECK, (*base, day, list(points), now)).fetchall()
+    elif key == "focus-product" and day >= ROLLING_FROM:
+        dates = [day, day - _DAY]
+        rows = db.execute(_CLOSE, (*base, day, ctx["release_id"], ctx["published"], dates, day)).fetchall()
     elif key == "focus-product":
         days = [ctx["last"] - age * _DAY for age in range(3)]
         batches = [ctx["batches"][d] for d in days]

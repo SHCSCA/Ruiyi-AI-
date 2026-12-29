@@ -1,0 +1,147 @@
+"""Single-store PG release management. Use --evidence outside the worktree; never pass passwords on argv."""
+import argparse
+from datetime import date
+import json
+from pathlib import Path
+import re
+import sys
+import traceback
+
+from control import Control, TASKS
+from promote import ROOT, Promotion, git, need
+
+
+COMMANDS = ("promote","push","ci","tag","package","public","close",*(TASKS-{"reference","hold"}))
+
+
+def configuration(args):
+    folder = args.evidence.resolve(strict=True)
+    need(folder.is_dir() and not folder.is_relative_to(ROOT) and not args.evidence.is_symlink(),
+         "external evidence directory required")
+    path = folder/"release-config.json"
+    if path.exists():
+        need(not path.is_symlink() and path.resolve()==path, "release configuration path")
+        cfg = json.loads(path.read_bytes())
+        for key in ("version","base","prior","port","prior_port","lane","prior_lane","branch","message"):
+            need(getattr(args,key) in (None,cfg[key]), "release arguments changed")
+        need(not args.december or cfg["december"], "different reconciliation scope")
+        if args.interval:
+            need(args.interval==cfg["intervals"],"receipt intervals changed")
+    else:
+        need(args.action=="promote","run promote with the accepted release parameters first")
+        cfg = {k:getattr(args,k) for k in ("version","base","prior","port","prior_port","lane","prior_lane")}
+        cfg["branch"] = args.branch or git("branch","--show-current")
+        cfg["message"] = args.message or "release "+str(cfg["version"])
+        cfg["december"] = args.december
+        cfg["intervals"] = args.interval or []
+        if args.december:
+            cfg["intervals"].extend([["Dec01-12","2026-12-01","2026-12-12"],["Dec01-28","2026-12-01","2026-12-28"]])
+    check(cfg)
+    promotion = Promotion(folder,cfg)
+    promotion.save("release-config.json",cfg)
+    return promotion
+
+
+def check(cfg):
+    for key in ("version","prior"):
+        need(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-hotfix\.[0-9]+)?",cfg[key] or ""), "invalid version")
+    for key in ("lane","prior_lane"):
+        need(re.fullmatch(r"ruiyi-w[1-9][0-9]*",cfg[key] or ""), "invalid service prefix")
+    for key in ("port","prior_port"):
+        need(isinstance(cfg[key],int) and 1024<cfg[key]<65536 and cfg[key]!=18768, "invalid port")
+    need(cfg["port"]!=cfg["prior_port"] and cfg["lane"]!=cfg["prior_lane"] and cfg["version"]!=cfg["prior"],
+         "candidate must use a separate lane")
+    need(re.fullmatch("[a-f0-9]{40}",cfg["base"] or "") and
+         re.fullmatch(r"(?:feature|hotfix|fix|release)/[a-zA-Z0-9._/-]+",cfg["branch"]), "invalid release refs")
+    labels = {"7d","30d"}
+    for label, first, last in cfg["intervals"]:
+        need(re.fullmatch("[a-zA-Z0-9_-]+",label) and label not in labels and
+             0<=(date.fromisoformat(last)-date.fromisoformat(first)).days<365, "invalid extra interval")
+        labels.add(label)
+
+
+def account_map(accounts):
+    if accounts is None:
+        need(not sys.stdin.isatty(),"account provider required on stdin")
+        accounts = json.load(sys.stdin)
+    need(all(isinstance(accounts.get(n),str) and accounts[n] for n in ("admin","shc","operator")),
+         "incomplete credential provider")
+    return accounts
+
+
+def finish(control, accounts):
+    """Pause only competing schedules; resume on transport or evidence failures, never after protection."""
+    from public import PublicGate
+    p = control.p
+    need(not (control.out/"public-live/public-once.json").exists(), "public pass already started")
+    if p.cfg["december"]:
+        need(not (control.out/"alignment.json").exists(), "alignment already completed")
+    gate = PublicGate(control)
+    control.host("pause")
+    try:
+        if p.cfg["december"]:
+            result = control.host("catchup")
+            projection = control.host("project")
+            need(result["release_id"]==projection["source"],"alignment not published")
+        data = gate.run(accounts)
+        need(data["passed"],"public acceptance incomplete")
+    finally:
+        if not gate.failed_safe:
+            control.host("arm")
+    state = control.host("state")
+    current, previous = control.cfg["lane"], control.cfg["prior_lane"]
+    tasks = [current+"-today",current+"-project","ruiyi-focus-product","ruiyi-focus-recheck"]
+    need(state["tag"]==p.tag and state["https"] and state["gate"]=="writable" and state["socket"]
+         and all(state["timers"][t]=="active" for t in tasks)
+         and all(state["timers"][previous+s]=="inactive" for s in ("-today","-project"))
+         and state["hourly"]==state["review"]=="/opt/ruiyi/releases/"+p.tag,
+         "unexpected final route")
+    p.save("final-state.json",state)
+    return data["audit"]
+
+
+def main(argv=None, accounts=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action",choices=sorted(COMMANDS))
+    parser.add_argument("--evidence",required=True,type=Path)
+    for key in ("version","base","prior","lane","prior-lane","message","branch"):
+        parser.add_argument("--"+key)
+    parser.add_argument("--port",type=int)
+    parser.add_argument("--prior-port",type=int)
+    parser.add_argument("--interval",action="append",nargs=3,metavar=("LABEL","START","END"))
+    parser.add_argument("--december",action="store_true",help="enable the authorized 2026-12 catch-up and comparisons")
+    args = parser.parse_args(argv)
+    action = args.action
+    control = None
+    try:
+        p = configuration(args)
+        control = Control(p)
+        if action=="tag":
+            result = p.tag_release()
+        elif action in ("promote","push","ci","package"):
+            result = getattr(p,action)()
+        elif action=="public":
+            from public import PublicGate
+            data = PublicGate(control).run(account_map(accounts))
+            need(data["passed"],"public acceptance incomplete")
+            result = data["audit"]
+        elif action=="close":
+            result = finish(control,account_map(accounts))
+        else:
+            result = control.host(action)
+        control.log(dict(event="complete",action=action,result=result))
+        return 0
+    except Exception as exc:
+        failure = dict(event="blocked",action=action,kind=type(exc).__name__,
+            frames=[(Path(t.filename).name,t.lineno) for t in traceback.extract_tb(exc.__traceback__)[-8:]])
+        if type(exc) is RuntimeError and re.fullmatch(r"[a-zA-Z0-9 ._-]{1,95}",str(exc)):
+            failure["reason"] = str(exc)
+        if control:
+            control.log(failure)
+        else:
+            print(json.dumps(failure))
+        return 1
+
+
+if __name__=="__main__":
+    sys.exit(main())

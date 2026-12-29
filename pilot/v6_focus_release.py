@@ -209,7 +209,7 @@ def _materialize(db,scope,when,day,key,scope_id,*,closed_at=None,reviewed=False)
     require(origin in (capture.OPENAPI_ORIGIN,capture.MCP_ORIGIN),"invalid_focus_projection")
     if reviewed:
         require(origin==capture.OPENAPI_ORIGIN and closed_at==at and max(FIRST,at.astimezone(PT).date()-60*DAY)<=day
-                and day<=at.astimezone(PT).date()-3*DAY and at<=when
+                and day<at.astimezone(PT).date() and at<=when
                 and at.astimezone(PT).date()==when.astimezone(PT).date() and len(rows)==28,
                 "invalid_recheck_time")
     elif closed_at is None:

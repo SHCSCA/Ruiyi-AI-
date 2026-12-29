@@ -19,15 +19,17 @@ class Calendar(unittest.TestCase):
     def test_rechecks_cannot_revisit_an_open_date_or_expand_a_period(self):
         today=date(2026,12,21)
         a=demo.OLD
-        expected={today-age*DAY:age for age in (3,8,15,30)}
+        expected={today-age*DAY:age for age in (*range(1,15),30)}
         self.assertEqual(check.targets(today,a-31*DAY,set()),expected)
         self.assertEqual(check.targets(today,a-31*DAY,{(d,k) for d,k in expected.items()}),{})
-        self.assertEqual(check.targets(today,a-31*DAY,set(),(a-DAY,a)),{a-DAY:0,a:8})
+        self.assertEqual(check.targets(today,a-31*DAY,set(),(a-DAY,a)),{a-DAY:9,a:8})
+        self.assertEqual(check.targets(today,a-31*DAY,set(),(today-2*DAY,today-DAY)),
+                         {today-2*DAY:2,today-DAY:1})
         with self.assertRaisesRegex(InvalidEvidence,"invalid_recheck_interval"):
             check.targets(today,today-365*DAY,set(),(today-61*DAY,today-60*DAY))
         self.assertEqual(check.targets(today,today-365*DAY,set(),(today-60*DAY,today-60*DAY)),
                          {today-60*DAY:60})
-        for x,y in [(a,today-2*DAY),(a,a-DAY),(a-12*DAY,a),(a-32*DAY,a)]:
+        for x,y in [(a,today),(a,a-DAY),(a-12*DAY,a),(a-32*DAY,a)]:
             with self.assertRaises(InvalidEvidence):check.targets(today,a-31*DAY,set(),(x,y))
 
     def test_manual_without_pin_has_no_read_or_write(self):

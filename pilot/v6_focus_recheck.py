@@ -1,6 +1,6 @@
 """Server-only historical reviews for the four approved product families.
 
-The regular three-day collector is independent. A review never moves today's
+The close and live collectors are independent. A review never moves today's
 capture clock. An operator-selected range needs a publication-specific plan.
 This module has no route in the PC application and never writes to Lingxing.
 """
@@ -16,12 +16,13 @@ import v6_focus_capture as cap
 import v6_focus_job as job
 import v6_focus_openapi as api
 import v6_focus_release as publication
-from v6_focus_recheck_rules import CHECKPOINTS, compare, due
+from v6_focus_recheck_rules import CHECKPOINTS, MONEY, compare, due, revision
 from v6_focus_schema import COLUMNS
 import v6_primary as primary
 from v6_metrics import InvalidEvidence, PERFORMANCE, PT
 from v6_release import days, manifest_hash, require
 from v6_store import canonical, digest
+from w5_publish import capacity as _capacity
 
 
 FIELDS=("child_asin","parent_asin","seller_skus",*COLUMNS)
@@ -43,7 +44,7 @@ def targets(today,first,completed,interval=None):
     if interval is None:
         return regular
     a,b=interval
-    require(type(a) is date and type(b) is date and max(first,today-60*DAY)<=a<=b<=today-3*DAY
+    require(type(a) is date and type(b) is date and max(first,today-60*DAY)<=a<=b<today
             and (b-a).days<MAX_RANGE,"invalid_recheck_interval")
     seen={d for d,_ in completed}
     return {d:regular.get(d,0) for d in days(a,b) if d not in seen}
@@ -98,13 +99,13 @@ def _apply(db,scope,legacy,prior,selected,observations,started,now):
     summary=[]
     for day,checkpoint in selected.items():
         obs=observations[day]
-        require(checkpoint in (0,*CHECKPOINTS) and max(prior["first"],today-60*DAY)<=day<=today-3*DAY and
+        require(checkpoint in (0,*CHECKPOINTS) and max(prior["first"],today-60*DAY)<=day<today and
                 (not checkpoint or (today-day).days==checkpoint) and started<=obs.at<=now,
                 "invalid_recheck_time")
         publication._verify_dates(db,prior,day,day)
         before=_rows(db,prior,day)
         _,after=api.decode(scope,day,api.query(scope[1],day),obs.raw)
-        changes=compare(before,after)
+        changes=revision(before,after)
         sha=digest(obs.raw)
         if changes:
             attrs=cap._attrs(scope,day,legacy,obs.at,None,origin=cap.OPENAPI_ORIGIN)
@@ -114,14 +115,19 @@ def _apply(db,scope,legacy,prior,selected,observations,started,now):
             publication._materialize(db,scope,now,day,key,prior["scope_id"],closed_at=obs.at,reviewed=True)
             mapping[day]=key
         evidence[day]=(obs.at,sha,changes,before,after)
-        summary.append(dict(day=str(day),checkpoint=checkpoint,children=len(changes),
+        summary.append(dict(day=str(day),checkpoint=checkpoint,children=len(changes),source_sha256=sha,
+                            checked_at=obs.at.isoformat(),revised=bool(changes),
                             fields=sum(map(len,changes.values())),
-                            amounts=sum(bool(set(fields)&{"spend","ad_sales_amount","amount"})
+                            amounts=sum(bool(MONEY.intersection(fields))
                                         for fields in changes.values())))
     old_id=prior["release_id"]
     new_id=old_id if mapping==prior["batches"] else _new_manifest(db,prior,mapping)
     for day,k in selected.items():
         stamp,sha,changes,_,_=evidence[day]
+        # A match is evidenced in the command's redacted result only. No
+        # history, ledger, receipt, publication or projection write is due.
+        if not changes:
+            continue
         expected=(scope[0],scope[1],prior["scope_id"],day,k,today,stamp,old_id,new_id,
                   prior["batches"][day],mapping[day],sha,changes)
         saved=db.execute("""INSERT INTO v6.focus_recheck
@@ -139,7 +145,8 @@ def _apply(db,scope,legacy,prior,selected,observations,started,now):
     for day,(_,_,changes,before,after) in evidence.items():
         publication._verify_dates(db,current,day,day)
         actual=_rows(db,current,day)
-        require(not compare(after,actual) and compare(before,actual)==changes
+        require(not compare(after,actual) if changes else actual==before,"recheck_readback_difference")
+        require(compare(before,actual)==changes
                 and before==_rows(db,prior,day),"recheck_readback_difference")
     if new_id!=old_id:
         from w5_signal import published
@@ -176,6 +183,7 @@ _PASS_ERRORS=frozenset({
     "openapi_grant_rejected","openapi_rate_limited","openapi_rejected","collector_busy",
     "timing_priority","primary_temporarily_unavailable","wait_expired","hourly_priority",
     "missing_explicit_connector","focus_lock_lost","invalid_focus_scope","invalid_focus_request",
+    "projection_capacity","ambiguous_focus_receipt","invalid_relay_config","invalid_api_account",
     "invalid_focus_pair","invalid_focus_response",
 })
 
@@ -187,6 +195,24 @@ def _reason(exc):
     return "verification_failed"
 
 
+@contextmanager
+def _publishing(db,scope,today,interval,window,plan):
+    # A nested transaction would only release a savepoint. Recheck the idle
+    # autocommit session after I/O, before taking any publication locks.
+    cap._service(db)
+    with db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        for name in ("v6:preview-daemon:"+scope[0],publication.LOCK):
+            require(db.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))",
+                               (name,)).fetchone()==(True,),"focus_publisher_busy")
+        _capacity(db)
+        require(job.bound(db)==scope and _plan(db,scope,today,interval)==plan,
+                "recheck_plan_changed")
+        yield window._clock()
+        _capacity(db)
+        window._clock()
+
+
 def _commit(db,scope,today,interval,window,plan,selected,observed,started):
     """A scheduled commit owns one due day. A pinned repair owns its entire plan."""
     legacy,prior,planned,_=plan
@@ -196,21 +222,8 @@ def _commit(db,scope,today,interval,window,plan,selected,observed,started):
                                          for day,age in selected.items()),"recheck_plan_changed")
     else:
         require(selected==planned,"recheck_plan_changed")
-    # A nested transaction would only release a savepoint. Recheck the idle
-    # autocommit session after I/O, before taking any publication locks.
-    cap._service(db)
-    with db.transaction():
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        for name in ("v6:preview-daemon:"+scope[0],publication.LOCK):
-            require(db.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))",
-                               (name,)).fetchone()==(True,),"focus_publisher_busy")
-        cap._capacity(db)
-        require(job.bound(db)==scope and _plan(db,scope,today,interval)==plan,
-                "recheck_plan_changed")
-        now=window._clock()
+    with _publishing(db,scope,today,interval,window,plan) as now:
         result=_apply(db,scope,legacy,prior,selected,observed,started,now)
-        cap._capacity(db)
-        window._clock()
     return result
 
 
@@ -275,11 +288,12 @@ def run(db,*,interval=None,pin=None,plan_only=False):
                 return dict(status="planned" if selected else "already_checked",plan=token,
                             release_id=prior["release_id"],dates={str(k):v for k,v in selected.items()})
             require(pin is None or hmac.compare_digest(token,pin),"recheck_plan_changed")
-            cap._capacity(db)
+            _capacity(db)
         window=job._Round(db,scope,started,time.sleep,since)
         with primary.session():
             reader=primary.current_primary()
             require(reader is not None,"missing_explicit_connector")
+            reader.single_attempt=True
             if interval is None:
                 return _scheduled(db,scope,today,window,reader,(legacy,prior,selected,token))
             # A separately pinned interval must still commit all its dates

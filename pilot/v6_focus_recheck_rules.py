@@ -15,8 +15,16 @@ from v6_store import PRODUCT_FIELDS
 from v6_traffic_fields import ALIASES, changed as traffic_changed, normalized
 
 
-# First close, then the four separately dated reviews. No later catch-up.
-CHECKPOINTS = checkpoints = (3, 8, 15, 30, 60)
+# The automatic writer no longer schedules D+15. Its immutable legacy evidence
+# remains valid and must continue to be readable in old release chains.
+LEGACY = (3, 8, 15, 30, 60)
+CHECKPOINTS = checkpoints = (*range(1, 15), 30, 60)
+RECORDED = tuple(sorted(set(LEGACY) | set(CHECKPOINTS)))
+ROLLING_FROM = date(2026, 12, 29)  # first Pacific execution under v1.2.4
+MONEY = frozenset({"amount", "spend", "ad_sales_amount", "ads_sp_cost", "ads_sd_cost",
+                   "shared_ads_sb_cost", "shared_ads_sbv_cost", "ads_sp_sales", "ads_sd_sales",
+                   "shared_ads_sb_sales", "shared_ads_sbv_sales", "direct_ad_sales",
+                   "b2b_amount", "promotion_amount"})
 _COUNTERS = frozenset(PRODUCT_FIELDS[key] for key in _COUNTS)
 _REQUIRED = frozenset(ADDITIVE)
 # Older reports can legitimately lack ad breakdowns. Never replace present
@@ -33,7 +41,7 @@ def due(today: date, first: date, completed: set[tuple[date, int]]) -> dict[date
             "invalid_recheck_calendar")
     require(isinstance(completed, (set, frozenset)) and all(
         isinstance(pair, tuple) and len(pair) == 2 and type(pair[0]) is date
-        and type(pair[1]) is int and pair[1] in CHECKPOINTS for pair in completed
+        and type(pair[1]) is int and pair[1] in RECORDED for pair in completed
     ), "invalid_recheck_completion")
     result = {}
     for age in CHECKPOINTS:
@@ -89,3 +97,21 @@ def compare(before, after) -> dict[str, list[str]]:
         if fields:
             changed[child] = fields
     return changed
+
+
+def revision(before, after):
+    """Gate a complete day's replacement on a real per-child amount change.
+
+    Preserve the full field-level diff if the day is revised. Availability of
+    an optional zero, SKU order, ratios or new traffic alone cannot issue a
+    product version. Opposing changes to different children must not cancel.
+    """
+    changes = compare(before, after)
+    left = {r["child_asin"]: r for r in before}
+    right = {r["child_asin"]: r for r in after}
+    for child, fields in changes.items():
+        for key in MONEY.intersection(fields):
+            old, new = left[child][key], right[child][key]
+            if new is not None and (old is not None or new != 0):
+                return changes
+    return {}

@@ -4,6 +4,7 @@ from fastapi import HTTPException
 
 from w4_ads_common import total,sorted_rows,invalid,scope_day,result
 from w4_ads_scope import params,amounts
+from w4_filters import BOUNDS
 
 BRANDS=("SB","SBV")
 TYPES=("SP",*BRANDS,"SD")
@@ -113,7 +114,7 @@ def _selected(s,row):
         if s.q.get("child_asin"):
             return False
         parents={p for p,a in s.access.roster if a in s.selected}
-        return bool(parents.intersection(row["parents"]))
+        return bool(row["parents"]) and set(row["parents"])<=parents
     return bool(s.selected.intersection(row["asins"]))
 
 
@@ -193,34 +194,69 @@ def types(db,ctx,access):
         return ["SP"] if db.execute("""SELECT 1 FROM w5.publish_day d JOIN w5.dm_campaign_daily c
                 USING(store_id,sid,marketplace,pacific_date,batch_id)
                 WHERE d.store_id=%s AND d.release_id=%s AND d.domain='ads' LIMIT 1""",
-                (ctx["store_id"],ctx["release_id"])).fetchone() else []
+                (ctx["store_id"],ctx.get("base_id",ctx["release_id"]))).fetchone() else []
     actual={k for k, in db.execute("""SELECT DISTINCT ad_type FROM w5.ad_directory
                WHERE store_id=%s AND catalog_id=%s""",(ctx["store_id"],ctx["catalog_id"]))}
     return [k for k in TYPES if k in actual and (k=="SP" or access.allows("ads:read"))]
 
 
 def reference(db,ctx,access,parents,first,last,query):
-    if not ctx.get("catalog_id") or not parents or not access.allows("ads:read") or query.get("child_asin"):
+    """Keep whole campaigns separate from the product ledger and its filtered subtotals."""
+    if (not ctx.get("catalog_id") or not parents or not access.allows("ads:read")
+            or not set(parents)<=access.parents or query.get("child_asin") or query.get("q","").strip()
+            or query.get("alert") or set(query)&BOUNDS):
         return None
+    full=access.unrestricted and set(parents)==access.parents
     args=dict(store=ctx["store_id"],book=ctx["catalog_id"],parents=sorted(parents),first=first,last=last)
-    observed=db.execute("""SELECT a.ad_type,sum(a.spend),bool_and(d.portfolio_id IS NOT NULL)
+    # One SB/SBV campaign-day or one SD child/group-day. A multi-parent campaign
+    # must be wholly inside BOTH the RLS scope and the requested category.
+    observed=db.execute("""SELECT a.ad_type,sum(a.spend),bool_and(d.portfolio_id IS NOT NULL OR a.spend=0)
        FROM w5.ad_channel_day a JOIN w5.ad_directory d USING(store_id,catalog_id,ad_type,campaign_id,group_id)
+       JOIN w5.ad_channel_coverage v ON v.store_id=a.store_id AND v.catalog_id=a.catalog_id
+         AND v.ad_type=a.ad_type AND v.pacific_date=a.pacific_date AND v.complete
        WHERE a.store_id=%(store)s AND a.catalog_id=%(book)s AND a.ad_type IN ('SB','SBV','SD')
-         AND a.pacific_date BETWEEN %(first)s AND %(last)s AND a.parents && %(parents)s::text[]
+         AND a.pacific_date BETWEEN %(first)s AND %(last)s
+         AND a.parents <@ %(parents)s::text[] AND d.parents <@ %(parents)s::text[]
        GROUP BY a.ad_type""",args).fetchall()
-    brand=sum(v for k,v,_ in observed if k in BRANDS)
-    if brand<=0:
+    if not full and not observed:
         return None
     days=(last-first).days+1
-    complete=dict(db.execute("""SELECT ad_type,count(*) FROM w5.ad_channel_coverage
+    complete=dict(db.execute("""SELECT ad_type,array_agg(pacific_date) FROM w5.ad_channel_coverage
         WHERE store_id=%(store)s AND catalog_id=%(book)s AND pacific_date BETWEEN %(first)s AND %(last)s
         AND complete GROUP BY ad_type""",args).fetchall())
-    count=min(complete.get(k,0) for k in BRANDS)
+    brand_days=set(complete.get("SB",())).intersection(complete.get("SBV",()))
+    sd_days=set(complete.get("SD",()))
+    sp_days=set()
+
+    def channel(kinds,count):
+        amounts=[v for k,v,_ in observed if k in kinds]
+        if amounts:
+            return sum(amounts) if count==days or any(amounts) else None
+        # A missing row on a sealed, unrestricted report proves zero. RLS
+        # exclusions, partial days and absent reports cannot prove this.
+        return 0 if full and count==days else None
+
+    brand=channel(BRANDS,len(brand_days))
+    sd=channel(("SD",),len(sd_days))
+    sp=None
+    if full:
+        # SP portfolio controls include mixed campaigns. Never replace these
+        # with single-product attribution or add campaign SP to them again.
+        sp,verified=db.execute("""SELECT sum(cost),array_agg(pacific_date) FROM (
+            SELECT p.pacific_date,sum(p.spend) AS cost FROM w5.ad_portfolio_day p
+            JOIN w5.ad_channel_coverage v USING(store_id,catalog_id,pacific_date)
+            WHERE p.store_id=%(store)s AND p.catalog_id=%(book)s AND v.ad_type='SP' AND v.complete
+              AND p.pacific_date BETWEEN %(first)s AND %(last)s AND p.parents <@ %(parents)s::text[]
+            GROUP BY p.pacific_date HAVING count(*)=4 AND count(DISTINCT p.parents)=4
+        ) verified""",args).fetchone()
+        sp_days=set(complete.get("SP",())).intersection(verified or ())
+        if not sp_days or (not sp and len(sp_days)<days):
+            sp=None
+    unassigned=any(not ok for _,_,ok in observed)
+    coverage=dict(sp=len(sp_days),brand=len(brand_days),sd=len(sd_days))
+    common=len(sp_days & sd_days & brand_days)
     combined=None
-    if (access.unrestricted and set(parents)==access.parents and all(ok for _,_,ok in observed)
-            and all(complete.get(k)==days for k in TYPES)):
-        sp,n=db.execute("""SELECT sum(spend),count(*) FROM w5.ad_portfolio_day WHERE store_id=%(store)s
-            AND catalog_id=%(book)s AND pacific_date BETWEEN %(first)s AND %(last)s""",args).fetchone()
-        if n==days*4:
-            combined=sp+sum(v for _,v,_ in observed)
-    return dict(brand_spend=brand,portfolio_spend=combined,days=days,coverage_days=count)
+    if full and not unassigned and common==days and None not in (sp,brand,sd):
+        combined=sp+brand+sd
+    return dict(sp_spend=sp,brand_spend=brand,sd_spend=sd,portfolio_spend=combined,
+                days=days,coverage=coverage,coverage_days=common,full_scope=full,unassigned=unassigned)

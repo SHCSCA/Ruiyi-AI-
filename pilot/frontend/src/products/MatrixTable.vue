@@ -4,7 +4,7 @@ import { reduced } from '../motion'
 import { can } from '../api'
 import { useOps } from '../ops/context'
 import ProductIdentity from '../ops/ProductIdentity.vue'
-import { categoryLabel, format, labels, missing, numberOf, type Field, type Product } from './metrics'
+import { categoryLabel, format, labels, missing, numberOf, valueFor, type Field, type Product } from './metrics'
 import type { Column } from './matrixColumns'
 
 const props = defineProps<{
@@ -20,13 +20,13 @@ function toggle(asin:string) {
   if(!props.inactive)emit('toggle',asin)
 }
 function above(item:Product) {
-  const target = numberOf(item.target_acos), actual = numberOf(item.metrics.acos)
+  const target = numberOf(item.target_acos), actual = numberOf(valueFor('acos',item.metrics))
   return target!==null && actual!==null && actual>target
 }
 function targets(item:Product) {
   const rows=item.children??[]
   const specified=rows.filter(r=>numberOf(r.target_acos)!==null)
-  const comparable=specified.filter(r=>numberOf(r.metrics.acos)!==null)
+  const comparable=specified.filter(r=>numberOf(valueFor('acos',r.metrics))!==null)
   const exceeded=comparable.filter(above).length
   if(!specified.length)return '未设目标'
   if(exceeded)return exceeded+'/'+comparable.length+' 超目标'
@@ -61,7 +61,7 @@ function prepare(row:Product) {
   const cells=props.columns.map(col=>({
     id:col.id, target:col.fields.includes('acos'),
     lines:col.fields.map((field,j)=>({
-      field, hint:missing(row.metrics,field), text:format(field,row.metrics[field]),
+      field, hint:missing(row.metrics,field), text:format(field,valueFor(field,row.metrics)),
       prefix:j?prefixes[field]:'', lead:!j,
     })),
   }))

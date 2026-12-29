@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import re
 
 from fastapi import APIRouter,HTTPException,Request
 from starlette.concurrency import run_in_threadpool
@@ -14,7 +15,10 @@ from w5_runtime import head,web
 
 router=APIRouter(prefix="/api/v2/operations")
 PERMISSION="overview:read"
-SOCKET="/run/ruiyi-w10/refresh.sock"
+LANE=os.getenv("RUIYI_REFRESH_LANE","ruiyi-w10")
+if not re.fullmatch(r"ruiyi-w[0-9]+",LANE):
+    raise ValueError("invalid refresh lane")
+SOCKET=f"/run/{LANE}/refresh.sock"
 TEXT={
     "running":"今日数据正在同步，请稍候。",
     "cooldown":"数据刚更新过，请稍后再试。",

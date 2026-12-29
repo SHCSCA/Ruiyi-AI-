@@ -71,7 +71,9 @@ def approved_write(db):
             WHERE store_id=%s AND head""",(STORE,)).fetchone()
     if not row:
         raise HTTPException(409,"请先刷新商品版本。")
-    return dict(release_id=row[0],sid=row[1],scope_version=row[2])
+    from w11_slot import enabled,public_id
+    release=public_id(db,STORE,row[0]) if enabled() else row[0]
+    return dict(release_id=release,sid=row[1],scope_version=row[2])
 
 
 def _impact(db,old,new):

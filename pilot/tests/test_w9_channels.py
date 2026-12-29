@@ -11,6 +11,7 @@ from unittest.mock import Mock
 from fastapi import HTTPException
 from starlette.datastructures import QueryParams
 from w3_identity import Access
+from w4_access import scope
 from w4_ads_scope import Session
 from w4_ads_settings import directory,_filters,Configuration
 from w5_runtime import head
@@ -54,6 +55,10 @@ class Rules(TestCase):
         s.q={"child_asin":"a"}
         self.assertFalse(read._selected(s,row))
         s.q={}
+        mixed=dict(row,parents=["p1","p2"])
+        self.assertFalse(read._selected(s,mixed))
+        s.selected={"a","b"}
+        self.assertTrue(read._selected(s,mixed))
         s.selected={"b"}
         self.assertFalse(read._selected(s,row))
         self.assertTrue(_filters({"ad_type":"BRAND"},row))
@@ -74,18 +79,95 @@ class Rules(TestCase):
         self.assertEqual(item["groups"][0]["asins"],["a"])
         self.assertEqual(item["groups"][0]["acos"],21)
 
-    def test_partial_cannot_read_whole_portfolio_total_and_zero_hides(self):
+    def test_partial_cannot_read_whole_portfolio_or_infer_hidden_spend(self):
         db=Mock()
         user=actor([("p1","a")],1)
         ctx=dict(store_id="fixture",catalog_id="v")
         d=date(2026,12,9)
         db.execute.return_value.fetchall.side_effect=[[("SB",Decimal("3.25"),True)],
-                     [("SB",1),("SBV",1),("SD",1),("SP",1)],[("SB",0,True)]]
+                     [(k,[d]) for k in read.TYPES],[]]
         ref=read.reference(db,ctx,user,user.parents,d,d,{})
         self.assertEqual(ref["brand_spend"],Decimal("3.25"))
+        self.assertIsNone(ref["sp_spend"])
+        self.assertIsNone(ref["sd_spend"])
         self.assertIsNone(ref["portfolio_spend"])
         self.assertIsNone(read.reference(db,ctx,user,user.parents,d,d,{}))
         self.assertEqual(db.execute.call_count,3)
+
+    def test_missing_permission_foreign_parent_or_child_cannot_read_whole_campaigns(self):
+        user=actor([("p1","a")],1)
+        denied=replace(user,permissions=frozenset({"overview:read"}))
+        d=date(2026,12,9)
+        db=Mock()
+        for access,parents,q in ((denied,{"p1"},{}),(user,{"p2"},{}),(user,{"p1"},{"child_asin":"a"}),
+                (user,{"p1"},{"q":"a"}),(user,{"p1"},{"alert":"over_acos"}),(user,{"p1"},{"min_spend":"2"})):
+            self.assertIsNone(read.reference(db,{"catalog_id":"v"},access,parents,d,d,q))
+        db.execute.assert_not_called()
+        request=SimpleNamespace(state=SimpleNamespace(access=denied),query_params=QueryParams(),
+                                url=SimpleNamespace(path="/api/v2/ads/campaigns"))
+        with self.assertRaises(HTTPException) as failure:
+            scope(request,"ads:read")
+        self.assertEqual(failure.exception.status_code,403)
+
+    def portfolio(self,sp,observed,missing=(),incomplete_sp=False):
+        user=replace(actor([(str(i),str(i*10)) for i in range(4)],1),mode="ALL_PILOT")
+        ctx=dict(store_id="fixture",catalog_id="v")
+        d=date(2026,12,9)
+        db=Mock()
+        db.execute.return_value.fetchall.side_effect=[observed,[(k,[d]) for k in read.TYPES if k not in missing]]
+        db.execute.return_value.fetchone.return_value=(None,None) if incomplete_sp else (Decimal(sp),[d])
+        ref=read.reference(db,ctx,user,user.parents,d,d,{})
+        self.assertIn("w5.ad_portfolio_day",db.execute.call_args.args[0])
+        return ref
+
+    def test_sd_only_sp_only_brand_plus_sp_and_verified_no_spend(self):
+        for sp,observed,expected in (
+            ("0",[("SD",Decimal("12.34"),True)],(0,0,Decimal("12.34"),Decimal("12.34"))),
+            ("7",[],(7,0,0,7)),
+            ("7",[("SB",Decimal("3.4"),True),("SBV",Decimal("1.6"),True)],(7,5,0,12)),
+            ("0",[],(0,0,0,0)),
+        ):
+            with self.subTest(expected=expected):
+                ref=self.portfolio(sp,observed)
+                self.assertEqual(tuple(ref[k] for k in ("sp_spend","brand_spend","sd_spend","portfolio_spend")),
+                                 expected)
+                self.assertEqual(ref["coverage_days"],1)
+
+    def test_incomplete_evidence_and_unassigned_campaign_never_create_false_total(self):
+        partial=self.portfolio("7",[],missing={"SD"})
+        self.assertIsNone(partial["sd_spend"])
+        self.assertIsNone(partial["portfolio_spend"])
+        self.assertEqual(partial["sp_spend"],7)
+        self.assertEqual(partial["coverage_days"],0)
+        partial=self.portfolio("0",[("SD",2,True)],incomplete_sp=True)
+        self.assertIsNone(partial["sp_spend"])
+        self.assertEqual(partial["sd_spend"],2)
+        self.assertIsNone(partial["portfolio_spend"])
+        unassigned=self.portfolio("7",[("SB",1,False)])
+        self.assertTrue(unassigned["unassigned"])
+        self.assertIsNone(unassigned["portfolio_spend"])
+
+    def test_non_overlapping_coverage_cannot_be_summed(self):
+        first=date(2026,12,9)
+        last=first+timedelta(days=1)
+        db=Mock()
+        db.execute.return_value.fetchall.side_effect=[
+            [("SD",Decimal("2.20"),True),("SBV",Decimal("1.40"),True)],
+            [("SB",[first]),("SBV",[first]),("SD",[last]),("SP",[first,last])]]
+        db.execute.return_value.fetchone.return_value=(Decimal("4.50"),[first,last])
+        user=replace(actor([(str(i),str(i*10)) for i in range(4)],1),mode="ALL_PILOT")
+        result=read.reference(db,dict(store_id="fixture",catalog_id="v"),user,user.parents,first,last,{})
+        self.assertEqual(result["coverage"],{"sp":2,"brand":1,"sd":1})
+        self.assertEqual(result["coverage_days"],0)
+        self.assertIsNone(result["portfolio_spend"])
+
+    def test_fallback_sp_catalog_reads_physical_release_during_a_hot_update(self):
+        db=Mock()
+        user=actor([("p1","a")],1)
+        ctx=dict(store_id="fixture",base_id=1500000042,release_id=1500000047)
+        db.execute.return_value.fetchone.return_value=(1,)
+        self.assertEqual(read.types(db,ctx,user),["SP"])
+        self.assertEqual(db.execute.call_args.args[1],("fixture",ctx["base_id"]))
 
 
 @skipUnless(os.getenv("W6_ISOLATED")=="1","requires W9 private Unix-only PG18 snapshot")
@@ -143,21 +225,22 @@ class Pinned(TestCase):
         entities=query(self.db,self.ctx,self.full,q.dates[0],q.dates[-1],kind="campaign",q=c["id"])
         self.assertEqual(json.loads(directory(entities,entity=True).body)["items"][0]["name"],c["name"])
 
-    def test_current_day_brand_channel_csv_and_cross_parent_403(self):
+    def test_brand_channel_csv_and_cross_parent_403(self):
         d=self.end
-        s=query(self.db,self.ctx,self.full,d,d,ad_type="BRAND")
+        first=d-timedelta(days=6)
+        s=query(self.db,self.ctx,self.full,first,d,ad_type="BRAND")
         result=json.loads(directory(s).body)
         self.assertEqual(set(read.types(self.db,self.ctx,self.full)),set(read.TYPES))
         self.assertTrue(all(r["ad_type"] in read.BRANDS and not r["asins"] and not r["groups"] for r in result["items"]))
         item=next(i for i in result["items"] if i["spend"] and Decimal(i["spend"])>0)
-        q=query(self.db,self.ctx,self.full,d,d,ad_type="BRAND",export="csv",query_id=result["query_id"])
+        q=query(self.db,self.ctx,self.full,first,d,ad_type="BRAND",export="csv",query_id=result["query_id"])
         rows=list(csv.DictReader(io.StringIO(directory(q).body.decode("utf-8-sig"))))
         self.assertTrue(rows and all(r["广告类型"] in read.BRANDS and r["归因窗（天）"]=="14" for r in rows))
         blocked=[p for p in self.pairs if p[0] not in item["parents"]]
         self.assertTrue(blocked)
         restricted=actor(blocked,self.ctx["scope_version"])
         ctx=head(self.db,restricted)
-        scoped=query(self.db,ctx,restricted,d,d,ad_type="BRAND")
+        scoped=query(self.db,ctx,restricted,first,d,ad_type="BRAND")
         key=item["campaign_id"]
         self.assertNotIn((item["ad_type"],key,""),read.directory(scoped))
         with self.assertRaises(HTTPException) as fail:
@@ -168,22 +251,31 @@ class Pinned(TestCase):
 
     def test_pilot_reference_and_no_child_allocation(self):
         end=self.end
+        first=end-timedelta(days=6)
         ctx=self.ctx
-        ref=read.reference(self.db,ctx,self.full,self.full.parents,end,end,{})
-        self.assertGreater(ref["brand_spend"],0)
+        ref=read.reference(self.db,ctx,self.full,self.full.parents,first,end,{})
         src=self.db.execute("""SELECT sum(spend) FROM w5.ad_channel_day WHERE catalog_id=%s AND
-            ad_type IN ('SB','SBV') AND pacific_date=%s""",(ctx["catalog_id"],end)).fetchone()[0]
-        self.assertEqual(ref["brand_spend"],src)
-        self.assertIsNone(ref["portfolio_spend"])
+            ad_type IN ('SB','SBV') AND pacific_date BETWEEN %s AND %s""",
+            (ctx["catalog_id"],first,end)).fetchone()[0]
+        if ref is not None:
+            self.assertEqual(ref["brand_spend"],src)
+            self.assertIsNone(ref["sp_spend"])
+            self.assertIsNone(ref["portfolio_spend"])
+        else:
+            self.assertIsNone(src)
         full=replace(self.full,mode="ALL_PILOT")
         ctx=head(self.db,full)
-        summary=read.reference(self.db,ctx,full,full.parents,end,end,{})
+        summary=read.reference(self.db,ctx,full,full.parents,first,end,{})
         sp,n=self.db.execute("""SELECT sum(spend),count(*) FROM w5.ad_portfolio_day
-             WHERE catalog_id=%s AND pacific_date=%s""",(ctx["catalog_id"],end)).fetchone()
-        self.assertEqual(n,4)
+             WHERE catalog_id=%s AND pacific_date BETWEEN %s AND %s""",
+             (ctx["catalog_id"],first,end)).fetchone()
+        self.assertEqual(n,28)
         display=self.db.execute("""SELECT coalesce(sum(spend),0) FROM w5.ad_channel_day
-             WHERE catalog_id=%s AND ad_type='SD' AND pacific_date=%s""",(ctx["catalog_id"],end)).fetchone()[0]
-        self.assertEqual(summary["portfolio_spend"],sp+src+display)
+             WHERE catalog_id=%s AND ad_type='SD' AND pacific_date BETWEEN %s AND %s""",
+             (ctx["catalog_id"],first,end)).fetchone()[0]
+        self.assertEqual(summary["coverage_days"],7)
+        self.assertEqual((summary["sp_spend"],summary["brand_spend"],summary["sd_spend"]),(sp,src or 0,display))
+        self.assertEqual(summary["portfolio_spend"],sp+(src or 0)+display)
         p,c=self.pairs[0]
         s=query(self.db,ctx,full,end,end,ad_type="BRAND",child_asin=c,parent_asin=p)
         self.assertEqual(json.loads(directory(s).body)["total"],0)

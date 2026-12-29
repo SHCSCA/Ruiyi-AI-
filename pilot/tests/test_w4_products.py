@@ -132,6 +132,19 @@ class Measures(TestCase):
         self.assertIsNone(delta["spend"])
         self.assertIsNone(delta["clicks"])
 
+    def test_percentage_points_including_zero_base_while_multiples_stay_relative(self):
+        keys={"acos","tacos","ctr","cvr","volume_cvr","ad_cvr","natural_share"}
+        current=row(**dict.fromkeys(keys,D("17.43")),roas=D("5"),cpc=D("2.50"),sales=D("2.00"))
+        base=row(**dict.fromkeys(keys,D("16.45")),roas=D("4"),cpc=D("2"),sales=D("0"))
+        delta=reports.change(current,base)
+        for k in keys:
+            self.assertEqual(delta[k],D(".98"))
+        self.assertEqual((delta["roas"],delta["cpc"],delta["sales"]),(25,25,None))
+        self.assertEqual(reports.change(row(ctr=2),row(ctr=0))["ctr"],2)
+        self.assertEqual(reports.change(row(ctr=0),row(ctr=2))["ctr"],-2)
+        self.assertIsNone(reports.change(row(cvr=3),row(cvr=None))["cvr"])
+        self.assertIsNone(reports.change(row(acos=0,ad_sales=0),row())["acos"])
+
 
 class ReportLocks(TestCase):
     def setUp(self):
@@ -140,6 +153,35 @@ class ReportLocks(TestCase):
         self.enterContext(patch.object(reports,"snapshot",side_effect=lambda *_:nullcontext(
             (None,self.sample.ctx,self.actor))))
         self.enterContext(patch.object(reports,"Facts",return_value=self.sample))
+
+    def test_trend_keeps_exact_range_through_today_and_reads_only_prior_span(self):
+        sample=self.sample
+        sample.ctx["closed_through"]=DAY-DELTA
+        sample.alerts={}
+        sample.highlights=[]
+        self.enterContext(patch.object(reports.w8_keywords,"moves",return_value=[]))
+        for n in (1,7):
+            sample.first=DAY-(n-1)*DELTA
+            for flag in ({},{"include_today":"0"},{"include_today":"1"}):
+                params=dict(self.base,start_date=str(sample.first),**flag)
+                trend=json.loads(reports.trend(request(**params)).body)
+                self.assertEqual(len(trend["items"]),n)
+                self.assertEqual((trend["items"][0]["day"],trend["items"][-1]["day"]),
+                                 (str(sample.first),str(DAY)))
+                self.assertNotIn("year_ago",trend)
+                self.assertEqual(reports.Facts.call_args.args[-2],[(sample.first-n*DELTA,sample.first-DELTA)])
+                self.assertEqual(D(trend["summary"]["sales"]),n*len(CHILDREN)*100)
+
+    def test_presets_are_not_extended_by_intraday_and_share_the_same_days_as_the_ledger(self):
+        today=date(2026,12,28)
+        for start,end,n in ((today,today,1),(today-DELTA,today-DELTA,1),(date(2026,12,22),today,7),
+                (date(2026,11,29),today,30),(date(2026,12,1),today,28),
+                (date(2026,11,1),date(2026,11,30),30),(date(2026,1,1),today,362),
+                (date(2025,12,29),today,365)):
+            ctx=dict(first=date(2025,12,29),last=today,closed_through=today-DELTA)
+            q=dict(start_date=str(start),end_date=str(end))
+            self.assertEqual(reports.period(q,ctx),(start,end))
+            self.assertEqual(len(reports._series(start,end,"day")),n)
 
     def test_same_day_ledger_and_matrix_csv_keep_separate_columns(self):
         for handler,header in ((reports.ledger,"美西起始日"),(reports.matrix,"开始日")):
@@ -151,6 +193,9 @@ class ReportLocks(TestCase):
                 self.assertEqual(D(table[0]["销售额"]), 100*len(CHILDREN))
                 self.assertEqual(D(table[0]["广告花费"]), D(data["summary"]["spend"]))
                 self.assertEqual(table[0]["Sessions"], "")
+                if handler is reports.ledger:
+                    self.assertIn("变化百分点 ACOS%",table[0])
+                    self.assertIn("变化率% ROAS",table[0])
                 if handler is reports.matrix:
                     self.assertEqual(len(table), len(CHILDREN)+1)
                     self.assertEqual({r["子 ASIN"] for r in table[1:]}, set(CHILDREN))

@@ -122,7 +122,7 @@ function draw() {
     },
     scales,
   }
-  const data = { labels:series.map(p=>p.day.slice(5)), datasets }
+  const data = { labels:series.map(p=>p.day.slice(5)+(p.day===props.today?' 盘中':'')), datasets }
   if (chart) {
     chart.data = data
     chart.options = options
@@ -144,7 +144,7 @@ function schedule(){
   const box=canvas.value?.parentElement
   if(box){ layout.disconnect(); layout.observe(box) }
 }
-watch(() => [props.points,props.compare,props.lines], () => { active.value=0; schedule() }, {flush:'post'})
+watch(() => [props.points,props.compare,props.lines,props.today], () => { active.value=0; schedule() }, {flush:'post'})
 onMounted(() => { schedule(); dark.addEventListener('change', schedule); motion.addEventListener('change', schedule) })
 onBeforeUnmount(() => {
   layout.disconnect()
@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
             @keydown.left.prevent="move(-1)" @keydown.right.prevent="move(1)"
             @keydown.enter.prevent="preview && emit('day',preview.day)"/>
     <div class="keyboard-tip" aria-live="polite" v-if="preview">
-      {{ preview.day }}
+      {{ preview.day }}{{ preview.day===today?' · 盘中':'' }}
       <span v-for="line in lines" :key="line.field">
         {{ labels[line.field] }} {{ plot(line.field,preview.metrics).label }}
         <small v-if="compare">上期 {{ plot(line.field,preview.previous).label }}</small>

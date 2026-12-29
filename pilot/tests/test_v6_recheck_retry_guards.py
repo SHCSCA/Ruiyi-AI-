@@ -51,17 +51,17 @@ class Guards(TestCase):
         return r._scheduled(self.db,SCOPE,DAY,self.clock,self.reader,self.plan())
 
     def test_bad_day_isolated_with_single_shared_budget(self):
-        self.errors[15]=InvalidEvidence('focus_ratio_mismatch')
+        self.errors[14]=InvalidEvidence('focus_ratio_mismatch')
         result=self.go()
         self.assertEqual(result['status'],'partial')
-        self.assertEqual(result['pending'],['2026-12-06'])
-        self.assertEqual(result['rows'],112)
-        self.assertEqual(self.clock.ready.call_count,5)
+        self.assertEqual(result['pending'],['2026-12-07'])
+        self.assertEqual(result['rows'],15*28)
+        self.assertEqual(self.clock.ready.call_count,16)
         self.errors.clear()
         self.reader.reset_mock()
         self.assertEqual(self.go()['rows'],28)
         self.assertEqual(self.reader.read.call_count,1)
-        self.assertEqual(self.reader.read.call_args.args[1],DAY-timedelta(days=15))
+        self.assertEqual(self.reader.read.call_args.args[1],DAY-timedelta(days=14))
 
     def test_auth_quota_conflict_and_clock_abort_without_undoing_commits(self):
         for reason in ('openapi_rate_limited','invalid_focus_scope','focus_input_changed',
@@ -71,13 +71,13 @@ class Guards(TestCase):
                 self.reader.reset_mock()
                 self.errors[8]=InvalidEvidence(reason)
                 result=self.go()
-                self.assertEqual((self.reader.read.call_count,result['rows'],len(result['pending'])),(2,28,4))
+                self.assertEqual((self.reader.read.call_count,result['rows'],len(result['pending'])),(8,7*28,9))
                 self.errors.clear()
                 result=self.go()
-                self.assertEqual((self.reader.read.call_count,result['rows'],result['pending']),(6,112,[]))
+                self.assertEqual((self.reader.read.call_count,result['rows'],result['pending']),(17,9*28,[]))
 
     def test_unexpected_error_is_redacted_and_stops(self):
-        self.errors[3]=RuntimeError('private text')
+        self.errors[1]=RuntimeError('private text')
         result=self.go()
         self.assertNotIn('private',str(result))
         self.assertEqual(result['failures'][0]['reason'],'verification_failed')
@@ -85,9 +85,9 @@ class Guards(TestCase):
         self.assertEqual(self.reader.read.call_count,1)
 
     def test_partial_run_is_not_service_success(self):
-        self.errors[15]=InvalidEvidence("missing_recheck_measure")
+        self.errors[14]=InvalidEvidence("missing_recheck_measure")
         out=StringIO()
         with patch.object(r.job,"host_connection",return_value=nullcontext(self.db)), \
              patch.object(r,"run",return_value=self.go()),redirect_stdout(out):
             self.assertNotEqual(r.main(["--due"]),0)
-        self.assertEqual(json.loads(out.getvalue())["pending"],["2026-12-06"])
+        self.assertEqual(json.loads(out.getvalue())["pending"],["2026-12-07"])

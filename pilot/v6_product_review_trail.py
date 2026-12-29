@@ -16,7 +16,7 @@ import v6_focus_calendar as calendar
 import v6_focus_capture as capture
 import v6_focus_openapi as api
 import v6_focus_release as publication
-from v6_focus_recheck_rules import CHECKPOINTS, compare
+from v6_focus_recheck_rules import RECORDED, ROLLING_FROM, compare
 from v6_group_sources import _verified
 from v6_metrics import PERFORMANCE, PT
 from v6_release import require
@@ -139,7 +139,7 @@ def _one(db, scope, day, child, step, rows):
                and 3 <= (step.checked.astimezone(PT).date()-day).days <= age)
     else:
         _check(before_at <= step.checked and step.checked.astimezone(PT).date() == step.run
-               and (step.point == 0 and 3 <= age <= 60 or step.point in CHECKPOINTS and age == step.point))
+               and (step.point == 0 and 1 <= age <= 60 or step.point in RECORDED and age == step.point))
     before = rows(step.prior, before_at, step.old)
     after = rows(step.version, step.published, step.new) if new_version else before
     _, changes, products = calendar._compare(before, after, step.changes)
@@ -155,7 +155,8 @@ def _one(db, scope, day, child, step, rows):
 
 
 def _trail(db, ctx, scope, day, child):
-    closed = day + 3*calendar.DAY
+    # Older D+1/D+2 rolling replacements were not historical reviews.
+    closed = min(day + 3*calendar.DAY, max(day + calendar.DAY, ROLLING_FROM))
     if ctx["last"] < closed:
         publication._verify_dates(db, ctx, day, day)
         return []
@@ -187,8 +188,11 @@ def _trail(db, ctx, scope, day, child):
                     and edge.previous_at <= edge.published and edge.previous_last <= edge.last))
         # Only the initial import and the close of an intervening rolling
         # day can introduce a historical batch without a review.
-        if edge.previous is not None and edge.previous_last > day:
+        legacy_poll = (edge.last <= ROLLING_FROM and edge.last <= day + 2*calendar.DAY
+                       and all(s.point is None for s in steps))
+        if edge.previous is not None and edge.previous_last > day and not legacy_poll:
             _check(sum(s.old != s.new for s in steps) == int(edge.previous_bid != wanted))
+        if edge.previous is not None and edge.previous_last > day:
             wanted = edge.previous_bid
         for step in steps:
             if step.point is not None:

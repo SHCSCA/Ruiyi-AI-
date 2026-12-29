@@ -28,6 +28,11 @@ const precise = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maxim
 const compact = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const dollars: Field[] = ['sales', 'ad_sales', 'spend', 'cpc']
 const ratios: Field[] = ['acos', 'tacos', 'ctr', 'cvr', 'volume_cvr', 'ad_cvr', 'natural_share']
+/** Keep raw product values in the report. Only the chart can draw a zero-denominator point. */
+export function valueFor(field: Field, metrics?: Metrics | null) {
+  if (field==='acos' && numberOf(metrics?.ad_sales)===0 && (numberOf(metrics?.spend)??0)>0) return null
+  return metrics?.[field]
+}
 export function format(key: Field, value: Value) {
   const n = numberOf(value)
   if (n === null) return '—'
@@ -36,15 +41,17 @@ export function format(key: Field, value: Value) {
   if (key === 'roas') return precise.format(n)
   return compact.format(n)
 }
-export function change(value: Value, base: Value) {
+export function change(field: Field, value: Value, base: Value) {
   const now = numberOf(value), prev = numberOf(base)
-  return prev == null || prev <= 0 || now == null ? null : (now - prev) * 100 / prev
+  if (prev == null || now == null) return null
+  if (ratios.includes(field)) return now - prev
+  return prev <= 0 ? null : (now - prev) * 100 / prev
 }
 export function sign(value: Value) {
   const n = numberOf(value)
   if (n === null) return '—'
   const rounded = +n.toFixed(2)
-  return (rounded > 0 ? '+' : '') + precise.format(rounded) + '%'
+  return (rounded > 0 ? '+' : '') + precise.format(rounded || 0) + '%'
 }
 export function tone(field: Field, value: Value) {
   const n = numberOf(value)
@@ -52,7 +59,8 @@ export function tone(field: Field, value: Value) {
   return (n > 0) !== tendencies.includes(field) ? 'better' : 'worse'
 }
 export function missing(metrics: Metrics, field: Field) {
-  if (numberOf(metrics[field]) !== null) return labels[field]
+  if (numberOf(valueFor(field,metrics)) !== null) return labels[field]
+  if (field==='acos' && numberOf(metrics.ad_sales)===0) return '广告销售额为 $0.00，无法计算 ACOS'
   if (['sessions', 'page_views', 'cvr', 'volume_cvr'].includes(field) && metrics.reason)
     return metrics.reason.includes('凭证')?'该日期的父体流量尚未核实':metrics.reason
   if (['stock', 'dos'].includes(field)) return '期末没有可核实的库存数据'
@@ -85,13 +93,17 @@ export interface Point {
 }
 export interface Trend extends Report<Point> {
   brand_reference?: {
+    sp_spend: Value
     brand_spend: Value
+    sd_spend: Value
     portfolio_spend: Value
+    coverage: {sp:number; brand:number; sd:number}
+    full_scope: boolean
+    unassigned: boolean
     coverage_days: number
     days: number
   } | null
   previous: Metrics | null
-  year_ago: Metrics | null
   alerts: Record<Alert, number | null>
   highlights?: (Product & { alert: Alert })[]
   categories?: { category: string; metrics: Metrics }[]

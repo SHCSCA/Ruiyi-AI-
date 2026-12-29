@@ -18,7 +18,7 @@ import v6_focus_openapi as api
 import v6_focus_release as publication
 from v6_ad_pulse import _hour
 from v6_focus_project import _value
-from v6_focus_recheck_rules import compare
+from v6_focus_recheck_rules import ROLLING_FROM, compare
 from v6_group_sources import _verified
 from v6_product_review_trail import _VALUES
 from v6_metrics import PT
@@ -74,6 +74,12 @@ _RECEIPTS = """
 """
 _ITEMS = f"""SELECT fact_key,{','.join(publication._COLS)}
              FROM v6.focus_item WHERE fact_key=ANY(%s::text[]) ORDER BY fact_key,row_no"""
+_REVIEWS = """
+    SELECT release_id, prior_release_id, batch_id, prior_batch_id, checked_at, run_day
+    FROM v6.focus_recheck
+    WHERE store_id=%s AND sid=%s AND scope_id=%s AND report_date=%s
+      AND release_id=ANY(%s::bigint[]) AND batch_id<>prior_batch_id
+"""
 
 
 class _Version(NamedTuple):
@@ -272,11 +278,26 @@ def _trail(db, ctx, scope, day, child):
         return []
     observed,stored=_observations(db,ctx,scope,day,versions,child)
     polls=markers(db,scope,versions=[v.release for v in versions])
+    early=[v.release for v in versions if day<v.tail and v.tail>=ROLLING_FROM]
+    revisions=set(db.execute(_REVIEWS,(*scope[:2],ctx["scope_id"],day,early))) if early else set()
     clocks={(tail,_utc(stamp)) for _,tail,stamp in polls.values()}
     items=[]
     prior=None
     for v in versions:
         at,verified,key=observed[v.bid]
+        if prior and day<v.tail and v.tail>=ROLLING_FROM:
+            # A sealed D-1 can move into D-2 unchanged, or carry over during a
+            # review of another date. A *new* receipt for it must be attributed
+            # to the exact revision edge, and only shown in the review trail.
+            if prior.bid==v.bid:
+                _check(verified<=_utc(prior.published) and prior.tail>day)
+                prior=v
+                continue
+            if (v.release,prior.release,v.bid,prior.bid,at,v.tail) in revisions:
+                _check(prior.tail==v.tail==at.astimezone(PT).date()
+                       and _utc(prior.published)<=at<=verified<=_utc(v.published))
+                prior=v
+                continue
         direct=polls.get(v.release)==(v.bid,day,at)
         inherited=(prior is not None and day<v.tail==prior.tail and prior.bid==v.bid
                    and (v.tail,_utc(v.observed)) in clocks and at<=_utc(v.observed))

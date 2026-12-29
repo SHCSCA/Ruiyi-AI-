@@ -12,7 +12,7 @@ import time
 from lingxing_openapi_probe import (API_ORIGIN, PRODUCT_PERFORMANCE_PATH,
     PRODUCT_PERFORMANCE_RATE_LIMIT, RATE_LIMIT, GrantRejected, ProbeError, RateLimitError, TransientRequestError)
 from v6_focus import CHILDREN
-from v6_focus_openapi import manual_query, query
+from v6_focus_openapi import manual_query, period_query, query
 from v6_metrics import InvalidEvidence
 from v6_release import require
 from v6_transport import api_session
@@ -61,6 +61,7 @@ class Primary:
         self.stack=stack
         self.client=self.sid=self.token=None
         self.transient=False
+        self.single_attempt=False
 
     def read(self,sid,day,children,guard):
         require(children==sorted(CHILDREN),"invalid_focus_request")
@@ -69,9 +70,15 @@ class Primary:
     def read_manual(self,sid,day,guard,*,parent,child):
         return self._read(sid,day,guard,manual=dict(parent=parent,child=child))
 
-    def _read(self,sid,day,guard,*,manual):
+    def read_period(self,sid,first,last,guard):
+        return self._read(sid,first,guard,manual=None,last=last)
+
+    def _read(self,sid,day,guard,*,manual,last=None):
         require(type(sid) is int and sid>0 and (self.sid is None or self.sid==sid),"invalid_focus_request")
         params=query(sid,day) if manual is None else manual_query(sid,day,**manual)
+        if last is not None:
+            require(manual is None,"invalid_focus_request")
+            params=period_query(sid,day,last)
         guard()
         if self.transient:
             raise InvalidEvidence("primary_temporarily_unavailable")
@@ -79,6 +86,10 @@ class Primary:
             if self.client is None:
                 self.sid=sid
                 self.client=self.stack.enter_context(connect(sid,permit=guard))
+                if self.single_attempt:
+                    client=self.client
+                    client.request=lambda send,*,success_code,declined,rate_limit_codes=(RATE_LIMIT,): \
+                        client._request_once(send,success_code,declined,rate_limit_codes)
                 guard()
                 self.token=self.client.authenticate()
             api=self.client

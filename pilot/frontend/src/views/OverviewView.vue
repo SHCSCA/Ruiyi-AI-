@@ -7,11 +7,11 @@ import {toast,reduced} from '../motion'
 import { can } from '../api'
 import StateFeedback from '../components/StateFeedback.vue'
 import ProductIdentity from '../ops/ProductIdentity.vue'
-import { holdPublication, useOps, shift } from '../ops/context'
+import { holdPublication, useOps } from '../ops/context'
 import TrendChart from '../products/TrendChart.vue'
 import { useReport } from '../products/report'
 import {
-  alerts, categoryLabel, change, format, labels, numberOf, sign, tone,
+  alerts, categoryLabel, change, format, labels, numberOf, sign, tone, valueFor,
   type Field, type Trend, type Alert,
 } from '../products/metrics'
 
@@ -25,8 +25,6 @@ holdPublication(()=>!!pending.value)
 const modes=[{value:'metric',label:'指标对比'},{value:'time',label:'时间对比'}] as const
 const ops = useOps()
 const compareMode = ref<'time'|'metric'>('metric')
-const closed = computed(() => ops.context.closed_through)
-const include = computed(() => ops.range.end_date > closed.value)
 const defaults:Field[] = ['sales','acos','spend']
 const selected = ref<Field[]>([...defaults])
 const cards: {field:Field;color:string}[] = [
@@ -38,20 +36,19 @@ const cards: {field:Field;color:string}[] = [
 const lines = computed(() => (compareMode.value==='time' ? selected.value.slice(0,1) : selected.value)
   .map(key => cards.find(c => c.field===key)!))
 const {data,issue,denied,busy,refresh,dirty} = useReport<Trend & {rank_moves?:RankMove[]}>('overview/trend', () => ({
-  compare_mode:compareMode.value,include_today:include.value ? 1 : 0,
+  compare_mode:compareMode.value,
 }), '经营总览')
 const values = computed(() => cards.map(c => ({
   ...c, active:lines.value.some(line=>line.field===c.field),
-  current:data.value?.summary[c.field],
-  previous:change(data.value?.summary[c.field],data.value?.previous?.[c.field]),
-  yearly:change(data.value?.summary[c.field],data.value?.year_ago?.[c.field]),
+  current:valueFor(c.field,data.value?.summary),
+  previous:change(c.field,valueFor(c.field,data.value?.summary),valueFor(c.field,data.value?.previous)),
 })))
 const reference = computed(() => {
   const item=data.value?.brand_reference
-  return item && (numberOf(item.brand_spend)??0)>0 ? item : null
+  return can('ads:read') && item?.coverage ? item : null
 })
-function showBrand(){
-  if(reference.value && !dirty.value && !busy.value && can('ads:read'))ops.navigate('ads',{ad_type:'BRAND'})
+function showChannels(){
+  if(reference.value && !dirty.value && !busy.value)ops.navigate('ads')
 }
 const maxSales = computed(() => Math.max(0,...(data.value?.categories??[]).map(
   c => numberOf(c.metrics.sales)??0)))
@@ -76,18 +73,9 @@ function toggle(field:Field,event:MouseEvent) {
     }
   } else selected.value = [...selected.value.slice(-2),field]
 }
-function intraday(active:boolean) {
-  if (active===include.value) return
-  const through = active ? ops.context.today : closed.value
-  const start = ops.range.start_date > through ? through : ops.range.start_date
-  const first=start < shift(through,-364) ? shift(through,-364) : start
-  const preset=active ? first===through?'today':'custom' :
-    first===shift(through,-6)?'7d':first===shift(through,-29)?'30d':first===through?'yesterday':'custom'
-  ops.setRange(first,through,preset)
-}
 function reset() {
   if (ops.range.category) ops.setCategory(null)
-  ops.setRange([ops.context.first_day,shift(closed.value,-6)].sort()[1],closed.value,'7d')
+  ops.setPreset('7d')
 }
 </script>
 <template>
@@ -96,8 +84,6 @@ function reset() {
       <div class="section-head">
         <div><h2>业绩走势</h2><span class="muted">{{ label }}</span></div>
         <div class="toolbar">
-          <SegmentedControl label="日期口径" :model-value="include?'live':'closed'" @select="intraday($event==='live')"
-            :options="[{value:'closed',label:'仅看已结束日'},{value:'live',label:'含今日盘中',disabled:ops.context.today>ops.context.last_day}]"/>
           <SegmentedControl label="走势对比" :options="modes" v-model="compareMode"/>
           <Transition name="motion-optional"><button v-if="changed" class="btn sm" @click="restore">恢复默认</button></Transition>
         </div>
@@ -109,13 +95,12 @@ function reset() {
       </StateFeedback>
       <template v-else>
         <div class="cards">
-          <button v-for="card in values" :key="card.field" class="tile" :aria-pressed="card.active"
+          <button v-for="card in values" :key="card.field" class="tile" :data-field="card.field" :aria-pressed="card.active"
                   :style="{ '--series': card.color }" @click="toggle(card.field,$event)">
             <span class="name">{{ labels[card.field] }}<i class="motion-check" v-if="card.active">✓</i></span>
             <AnimatedMetric :field="card.field" :value="card.current"/>
-            <span class="compare">
+            <span class="compare" :title="card.field==='acos'||card.field==='tacos'?'本期与上期的百分点差':'相对等长上期的变化率'">
               <span>环比 <em :class="tone(card.field, card.previous)">{{ sign(card.previous) }}</em></span>
-              <span>同比 <em :class="tone(card.field, card.yearly)">{{ sign(card.yearly) }}</em></span>
             </span>
           </button>
         </div>
@@ -130,20 +115,32 @@ function reset() {
         <TrendChart :points="data.items" :lines="lines" :compare="compareMode==='time'"
                     :today="ops.context.today" @day="day=>ops.navigate('daily',{day})"/>
         <Transition name="motion-optional">
-          <aside v-if="reference" class="brand-reference ad-data" data-brand-summary aria-label="品牌整活动参考">
-            <div class="reference-label">品牌整活动参考
-              <InfoTip text="主卡按领星「产品表现」统计。这里按「广告组合」补充品牌广告与品牌视频的整活动花费，未分摊到单品。两种口径可能重叠，请分开核对。"/>
+          <aside v-if="reference" class="portfolio ad-data" data-portfolio-summary aria-label="全渠道广告组合参考">
+            <div class="reference-label">全渠道广告组合参考
+              <InfoTip text="SP 按试点广告组合汇总，SB 和 SBV 按整活动统计，SD 按展示广告明细汇总。主卡按领星「产品表现」统计，两处花费可能重叠，请勿相加。"/>
             </div>
-            <span>SB/SBV 花费 <strong data-brand-spend>{{format('spend',reference.brand_spend)}}</strong></span>
-            <span v-if="numberOf(reference.portfolio_spend)!==null">试点组合广告总花费
-              <strong data-portfolio-spend>{{format('spend',reference.portfolio_spend)}}</strong>
-            </span>
-            <span class="coverage" v-if="reference.coverage_days<reference.days">
-              已核实 {{reference.coverage_days}} / {{reference.days}} 天
-            </span>
-            <button v-if="can('ads:read')" type="button" data-brand-jump data-view-brand class="btn ghost sm"
-                    :disabled="dirty||busy" @click="showBrand">查看品牌广告 ›</button>
+            <div class="channels">
+              <span>SP 花费<strong data-sp-spend>{{format('spend',reference.sp_spend)}}</strong>
+                <small v-if="reference.full_scope && reference.coverage.sp<reference.days">
+                  已核实 {{reference.coverage.sp}} / {{reference.days}} 天</small>
+              </span>
+              <span>SB/SBV 花费<strong data-brand-spend>{{format('spend',reference.brand_spend)}}</strong>
+                <small v-if="reference.coverage.brand<reference.days">
+                  已核实 {{reference.coverage.brand}} / {{reference.days}} 天</small>
+              </span>
+              <span>SD 花费<strong data-sd-spend>{{format('spend',reference.sd_spend)}}</strong>
+                <small v-if="reference.coverage.sd<reference.days">
+                  已核实 {{reference.coverage.sd}} / {{reference.days}} 天</small>
+              </span>
+              <span>试点组合总花费<strong data-portfolio-spend>{{format('spend',reference.portfolio_spend)}}</strong></span>
+            </div>
+            <button type="button" data-portfolio-jump class="btn ghost sm" :disabled="dirty||busy"
+                    @click="showChannels">查看各渠道明细 ›</button>
+            <p v-if="!reference.full_scope">仅显示当前范围内的完整活动。SP 与合计仅在可查看全部试点时提供。</p>
+            <p v-else-if="reference.unassigned">部分活动未核实所属组合，暂不合计。</p>
+            <p v-else-if="reference.coverage_days<reference.days">部分日期缺少凭证，仅列出已核实花费，暂不合计。</p>
           </aside>
+          <p v-else-if="can('ads:read')" class="muted">当前范围暂无可核实的广告组合明细。</p>
         </Transition>
       </template>
     </div>
@@ -207,19 +204,28 @@ function reset() {
 .tile[aria-pressed=true] :deep(strong),.tile i{color:color-mix(in srgb,var(--series) 85%,var(--text))}
 .compare,.legend,.legend span{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .compare{color:var(--muted);font-size:11px;line-height:1.35}
-.compare span{white-space:nowrap}
+.compare span{min-width:0;overflow-wrap:anywhere}
 .legend{gap:13px}
 .legend i{width:19px;border-top:2px solid currentColor}
 .legend i.previous{border-top-style:dashed}
 .legend i.pending{border-top-style:dotted}
 .legend small{margin-left:auto}
-.brand-reference{display:flex;align-items:center;flex-wrap:wrap;gap:6px 20px;padding:8px 12px;
+.portfolio{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px 18px;padding:11px 14px;
   color:var(--secondary);background:var(--tint);border-radius:9px;font-size:12px}
 .reference-label{display:inline-flex;align-items:center;gap:2px;color:var(--accent);font-weight:600}
-.brand-reference strong{font-size:14px;color:var(--text);margin-left:4px;white-space:nowrap}
-.brand-reference .coverage{color:var(--warning)}
-.brand-reference button{margin-inline-start:auto;white-space:nowrap}
-@media(max-width:650px){.brand-reference{gap:6px 12px}.reference-label{width:100%}}
+.channels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));row-gap:8px;overflow-wrap:anywhere}
+.channels span{padding-inline:12px 4px;border-left:1px solid var(--line)}
+.channels strong{display:block;font-size:15px;font-variant-numeric:tabular-nums;color:var(--text);margin-top:2px}
+.channels span:last-child strong{color:var(--accent)}
+.channels small,.portfolio p{color:var(--warning);font-size:11px}
+.portfolio p{grid-column:1/-1;margin:0}
+.portfolio button{justify-self:end;white-space:nowrap}
+@media(max-width:1150px){
+  .portfolio{grid-template-columns:1fr auto}
+  .portfolio button{grid-area:1/2}
+  .channels{grid-column:1/-1}
+}
+@media(max-width:630px){.channels{grid-template-columns:repeat(2,minmax(0,1fr))}.portfolio{padding:10px;gap:8px}}
 .bottom{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px}
 .bottom b{color:var(--accent)}
 .item,.bar{display:grid;align-items:center;gap:9px}

@@ -17,7 +17,7 @@ const detail = ref<number | null>(null)
 const current = computed(() => source.value?.items.find(row => row.checkpoint === detail.value))
 const statuses: Record<string, string> = {
   scheduled: '尚未到期', pending: '等待回执', no_record: '缺少回执', outside: '超出版本范围',
-  revised: '已修订', unchanged: '核对一致', unverified: '待核实',
+  revised: '已修订', unchanged: '核对一致', unverified: '待核实', no_revision: '未见修订',
 }
 const badges: Record<string, string> = {
   pending: 'warning', no_record: 'danger', revised: 'info', unchanged: 'success', unverified: 'warning',
@@ -90,6 +90,7 @@ onUnmounted(() => controller.abort())
         <div class="panel-head">
           <div>
             <h2>自动复核日历</h2>
+            <p>每日复核近 14 个已结日及第 30、60 天。金额有变化才留修订记录，无修订记录不代表已复核。</p>
             <p>美西时间 · {{ edition(source.release_id) }} 于 {{ pacific(source.published_at) }} 发布</p>
           </div>
           <button class="btn" @click="load()">

@@ -75,7 +75,7 @@ def ready():
         db.execute("SELECT 1 FROM w3.rbac_user_safe LIMIT 0")
     with w5_runtime.web() as db:
         ctx=w5_runtime.head(db,SimpleNamespace(unrestricted=True,parents=focus.PARENTS,
-                                               scope_version=scope_version),version)
+                                               scope_version=scope_version),version,physical=True)
         records=db.execute("""SELECT domain,pacific_date::text,batch_id FROM w5.publish_day
             WHERE store_id=%s AND release_id=%s AND sid=%s AND marketplace='US'
             ORDER BY array_position(ARRAY['product','parent','ads','xiyou'],domain),pacific_date""",

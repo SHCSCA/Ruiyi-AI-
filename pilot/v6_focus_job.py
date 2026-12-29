@@ -258,6 +258,10 @@ def main(args):
     since=time.monotonic()
     try:
         with host_connection("check") as db:
+            if os.environ.get("RUIYI_INTRADAY_SLOT")=="1":
+                from w11_close import roll
+                print(canonical(roll(db)),flush=True)
+                return 0
             report=available_cycle(db,since=since)
             print(canonical(report),flush=True)
             if report["status"] not in ("observed","review"):

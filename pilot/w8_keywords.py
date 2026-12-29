@@ -45,7 +45,7 @@ def performance(db,ctx,bindings):
          AND cardinality(g.asins)=1 AND g.asins[1]=ANY(%s::text[]) AND g.asins[1]=ANY(g.active_asins)
          AND lower(btrim(t.term))=ANY(%s::text[])"""
     search=sorted({w for values in bindings.values() for w in values})
-    for c,d,word,cost,clicks,orders,sales in db.execute(query,(STORE,ctx["release_id"],start,
+    for c,d,word,cost,clicks,orders,sales in db.execute(query,(STORE,ctx.get("base_id",ctx["release_id"]),start,
             ctx["closed_through"],list(bindings),search)):
         term=word.strip().lower()
         if term in bindings.get(c,()):
@@ -96,7 +96,7 @@ def directory(db,ctx,access,parent):
     titles={c:safe(t,None,names) for c,t in db.execute("""SELECT child_asin,title FROM w5.dm_child_daily
        JOIN w5.publish_day USING(store_id,sid,marketplace,pacific_date,batch_id)
        WHERE store_id=%s AND release_id=%s AND domain='product' AND pacific_date=%s AND parent_asin=%s
-       AND child_asin=ANY(%s::text[])""",(STORE,ctx["release_id"],ctx["closed_through"],parent,sorted(children)))}
+       AND child_asin=ANY(%s::text[])""",(STORE,ctx.get("base_id",ctx["release_id"]),ctx["closed_through"],parent,sorted(children)))}
     result=[]
     for child in sorted(children):
         profile,rev=settings.get(child,(Profile(),0))

@@ -9,6 +9,7 @@ from datetime import date, datetime, timezone
 
 import v6_focus as focus
 from v6_focus_schema import COLUMNS
+from v6_focus_recheck_rules import RECORDED
 from v6_metrics import PT
 from v6_release import manifest_hash
 
@@ -141,7 +142,7 @@ def read(db, ctx, rows, children):
                 published=published, signature=ctx["manifest_sha256"])
     by_day = defaultdict(list)
     for day,bid,prior,release,k,at,current,previous,reviewed,changes in db.execute(_HISTORY,args):
-        if (day not in inputs or release > ctx["release_id"] or k not in (-1,0,3,8,15,30,60)
+        if (day not in inputs or release > ctx["release_id"] or k not in (-1,0,*RECORDED)
                 or not isinstance(changes,dict) or not changes.keys() <= set(reviewed) <= selected
                 or any(not isinstance(fields,list) or not fields or not set(fields)<=_FIELDS
                        for fields in changes.values())):

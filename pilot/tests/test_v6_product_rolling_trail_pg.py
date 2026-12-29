@@ -186,6 +186,34 @@ class ProductRollingTrailPG(TestCase):
         self.assertEqual(calendar._rolling_dates(self.db,revised,OTHER,BUSINESS,closed["last"]),[])
         self.assertEqual(calendar._rolling_dates(self.db,first,CHILD,BUSINESS,BUSINESS),[])
 
+    def test_early_revision_is_not_a_second_close_and_can_carry_into_d2(self):
+        import v6_product_rolling_trail as rolling
+        import v6_product_review_trail as review
+        self.enterContext(patch.object(rolling, "ROLLING_FROM", BUSINESS+DAY))
+        self.enterContext(patch.object(review, "ROLLING_FROM", BUSINESS+DAY))
+        first = self.publish(None,0,4)
+        closed = self.publish(first,1,3,child=2)
+        at = closed["published"] + timedelta(hours=1)
+        raw = packet(7)
+        receipt,rows = self.observe(BUSINESS,at,raw)
+        original = calendar._rows(self.db,closed,BUSINESS,closed["batches"][BUSINESS])
+        changes = rules.compare(original,rows)
+        revised = self.manifest(closed,closed["last"],at+3*SECOND,{**closed["batches"],BUSINESS:receipt})
+        self.db.execute(ledger.INSERT, (*retry.SCOPE[:2],demo.SCOPE,BUSINESS,1,closed["last"],at,
+            closed["release_id"],revised["release_id"],closed["batches"][BUSINESS],receipt,
+            digest(raw),canonical(changes)))
+        carried = revised["batches"].copy()
+        next_day = BUSINESS + 2*DAY
+        stamp = bounds(next_day)[0] + timedelta(minutes=22)
+        for d in (BUSINESS+DAY, next_day):
+            carried[d], _ = self.observe(d,stamp,packet())
+        latest = self.manifest(revised,next_day,stamp+3*SECOND,carried)
+        item, = self.read(latest)
+        self.check_edge(item,first,closed,1,2)
+        self.assertEqual(calendar._rolling_dates(self.db,latest,CHILD,BUSINESS,BUSINESS),[BUSINESS])
+        change, = review.read(self.db, latest, BUSINESS, CHILD)["items"]
+        self.assertEqual((change["checkpoint"], change["to_id"]), (1,revised["release_id"]))
+
     def test_index_excludes_other_products_and_other_forks(self):
         first=self.publish(None,0,1)
         owner=self.publish(first,0,2,child=2)

@@ -79,7 +79,7 @@ def parents(request:Request):
              JOIN w5.publish_day h USING(store_id,sid,marketplace,pacific_date,batch_id)
              WHERE h.store_id=%s AND h.release_id=%s AND h.domain='product'
                AND d.pacific_date=%s AND d.title IS NOT NULL
-             ORDER BY d.parent_asin,d.child_asin""",(STORE,ctx["release_id"],ctx["last"])):
+             ORDER BY d.parent_asin,d.child_asin""",(STORE,ctx.get("base_id",ctx["release_id"]),ctx["last"])):
             titles.setdefault(p,[]).append(title[:280])
     items=[]
     for p,(category,_) in cats.items():

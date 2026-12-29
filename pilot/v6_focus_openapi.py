@@ -34,6 +34,13 @@ def query(sid, day):
     return _query(sid, day, focus.CHILDREN)
 
 
+def period_query(sid, first, last):
+    """A separate four-family control total, never a daily publication source."""
+    require(type(first) is date and type(last) is date and 0 < (last-first).days < 31,
+            "invalid_focus_request")
+    return dict(query(sid, first), end_date=str(last))
+
+
 def manual_query(sid, day, *, parent, child):
     """One authorized family or child. Never infer a wider scope from a missing selection."""
     require((child is None and type(parent) is str and parent in focus.PARENTS)
@@ -42,10 +49,16 @@ def manual_query(sid, day, *, parent, child):
     return _query(sid, day, focus.members(parent) if parent is not None else (child,))
 
 
-def _labels(obj, scope, day):
+def _labels(obj, scope, day, last=None):
     from v6_focus_capture import _validate_labels
     store, sid, profile = scope
-    _validate_labels(obj, sid, day)
+    if last is None:
+        _validate_labels(obj, sid, day)
+        last = day
+    else:
+        require(isinstance(obj, dict) and obj.get("end_date") in (None, str(last))
+                and obj.get("report_date") in (None, f"{day} - {last}"), "invalid_focus_scope")
+        _validate_labels({k:v for k,v in obj.items() if k not in ("end_date", "report_date")}, sid, day)
     for field, expected in (("sid", sid), ("profile_id", profile), ("profileId", profile)):
         value = obj.get(field)
         require(value is None or type(value) in (str, int) and str(value) == str(expected),
@@ -55,16 +68,20 @@ def _labels(obj, scope, day):
         require(name is None or isinstance(name, str) and name.lower() == store.lower(), "invalid_focus_scope")
     require(obj.get("stat_scope") in (None, "ALL")
             and obj.get("currencyCode") in (None, "USD") and obj.get("storeCountry") in (None, "US")
-            and obj.get("startDate") in (None, str(day)) and obj.get("endDate") in (None, str(day))
-            and obj.get("reportDate") in (None, str(day), f"{day} - {day}"), "invalid_focus_scope")
+            and obj.get("startDate") in (None, str(day)) and obj.get("endDate") in (None, str(last))
+            and obj.get("reportDate") in (None, str(day) if last == day else None, f"{day} - {last}"),
+            "invalid_focus_scope")
 
 
-def _decode(scope, day, params, raw, *, manual=None):
+def _decode(scope, day, params, raw, *, manual=None, last=None):
     from v6_focus_capture import _values, FIELDS
     from v6_focus_project import _value
 
     store, sid, profile = scope
     expected = query(sid, day) if manual is None else manual_query(sid, day, **manual)
+    if last is not None:
+        require(manual is None, "invalid_focus_request")
+        expected = period_query(sid, day, last)
     children = focus.CHILDREN if manual is None else frozenset(expected["search_value"])
     count = len(children)
     require(isinstance(store, str) and store.lower() == STORE and isinstance(profile, str)
@@ -79,7 +96,7 @@ def _decode(scope, day, params, raw, *, manual=None):
     data = doc.get("data")
     require(isinstance(data, dict), "invalid_focus_envelope")
     for obj in (doc, data):
-        _labels(obj, scope, day)
+        _labels(obj, scope, day, last)
         require(obj.get("success", True) is True and type(obj.get("code", 0)) in (int, str)
                 and obj.get("code", 0) in (0, "0") and not obj.get("next_token") and not obj.get("has_more"),
                 "invalid_focus_envelope")
@@ -93,7 +110,7 @@ def _decode(scope, day, params, raw, *, manual=None):
             "incomplete_focus_products")
     facts, projected = {}, []
     for ordinal, row in enumerate(rows, 1):
-        _labels(row, scope, day)
+        _labels(row, scope, day, last)
         identity, values = _values(row, sid)
         child = identity.child
         require(child not in facts, "duplicate_focus_product")
@@ -116,9 +133,9 @@ def _decode(scope, day, params, raw, *, manual=None):
     return facts, projected
 
 
-def _validated(scope, day, params, raw, *, manual):
+def _validated(scope, day, params, raw, *, manual, last=None):
     try:
-        return _decode(scope, day, params, raw, manual=manual)
+        return _decode(scope, day, params, raw, manual=manual, last=last)
     except InvalidEvidence:
         raise
     except (ValueError, TypeError, AttributeError, KeyError, IndexError, ArithmeticError, RecursionError):
@@ -128,6 +145,11 @@ def _validated(scope, day, params, raw, *, manual):
 def decode(scope, day, params, raw):
     """Return validated product facts and the exact 28-child v6.focus_item projection."""
     return _validated(scope, day, params, raw, manual=None)
+
+
+def period_decode(scope, first, last, params, raw):
+    require(type(last) is date, "invalid_focus_request")
+    return _validated(scope, first, params, raw, manual=None, last=last)
 
 
 def manual_decode(scope, day, params, raw, *, parent, child):

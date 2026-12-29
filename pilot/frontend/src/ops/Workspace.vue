@@ -2,7 +2,7 @@
 import { defineAsyncComponent, h, onMounted, onUnmounted, ref, type Component } from 'vue'
 import { ApiError } from '../api'
 import StateFeedback from '../components/StateFeedback.vue'
-import { allowed, useOps, previous, cancelContext, type View } from './context'
+import { allowed, useOps, previous, cancelContext, validRange, type View } from './context'
 import { usePublicationPolling } from './publication'
 const ops = useOps()
 usePublicationPolling()
@@ -47,6 +47,10 @@ onUnmounted(() => {
   <StateFeedback v-if="busy" state="loading" />
   <StateFeedback v-else-if="error" :state="denied?'forbidden':'error'" :message="error" @retry="start" />
   <StateFeedback v-else-if="!allowed(ops.view)" state="forbidden" title="403 · 无权查看这项业务" />
+  <StateFeedback v-else-if="!validRange(ops.range.start_date,ops.range.end_date,ops.preset)" state="empty"
+    title="所选区间的数据尚未齐备" :message="ops.range.end_date>ops.context.last_day
+      ? '美西换日后正在等待新数据，发布后将自动显示。也可以先查看昨日。'
+      : '可查范围为 '+ops.context.first_day+' 至 '+ops.context.last_day+'，请选择范围内的日期。'"/>
   <section v-else class="ops-body" :key="ops.key">
     <component :is="pages[ops.view]" />
   </section>
