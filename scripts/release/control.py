@@ -1,0 +1,174 @@
+"""Local controller. Server output is redacted before logging. Protected references stay in memory."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import io
+import json
+from pathlib import Path
+import shlex
+import subprocess as sp
+import sys
+import zipfile
+
+from promote import ROOT, digest, need
+
+HERE = Path(__file__).resolve().parent
+TASKS = {"prepare","switch","pause","catchup","alignment","project","arm","head","state","protect","reference","hold"}
+DRIVER = r"""
+import fcntl, io, json, os, re, resource, sys, tempfile, traceback, zipfile
+from pathlib import Path
+os.umask(0o077)
+resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+task = "enter"
+try:
+    size = int(sys.stdin.buffer.readline())
+    if not 0<size<50_000_000:
+        raise ValueError()
+    raw = sys.stdin.buffer.read(size)
+    with tempfile.TemporaryDirectory(dir="/var/tmp",prefix="ruiyi-release-") as tmp, \
+         zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+        task = bundle.read("task").decode("ascii")
+        for f in ("settings.json","host.py","lanes.py","reconcile.py"):
+            (Path(tmp)/f).write_bytes(bundle.read(f))
+        sys.path.insert(0,tmp)
+        import host
+        import lanes
+        host.root_check()
+        if task in ("prepare","switch","pause","catchup","project","arm"):
+            lock_fd=os.open(host.ROOT,os.O_DIRECTORY|os.O_RDONLY)
+            fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if task=="prepare":
+            lanes.prepare(bundle.read("package.zip"),json.loads(bundle.read("info")))
+        elif task in ("state","head","reference"):
+            getattr(host,task)()
+        elif task=="hold":
+            # Hold session locks outside any transaction. The manual button reports a running synchronization.
+            lanes.paused()
+            host.runtime(host.NEW)
+            from w10_worker import LOCK
+            import select
+            with host.owner() as db:
+                for name in (LOCK,"ruiyi:w5-project"):
+                    host.check(db.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,0))",
+                                           (name,)).fetchone()==(True,),"publication in flight")
+                host.event("pinned")
+                if not select.select([sys.stdin],[],[],610)[0] or sys.stdin.buffer.readline()!=b"release\n":
+                    raise TimeoutError()
+            host.event("released")
+        elif task in ("switch","protect","pause","catchup","alignment","project","arm"):
+            getattr(lanes,task)()
+        else:
+            raise ValueError()
+except BaseException as exc:
+    frames=[(Path(t.filename).name,t.name,t.lineno) for t in traceback.extract_tb(exc.__traceback__)[-8:]]
+    result=dict(event="failure",task=task,kind=type(exc).__name__,frames=frames,code=getattr(exc,"sqlstate",None))
+    reason=str(exc)
+    if type(exc) is RuntimeError and re.fullmatch(r"[A-Za-z0-9_ ./:-]{1,105}",reason) and not re.search(
+            "password|token|cookie|dsn|secret|bearer|credential|authorization",reason,re.I):
+        result["hint"]=reason
+    print(json.dumps(result),flush=True)
+    sys.exit(1)
+"""
+
+
+class HostError(RuntimeError):
+    def __init__(self, info):
+        super().__init__("release operation failed")
+        self.info = info
+
+
+def ssh():
+    sys.path.insert(0,str(ROOT/"pilot"))
+    from v6_pc_direct import _base, private_dir
+    cfg = json.loads((private_dir()/"endpoint.json").read_text("utf-8-sig"))
+    need(cfg["user"]=="root", "deployment account")
+    return [*_base(cfg),cfg["user"]+"@"+cfg["endpoint"],
+            "cd / && /opt/ruiyi-pilot/.venv/bin/python -I -B -u -c "+shlex.quote(DRIVER)]
+
+
+class Control:
+    def __init__(self, promotion):
+        self.p = promotion
+        self.cfg = promotion.cfg
+        self.out = promotion.out
+
+    def log(self, record):
+        event = dict(time=datetime.now(timezone.utc).isoformat(), **record)
+        with (self.out/"release-events.jsonl").open("a",encoding="utf8") as file:
+            file.write(json.dumps(event,ensure_ascii=False)+"\n")
+        print(json.dumps(event,ensure_ascii=False)[:1400],flush=True)
+
+    def payload(self, task):
+        need(task in TASKS, "unknown deployment operation")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as z:
+            for name in ("host.py","lanes.py","reconcile.py"):
+                z.write(HERE/name,name)
+            z.writestr("task",task)
+            z.writestr("settings.json",json.dumps(self.cfg))
+            if task=="prepare":
+                current = self.p.confirmed()
+                meta = self.p.read("release-info.json")
+                archive = self.out/"packages"/(self.p.tag+".zip")
+                need(all(meta.get(k)==v for k,v in current.items()) and digest(archive)==meta["sha256"],
+                     "package receipt mismatch")
+                z.write(archive,"package.zip")
+                z.writestr("info",json.dumps(meta))
+        data = buf.getvalue()
+        need(0<len(data)<50_000_000,"control message")
+        return str(len(data)).encode()+b"\n"+data
+
+    @contextmanager
+    def pinned(self):
+        with sp.Popen(ssh(),stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.DEVNULL) as proc:
+            try:
+                proc.stdin.write(self.payload("hold"))
+                proc.stdin.flush()
+                reply = json.loads(proc.stdout.readline())
+                self.log(reply)
+                need(reply.get("event")=="pinned","no release pin")
+                yield
+            finally:
+                if proc.poll() is None:
+                    try:
+                        out,_ = proc.communicate(b"release\n",timeout=30)
+                    except sp.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                        raise
+                    need(proc.returncode==0 and json.loads(out)["event"]=="released","pin lost")
+                else:
+                    raise RuntimeError("pin exited early")
+
+    def host(self, task):
+        proc = sp.run(ssh(), input=self.payload(task), capture_output=True, timeout=1780)
+        ref, events = None, []
+        for line in proc.stdout.splitlines():
+            try:
+                item = json.loads(line)
+            except (ValueError,UnicodeError):
+                continue
+            if not isinstance(item,dict):
+                continue
+            if "protected" in item:
+                need(task=="reference" and ref is None, "unexpected protected response")
+                ref = item["protected"]
+            elif "event" in item:
+                events.append(item)
+                self.log(item)
+        failure = next((r for r in events if r["event"]=="failure"),None)
+        if failure or proc.returncode!=0:
+            raise HostError(failure or dict(exit_code=proc.returncode))
+        if task=="reference":
+            need(isinstance(ref,dict), "missing financial reference")
+            return ref
+        need(events, "no confirmation")
+        result = events[-1]
+        if task=="protect":
+            need(result["event"]=="fallback" and result["gate"]=="readonly" and result["https"]
+                 and result["release"].startswith("w5-secure-ro-"),"safe route not confirmed")
+        elif task=="switch":
+            need(result["event"]=="promoted" and result["release"]==self.p.tag,"switch not confirmed")
+        elif task in ("catchup","alignment"):
+            need(result["event"]=="alignment","missing alignment receipt")
+            self.p.save("alignment.json",{k:v for k,v in result.items() if k!="at"})
+        return result

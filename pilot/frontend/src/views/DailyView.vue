@@ -8,7 +8,7 @@ import { shift, useOps } from '../ops/context'
 import ReportPager from '../products/ReportPager.vue'
 import { useReport } from '../products/report'
 import {
-  allFields, labels, format, missing, sign, tone, type Field, type Period, type Report,
+  allFields, labels, format, missing, sign, tone, valueFor, type Field, type Period, type Report,
 } from '../products/metrics'
 
 const ops = useOps()
@@ -30,7 +30,8 @@ const compared = computed(() => basis.value==='avg7' ? '近 7 日均值' :
   grain.value==='day' ? '前一日' : '等长前期')
 const period = (r: Period) => r.start_date===r.end_date ? r.start_date : r.start_date+' 至 '+r.end_date
 function phase(row: Period) {
-  if (row.end_date>ops.context.closed_through) return '含盘中'
+  if (row.end_date===ops.context.today) return '盘中'
+  if (row.end_date>ops.context.closed_through) return '待结日'
   if (row.end_date>=shift(ops.context.today,-2)) return '近期更新'
   return '已结束'
 }
@@ -40,8 +41,7 @@ function expand(row: Period) {
 }
 function clear() {
   if (ops.range.category) ops.setCategory(null)
-  ops.setRange([shift(ops.context.closed_through,-6),ops.context.first_day].sort()[1],
-    ops.context.closed_through,'7d')
+  ops.setPreset('7d')
   grain.value = 'day'
   basis.value = 't2'
 }
@@ -69,13 +69,13 @@ function clear() {
     <template v-else>
       <div class="tiles">
         <div v-for="field in leading" :key="field" class="stat">
-          {{ labels[field] }}<strong :title="missing(data.summary,field)">{{ format(field,data.summary[field]) }}</strong>
+          {{ labels[field] }}<strong :title="missing(data.summary,field)">{{ format(field,valueFor(field,data.summary)) }}</strong>
         </div>
       </div>
       <div class="panel stack" :aria-busy="busy">
         <div class="section-head">
           <div><h3>美西经营明细</h3>
-            <p class="muted">下方显示相对{{ compared }}的涨跌幅。悬停查看对比值。{{ grain!=='day' && basis==='avg7' ? '金额与数量按七日均值折合本期天数。' : '' }}</p>
+            <p class="muted">与{{ compared }}相比，百分比指标显示百分点差，其余显示涨跌幅。悬停查看对比值。{{ grain!=='day' && basis==='avg7' ? '金额与数量按七日均值折合本期天数。' : '' }}</p>
           </div>
           <span class="badge">{{ grain==='day'?'最近结束日 '+ops.context.closed_through:'点选统计周期查看每日明细' }}</span>
         </div>
@@ -98,8 +98,8 @@ function clear() {
                   <span class="phase" :class="{pending:phase(row)!=='已结束'}">{{ phase(row) }}</span>
                 </td>
                 <td v-for="key in columns" :key="key" class="num"
-                    :title="missing(row.metrics,key)+' · '+compared+' '+format(key,row.baseline?.[key])+'（'+row.compare_start+' 至 '+row.compare_end+'）'">
-                  <strong :class="{spend:key==='spend'}">{{ format(key,row.metrics[key]) }}</strong>
+                    :title="missing(row.metrics,key)+' · '+compared+' '+format(key,valueFor(key,row.baseline))+'（'+row.compare_start+' 至 '+row.compare_end+'）'">
+                  <strong :class="{spend:key==='spend'}">{{ format(key,valueFor(key,row.metrics)) }}</strong>
                   <small :class="tone(key,row.delta?.[key])">{{ sign(row.delta?.[key]) }}</small>
                 </td>
               </tr>
@@ -108,14 +108,14 @@ function clear() {
               <tr>
                 <td>所选区间汇总</td>
                 <td v-for="key in columns" :key="key" class="num" :title="missing(data.summary,key)">
-                  {{ format(key,data.summary[key]) }}
+                  {{ format(key,valueFor(key,data.summary)) }}
                 </td>
               </tr>
             </tfoot>
           </table>
         </div>
         <div class="section-head">
-          <span class="muted">统计说明<InfoTip text="汇总比率用区间合计数计算。对比值缺失或不大于零时不显示涨跌。最近几天的广告订单可能继续补入。"/></span>
+          <span class="muted">统计说明<InfoTip text="汇总比率用区间合计数计算。百分比指标直接相减，其他指标在比较基数大于零时计算涨跌幅。最近几天的广告订单可能继续补入。"/></span>
           <ReportPager :total="data.total" :page="data.page" :page-size="data.page_size" :disabled="disabled"
                        @page="page" @resize="n=>pageSize=n" />
         </div>

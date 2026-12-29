@@ -1,6 +1,6 @@
 """A partial automatic run against real, rollback-only PostgreSQL tables.
 
-The provider returns a 27-row D+15 first. D+30 is unchanged. The oldest
+The provider returns a 27-row D+14 first. D+1 and D+30 are unchanged. The oldest
 day starts on the legacy side of the cutover; the remaining days use real
 28-child origins. No server credentials or HTTP client are loaded.
 """
@@ -90,6 +90,7 @@ class RecheckRetryPG(TestCase):
         self.today_rows=r._rows(db,self.original,today)
         self.requests=[]
         self.enterContext(patch.object(r.focus,"independent",return_value=False))
+        self.enterContext(patch.object(r,"_capacity"))
         self.enterContext(patch.multiple(r.cap,_service=lambda db:None,_capacity=lambda db:None,
                                         _context=lambda *args:self.legacy,snapshot=lambda db:db.transaction()))
         self.enterContext(patch.object(r.job,"bound",return_value=SCOPE))
@@ -101,10 +102,10 @@ class RecheckRetryPG(TestCase):
     def read(self,sid,day,children,guard):
         self.assertEqual((sid,children),(demo.SID,sorted(r.focus.CHILDREN)))
         age=(self.today-day).days
-        self.assertIn(age,AGES)
+        self.assertIn(age,r.CHECKPOINTS)
         guard()
         self.requests.append(age)
-        short=age==15 and self.requests.count(age)==1
+        short=age==r.CHECKPOINTS[-3] and self.requests.count(age)==1
         return r.api.query(sid,day),packet(1 if age==30 else age,short=short)
 
     def check_ledger(self,ages):
@@ -151,30 +152,35 @@ class RecheckRetryPG(TestCase):
                (1+edits,60+edits,61+edits,28*(60+edits)))
         return before
 
-    def test_partial_then_retry_only_the_failed_day_then_no_requests(self):
-        day=self.today-15*DAY
+    def test_partial_then_recheck_does_not_write_unchanged_days(self):
+        day=self.today-14*DAY
+        scheduled=[*range(1,15),30,60]
+        changed=[*range(2,14),60]
         first=r.run(self.db)
-        self.assertEqual(self.requests,list(AGES))
+        self.assertEqual(self.requests,scheduled)
         self.assertEqual(first["status"],"partial")
         self.assertEqual([item["day"] for item in first["days"]],
-                         [str(self.today-age*DAY) for age in (3,8,30,60)])
+                         [str(self.today-age*DAY) for age in scheduled if age!=14])
         self.assertEqual(first["pending"],[str(day)])
         self.assertEqual([(v["day"],v["reason"]) for v in first["failures"]],
                          [(str(day),"incomplete_focus_products")])
-        partial=self.check_ledger([3,8,30,60])
+        partial=self.check_ledger(changed)
         self.assertEqual(partial["batches"][day],self.original["batches"][day])
         self.assertEqual(r._rows(self.db,partial,day),r._rows(self.db,self.original,day))
-        self.assertEqual(r._plan(self.db,SCOPE,self.today,None)[2],{day:15})
+        # Unchanged days remain read-only, so an explicit new invocation
+        # verifies them again, without any duplicate ledger rows.
+        self.assertEqual(r._plan(self.db,SCOPE,self.today,None)[2],
+                         {self.today-k*DAY:k for k in (1,14,30)})
 
         second=r.run(self.db)
-        self.assertEqual(self.requests,[*AGES,15])
+        self.assertEqual(self.requests,[*scheduled,1,14,30])
         self.assertEqual(second["status"],"revised")
-        self.assertEqual([v["day"] for v in second["days"]],[str(day)])
-        final=self.check_ledger([3,8,30,60,15])
+        self.assertEqual([v["day"] for v in second["days"] if v["revised"]],[str(day)])
+        final=self.check_ledger([*changed,14])
         self.assertEqual([d for d,k in final["batches"].items() if partial["batches"][d]!=k],[day])
         self.assertEqual(r.publication.head(self.db,self.legacy,partial["release_id"]),partial)
 
         third=r.run(self.db)
-        self.assertEqual((third["status"],third["dates"]),("already_checked",{}))
-        self.assertEqual(self.requests,[*AGES,15])
-        self.assertEqual(self.check_ledger([3,8,30,60,15]),final)
+        self.assertEqual((third["status"],third["rows"]),("reviewed",56))
+        self.assertEqual(self.requests,[*scheduled,1,14,30,1,30])
+        self.assertEqual(self.check_ledger([*changed,14]),final)

@@ -6,6 +6,12 @@ from w5_product_sql import ADD, FIELDS, IDENTITY, WINDOW, day_key, summed
 
 DAY=timedelta(days=1)
 
+EXTRACT="""
+        coalesce(f.raw_payload#>>'{_matrix_v1,cvr}',f.raw_payload->>'cvr') AS rate_value,
+        coalesce(f.raw_payload#>>'{_matrix_v1,afn_fulfillable_quantity}',
+                 f.raw_payload->>'afn_fulfillable_quantity') AS inventory_value,
+        coalesce(f.raw_payload#>>'{_matrix_v1,available_days}',f.raw_payload->>'available_days') AS dos_value
+"""
 _SOURCE="""
 WITH wanted AS (
     SELECT * FROM unnest(%(dates)s::date[],%(source)s::text[],%(keys)s::text[]) m(day,original,bid)
@@ -15,10 +21,7 @@ WITH wanted AS (
        AND scope_version=%(scope_version)s AND active
 ), child_rows AS (
     SELECT m.day, m.bid, f.*,
-        coalesce(f.raw_payload#>>'{_matrix_v1,cvr}',f.raw_payload->>'cvr') AS rate_value,
-        coalesce(f.raw_payload#>>'{_matrix_v1,afn_fulfillable_quantity}',
-                 f.raw_payload->>'afn_fulfillable_quantity') AS inventory_value,
-        coalesce(f.raw_payload#>>'{_matrix_v1,available_days}',f.raw_payload->>'available_days') AS dos_value
+        """+EXTRACT+"""
     FROM wanted m CROSS JOIN LATERAL (
         SELECT f.* FROM v6.focus_product_daily f
          WHERE f.store_id=%(store)s AND f.scope_id=%(scope)s AND f.sid=%(sid)s
@@ -31,8 +34,7 @@ WITH wanted AS (
 _NUMBER=r"""CASE WHEN {key} ~ '^[+]?[0-9]+([.][0-9]*)?([eE][-+]?[0-9]{{1,2}})?$'
                  AND length({key})<=60 THEN {key}::numeric END"""
 _STOCK=_NUMBER.format(key="inventory_value")
-_INSERT_CHILD=_SOURCE+f"""
-INSERT INTO w5.dm_child_daily ({IDENTITY},{FIELDS},data_version)
+CHILD_SELECT=f"""
 SELECT store_id,sid,%(market)s,day,bid,parent_asin,child_asin,1,
        amount,spend,ad_sales_amount,order_items,volume,impressions,clicks,ad_order_quantity,
        ads_sales_volume_quantity,natural_orders,sessions_total,page_views_total,
@@ -45,6 +47,9 @@ SELECT store_id,sid,%(market)s,day,bid,parent_asin,child_asin,1,
        %(version)s
 FROM child_rows
 """
+_INSERT_CHILD=_SOURCE+f"""
+INSERT INTO w5.dm_child_daily ({IDENTITY},{FIELDS},data_version)
+"""+CHILD_SELECT
 _PARENT=f"""
 WITH wanted AS (
     SELECT * FROM unnest(%(dates)s::date[],%(source)s::text[],%(keys)s::text[]) m(day,original,bid)

@@ -148,4 +148,7 @@ def refresh(db):
 
             raw,at=source.read(scope,today,guard)
             with w5_publish.writer_turn(db):
+                from w11_slot import enabled,promote
+                if enabled():
+                    return promote(db,scope,prior,today,at,raw)
                 return _promote(db,scope,prior,today,at,raw)

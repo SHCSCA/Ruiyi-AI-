@@ -2,7 +2,7 @@
 import csv
 import io
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal,ROUND_HALF_UP
 
 from fastapi import APIRouter,HTTPException,Request
 from fastapi.responses import Response
@@ -12,12 +12,13 @@ from v6_store import canonical,digest
 from v6_traffic_fields import quotient
 from w4_access import scope,snapshot
 from w4_filters import COMMON,check,period,invalid,days
-from w4_facts import CATEGORIES,KEYS,RATES,Facts,labels,metrics
+from w4_facts import CATEGORIES,KEYS,RATES,Facts,labels
 import w8_keywords
 import w9_ads_read
 
 router=APIRouter(prefix="/api/v2")
 DAY=timedelta(days=1)
+PERCENTAGES=RATES.keys()-{"roas","cpc"}
 HEADERS=("销售额","广告花费","广告销售额","订单","销量","曝光","点击","广告订单","广告销量","自然订单",
          "Sessions","Page Views","ACOS%","TACOS%","ROAS","CTR%","CPC","广告转化率%","订单转化率%",
          "销量转化率%","自然占比%","FBA可售","可售天数")
@@ -65,8 +66,16 @@ def baseline(facts,first,end,base):
 
 
 def change(current,base):
-    return {k:quotient(Decimal(current[k])-Decimal(base[k]),base[k],100)
-            if current[k] is not None and base[k] is not None else None for k in KEYS}
+    result=dict.fromkeys(KEYS)
+    for k in KEYS:
+        if current[k] is None or base[k] is None:
+            continue
+        if k=="acos" and any(r["ad_sales"]==0 and (r["spend"] or 0)>0 for r in (current,base)):
+            continue
+        diff=Decimal(current[k])-Decimal(base[k])
+        result[k]=(diff.quantize(Decimal(".01"),rounding=ROUND_HALF_UP) if k in PERCENTAGES
+                   else quotient(diff,base[k],100))
+    return result
 
 
 def _result(request,access,facts,kind):
@@ -104,30 +113,17 @@ def context(request:Request):
                      server_time=now,today=now.date(),published_at=ctx["published"],ad_types=types))
 
 
-def _year(day):
-    try:
-        return day.replace(year=day.year-1)
-    except ValueError:
-        return None
-
-
 @router.get("/overview/trend")
 def trend(request:Request):
+    # Older open tabs may still send include_today. The explicit dates always win.
     q=check(request,(COMMON-{"export"})|{"compare_mode","include_today"})
     if q.get("compare_mode","metric") not in ("time","metric") or q.get("include_today","0") not in ("0","1"):
         invalid()
     with snapshot(request,"overview:read") as (db,ctx,access):
         a,b=period(q,ctx)
-        if q.get("include_today","0")=="0":
-            b=min(b,ctx["closed_through"])
-        if b<a:
-            return response(dict(release_id=ctx["release_id"],summary=metrics([]),items=[],total=0,
-                previous=metrics([]),year_ago=metrics([]),alerts={},categories=[],highlights=[]))
         length=b-a+DAY
         before=(a-length,b-length)
-        year=(_year(a),_year(b))
-        valid=all(year) and year[1]-year[0]==b-a
-        facts=Facts(db,ctx,access,q,a,b,[before,*([year] if valid else [])],"trend")
+        facts=Facts(db,ctx,access,q,a,b,[before],"trend")
         data=_result(request,access,facts,"trend")
         data["rank_moves"]=w8_keywords.moves(db,ctx,access,facts.groups)
         data["brand_reference"]=w9_ads_read.reference(db,ctx,access,facts.groups,a,b,q)
@@ -137,7 +133,7 @@ def trend(request:Request):
         categories=sorted({facts.parents[p][0] for p in facts.groups})
         highlights=[dict(facts.item(p,c),alert=alert) for p,c,alert in facts.highlights]
         data.update(total=len(items),items=items,alerts=facts.alerts,previous=facts.aggregate(*before),
-            year_ago=facts.aggregate(*year) if valid else metrics([]),highlights=highlights[:3],
+            highlights=highlights[:3],
             categories=[dict(category=c,metrics=facts.aggregate(a,b,category=c)) for c in categories])
         return response(data)
 
@@ -169,7 +165,9 @@ def ledger(request:Request):
                               compare_start=left,compare_end=right,delta=change(main,reference)))
         if "export" in q:
             head=["美西起始日","美西截止日",*HEADERS,"基准起始日","基准截止日",
-                  *["基准"+h for h in HEADERS],*["变化率% "+h for h in HEADERS],"范围提示"]
+                  *["基准"+h for h in HEADERS],
+                  *[("变化百分点 " if k in PERCENTAGES else "变化率% ")+h
+                    for k,h in zip(KEYS,HEADERS,strict=True)],"范围提示"]
             return csv_file("daily",head,([i["start_date"],i["end_date"],*_cells(i["metrics"]),
                  i["compare_start"],i["compare_end"],*_cells(i["baseline"]),*_cells(i["delta"]),
                  i["metrics"]["reason"]] for i in items))

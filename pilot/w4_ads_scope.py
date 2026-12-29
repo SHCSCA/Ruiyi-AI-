@@ -69,7 +69,7 @@ def selection(session):
 
 def params(s):
     return dict(store=s.ctx["store_id"],sid=s.ctx["sid"],market=s.ctx["marketplace"],
-            release=s.ctx["release_id"],first=s.dates[0],last=s.dates[-1],part=(1,7,14,30).index(s.window)+1)
+            release=s.ctx.get("base_id",s.ctx["release_id"]),first=s.dates[0],last=s.dates[-1],part=(1,7,14,30).index(s.window)+1)
 
 
 def pinned(table,projection,where="",*,keys=""):
@@ -107,7 +107,8 @@ class Session:
             self.dates=days(max(ctx["first"],ctx["closed_through"]-timedelta(days=6)),ctx["closed_through"])
         else:
             self.dates=days(*period(q,ctx))
-        if not self.dates or len(self.dates)>365:
+        year=(len(self.dates)==366 and self.dates[0].year==self.dates[-1].year)
+        if not self.dates or len(self.dates)>365 and not year:
             invalid()
         self.allowed,self.selected=selection(self)
         self.names=access.parents | self.allowed

@@ -5,18 +5,19 @@ from decimal import Decimal
 import unittest
 
 import v6_focus as focus
-from v6_focus_recheck_rules import CHECKPOINTS, compare, due
+from v6_focus_recheck_rules import CHECKPOINTS, compare, due, revision
 from v6_focus_schema import COLUMNS
 from v6_metrics import ADDITIVE, InvalidEvidence
 
 
 class Milestones(unittest.TestCase):
-    def test_first_close_and_four_reviews_are_idempotent(self):
+    def test_fourteen_closed_days_plus_two_long_reviews_are_idempotent(self):
         today = date(2026, 12, 21)
         first = date(2025, 12, 22)
-        expected = {date(2026, 12, 18): 3, date(2026, 12, 13): 8,
-                    date(2026, 12, 6): 15, date(2026, 11, 21): 30, date(2026, 10, 22): 60}
-        self.assertEqual(CHECKPOINTS, (3, 8, 15, 30, 60))
+        expected = {today-timedelta(days=n): n for n in [*range(1, 15), 30, 60]}
+        self.assertEqual(CHECKPOINTS, (*range(1, 15), 30, 60))
+        # A checkpoint retained from the old schedule must never add D+15.
+        self.assertEqual(due(today, first, {(date(2026, 12, 6), 15)}), expected)
         self.assertEqual(due(today, first, set()), expected)
         self.assertEqual(due(today, first, set(expected.items())), {})
         done = {(date(2026, 12, 13), 3), (date(2026, 11, 21), 30)}
@@ -29,7 +30,7 @@ class Milestones(unittest.TestCase):
             for age in range(62):
                 with self.subTest(day=day, age=age):
                     plan = due(day + timedelta(days=age), day, frozenset())
-                    self.assertEqual(plan.get(day), age if age in (3, 8, 15, 30, 60) else None)
+                    self.assertEqual(plan.get(day), age if age in CHECKPOINTS else None)
                     self.assertTrue(all(d >= day for d in plan))
         self.assertEqual(due(date.min, date.min, set()), {})
 
@@ -51,6 +52,17 @@ def projection():
 
 
 class ProjectionDiff(unittest.TestCase):
+    def test_revision_gate_ignores_nonmonetary_noise_but_detects_offsetting_changes(self):
+        before, after = projection(), projection()
+        before[0].update(ads_sd_sales=None)
+        after[1].update(clicks=2, ad_cpc=Decimal("0.50"), volume=2, seller_skus=["new"])
+        self.assertTrue(compare(before, after))
+        self.assertEqual(revision(before, after), {})
+        before[2]["spend"] = before[3]["spend"] = 1
+        after[2]["spend"] = 2
+        self.assertEqual(revision(before, after), compare(before, after))
+        self.assertIn("spend", revision(before, after)[before[3]["child_asin"]])
+
     def test_compare_only_business_values_by_child_without_mutating(self):
         before = projection()
         after = deepcopy(before)[::-1]

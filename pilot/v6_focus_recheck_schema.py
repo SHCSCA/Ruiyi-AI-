@@ -33,7 +33,7 @@ CREATE TABLE v6.focus_recheck (
     sid bigint NOT NULL CHECK (sid>0),
     scope_id text NOT NULL CHECK (scope_id ~ '^[a-f0-9]{{64}}$'),
     report_date date NOT NULL,
-    checkpoint int NOT NULL CHECK (checkpoint IN (0,3,8,15,30,60)),
+    checkpoint int NOT NULL CHECK (checkpoint BETWEEN 0 AND 15 OR checkpoint IN (30,60)),
     run_day date NOT NULL,
     checked_at timestamptz NOT NULL,
     prior_release_id bigint NOT NULL REFERENCES v6.focus_manifest(release_id),
@@ -44,7 +44,7 @@ CREATE TABLE v6.focus_recheck (
     changes jsonb NOT NULL CHECK (jsonb_typeof(changes)='object'),
     PRIMARY KEY (store_id,scope_id,report_date,checkpoint,run_day),
     CHECK (isfinite(checked_at) AND run_day=(checked_at AT TIME ZONE 'America/Los_Angeles')::date
-           AND run_day-report_date BETWEEN 3 AND 60 AND (checkpoint=0 OR run_day-report_date=checkpoint)),
+           AND run_day-report_date BETWEEN 1 AND 60 AND (checkpoint=0 OR run_day-report_date=checkpoint)),
     CHECK (release_id>=prior_release_id AND (changes='{{}}'::jsonb)=(batch_id=prior_batch_id)
            AND (release_id<>prior_release_id OR batch_id=prior_batch_id))
 );

@@ -105,7 +105,17 @@ def maps(db,ctx):
     slot,rank_key=_keywords(db,ctx,scope_hash)
     dates=list(days(ctx["first"],ctx["last"]))
     product={d:digest(canonical(["w5-products/1",scope_hash,str(d),ctx["batches"][d],proof.get(d)])) for d in dates}
-    ads=w5_ads_project.fingerprints(db,ctx)
+    # On the rolling path, ad intake can advance without another product receipt.
+    # Keep the original product timestamp and bind the ad cutoff to this transaction.
+    from w11_slot import enabled
+    if enabled():
+        from v6_metrics import PT
+        fence=db.execute("SELECT transaction_timestamp()").fetchone()[0]
+        if fence.astimezone(PT).date()==ctx["last"] and fence>=ctx["published"]:
+            ctx["ad_cutoff"]=fence
+    ad_ctx=dict(ctx,product_published=ctx["published"],published=ctx.get("ad_cutoff",ctx["published"]))
+    ads=w5_ads_project.fingerprints(db,ad_ctx)
+    ctx["ad_catalog_id"]=ad_ctx["ad_catalog_id"]
     require(set(ads)==set(product),"ad_days_missing")
     ad_days={d:digest(canonical([scope_hash,ads[d]])) for d in dates}
     mapping={"product":product,"parent":{d:proof.get(d,"absent") for d in dates},
@@ -118,7 +128,8 @@ def maps(db,ctx):
 
 def _stage(db,ctx,signature,mapping,prior):
     previous=prior[0] if prior else 1500000000
-    head=previous+1
+    from w11_slot import enabled,public_id
+    head=(public_id(db,ctx["store_id"],previous) if enabled() and prior else previous)+1
     require(head<2000000000,"publication_limit")
     ctx["publish_id"]=head
     store,sid=ctx["store_id"],ctx["sid"]
@@ -168,7 +179,8 @@ def publish(db,*,install=False,before_publish=None):
         _stage(db,ctx,signature,mapping,prior)
         product=(w5_product_project.project(db,ctx) if before_publish is None else w10_projection.project(db,ctx))
         capacity(db)
-        advertising=w5_ads_project.project(db,ctx) if before_publish is None else dict(reused=True)
+        ad_ctx=dict(ctx,product_published=ctx["published"],published=ctx.get("ad_cutoff",ctx["published"]))
+        advertising=w5_ads_project.project(db,ad_ctx) if before_publish is None else dict(reused=True)
         rank=w5_rank_project.project(db,ctx) if before_publish is None else dict(reused=True)
         end=capacity(db)
         if prior:

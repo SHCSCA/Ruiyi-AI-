@@ -6,6 +6,7 @@ import re
 from v6_release import require
 from w4_filters import days,invalid,BOUNDS,matches
 from w5_directory import labels
+from w11_slot import overlay
 from w5_product_sql import ALL,PERIOD,PINS,STORE_DAYS,day_key,daily,period_source,summed
 
 DAY=timedelta(days=1)
@@ -85,12 +86,14 @@ class Report:
         self.filtered=bool(q.get("child_asin") or q.get("q","").strip() or q.get("alert") or set(q)&BOUNDS)
         if q.get("alert") and q["alert"] not in self.alerts:
             invalid()
-        self.params=dict(store=ctx["store_id"],sid=ctx["sid"],market=ctx["marketplace"],release=ctx["release_id"])
+        self.params=dict(store=ctx["store_id"],sid=ctx["sid"],market=ctx["marketplace"],release=ctx.get("base_id",ctx["release_id"]))
         wanted=set(days(first,end))
         for a,b in periods:
             wanted.update(days(max(a,ctx["first"]),min(b,ctx["last"])))
         self.pins=dict(db.execute(PINS,dict(self.params,first=min(wanted),last=max(wanted))))
         require(wanted<=self.pins.keys(),"unpublished_product_day")
+        if "slot_key" in ctx and ctx["last"] in self.pins:
+            self.pins[ctx["last"]]=ctx["slot_key"]
         self.focus={}
         if self.groups and (mode=="trend" or self.filtered):
             self.select_children()
@@ -122,7 +125,9 @@ class Report:
         restricted=not self.allow_all or len(selected)!=len(self.parents)
         if restricted:
             args["parents"]=sorted(selected)
-        return period_source(kind,args["span"],hot,restricted),args
+        live="slot_key" in self.ctx and self.end==self.ctx["last"]
+        sql=period_source(kind,args["span"],hot and not live,restricted)
+        return (overlay(sql) if live else sql),args
 
 
     def _record(self,row):
@@ -228,7 +233,8 @@ class Report:
             params=dict(purpose="component-day-v1",kind="partial" if partial else "full",
                         selection=selection if not whole else "whole",batches=day_key(lo,args["keys"]))
             def load():
-                return self.db.execute(sql,args).fetchall()
+                live="slot_key" in self.ctx and hi==self.ctx["last"]
+                return self.db.execute(overlay(sql) if live else sql,args).fetchall()
             records=segment(self.ctx,self.access,"product",lo,hi,params,load)
             require(len(records)==(hi-lo).days+1,"missing_product_facts")
             if only_child:

@@ -14,7 +14,7 @@ import v6_focus_release as publication
 from v6_context import current
 from v6_data_routes import response
 from v6_deployment import DATABASE,STORE
-from v6_focus_recheck_rules import CHECKPOINTS,compare
+from v6_focus_recheck_rules import CHECKPOINTS, LEGACY, RECORDED, ROLLING_FROM, compare
 from v6_focus_schema import COLUMNS
 from v6_group_sources import _verified
 from v6_lingxing_pg import bound
@@ -143,7 +143,7 @@ def _compare(old,new,diff):
 
 def _proof(db,ctx,versions,record):
     run,k,day,at,prior,current_id,old,new,diff,sha=record
-    _check(k in CHECKPOINTS and (run-day).days==k and day in ctx["batches"] and
+    _check(k in RECORDED and (run-day).days==k and day in ctx["batches"] and
            isinstance(at,datetime) and at.utcoffset() is not None and at.astimezone(PT).date()==run
            and at<=ctx["published"] and focus.MIN_RELEASE<=prior<=current_id<=ctx["release_id"]
            and isinstance(diff,dict) and bool(diff)==(old!=new) and re.fullmatch("[a-f0-9]{64}",sha))
@@ -177,9 +177,10 @@ def _calendar_scope(db,ctx):
 
 def _ledger(db,ctx,first,last,*,run=None,report=None):
     # In execution view the other dates are used only for the run-day index.
-    # Business view reads all five points of one date in one ancestry walk.
+    # A release before the cutover keeps its original planned calendar.
+    points = LEGACY if ctx["last"] < ROLLING_FROM else RECORDED
     return db.execute(_LEDGER,dict(store=ctx["store_id"],sid=ctx["sid"],scope=ctx["scope_id"],
-                      points=list(CHECKPOINTS),first=first,last=last,day=run,report=report,
+                      points=list(points),first=first,last=last,day=run,report=report,
                       cutoff=ctx["published"],release=ctx["release_id"],
                       signature=ctx["manifest_sha256"])).fetchall()
 
@@ -196,7 +197,8 @@ def _checked_item(db,ctx,versions,k,business,record):
 def read(db,ctx,run_day=None):
     _calendar_scope(db,ctx)
     last=ctx["last"]
-    first=max(ctx["first"]+3*DAY,last-364*DAY)
+    first_due=min(ctx["first"]+3*DAY,max(ROLLING_FROM,ctx["first"]+DAY))
+    first=max(first_due,last-364*DAY)
     run=run_day if run_day is not None else last
     if type(run) is not date or not first<=run<=last:
         raise HTTPException(422,"核对日超出本版可查范围。")
@@ -205,19 +207,21 @@ def read(db,ctx,run_day=None):
     run_days=set()
     for record in rows:
         day,k=record[:2]
-        _check(first<=day<=last and k in CHECKPOINTS)
+        _check(first<=day<=last and k in RECORDED)
         run_days.add(day)
         if day==run:
             _check(k not in by_point)
             by_point[k]=record
     versions={ctx["release_id"]:ctx}
     items=[]
-    for k in CHECKPOINTS:
+    points = LEGACY if run < ROLLING_FROM else CHECKPOINTS
+    for k in sorted(set(points) | by_point.keys()):
         business=run-k*DAY
         if business<ctx["first"]:
             item=_blank(k,business,"outside")
         elif k not in by_point:
-            status="scheduled" if ctx["published"]<datetime.combine(run,time(18,35),tzinfo=PT) else "pending"
+            status=("scheduled" if ctx["published"]<datetime.combine(run,time(18,35),tzinfo=PT)
+                    else "no_revision" if run>=ROLLING_FROM else "pending")
             item=_blank(k,business,status)
         else:
             item=_checked_item(db,ctx,versions,k,business,by_point[k])
@@ -239,17 +243,20 @@ def read_business(db,ctx,report_date):
     for row in _ledger(db,ctx,report_date+CHECKPOINTS[0]*DAY,
                        min(last,report_date+CHECKPOINTS[-1]*DAY),report=report_date):
         k=row[1]
-        _check(k in CHECKPOINTS)
+        _check(k in RECORDED)
         # No choice between conflicting receipts, even when the amounts agree.
         by_point[k]=row if k not in by_point else None
     versions={ctx["release_id"]:ctx}
     items=[]
-    for k in CHECKPOINTS:
+    for k in RECORDED:
         run=report_date+k*DAY
+        points = LEGACY if min(last,run) < ROLLING_FROM else CHECKPOINTS
+        if k not in points and k not in by_point:
+            continue
         planned=datetime.combine(run,time(18,35),tzinfo=PT)
         if k not in by_point:
             # Absence at publication is not evidence of a failed request.
-            status=("scheduled" if planned>ctx["published"] else
+            status=("scheduled" if planned>ctx["published"] else "no_revision" if run>=ROLLING_FROM else
                     "pending" if run==last else "no_record")
             item=_blank(k,report_date,status)
         elif by_point[k] is None:
@@ -308,7 +315,7 @@ def _review_dates(db,ctx,child,first,last):
         # A manual change to a sibling cannot be a shortcut for this product.
         if not covered:
             continue
-        _check(day in selected and k in (-1,0,*CHECKPOINTS) and covered==[child]
+        _check(day in selected and k in (-1,0,*RECORDED) and covered==[child]
                and isinstance(changes,dict) and set(changes)<={child})
         dates.add(day)
         if child in changes:
@@ -346,6 +353,10 @@ _ROLLING_INDEX=f"""
     )
     SELECT DISTINCT a.day FROM seen a JOIN seen b ON b.id=a.prev AND b.day=a.day
     WHERE a.bid<>b.bid AND a.parent_asin=b.parent_asin
+      AND NOT EXISTS(SELECT FROM v6.focus_recheck r
+          WHERE r.store_id=%(store)s AND r.scope_id=%(scope)s AND r.sid=%(sid)s
+            AND r.report_date=a.day AND r.release_id=a.id AND r.prior_release_id=b.id
+            AND r.batch_id=a.bid AND r.prior_batch_id=b.bid)
       AND ROW({','.join('a.'+k for k in _CHANGE_COLUMNS)})
           IS DISTINCT FROM ROW({','.join('b.'+k for k in _CHANGE_COLUMNS)})
     ORDER BY a.day DESC

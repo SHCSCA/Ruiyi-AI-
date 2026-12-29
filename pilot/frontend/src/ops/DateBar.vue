@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
-import { dates, shift, useOps, validRange, presetRange, holdPublication, type Preset, type Entity } from './context'
+import { useOps, validRange, holdPublication, type Entity } from './context'
+import { dates, shift, type Preset } from './calendar'
 import EntityPicker from './EntityPicker.vue'
 import Icon from '../components/Icon.vue'
 
@@ -22,8 +23,7 @@ const options: {key: Preset; label: string}[] = [
 const count = computed(() => dates(ops.range.start_date,ops.range.end_date))
 const rolling = computed(() => ops.range.end_date >= shift(ops.context.today, -2))
 const customValid = computed(() => validRange(first.value,last.value))
-const unfinished = computed(() => ops.range.end_date > ops.context.closed_through)
-const notice = ref('')
+const unfinished = computed(() => ops.range.end_date === ops.context.today && ops.context.today<=ops.context.last_day)
 const editing=ref(false)
 holdPublication(()=>editing.value)
 const {asking,guard,keep,discard}=useEditGuard(()=>editing.value &&
@@ -37,18 +37,11 @@ function open() {
 }
 function select(key: Preset) {
   if (key === 'custom') { open(); return }
-  const {start,end}=presetRange(key)
-  if (!validRange(start,end)) {
-    notice.value = '该日期尚无可用数据，请选择其他日期。'
-    return
-  }
-  ops.setRange(start,end,key)
-  notice.value = ''
+  ops.setPreset(key)
 }
 function apply() {
   if (!customValid.value) return
   ops.setRange(first.value,last.value)
-  notice.value = ''
   form.value?.close()
 }
 function pick(item: Entity|null) {
@@ -64,10 +57,9 @@ function pick(item: Entity|null) {
     </button>
     <EntityPicker v-if="!compact" kind="category" label="品类" :value="ops.categoryLabel" @pick="pick" />
     <span v-if="!compact" class="muted span">{{ count }} 天</span>
-    <span v-if="rolling" :class="['badge',unfinished?'live':'muted']">{{ unfinished ? '含今日盘中' : '近期数据' }}
-      <InfoTip text="今日数据仍在更新，最近几天的广告订单会随领星归因继续补入。"/>
+    <span v-if="rolling && ops.range.end_date<=ops.context.last_day" :class="['badge',unfinished?'live':'muted']">{{ unfinished ? '盘中' : '近期数据' }}
+      <InfoTip text="美西今日的数据仍在更新。近 14 个已结日每天复核，广告订单可能随领星归因继续补入。"/>
     </span>
-    <span role="alert" v-if="notice" class="muted">{{ notice }}</span>
   </div>
   <dialog ref="form" :aria-labelledby="titleId" @cancel.prevent="dismiss" @close="editing=false">
     <form class="stack" @submit.prevent="apply">

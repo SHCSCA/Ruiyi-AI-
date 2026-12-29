@@ -17,7 +17,7 @@ from v6_store import connect
 
 DAY = timedelta(days=1)
 TODAY = date(2026, 12, 27)
-PLAN = {TODAY - k*DAY: k for k in (3, 8, 15)}
+PLAN = {TODAY - k*DAY: k for k in (3, 8, 14)}
 
 
 class CommitBoundary(TestCase):
@@ -36,14 +36,14 @@ class CommitBoundary(TestCase):
         self.assertEqual((result["status"], result["reason"], result["failures"]),
                          ("partial", "focus_lock_lost", []))
         self.assertEqual(result["rows"], 28)
-        self.assertEqual(result["pending"], [str(guards.DAY - k*DAY) for k in (8, 15, 30, 60)])
-        self.assertEqual(case.go()["rows"], 112)
-        self.assertEqual(case.reader.read.call_count, 5)
+        self.assertEqual(result["pending"], [str(guards.DAY - k*DAY) for k in (*range(2,15),30,60)])
+        self.assertEqual(case.go()["rows"], 15*28)
+        self.assertEqual(case.reader.read.call_count, 16)
 
     def test_wrong_checkpoint_multi_day_auto_or_incomplete_repair_never_starts(self):
         db = Mock()
         plan = ({}, {}, PLAN, "pinned")
-        one = {min(PLAN): 15}
+        one = {min(PLAN): 14}
         for interval, selection, receipts in (
             (None, PLAN, PLAN),
             (None, one, PLAN),
@@ -58,7 +58,7 @@ class CommitBoundary(TestCase):
     def test_server_session_must_still_be_idle_after_network_io(self):
         db = Mock(autocommit=True)
         db.info.transaction_status = TransactionStatus.INTRANS
-        one = {min(PLAN): 15}
+        one = {min(PLAN): 14}
         with self.assertRaisesRegex(InvalidEvidence, "not_focus_host_session"):
             review._commit(db, fixture.SCOPE, TODAY, None, None, ({}, {}, PLAN, ""), one, one, None)
         db.transaction.assert_not_called()
@@ -85,7 +85,7 @@ class CommitBoundary(TestCase):
 
         self.enterContext(patch.object(review.cap, "_service", side_effect=lambda conn:
             self.assertEqual(conn.info.transaction_status, TransactionStatus.IDLE)))
-        self.enterContext(patch.object(review.cap, "_capacity"))
+        self.enterContext(patch.object(review, "_capacity"))
         self.enterContext(patch.object(review.job, "bound", return_value=fixture.SCOPE))
         self.enterContext(patch.object(review, "_plan", return_value=plan))
         self.enterContext(patch.object(review, "_apply", side_effect=apply))
@@ -115,9 +115,9 @@ class LateWriteFaults(TestCase):
         self.case.requests.append(age)
         return review.api.query(sid, day), fixture.packet(1 if age == 30 else age)
 
-    def test_third_day_fault_after_ledger_insert_is_the_only_retry(self):
+    def test_last_in_window_fault_after_ledger_insert_rolls_back_only_that_day(self):
         original = review._apply
-        bad = self.today - 15*DAY
+        bad = self.today - 14*DAY
 
         def fault(db, scope, legacy, prior, selected, *rest):
             out = original(db, scope, legacy, prior, selected, *rest)
@@ -129,14 +129,14 @@ class LateWriteFaults(TestCase):
             with patch.object(review, "_apply", side_effect=fault):
                 first = review.run(self.db)
             self.assertEqual(first["pending"], [str(bad)])
-            self.assertEqual(first["failures"], [dict(day=str(bad), checkpoint=15,
+            self.assertEqual(first["failures"], [dict(day=str(bad), checkpoint=14,
                                                      reason="recheck_readback_difference")])
-            partial = self.case.check_ledger([3, 8, 30, 60])
+            partial = self.case.check_ledger([*range(2,14), 60])
             self.assertEqual(partial["batches"][bad], self.case.original["batches"][bad])
-            self.assertEqual(review.run(self.db)["rows"], 28)
-            self.assertEqual(review.run(self.db)["status"], "already_checked")
-        self.assertEqual(self.case.requests, [3, 8, 15, 30, 60, 15])
-        self.case.check_ledger([3, 8, 30, 60, 15])
+            self.assertEqual(review.run(self.db)["rows"], 3*28)
+            self.assertEqual(review.run(self.db)["status"], "reviewed")
+        self.assertEqual(self.case.requests, [*range(1,15),30,60,1,14,30,1,30])
+        self.case.check_ledger([*range(2,14),60,14])
 
     def test_pinned_two_day_repair_rolls_back_every_projection_on_last_readback_error(self):
         end = self.today - 7*DAY

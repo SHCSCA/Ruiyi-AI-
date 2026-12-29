@@ -10,7 +10,7 @@ def observations(db,ctx,campaign,window,start,end):
     query=pinned("dm_placement_daily","a.placement,"+DAILY,
                  "AND a.campaign_id=%(campaign)s")
     args=dict(store=ctx["store_id"],sid=ctx["sid"],market=ctx["marketplace"],
-              release=ctx["release_id"],first=start,last=end,campaign=campaign,
+              release=ctx.get("base_id",ctx["release_id"]),first=start,last=end,campaign=campaign,
               part=(1,7,14,30).index(window)+1)
     for day,place,*raw in db.execute(query,args):
         yield day,place,amounts(*raw)

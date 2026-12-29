@@ -6,7 +6,7 @@ import ProductIdentity from '../ops/ProductIdentity.vue'
 import { useOps } from '../ops/context'
 import { read } from '../rbac/model'
 import { toast } from '../motion'
-import { categories, categoryLabel, format, type Product } from './metrics'
+import { categories, categoryLabel, format, valueFor, type Product } from './metrics'
 import { batchStatus, family, parentPath, type Family, type Batch } from './keywordData'
 import { useEditGuard } from './useEditGuard'
 import UnsavedPrompt from './UnsavedPrompt.vue'
@@ -154,7 +154,7 @@ async function save() {
             </div>
           </div>
         </template>
-        <small v-else class="muted">当前实际 ACOS {{ format('acos',item.metrics.acos) }}。保存后，超目标筛选会随之更新。</small>
+        <small v-else class="muted">当前实际 ACOS {{ format('acos',valueFor('acos',item.metrics)) }}。保存后，超目标筛选会随之更新。</small>
       </template>
       <template v-else>
         <fieldset :disabled="saving">

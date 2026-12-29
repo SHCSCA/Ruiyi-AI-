@@ -31,7 +31,7 @@ def _query(manual):
                m.last_day,m.store_id,m.sid,m.scope_id,m.legacy_release_id,m.first_day,m.effective_day
         FROM requested r JOIN v6.focus_manifest m ON m.batches->>r.day::text=r.current_batch
         WHERE m.store_id=%s AND m.sid=%s AND m.scope_id=%s AND m.release_id=%s
-          AND m.published_at=%s AND m.manifest_sha256=%s AND r.day BETWEEN m.first_day AND m.last_day-3
+          AND m.published_at=%s AND m.manifest_sha256=%s AND r.day BETWEEN m.first_day AND m.last_day-1
         UNION ALL
         SELECT a.day,a.original,p.batches->>a.day::text,p.release_id,p.previous_id,p.published_at,
                p.last_day,p.store_id,p.sid,p.scope_id,p.legacy_release_id,p.first_day,p.effective_day
@@ -92,7 +92,7 @@ def controls(db, ctx, scope, changes):
                and all(isinstance(v,str) and _HASH.fullmatch(v) for v in (original,batch)))
         expected.update(((day,original),(day,batch)))
     args = (*[list(v) for v in zip(*sorted(changes),strict=True)],*scope[:2],ctx["scope_id"],
-            ctx["release_id"],ctx["published"],ctx["manifest_sha256"])
+            ctx["release_id"],ctx.get("product_published",ctx["published"]),ctx["manifest_sha256"])
     rows = {}
     installed=db.execute(_HAS_HISTORY).fetchone()
     _check(installed in ((True,), (False,)))

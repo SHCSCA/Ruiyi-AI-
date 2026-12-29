@@ -6,7 +6,7 @@ import InfoTip from '../components/InfoTip.vue'
 import SegmentedControl from '../components/SegmentedControl.vue'
 import MetricFilters from '../ops/MetricFilters.vue'
 import { holdPublication, useOps } from '../ops/context'
-import { alerts, format, labels, type Alert, type Field, type Product, type Report } from '../products/metrics'
+import { alerts, format, labels, valueFor, type Alert, type Field, type Product, type Report } from '../products/metrics'
 import { useReport } from '../products/report'
 import { useColumns } from '../products/matrixColumns'
 import MatrixTable from '../products/MatrixTable.vue'
@@ -134,7 +134,7 @@ const trafficHelp='父体会话和浏览使用领星的父体数据。日期或�
         </StateFeedback>
         <template v-else>
           <div class="summary">
-            <span v-for="key in totals" :key="key">{{ labels[key] }} <b>{{ format(key,data.summary[key]) }}</b></span>
+            <span v-for="key in totals" :key="key">{{ labels[key] }} <b>{{ format(key,valueFor(key,data.summary)) }}</b></span>
           </div>
           <div class="section-head">
             <div class="toolbar">

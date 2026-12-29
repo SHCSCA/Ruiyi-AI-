@@ -91,7 +91,7 @@ def set_scope(db,access,store="GOTONOVO-US"):
         raise HTTPException(503,"读取身份不正确。")
 
 
-def head(db,access,requested=None):
+def head(db,access,requested=None,*,physical=False):
     from w3_identity import STORE
     set_scope(db,access,STORE)
     row=db.execute("""SELECT m.store_id,m.sid,m.marketplace,m.release_id,m.source_release_id,
@@ -106,9 +106,12 @@ def head(db,access,requested=None):
           "manifest_sha256","first","last","closed_through","published","data_version",
           "preference_version","ad_cutoff","rank_cutoff","catalog_id")
     ctx=dict(zip(keys,row,strict=True),stage="preview",release_kind="focus",intraday=True)
+    from w11_slot import enabled,bind
+    if not physical and enabled():
+        bind(db,ctx)
     if (requested is not None and requested!=ctx["release_id"]) or access.scope_version!=ctx["scope_version"]:
         raise HTTPException(409,"数据或权限已更新，请刷新工作台。")
-    db.execute("SELECT set_config('w5.release',%s,true)",(str(ctx["release_id"]),))
+    db.execute("SELECT set_config('w5.release',%s,true)",(str(ctx.get("base_id",ctx["release_id"])),))
     return ctx
 
 

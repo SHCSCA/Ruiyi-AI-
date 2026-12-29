@@ -1,5 +1,7 @@
 import { onScopeDispose, reactive, watch } from 'vue'
 import { api, can } from '../api'
+import { dates, presetRange, type Preset } from './calendar'
+export { shift } from './calendar'
 
 export type View = 'overview' | 'daily' | 'matrix' | 'ads' | 'terms'
 export interface Entity {
@@ -56,10 +58,6 @@ export const views: { id: View; name: string; tag: string; permission: string }[
   { id: 'ads', name: '广告活动与分时', tag: '活动', permission: 'ads:read' },
   { id: 'terms', name: '搜索词与投放', tag: '词库', permission: 'terms:read' },
 ]
-export const shift = (day: string, delta: number) =>
-  new Date(Date.parse(day + 'T00:00:00Z') + delta * 86400000).toISOString().slice(0, 10)
-export const dates = (first: string, last: string) => Math.round((Date.parse(last) - Date.parse(first)) / 86400000) + 1
-export type Preset = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'lastMonth' | 'year' | '365d' | 'custom'
 const range = reactive<DateRange>({ release_id: 0, start_date: '', end_date: '' })
 const context = reactive<OpsContext>({
   release_id: 0, first_day: '', last_day: '', closed_through: '', today: '',
@@ -67,7 +65,7 @@ const context = reactive<OpsContext>({
 })
 const state = reactive({
   context, range, view: 'overview' as View, selection: {} as Selection, preset: '7d' as Preset,
-  ready: false, elapsed: 0, categoryLabel: '', key: 0, navigate, setCategory, setRange, refresh,
+  ready: false, elapsed: 0, categoryLabel: '', key: 0, navigate, setCategory, setRange, setPreset, refresh,
 })
 let reading: {request:AbortController; promise:Promise<void>} | undefined
 let serverClock: {time:number; at:number} | undefined
@@ -83,8 +81,9 @@ function remember(push: boolean) {
   if (push) history.pushState({ ops: n }, '', '#' + state.view)
   else history.replaceState({ ops: n }, '', '#' + state.view)
 }
-export function validRange(first: string, last: string) {
-  return dates(first, last) >= 1 && dates(first, last) <= 365 &&
+export function validRange(first: string, last: string, preset:Preset='custom') {
+  // The full current year can include 29 February. Rolling and custom ranges stay at 365.
+  return dates(first, last) >= 1 && dates(first, last) <= (preset==='year' ? 366 : 365) &&
     first >= context.first_day && last <= context.last_day
 }
 export function allowed(view: View) {
@@ -99,11 +98,11 @@ export function previous() {
   if (!state.ready || location.hash === '#main') return
   const old = historyMap.get(history.state?.ops)
   const view = currentView()
-  if (old && old.view === view &&
-      validRange(old.range.start_date, old.range.end_date)) {
+  if (old && old.view === view) {
     Object.assign(range, old.range, {release_id:context.release_id})
     if (!old.range.category) delete range.category
     state.preset = old.preset
+    if(old.preset!=='custom') applyPreset(old.preset)
     state.selection = { ...old.selection }
     state.categoryLabel = old.category
   } else state.selection = {}
@@ -124,11 +123,11 @@ function navigate(view: View, selection: Selection = {}) {
   document.getElementById('main')?.focus({ preventScroll: true })
   window.scrollTo({ top: 0 })
 }
-function setRange(start: string, end: string, preset: Preset = 'custom') {
+function setRange(start: string, end: string) {
   if (!validRange(start, end)) return
   range.start_date = start
   range.end_date = end
-  state.preset = preset
+  state.preset = 'custom'
   remember(false)
 }
 function setCategory(id: string | null, label?: string) {
@@ -137,26 +136,20 @@ function setCategory(id: string | null, label?: string) {
   state.categoryLabel = label || id || ''
   remember(false)
 }
-export function presetRange(key: Exclude<Preset,'custom'>) {
-  const { first_day, closed_through, today } = context
-  const month = today.slice(0,7) + '-01'
-  let end = closed_through
-  let start = end
-  switch (key) {
-    case 'today': end = start = today; break
-    case 'yesterday': end = start = shift(today,-1); break
-    case 'lastMonth': end = shift(month,-1); start = end.slice(0,7)+'-01'; break
-    case 'month': start = month; if (end < start) end = today; break
-    case 'year': start = today.slice(0,4)+'-01-01'; if (end < start) end = today; break
-    default: start = shift(end,1-parseInt(key,10))
-  }
-  if (start < first_day && end >= first_day) start = first_day
-  if (dates(start,end) > 365) start = shift(end,-364)
-  return {start,end}
+function applyPreset(key:Exclude<Preset,'custom'>) {
+  const {start,end}=presetRange(key,context.today)
+  range.start_date=start
+  range.end_date=end
+  state.preset=key
+}
+function setPreset(key:Exclude<Preset,'custom'>) {
+  applyPreset(key)
+  remember(false)
 }
 function apply(data:OpsContext) {
   const first = !state.ready
-  const calendar = first || context.closed_through!==data.closed_through || context.last_day!==data.last_day
+  const calendar = first || context.today!==data.today || context.first_day!==data.first_day ||
+    context.closed_through!==data.closed_through || context.last_day!==data.last_day
   if (!first && !calendar && data.release_id===context.release_id) {
     // A heartbeat must not invalidate active paging tokens, searches or reports.
     context.today=data.today
@@ -165,19 +158,8 @@ function apply(data:OpsContext) {
   }
   Object.assign(context,data)
   if(first)state.view=currentView()
-  if(calendar && state.preset!=='custom'){
-    const next=presetRange(state.preset)
-    if(validRange(next.start,next.end)){
-      range.start_date=next.start
-      range.end_date=next.end
-    }
-  }
+  if(calendar && state.preset!=='custom') applyPreset(state.preset)
   range.release_id = data.release_id
-  if (!validRange(range.start_date, range.end_date)) {
-    range.end_date = data.closed_through
-    range.start_date = [shift(range.end_date, -6), data.first_day].sort()[1]
-    state.preset = '7d'
-  }
   state.ready = true
   if (first) state.key++
   remember(false)

@@ -4,7 +4,7 @@ Use the real focus schema, release chain, automatic worker and manual queue.
 The synthetic provider never opens a network connection. The calendar must
 derive evidence from PostgreSQL even when the latest manifest is a fork.
 """
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 import json
 import os
@@ -16,6 +16,8 @@ import test_v6_focus_recheck_schema as record
 import test_v6_recheck_retry_pg as retry
 import v6_focus as focus
 import v6_focus_recheck as auto
+import v6_focus_recheck_rules as rules
+import v6_focus_calendar as calendar
 import v6_manual_release_schema as manual_views
 import v6_manual_review_schema as manual_schema
 import v6_manual_review_store as manual
@@ -42,6 +44,26 @@ class CalendarHistoryPG(TestCase):
         self.db = self.fixture.db
         self.today = self.fixture.today
         self.original = self.fixture.original
+        # Replay the pre-cutover schedule including a real legacy no-change
+        # record. The current worker never writes one. These tests exercise
+        # immutable historical branches, not the active scheduler policy.
+        self.enterContext(patch.object(rules, "CHECKPOINTS", retry.AGES))
+        self.enterContext(patch.object(auto, "CHECKPOINTS", retry.AGES))
+        self.enterContext(patch.object(calendar, "ROLLING_FROM", date.max))
+        apply = auto._apply
+
+        def historical(db, scope, legacy, prior, selected, observations, started, now):
+            result = apply(db, scope, legacy, prior, selected, observations, started, now)
+            day = self.today-30*DAY
+            if day in selected:
+                self.assertEqual(result["status"], "reviewed")
+                version, batch = prior["release_id"], prior["batches"][day]
+                obs = observations[day]
+                db.execute(record.INSERT, (*scope[:2], prior["scope_id"], day, 30, self.today, obs.at,
+                           version, version, batch, batch, digest(obs.raw), "{}"))
+            return result
+
+        self.enterContext(patch.object(auto, "_apply", historical))
         self.db.execute(f"""
             ALTER TABLE lx_source.receipt ADD CONSTRAINT receipt_origin_check
                 CHECK ({manual_schema.ORIGIN_CHECK});
