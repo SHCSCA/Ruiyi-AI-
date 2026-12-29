@@ -95,7 +95,12 @@ def _record(db,scope,prior,day,at,raw,rows):
     publication._store_rows(db,scope,day,key,prior["scope_id"],at,rows)
     version=_new_manifest(db,dict(prior,product_received_at=at),mapping)
     approved=current(db,STORE_ID)
-    require(approved["release_id"]==version and approved["previous_id"]==prior["release_id"]
+    # current() returns the public calendar. Verify its predecessor from the
+    # immutable source row, without adding internal linkage to that contract.
+    link=db.execute("""SELECT previous_id FROM v6.focus_manifest
+            WHERE store_id=%s AND sid=%s AND scope_id=%s AND release_id=%s""",
+            (*scope[:2],prior["scope_id"],version)).fetchone()
+    require(approved["release_id"]==version and link==(prior["release_id"],)
             and approved["batches"]==mapping and approved["product_received_at"]==at
             and _hour(approved["published"])==_hour(at),"intraday_publication_mismatch")
     publication._verify_dates(db,approved,day,day)
