@@ -1,0 +1,12 @@
+[Unit]
+Description=Today only, every 15 minutes away from the hourly :06 ads collection
+
+[Timer]
+OnCalendar=*-*-* *:01,16,31,46:00 UTC
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=false
+Unit=ruiyi-w10-today.service
+
+[Install]
+WantedBy=timers.target

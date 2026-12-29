@@ -1,6 +1,8 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef } from 'vue'
 import { api, ApiError, can } from '../api'
 import { toast } from '../motion'
+import { holdPublication } from '../ops/context'
+import { readPublished, versionOnly } from '../ops/publishedRead'
 import type { Page } from './model'
 
 type Parameters = Record<string,string|number|null|undefined>
@@ -40,13 +42,8 @@ export function useRead<T extends {release_id:number;query_id?:string}>(
     task=request
     busy.value=true
     try {
-      const value = await api<T>(url,{signal:request.signal})
+      const value = await readPublished<T>(url,request.signal)
       if (request.signal.aborted || url!==source.value) return
-      const asked = new URL(url,location.origin).searchParams
-      if (String(value.release_id)!==asked.get('release_id') ||
-        (asked.has('query_id') && value.query_id!==asked.get('query_id'))) {
-        throw new Error('查询内容已更新，请重新选择日期。')
-      }
       data.value=value
       completed.value=url
     } catch(e) {
@@ -73,7 +70,13 @@ export function useRows<T>(path:ComputedRef<string>, params:ComputedRef<Paramete
   const size = ref(initialSize)
   const base = computed(()=>endpoint(path.value,params.value))
   const queryKey=ref('')
-  watch([base,size],()=>{ page.value=1; queryKey.value='' },{flush:'sync'})
+  let previousBase=base.value
+  watch([base,size] as const,([url,limit],[,oldLimit])=>{
+    queryKey.value=''
+    if(!url && awaitingGroup?.value)return
+    if(limit!==oldLimit || !versionOnly(url,previousBase))page.value=1
+    previousBase=url
+  },{flush:'sync'})
   const source=computed(()=>{
     if (!base.value) return ''
     const url = new URL(base.value,location.origin)
@@ -84,6 +87,7 @@ export function useRows<T>(path:ComputedRef<string>, params:ComputedRef<Paramete
   })
   const read=useRead<Page<T>>(source,180,awaitingGroup)
   const downloading=ref(false)
+  holdPublication(()=>downloading.value)
   const resyncing=ref(false)
   const error=ref('')
   const exporting=computed(()=>can('export:csv') && !!read.data.value?.query_id && !!read.data.value?.items.length &&

@@ -264,18 +264,24 @@ def _observations(db, ctx, scope, day, versions, child):
 
 
 def _trail(db, ctx, scope, day, child):
+    from w10_product_marker import markers
     if day < ctx["effective_day"]:
         return []
     versions=_window(db,ctx,day)
     if not versions:
         return []
     observed,stored=_observations(db,ctx,scope,day,versions,child)
+    polls=markers(db,scope,versions=[v.release for v in versions])
+    clocks={(tail,_utc(stamp)) for _,tail,stamp in polls.values()}
     items=[]
     prior=None
     for v in versions:
         at,verified,key=observed[v.bid]
+        direct=polls.get(v.release)==(v.bid,day,at)
+        inherited=(prior is not None and day<v.tail==prior.tail and prior.bid==v.bid
+                   and (v.tail,_utc(v.observed)) in clocks and at<=_utc(v.observed))
         _check(verified<=_utc(v.published) and at.astimezone(PT).date()==v.tail
-               and _hour(at)==_hour(v.observed) and (day!=v.tail or at==_utc(v.observed)))
+               and (_hour(at)==_hour(v.observed) or inherited) and (day!=v.tail or at==_utc(v.observed)))
         # A review of an older date can republish the same rolling batch.
         # Keep that version as the predecessor without inventing a fresh clock.
         if prior is not None and v.bid==prior.bid:
@@ -284,7 +290,7 @@ def _trail(db, ctx, scope, day, child):
         _check(_hour(at)==_hour(v.published))
         if prior is not None:
             earlier,_,first=observed[prior.bid]
-            _check(_hour(earlier)<_hour(at) and _utc(prior.published)<=at)
+            _check((_hour(earlier)<_hour(at) or direct and earlier<at) and _utc(prior.published)<=at)
             if first!=key:
                 left,right=stored[first],stored[key]
                 diff=compare(left,right)

@@ -5,6 +5,7 @@ import EntityPicker from '../ops/EntityPicker.vue'
 import DateBar from '../ops/DateBar.vue'
 import { useOps, type Entity } from '../ops/context'
 import Icon from '../components/Icon.vue'
+import PublicationStatus from '../components/PublicationStatus.vue'
 import SegmentedControl from '../components/SegmentedControl.vue'
 import { toast } from '../motion'
 import { channelLabel, entityAdName } from '../ops/adLabels'
@@ -75,6 +76,7 @@ onBeforeUnmount(()=>clearTimeout(timer))
             <span class="badge info">{{channelLabel(detail.ad_type)}}</span>
             <span class="portfolio" v-if="detail.portfolio_name && !/^\d+$/.test(detail.portfolio_name.trim())">{{detail.portfolio_name}}</span>
           </template>
+          <PublicationStatus class="publication-clock"/>
         </div>
         <DateBar compact/>
         <SegmentedControl v-if="tabs.length>1" variant="tabs" label="广告活动详情" :options="tabs"
@@ -94,6 +96,7 @@ header{flex:none;border-bottom:1px solid var(--line);padding:18px 22px 0;backgro
 .toolbar{margin-bottom:9px}.toolbar+ :deep(.dates){margin-bottom:8px}
 .panel-head{margin-bottom:10px}
 .portfolio{white-space:normal;overflow-wrap:anywhere;color:var(--secondary)}
+.publication-clock{margin-inline-start:auto}
 .name{display:flex;flex:1;min-width:0;align-items:center;gap:10px}
 h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .code{background:var(--canvas);border:none;color:var(--muted);font-size:11px;flex:0 0 72px}

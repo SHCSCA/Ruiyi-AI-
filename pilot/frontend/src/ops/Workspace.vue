@@ -3,7 +3,9 @@ import { defineAsyncComponent, h, onMounted, onUnmounted, ref, type Component } 
 import { ApiError } from '../api'
 import StateFeedback from '../components/StateFeedback.vue'
 import { allowed, useOps, previous, cancelContext, type View } from './context'
+import { usePublicationPolling } from './publication'
 const ops = useOps()
+usePublicationPolling()
 const error = ref('')
 const denied = ref(false)
 const busy = ref(true)

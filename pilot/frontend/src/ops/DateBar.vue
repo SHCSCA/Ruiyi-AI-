@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
-import { dates, shift, useOps, validRange, type Preset, type Entity } from './context'
+import { dates, shift, useOps, validRange, presetRange, holdPublication, type Preset, type Entity } from './context'
 import EntityPicker from './EntityPicker.vue'
 import Icon from '../components/Icon.vue'
 
@@ -25,6 +25,7 @@ const customValid = computed(() => validRange(first.value,last.value))
 const unfinished = computed(() => ops.range.end_date > ops.context.closed_through)
 const notice = ref('')
 const editing=ref(false)
+holdPublication(()=>editing.value)
 const {asking,guard,keep,discard}=useEditGuard(()=>editing.value &&
   (first.value!==ops.range.start_date || last.value!==ops.range.end_date))
 function dismiss(){ guard(()=>form.value?.close()) }
@@ -36,20 +37,7 @@ function open() {
 }
 function select(key: Preset) {
   if (key === 'custom') { open(); return }
-  const { first_day, closed_through, today } = ops.context
-  const month = today.slice(0,7) + '-01'
-  let end = closed_through
-  let start = end
-  switch (key) {
-    case 'today': end = start = today; break
-    case 'yesterday': end = start = shift(today,-1); break
-    case 'lastMonth': end = shift(month,-1); start = end.slice(0,7)+'-01'; break
-    case 'month': start = month; if (end < start) end = today; break
-    case 'year': start = today.slice(0,4)+'-01-01'; if (end < start) end = today; break
-    case '7d': case '30d': case '365d': start = shift(end,1-parseInt(key,10)); break
-  }
-  if (start < first_day && end >= first_day) start = first_day
-  if (dates(start,end) > 365) start = shift(end,-364)
+  const {start,end}=presetRange(key)
   if (!validRange(start,end)) {
     notice.value = '该日期尚无可用数据，请选择其他日期。'
     return

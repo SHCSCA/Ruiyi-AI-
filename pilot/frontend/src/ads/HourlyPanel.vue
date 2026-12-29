@@ -10,7 +10,7 @@ import { endpoint, useRead } from './query'
 const props=defineProps<{path:string;query:Record<string,string|number|undefined>;initialDay?:string}>()
 const inRange=(value?:string)=>!!value&&value>=String(props.query.start_date)&&value<=String(props.query.end_date)
 const day=ref(inRange(props.initialDay)?props.initialDay!:'')
-watch(()=>[props.query.group_id,props.query.start_date,props.query.end_date],()=>{day.value=''})
+watch([()=>props.query.group_id,()=>props.query.start_date,()=>props.query.end_date],()=>{day.value=''})
 const metrics=[
   {key:'spend',label:'花费',money:true,color:'#2b85e4'},
   {key:'clicks',label:'点击',money:false,color:'#0d9488'},

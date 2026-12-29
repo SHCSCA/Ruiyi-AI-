@@ -24,6 +24,7 @@ const {closing,collapse,cancel}=useRowCollapse()
 const editing=ref(false)
 const detail=ref<Detail>()
 const locate=ref(!!(ops.selection.campaign_id && ops.selection.group_id))
+let located=false
 const focused=ref('')
 const product=computed(()=>ops.selection.child_asin || ops.selection.parent_asin)
 const params=computed(()=>({
@@ -109,7 +110,7 @@ function paginate(n:number,size:number) {
     selectAfterLocate(n,size,pin)
   } else go(n,size)
 }
-watch(ops.range,()=>{ locate.value=false })
+watch([()=>ops.range.start_date,()=>ops.range.end_date,()=>ops.range.category],()=>{ locate.value=false })
 watch(filters,()=>{ locate.value=false })
 watch(()=>filters.value.ad_type,value=>{
   if(value && value!=='SP')ops.selection={...productParams(ops.selection),ad_type:value}
@@ -123,8 +124,10 @@ watch(data,async result=>{
   const c=result.items.find(row=>row.ad_type==='SP'&&row.campaign_id===ops.selection.campaign_id)
   const g=c?.groups.find(row=>row.group_id===ops.selection.group_id)
   if (!c || !g) { noTarget.value=true; return }
-  expanded.value.add(campaignKey(c))
   focused.value=groupKey(c,g)
+  if(located)return
+  located=true
+  expanded.value.add(campaignKey(c))
   await nextTick()
   if (!current.value || !locate.value) return
   const el=document.getElementById('group-'+focused.value)

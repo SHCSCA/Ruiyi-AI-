@@ -2,12 +2,14 @@
 import { computed, ref } from 'vue'
 import { api, can } from '../api'
 import { toast } from '../motion'
+import { holdPublication } from '../ops/context'
 import type { Term } from './model'
 
 type Outcome={release_id:number; child_asin:string; revision:number; status:'saved'|'unchanged'|'full'|'conflict'}
 const props=defineProps<{row:Term;release:number;locked:boolean}>()
 const emit=defineEmits<{refresh:[result:Outcome,word:string]}>()
 const pending=ref(false)
+holdPublication(()=>pending.value)
 const eligible=computed(()=>can('keywords:write') && props.row.child_asin && !props.row.shared &&
   props.row.profile_revision!=null && props.row.term.trim() && Array.from(props.row.term).length<=160 &&
   !/[\x00-\x1f\x7f]/.test(props.row.term))

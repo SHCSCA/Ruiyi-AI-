@@ -5,7 +5,7 @@ import StateFeedback from '../components/StateFeedback.vue'
 import InfoTip from '../components/InfoTip.vue'
 import SegmentedControl from '../components/SegmentedControl.vue'
 import MetricFilters from '../ops/MetricFilters.vue'
-import { useOps } from '../ops/context'
+import { holdPublication, useOps } from '../ops/context'
 import { alerts, format, labels, type Alert, type Field, type Product, type Report } from '../products/metrics'
 import { useReport } from '../products/report'
 import { useColumns } from '../products/matrixColumns'
@@ -21,8 +21,9 @@ const ops = useOps()
 const view = ref<'parent'|'child'>('parent')
 const { dense,picked,columns,warning,save } = useColumns()
 const choosing = ref(false)
-const editing = shallowRef<{item:Product;bulk:boolean}>()
+const editing = shallowRef<{item:Product;bulk:boolean;release:number}>()
 const words = shallowRef<Product>()
+holdPublication(()=>!!editing.value||!!words.value||choosing.value)
 const params = ref<Record<string,string>>({})
 const sortBy = ref<Field>('spend')
 const order = ref<'desc'|'asc'>('desc')
@@ -148,7 +149,8 @@ const trafficHelp='父体会话和浏览使用领星的父体数据。日期或�
           <MatrixTable :items="data.items" :columns="columns" :flat="flat" :compact="dense"
                        :expanded="expanded" :closing="closing" @toggle="key=>expand([key],!open(key))"
                        :inactive="matrixLocked" :sort-by="sortBy" :order="order"
-                       @edit="item=>editing={item,bulk:false}" @targets="item=>editing={item,bulk:true}"
+                         @edit="item=>editing={item,bulk:false,release:ops.range.release_id}"
+                         @targets="item=>editing={item,bulk:true,release:ops.range.release_id}"
                        @words="item=>words=item" @sort="sort"/>
           <ReportPager :total="data.total" :page="data.page" :page-size="data.page_size" :disabled="disabled"
                        @page="page" @resize="n=>pageSize=n" />
@@ -156,7 +158,7 @@ const trafficHelp='父体会话和浏览使用领星的父体数据。日期或�
       </div>
     </div>
     <ColumnPicker v-if="choosing" :picked="picked" @apply="saveColumns" @close="choosing=false" />
-    <Editor v-if="editing && data" :item="editing.item" :release="data.release_id" :bulk="editing.bulk"
+    <Editor v-if="editing" :item="editing.item" :release="editing.release" :bulk="editing.bulk"
             @close="editing=undefined" @saved="reload" @reload="updateContext"/>
     <CoreKeywords v-if="words?.child_asin" :asin="words.child_asin" :parent-asin="words.parent_asin"
                   :title="words.title || words.child_asin" @close="words=undefined" @saved="reload"/>

@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { api, ApiError, can } from '../api'
-import { useOps } from '../ops/context'
+import { ApiError, can } from '../api'
+import { holdPublication, useOps } from '../ops/context'
+import { readPublished, versionOnly } from '../ops/publishedRead'
 import {toast} from '../motion'
 import type { Report } from './metrics'
 import './reports.css'
@@ -27,6 +28,7 @@ export function useReport<T extends Report<unknown>>(
   const applied = ref('')
   const busy = ref(false)
   const exporting = ref(false)
+  holdPublication(()=>editing()||exporting.value)
   const issue = ref('')
   const denied = ref(false)
   const stale = ref(false)
@@ -55,16 +57,17 @@ export function useReport<T extends Report<unknown>>(
     if (editing() || (paging && disabled.value)) return
     const pin = paging ? latest.value?.query_id : undefined
     const snapshot = query.value
+    if(pageable && !paging && latest.value && versionOnly(url(snapshot,1),url(applied.value,1))) {
+      page=latest.value.page
+    }
     cancel()
     busy.value = true
     exportIssue.value = issue.value = ''
     denied.value = stale.value = false
     const task = reader = new AbortController()
     try {
-      const data = await api<T>(url(snapshot, page, pin), { signal: task.signal })
+      const data = await readPublished<T>(url(snapshot,page,pin),task.signal)
       if (reader !== task || snapshot !== query.value) return
-      if (data.release_id !== ops.range.release_id || (pin && data.query_id !== pin))
-        throw new ApiError(409, '数据已更新，请刷新后重查。')
       latest.value = data
       applied.value = snapshot
     } catch (error) {

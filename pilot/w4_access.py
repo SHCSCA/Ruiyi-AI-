@@ -16,6 +16,7 @@ STATIC={
     "ads/campaigns":"ads:read","ads/entities":"ads:read","ads/top-group":"terms:read",
 }
 PARAMS=(
+    ("POST",r"operations/refresh-today","overview:read"),
     ("GET",r"products/parents/[A-Z0-9]{10}/core-keywords","matrix:read"),
     ("POST",r"products/parents/[A-Z0-9]{10}/core-keywords/distribute","keywords:write"),
     ("POST",r"products/[A-Z0-9]{10}/core-keywords/monitor","keywords:write"),

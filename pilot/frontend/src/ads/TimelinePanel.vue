@@ -12,7 +12,7 @@ const actions=[
 ].map(([value,label])=>({value,label}))
 const selection=ref('all')
 const day=ref('')
-watch(()=>[props.query.start_date,props.query.end_date],()=>{day.value=''})
+watch([()=>props.query.start_date,()=>props.query.end_date],()=>{day.value=''})
 const params=computed(()=>({...props.query,action:selection.value,day:day.value}))
 const {data,busy,current,issue,denied,go,load}=useRows<Activity>(computed(()=>props.path),params)
 function translated(v:Activity['before']) {
