@@ -33,6 +33,8 @@ def names(s):
             clean=s.clean(text)
             if not record[field] and clean and not clean.strip().isdecimal():
                 record[field]=clean
+    from w9_ads_read import current_names
+    current_names(s,found)
     return found
 
 
@@ -99,15 +101,17 @@ def evidence_names(request,ctx,scope,day,rows):
     access=request.state.access
     with web() as db:
         set_scope(db,access)
-        version=db.execute("""SELECT release_id FROM w5.publish_manifest WHERE store_id=%s
-             AND source_release_id=%s AND published_at<=transaction_timestamp()
+        version=db.execute("""SELECT release_id,catalog_id FROM w5.publish_manifest
+             LEFT JOIN w5.ad_catalog_release USING(store_id,sid,marketplace,release_id)
+             WHERE store_id=%s AND source_release_id=%s AND published_at<=transaction_timestamp()
              ORDER BY release_id DESC LIMIT 1""",(STORE,ctx["release_id"])).fetchone()
         if not version:
             return
-        data=dict(store_id=STORE,sid=scope[1],marketplace="US",release_id=version[0])
+        db.execute("SELECT set_config('w5.release',%s,true)",(str(version[0]),))
+        data=dict(store_id=STORE,sid=scope[1],marketplace="US",release_id=version[0],catalog_id=version[1])
         keys={(day,r["campaign_id"],r["group_id"]) for r in rows}
         allowed=access.parents|{c for p,c in access.roster if p in access.parents}
-        s=SimpleNamespace(db=db,ctx=data,dates=[day],window=7,links=keys,
+        s=SimpleNamespace(db=db,ctx=data,dates=[day],window=7,links=keys,access=access,allowed=allowed,
                           clean=lambda t:safe(t,scope[2],allowed))
         resolved=names(s)
         for r in rows:

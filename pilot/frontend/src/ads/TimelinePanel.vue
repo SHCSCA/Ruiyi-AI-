@@ -5,7 +5,7 @@ import { display, stamp, type Activity } from './model'
 import { useRows } from './query'
 import Pager from './Pager.vue'
 import SegmentedControl from '../components/SegmentedControl.vue'
-const props=defineProps<{path:string;query:Record<string,string|number|undefined>}>()
+const props=defineProps<{path:string;query:Record<string,string|number|undefined>;activityOnly?:boolean}>()
 const actions=[
   ['all','全部动作'],['budget','改预算'],['bid','调竞价'],['negative','否定词与否定商品'],
   ['state','启停'],['placement','广告位'],['name','名称修改'],
@@ -34,7 +34,7 @@ function reset() {
   <div class="stack panel">
     <div class="panel-head">
       <div>
-        <h3>广告活动与组操作时间轴</h3>
+        <h3>{{activityOnly?'广告活动操作时间轴':'广告活动与组操作时间轴'}}</h3>
         <p>按美西发生时间倒序，未确认的前值或操作保留为空。</p>
       </div>
       <label class="toolbar">操作日

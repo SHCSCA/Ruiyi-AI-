@@ -84,6 +84,12 @@ export interface Point {
   rolling: boolean
 }
 export interface Trend extends Report<Point> {
+  brand_reference?: {
+    brand_spend: Value
+    portfolio_spend: Value
+    coverage_days: number
+    days: number
+  } | null
   previous: Metrics | null
   year_ago: Metrics | null
   alerts: Record<Alert, number | null>

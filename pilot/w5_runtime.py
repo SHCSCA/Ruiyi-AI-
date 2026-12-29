@@ -96,14 +96,15 @@ def head(db,access,requested=None):
     set_scope(db,access,STORE)
     row=db.execute("""SELECT m.store_id,m.sid,m.marketplace,m.release_id,m.source_release_id,
           m.scope_id,m.scope_version,m.manifest_sha256,m.first_day,m.last_day,m.closed_through,
-          m.published_at,m.data_version,p.data_version,m.ad_cutoff,m.rank_cutoff
+          m.published_at,m.data_version,p.data_version,m.ad_cutoff,m.rank_cutoff,a.catalog_id
         FROM w5.publish_manifest m JOIN w5.preference_version p USING(store_id)
+        LEFT JOIN w5.ad_catalog_release a USING(store_id,sid,marketplace,release_id)
         WHERE m.store_id=%s AND m.head AND m.published_at<=transaction_timestamp()""",(STORE,)).fetchone()
     if not row:
         raise HTTPException(503,"当前没有可读取的已批准数据。")
     keys=("store_id","sid","marketplace","release_id","source_release_id","scope_id","scope_version",
           "manifest_sha256","first","last","closed_through","published","data_version",
-          "preference_version","ad_cutoff","rank_cutoff")
+          "preference_version","ad_cutoff","rank_cutoff","catalog_id")
     ctx=dict(zip(keys,row,strict=True),stage="preview",release_kind="focus",intraday=True)
     if (requested is not None and requested!=ctx["release_id"]) or access.scope_version!=ctx["scope_version"]:
         raise HTTPException(409,"数据或权限已更新，请刷新工作台。")

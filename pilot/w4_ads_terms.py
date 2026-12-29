@@ -8,6 +8,7 @@ from w4_ads_scope import Session, DAILY, amounts, params, pinned
 from w4_ads_settings import Configuration, _filters, _over, targets_for
 from w4_filters import days
 from w8_ads import attach,targeting_ranks
+import w9_ads_read as channels
 
 
 def words(s,links):
@@ -76,6 +77,7 @@ def terms(s,cid,gid):
     filtered=any(s.q.get(k) not in (None,"","ALL") for k in ("method","status","budget_tool"))
     cfg=(Configuration(s,s.dates[-1],{c for d,c,g in links},targets=True)
          if filtered or s.q.get("quick")=="paused_timing" else None)
+    current=channels.metadata(s)[0] if cfg else {}
     for key,metrics in grouped.items():
         campaign,group,word,day=key
         if mode=="compare" and word not in matched:
@@ -85,7 +87,7 @@ def terms(s,cid,gid):
                   target=next(iter(texts[key])) if len(texts[key])==1 else "多个投放对象" if texts[key] else None,
                   **total(metrics))
         if cfg:
-            header=cfg.header(campaign)
+            header=channels.apply_header(cfg.header(campaign),current.get(campaign))
             item.update(status=header["status"],budget_tool=header["budget_tool"],
                         method=header["method"],ad_type="SP")
             if not _filters(s.q,item):

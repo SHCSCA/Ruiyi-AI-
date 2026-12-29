@@ -20,7 +20,7 @@ OPTIONS = {
     "window": ("1","7","14","30"), "mode": ("group","daily","compare","compare_daily","list"),
     "placement": ("top","rest","product","other","all","ALL"),
     "status": ("ALL","ENABLED","PAUSED","ARCHIVED"),
-    "ad_type": ("ALL","SP","SB","SBV","SD"),
+    "ad_type": ("ALL","SP","SB","SBV","SD","BRAND"),
     "method": ("ALL","MANUAL_ASIN","MANUAL_KW","AUTO"),
     "budget_tool": ("ALL","TIMING","BID","RULE"),
     "kind": ("campaign","group"),
@@ -40,7 +40,8 @@ TITLE = dict(name="广告活动",term="客户搜索词",campaign_id="活动编�
              ad_type="广告类型",status="状态",method="投放方式",daily_budget="日预算",template="分时模板",
              impressions="曝光",clicks="点击",spend="花费（美元）",orders="广告订单",sales="广告销售额（美元）",
              ctr="点击率（%）",cvr="广告转化率（%）",cpc="单次点击花费",acos="ACOS（%）",roas="ROAS")
-METHODS = {"AUTO":"自动投放","MANUAL_KW":"手动关键词","MANUAL_ASIN":"手动商品定向"}
+TITLE.update(observed_day="配置观测日",portfolio_name="广告组合",scope_label="统计口径")
+METHODS = {"MANUAL":"手动投放","AUTO":"自动投放","MANUAL_KW":"手动关键词","MANUAL_ASIN":"手动商品定向"}
 
 
 def parse(request):
@@ -173,8 +174,10 @@ def result(session,rows,*,note=None,export=None,page=None,total_rows=None,**extr
         writer=csv.writer(output)
         writer.writerow(["开始美西日","结束美西日","归因窗（天）",*(TITLE[k] for k in fields)])
         for row in rows:
-            writer.writerow([session.dates[0],session.dates[-1],session.window,
-                             *(csv_value(row.get(k),k) for k in fields)])
+            brand=row.get("ad_type") in ("SB","SBV")
+            label="品牌整活动 · 不拆单品" if brand else "推广商品"
+            writer.writerow([session.dates[0],session.dates[-1],14 if brand else session.window,
+                             *(csv_value(label if k=="scope_label" else row.get(k),k) for k in fields)])
         return Response(output.getvalue().encode("utf-8-sig"),media_type="text/csv",
                         headers={"Content-Disposition":'attachment; filename="ads.csv"'})
     size=20 if q.get("kind") else int(q.get("page_size","20"))

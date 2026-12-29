@@ -45,6 +45,13 @@ const values = computed(() => cards.map(c => ({
   previous:change(data.value?.summary[c.field],data.value?.previous?.[c.field]),
   yearly:change(data.value?.summary[c.field],data.value?.year_ago?.[c.field]),
 })))
+const reference = computed(() => {
+  const item=data.value?.brand_reference
+  return item && (numberOf(item.brand_spend)??0)>0 ? item : null
+})
+function showBrand(){
+  if(reference.value && !dirty.value && !busy.value && can('ads:read'))ops.navigate('ads',{ad_type:'BRAND'})
+}
 const maxSales = computed(() => Math.max(0,...(data.value?.categories??[]).map(
   c => numberOf(c.metrics.sales)??0)))
 const alertKeys = Object.keys(alerts) as Alert[]
@@ -122,6 +129,22 @@ watch(() => ops.range.release_id, () => { selected.value=[...defaults] })
         </div>
         <TrendChart :points="data.items" :lines="lines" :compare="compareMode==='time'"
                     :today="ops.context.today" @day="day=>ops.navigate('daily',{day})"/>
+        <Transition name="motion-optional">
+          <aside v-if="reference" class="brand-reference ad-data" data-brand-summary aria-label="品牌整活动参考">
+            <div class="reference-label">品牌整活动参考
+              <InfoTip text="主卡按领星「产品表现」统计。这里按「广告组合」补充品牌广告与品牌视频的整活动花费，未分摊到单品。两种口径可能重叠，请分开核对。"/>
+            </div>
+            <span>SB/SBV 花费 <strong data-brand-spend>{{format('spend',reference.brand_spend)}}</strong></span>
+            <span v-if="numberOf(reference.portfolio_spend)!==null">试点组合广告总花费
+              <strong data-portfolio-spend>{{format('spend',reference.portfolio_spend)}}</strong>
+            </span>
+            <span class="coverage" v-if="reference.coverage_days<reference.days">
+              已核实 {{reference.coverage_days}} / {{reference.days}} 天
+            </span>
+            <button v-if="can('ads:read')" type="button" data-brand-jump data-view-brand class="btn ghost sm"
+                    :disabled="dirty||busy" @click="showBrand">查看品牌广告 ›</button>
+          </aside>
+        </Transition>
       </template>
     </div>
     <div v-if="data?.items.length" class="bottom">
@@ -190,6 +213,13 @@ watch(() => ops.range.release_id, () => { selected.value=[...defaults] })
 .legend i.previous{border-top-style:dashed}
 .legend i.pending{border-top-style:dotted}
 .legend small{margin-left:auto}
+.brand-reference{display:flex;align-items:center;flex-wrap:wrap;gap:6px 20px;padding:8px 12px;
+  color:var(--secondary);background:var(--tint);border-radius:9px;font-size:12px}
+.reference-label{display:inline-flex;align-items:center;gap:2px;color:var(--accent);font-weight:600}
+.brand-reference strong{font-size:14px;color:var(--text);margin-left:4px;white-space:nowrap}
+.brand-reference .coverage{color:var(--warning)}
+.brand-reference button{margin-inline-start:auto;white-space:nowrap}
+@media(max-width:650px){.brand-reference{gap:6px 12px}.reference-label{width:100%}}
 .bottom{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px}
 .bottom b{color:var(--accent)}
 .item,.bar{display:grid;align-items:center;gap:9px}

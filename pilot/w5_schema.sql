@@ -125,3 +125,21 @@ ALTER TABLE w5.keyword_rank
     ADD COLUMN IF NOT EXISTS organic_page_rank integer CHECK (organic_page_rank>0),
     ADD COLUMN IF NOT EXISTS ad_page integer CHECK (ad_page>0),
     ADD COLUMN IF NOT EXISTS ad_page_rank integer CHECK (ad_page_rank>0);
+
+-- W9: a release pins an immutable channel catalog without changing the product calendar.
+CREATE TABLE IF NOT EXISTS w5.ad_catalog_release (
+    store_id text NOT NULL,sid bigint NOT NULL,marketplace text NOT NULL CHECK(marketplace='US'),
+    release_id bigint NOT NULL,catalog_id text NOT NULL CHECK(length(catalog_id)=64),
+    PRIMARY KEY(store_id,release_id),
+    FOREIGN KEY(store_id,release_id) REFERENCES w5.publish_manifest(store_id,release_id)
+);
+REVOKE ALL ON w5.ad_catalog_release FROM PUBLIC;
+ALTER TABLE w5.ad_catalog_release ENABLE ROW LEVEL SECURITY;
+DO $w9$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_policies WHERE schemaname='w5' AND tablename='ad_catalog_release'
+                   AND policyname='catalog_scope') THEN
+        CREATE POLICY catalog_scope ON w5.ad_catalog_release FOR SELECT TO ruiyi_web_reader
+           USING (store_id=current_setting('w5.store',true));
+    END IF;
+END; $w9$;
+GRANT SELECT ON w5.ad_catalog_release TO ruiyi_web_reader;

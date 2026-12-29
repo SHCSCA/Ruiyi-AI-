@@ -80,6 +80,13 @@ def campaign_placements(request:Request,campaign_id:str):
 
 @router.get("/campaigns/{campaign_id}/timeline")
 def campaign_timeline(request:Request,campaign_id:str):
+    kind=request.query_params.get("ad_type")
+    if kind in ("SB","SBV","SD"):
+        import w9_ads_read
+        with session(request,directory_only=True) as s:
+            if s.q.get("campaign_id",campaign_id)!=campaign_id or "export" in s.q:
+                invalid()
+            return w9_ads_read.timeline(s,campaign_id,kind)
     return _campaign(request,campaign_id,timeline)
 
 

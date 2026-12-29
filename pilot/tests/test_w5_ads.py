@@ -126,10 +126,14 @@ class PublishedAds(TestCase):
         s.db.execute.side_effect=[
             [(DAY,"21","37","fixture","exact","fixture",12,3,Decimal("2"),1,Decimal("10")),
              (DAY,"21","75","other","exact","sibling",20,4,Decimal("20"),1,Decimal("20"))],
-            MagicMock()]
+            MagicMock(),
+            [(DAY,"21","37","Verified group","Verified campaign"),
+             (DAY,"21","75","Unrelated group","Unrelated campaign")]]
         d=body(terms(s,"21","37"))
         self.assertEqual(d["total"],1)
         self.assertEqual(d["items"][0]["term"],"fixture")
+        self.assertEqual(d["items"][0]["group_name"],"Verified group")
+        self.assertEqual(d["items"][0]["campaign_name"],"Verified campaign")
 
     def test_negative_campaign_excluded_from_partial_scope(self):
         s=session()

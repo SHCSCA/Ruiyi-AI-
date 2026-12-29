@@ -2,10 +2,11 @@
 from collections import defaultdict
 from w4_ads_common import accepted, contains, result, sorted_rows, total
 from w4_ads_scope import DAILY,pinned,params,amounts
+import w9_ads_read as channels
 
 
 class Configuration:
-    def __init__(self,session,day,cids,*,targets=False,templates=True):
+    def __init__(self,session,day,cids,*,targets=False,templates=True,lookback=False):
         self.session,self.day=session,day
         self.headers,self.groups,self.modifiers,self.templates={},{},{},{}
         self.permitted,self.wide=set(),set()
@@ -13,15 +14,19 @@ class Configuration:
         self.complete=True
         if not cids:
             return
-        args=dict(params(session),first=day,last=day,cids=sorted(cids))
+        args=dict(params(session),first=session.dates[0] if lookback else day,last=day,cids=sorted(cids))
         query=pinned("dm_campaign_daily","""a.campaign_id,a.name,a.state,a.method,a.budget,a.template,
                          a.base_budget,a.template_fields,a.modifiers""",
                       "AND a.campaign_id=ANY(%(cids)s::text[])")
-        for _,cid,title,state,method,budget,template,base,fields,mods in session.db.execute(query,args):
+        if lookback:
+            query+=" ORDER BY 1"
+        for observed,cid,title,state,method,budget,template,base,fields,mods in session.db.execute(query,args):
+            if lookback and not any(x is not None for x in (title,state,method,budget,template,base)):
+                continue
             self.wide.add(cid)
             self.headers[cid]=dict(name=session.clean(title),status=state,method=method,daily_budget=budget,
                 template=session.clean(template),base_budget=base,budget_tool="TIMING" if template else None,
-                observed_day=day)
+                observed_day=observed)
             self.modifiers[cid]=mods or {}
             self.templates[cid]=dict(template_fields=fields or {})
         if not targets:
@@ -44,7 +49,9 @@ class Configuration:
 
 
 def _filters(q,row):
-    return all(q.get(k) in (None,"","ALL",row.get(k)) for k in ("method","status","budget_tool","ad_type"))
+    kind=q.get("ad_type")
+    match=kind in (None,"","ALL",row.get("ad_type")) or kind=="BRAND" and row.get("ad_type") in channels.BRANDS
+    return match and all(q.get(k) in (None,"","ALL",row.get(k)) for k in ("method","status","budget_tool"))
 
 
 def _over(row,targets):
@@ -67,7 +74,7 @@ def _page_ids(s,entity):
     metric or membership filter changes totals, use the exact scoped path.
     """
     q=s.q
-    if ("data_version" not in s.ctx or "export" in q or s.selected!=s.allowed
+    if (s.ctx.get("catalog_id") or "data_version" not in s.ctx or "export" in q or s.selected!=s.allowed
             or q.get("sort",q.get("sort_by","spend"))!="spend"
             or q.get("kind","campaign")!="campaign"):
         return None
@@ -113,9 +120,10 @@ def _records(s,page_ids):
     query="WITH daily AS MATERIALIZED ("+pinned("dm_ad_group_daily",cols,extra)+"""),
              grouped AS (
                 SELECT campaign_id,group_id,count(*) AS n,max(pacific_date) AS last_day,
-                 max(name) FILTER(WHERE pacific_date=%(last)s) AS name,
-                 max(state) FILTER(WHERE pacific_date=%(last)s) AS state,
-                 max(default_bid) FILTER(WHERE pacific_date=%(last)s) AS default_bid,
+                 (array_agg(name ORDER BY pacific_date DESC) FILTER(WHERE name IS NOT NULL))[1],
+                 (array_agg(state ORDER BY pacific_date DESC) FILTER(WHERE state IS NOT NULL))[1],
+                 (array_agg(default_bid ORDER BY pacific_date DESC) FILTER(WHERE default_bid IS NOT NULL))[1],
+                 max(pacific_date) FILTER(WHERE state IS NOT NULL) AS observed_day,
                  jsonb_agg(DISTINCT asins) AS advertised,"""+sums+"""
                 FROM daily GROUP BY campaign_id,group_id
              )
@@ -123,24 +131,30 @@ def _records(s,page_ids):
     rows=s.db.execute(query,args).fetchall()
     if not rows:
         return
-    cfg=Configuration(s,s.dates[-1],{r[0] for r in rows})
+    cfg=Configuration(s,s.dates[-1],{r[0] for r in rows},lookback=True)
+    current,groups=channels.metadata(s)
     targets=targets_for(s)
     activities=defaultdict(list)
-    for cid,gid,count,last,name,state,bid,member_sets,*facts in rows:
+    for cid,gid,count,last,name,state,bid,observed,member_sets,*facts in rows:
         asins=sorted({a for arr in member_sets for a in arr})
         if not asins or not set(asins)<=s.allowed:
             continue
+        settings=groups.get((cid,gid))
+        if settings:
+            name=settings["name"] or name
+            state,bid,observed=settings["status"],settings["default_bid"],settings["observed_day"]
         group=dict(id=gid,group_id=gid,campaign_id=cid,asins=asins,shared=len(asins)>1,
-                   name=s.clean(name) or "广告组 "+gid,status=state,default_bid=bid,
+                   name=channels.clean_name(s,name) or "广告组 "+gid,status=state,default_bid=bid,
+                   observed_day=observed,has_activity=True,
                    days=count,last_day=last,**total([amounts(*facts)]))
         group["over_target"]=_over(group,targets)
         activities[cid].append(group)
     for cid,children in activities.items():
         asins=sorted({a for row in children for a in row["asins"]})
-        header=cfg.header(cid)
-        if not header["name"]:
+        header=channels.apply_header(cfg.header(cid),current.get(cid))
+        if not channels.clean_name(s,header["name"]):
             header["name"]="广告活动 "+cid
-        activity=dict(id=cid,campaign_id=cid,ad_type="SP",**header,asins=asins,
+        activity=dict(id=cid,campaign_id=cid,ad_type="SP",has_activity=True,**header,asins=asins,
                       groups=sorted_rows(s.q,children),shared=len(asins)>1,days=max(r["days"] for r in children),
                       last_day=max(r["last_day"] for r in children),**total(children))
         activity["over_target"]=_over(activity,targets)
@@ -158,7 +172,13 @@ def directory(s,*,entity=False):
     kind=q.get("kind","campaign")
     items=[]
     page_info=_page_ids(s,entity)
-    for row in _records(s,page_info[0] if page_info else None):
+    records=list(_records(s,page_info[0] if page_info else None))
+    if s.ctx.get("catalog_id") and (not entity or q.get("q") or q.get("search")):
+        if q.get("ad_type","ALL") in ("SP","ALL") and s.selected:
+            records.extend(channels.config_only(s,{r["id"]:r for r in records}))
+        if not entity:
+            records.extend(channels.extra(s))
+    for row in records:
         if (cid and row["id"]!=cid) or (gid and not any(g["id"]==gid for g in row["groups"])):
             continue
         if not _filters(q,row):
@@ -168,8 +188,10 @@ def directory(s,*,entity=False):
                 if accepted(q,value) and contains(q,value["id"],value["name"],*value["asins"]):
                     items.append(dict(id=value["id"],name=value["name"],label=value["name"],
                                       campaign_id=row["id"],status=value["status"],
+                                      campaign_name=row["name"],group_name=value["name"] if kind=="group" else None,
+                                      observed_day=value.get("observed_day"),has_activity=value.get("has_activity",True),
                                       asin=value["asins"][0],spend=value["spend"]))
-        elif accepted(q,row) and contains(q,row["id"],row["name"],*row["asins"],*(g["name"] for g in row["groups"])):
+        elif accepted(q,row) and contains(q,row["id"],row["name"],row.get("portfolio_name"),*row["asins"],*(g["name"] for g in row["groups"])):
             items.append(row)
     ordered=sorted_rows(q,items)
     page=None
@@ -183,12 +205,13 @@ def directory(s,*,entity=False):
             from fastapi import HTTPException
             raise HTTPException(403,"筛选或权限已变化，无法定位所选广告组。")
         page=1+position//int(q.get("page_size","20"))
-    note="仅展示有完整归属证据的商品推广组日，金额按推广商品报告汇总。"
-    if q.get("ad_type","ALL") not in ("SP","ALL"):
-        note="所选渠道尚无完整的试点广告组归属证明，不能跨渠道推算。"
+    note="状态按最新核实配置，金额按所选区间。无对应表现记录时保留空白。"
+    if q.get("ad_type") in (*channels.BRANDS,"BRAND") and q.get("child_asin"):
+        note="品牌整活动仅在父体或组合视角展示。"
     elif q.get("budget_tool") in ("RULE","BID"):
         note="当前缺少已核实的规则或调价绑定，未按活动名称推断。"
-    elif any(row.get("days",len(s.dates))<len(s.dates) for row in items):
-        note+="部分日期缺少可核原件，未补零。"
+    elif any(r.get("ad_type") in channels.BRANDS for r in items):
+        note+="品牌广告销售按领星整活动报告展示，不拆分给单品。"
     return result(s,ordered,page=page,note=note,total_rows=page_info[1] if page_info else None,
-                  export=None if entity else ("campaign_id","name","ad_type","status","method","daily_budget","template"))
+                  export=None if entity else ("campaign_id","name","ad_type","status","method","daily_budget","template",
+                                              "observed_day","portfolio_name","scope_label"))

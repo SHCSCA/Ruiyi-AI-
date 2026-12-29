@@ -10,7 +10,7 @@ from v6_release import days,require
 from v6_store import digest,canonical
 
 HOME=Path(__file__).parent
-DDL=("w5_schema.sql","w5_session.sql","w5_products.sql","w5_ads.sql","w5_ads_logs.sql")
+DDL=("w5_schema.sql","w5_session.sql","w5_products.sql","w5_ads.sql","w5_ads_logs.sql","w9_ads.sql")
 STORE_ID=STORE.upper()
 DAY=timedelta(days=1)
 

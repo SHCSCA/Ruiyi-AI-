@@ -10,12 +10,17 @@ export interface Entity {
   parent_asin?: string
   child_asin?: string
   campaign_id?: string
+  campaign_name?: string|null
+  group_name?: string|null
+  observed_day?: string|null
+  has_activity?: boolean
   status?: string
   spend?: string | number | null
   finish?: string | null
   image?: string | boolean | null
 }
 export interface Selection {
+  ad_type?: string
   day?: string
   alert?: string
   keyword?: string
