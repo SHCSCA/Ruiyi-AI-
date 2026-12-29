@@ -47,6 +47,20 @@ def assets():
     return {f.relative_to(DIST).as_posix():digest(f) for f in DIST.rglob("*") if f.is_file()}
 
 
+def candidate_parent(base,previous):
+    """CI corrections advance main without changing the live tag or narrowing the file audit."""
+    if previous is None or previous==base:
+        return base
+    need(re.fullmatch(r"[a-f0-9]{40}",previous) and re.fullmatch(r"[a-f0-9]{40}",base),
+         "invalid untagged predecessor")
+    parents=git("show","-s","--format=%P",previous).split()
+    need(len(parents)==2 and parents[0]==base and git("rev-parse",parents[1]+"^")==base
+         and not git("tag","--points-at",previous)
+         and git("rev-parse",previous+"^{tree}")==git("rev-parse",parents[1]+"^{tree}"),
+         "unexpected prior merge")
+    return previous
+
+
 class Promotion:
     def __init__(self, folder, settings):
         self.out = folder
@@ -76,6 +90,7 @@ class Promotion:
 
     def accepted(self):
         doc = self.read("acceptance.json")
+        self.parent=candidate_parent(self.base,doc.get("parent"))
         need(all(doc[k] is True for k in ("passed","tests","browser","build","hygiene","stable",
                                          "python","frontend","intraday","cleanup")),
              "acceptance incomplete")
@@ -107,29 +122,29 @@ class Promotion:
         head, commit, tree = (meta[k] for k in ("head","commit","source_tree"))
         need(meta["base"]==self.base and meta["version"]==self.tag and
              all(re.fullmatch("[a-f0-9]{40}",v) for v in (head,commit,tree)), "merge identity")
-        need(git("rev-parse","HEAD")==head and git("rev-parse",head+"^")==self.base and
+        need(git("rev-parse","HEAD")==head and git("rev-parse",head+"^")==self.parent and
              not git("status","--porcelain"), "candidate state")
         need(git("rev-parse","HEAD",repo=self.dest)==commit and not git("status","--porcelain",repo=self.dest)
-             and git("show","-s","--format=%P",commit)==self.base+" "+head, "merge parents")
+             and git("show","-s","--format=%P",commit)==self.parent+" "+head, "merge parents")
         need(git("rev-parse",head+"^{tree}")==tree==git("rev-parse",commit+"^{tree}")
              and paths("diff","--name-only","--no-renames","-z",self.base,commit,"--")==set(names), "merge tree")
         return meta
 
     def promote(self):
         names = self.accepted()
-        need(self.remote()=={MAIN:self.base} and git("rev-parse","HEAD")==self.base and
+        need(self.remote()=={MAIN:self.parent} and git("rev-parse","HEAD")==self.parent and
              git("rev-parse","refs/tags/"+self.cfg["prior"]+"^{commit}")==self.base, "remote or branch drift")
         need(not git("diff","--cached","--name-only") and not git("tag","--list",self.tag)
              and not self.dest.exists() and not (self.out/"merge.json").exists(), "existing promotion state")
         git("add","--",*names)
-        need(paths("diff","--cached","--name-only","--no-renames","-z")==set(names), "index scope")
+        need(paths("diff","--cached","--name-only","--no-renames","-z",self.base,"--")==set(names), "index scope")
         for name in names:
             need(git_bytes("show",":"+name).replace(b"\r\n",b"\n") ==
                  (ROOT/name).read_bytes().replace(b"\r\n",b"\n"), "staged content differs")
         git("commit","-m","feat(pilot): "+self.cfg["message"])
         head = git("rev-parse","HEAD")
-        need(git("rev-parse",head+"^")==self.base and not git("status","--porcelain"), "candidate changed")
-        git("worktree","add","--detach",str(self.dest),self.base)
+        need(git("rev-parse",head+"^")==self.parent and not git("status","--porcelain"), "candidate changed")
+        git("worktree","add","--detach",str(self.dest),self.parent)
         git("merge","--no-ff","-m","Merge "+self.cfg["branch"]+" for "+self.tag,head,repo=self.dest)
         commit = git("rev-parse","HEAD",repo=self.dest)
         self.save("merge.json",dict(base=self.base,head=head,commit=commit,
@@ -141,7 +156,7 @@ class Promotion:
         refs = {MAIN:meta["commit"],self.branch_ref:meta["head"]}
         current = self.remote()
         if current!=refs:
-            need(current=={MAIN:self.base}, "remote drift before push")
+            need(current=={MAIN:self.parent}, "remote drift before push")
             git("push","--atomic","origin",*[value+":"+ref for ref,value in refs.items()])
         need(self.remote()==refs, "remote main mismatch")
         self.save("main-refs.json",refs)

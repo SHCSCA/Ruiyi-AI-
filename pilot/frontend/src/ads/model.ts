@@ -17,7 +17,16 @@ export interface Metric {
   roas?: Amount
   over_target?: boolean|null
 }
+export interface TermCalendar {
+  first_seen:string
+  observed:string[]
+  before_first:string[]
+  verified_zero:string[]
+  unverified:string[]
+  intraday:string[]
+}
 export interface Page<T> {
+  calendar?:TermCalendar
   release_id: number
   query_id?: string
   total: number

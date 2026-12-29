@@ -60,6 +60,8 @@ def terms(s,cid,gid):
     matches=defaultdict(set)
     texts=defaultdict(set)
     for day,campaign,group,word,match,text,metrics in rows:
+        if mode=="daily" and (day not in eligible or (campaign,group)!=(cid,gid)):
+            continue
         if s.q.get("mode") in ("compare","compare_daily") and phrase and word.strip().lower()==phrase.strip().lower():
             word=phrase
         if ((phrase and phrase!=word) or not contains(s.q,word)
@@ -72,9 +74,12 @@ def terms(s,cid,gid):
         texts[key].add(s.clean(text))
         if (campaign,group)==(cid,gid):
             matched.add(word)
+    calendar=None
     if mode=="daily":
-        for d in reversed(s.dates):
-            grouped[(cid,gid,phrase,d)]
+        from w12_term_calendar import classify
+        if getattr(s,"group_states",None):
+            states={d:v for (d,c,g),v in s.group_states.items() if (c,g)==(cid,gid)}
+        calendar=classify(s,cid,gid,phrase,grouped,states,asins)
     output=[]
     goals=targets_for(s)
     filtered=any(s.q.get(k) not in (None,"","ALL") for k in ("method","status","budget_tool"))
@@ -99,26 +104,29 @@ def terms(s,cid,gid):
                 continue
         item["over_target"]=_over(item,goals)
         if day:
-            state=states.get(day,"missing") if day in eligible else "missing"
-            item.update(day=day,status="ready" if metrics else state)
+            verified_zero=day in calendar["verified_zero"]
+            item.update(day=day,status="verified_zero" if verified_zero else "ready")
+            if verified_zero:
+                item.update(match_type=None,target=None)
         if accepted(s.q,item):
             output.append(item)
     if mode=="daily":
         output.sort(key=lambda r:r["day"],reverse=True)
     else:
         output=sorted_rows(s.q,output)
-    note=s.span(eligible & set(states))
+    note=None if mode=="daily" else s.span(eligible & set(states))
     if s.q.get("quick")=="over_target":
         note=(note or "")+"仅比较目标一致的商品。未设目标或目标不同的共享组不参与。"
     if any(r["shared"] for r in output):
         note=(note or "")+"共享广告组按整组显示，不分摊给单款。"
     if any(r.get("masked_product") for r in output):
         note=(note or "")+"商品编号已隐藏的行只汇总领星返回的商品定向明细，不能用于关键词监控。"
-    if not output and len(eligible & set(states))==len(s.dates):
+    if mode!="daily" and not output and len(eligible & set(states))==len(s.dates):
         note="所查日期没有匹配的客户搜索词，可查看来源组当日操作。"
     if "export" not in s.q:
         attach(s,output)
-    return result(s,output,note=note,export=("campaign_id","group_id","term","day") if mode=="daily"
+    return result(s,output,note=note,**({"calendar":calendar} if calendar else {}),
+                  export=("campaign_id","group_id","term","day") if mode=="daily"
                   else ("campaign_id","group_id","term"))
 
 
@@ -183,8 +191,6 @@ def _state(raw):
 def targetings(s,cid,gid):
     from w4_keywords import bids
     from v6_metrics import decimal
-    if phrase==MASKED and mode=="compare":
-        invalid()
     eligible=s.group(cid,gid)
     end=max(eligible)
     cfg=Configuration(s,end,{cid},targets=True,templates=False)

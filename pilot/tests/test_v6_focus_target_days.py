@@ -95,7 +95,11 @@ class TargetDays(TestCase):
             self.assertIn(paths[0], ("/pb/openapi/newad/spKeywordReports", "/pb/openapi/newad/spTargetReports"))
             return [(*astuple(b), day) for b, day in self.headers
                     if first <= day <= last and b.endpoint in paths and b.received_at <= received]
-        if "LEFT JOIN v6.ods_record" in sql:
+        if "FROM v6.ods_response p CROSS JOIN LATERAL" in sql:
+            self.assertIn("WHERE p.batch_id=ANY(%s::text[])",sql)
+            self.assertIn("o.batch_id=p.batch_id AND o.page_no=p.page_no",sql)
+            self.assertIn("count(o.row_no)",sql)
+            self.assertIn("max(o.row_no)",sql)
             return [self.requests[k] for k in args[0]]
         if "FROM origin p GROUP BY p.bid" in sql:
             self.assertEqual(args[1], PROFILE)

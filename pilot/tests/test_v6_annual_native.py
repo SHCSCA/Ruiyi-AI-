@@ -269,7 +269,11 @@ class SelectorContract(unittest.TestCase):
                 return [(*astuple(b),*suffix) for b,_ in batches.values() if b.endpoint in args[2]]
             if "FROM v6.ods_response WHERE batch_id=ANY" in sql:
                 return [(bid,1,batches[bid][1],1,1,STAMP) for bid in args[0]]
-            if "FROM v6.ods_response p LEFT JOIN v6.ods_record" in sql:
+            if "FROM v6.ods_response p CROSS JOIN LATERAL" in sql:
+                self.assertIn("WHERE p.batch_id=ANY(%s::text[])",sql)
+                self.assertIn("o.batch_id=p.batch_id AND o.page_no=p.page_no",sql)
+                self.assertIn("count(o.row_no)",sql)
+                self.assertIn("max(o.row_no)",sql)
                 return [(bid,1,batches[bid][1],1,1,STAMP,1,1) for bid in args[0]]
             if sql==native._LOG_DAYS:
                 return [(x["bid"],LAST,x["kind"]) for x in json.loads(args[0])]

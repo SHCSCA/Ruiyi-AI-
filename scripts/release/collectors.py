@@ -202,3 +202,47 @@ def sp_status():
               unit=field(service,"Result"),active=field(service))
         return
     raise RuntimeError("no SP report")
+
+
+def search_history():
+    """Run just #6/#10 historical gaps through the existing OpenAPI account and manual queue."""
+    from lanes import paused,verify_file,wait_idle
+    from datetime import datetime,timezone
+    paused()
+    runtime(NEW)
+    with owner() as db:
+        capacity(db)
+    for name in (SP,HOURS,"ruiyi-openapi-negatives"):
+        wait_idle(name)
+    clock=datetime.now(timezone.utc)
+    check(26<=clock.minute<=41,"search history window")
+    base=SYSTEM/(SP+".service")
+    verify_file(base)
+    check(field(SP+".service","FragmentPath")==str(base) and
+          field(SP+".service","WorkingDirectory")==str(NEW),"wrong SP collector")
+    body=base.read_text("utf8")
+    check("v6_api_ads_host.py --rolling" in body and "Type=oneshot" in body and
+          "User=ruiyi-pilot" in body and "LoadCredentialEncrypted=" in body and
+          "Restart=no" in body and "[Install]" not in body.split("[Service]")[0],"untrusted SP unit")
+    name=CONFIG["lane"]+"-search-history.service"
+    receipt=ETC/(TAG+"-search-history.jsonl")
+    check(not receipt.exists() and not receipt.is_symlink(),"search history already requested")
+    content=body.split("[Install]")[0]+"\n[Service]\nWorkingDirectory="+str(NEW)+"""
+Environment=PYTHONPATH=/opt/ruiyi/runtime
+ExecStart=
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u w12_search_repair.py --apply
+TimeoutStartSec=790s
+StandardOutput=append:"""+str(receipt)+"\nStandardError=journal\n"
+    write(SYSTEM/name,content,mode=0o600)
+    unit("daemon-reload")
+    check(field(name,"WorkingDirectory")==str(NEW) and not field(name,"DropInPaths") and
+          field(name)=="inactive" and "w12_search_repair.py --apply" in field(name,"ExecStart"),
+          "search unit binding")
+    with receipt.open("xb") as f:
+        os.fchmod(f.fileno(),0o600)
+    p=sp.run(["/usr/bin/systemctl","start",name],capture_output=True,stdin=sp.DEVNULL,timeout=835)
+    rows=[json.loads(x) for x in receipt.read_bytes().splitlines() if x.startswith(b"{")]
+    event("search_history",report=rows)
+    check(p.returncode==0 and len(rows)==2 and rows[-1]["status"]=="finished"
+          and rows[-1]["remaining"]==0 and rows[-1]["attempted"]==sum(rows[0]["by_endpoint"].values()),
+          "search history incomplete")
