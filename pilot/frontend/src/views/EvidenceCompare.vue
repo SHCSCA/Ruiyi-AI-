@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import StateFeedback from '../components/StateFeedback.vue'
+import { adName } from '../ops/adLabels'
 import EvidenceSnapshots from './EvidenceSnapshots.vue'
 import { fields, label, time, useEvidence, type GroupRow, type Ledger, type Slice, type SourceReport } from './EvidenceData'
 
@@ -98,9 +99,9 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
           </tr></thead>
           <tbody>
             <template v-for="item in data.items" :key="item.campaign_id+'-'+item.group_id">
-              <tr :class="{selected:chosen?.group_id===item.group_id}">
-                <td class="group-label"><b>{{item.group_name || '广告组 '+item.group_id}}</b>
-                  <div class="muted">{{item.campaign_name || '广告活动 '+item.campaign_id}}</div>
+              <tr :class="{selected:chosen?.group_id===item.group_id && chosen?.campaign_id===item.campaign_id}">
+                <td class="group-label"><b>{{adName(item.group_name,item.group_id,'广告组')}}</b>
+                  <div class="muted">{{adName(item.campaign_name,item.campaign_id,'广告活动')}}</div>
                   <small class="muted mono">组 {{item.group_id}} · 活动 {{item.campaign_id}}</small>
                   <span v-if="item.shared" class="badge info">共享组</span></td>
                 <td>
@@ -117,9 +118,9 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
                 <td><span class="badge" :title="receipt(item.reconciliation.status)" :class="item.reconciliation.status==='matched' ? 'success' : 'warning'">
                   {{ label(item.reconciliation.status) }}</span></td>
                 <td><div class="toolbar">
-                  <button class="btn sm" :aria-expanded="chosen?.group_id===item.group_id && detail==='reports'"
+                  <button class="btn sm" :aria-expanded="chosen?.group_id===item.group_id && chosen?.campaign_id===item.campaign_id && detail==='reports'"
                           @click="select(item,'reports')">六路来源</button>
-                  <button class="btn sm" :aria-expanded="chosen?.group_id===item.group_id && detail==='snapshots'"
+                  <button class="btn sm" :aria-expanded="chosen?.group_id===item.group_id && chosen?.campaign_id===item.campaign_id && detail==='snapshots'"
                           @click="select(item,'snapshots')">配置快照</button>
                 </div></td>
               </tr>
@@ -139,7 +140,7 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
     <div class="panel-head">
       <div>
         <h3>{{ detail==='reports' ? '六路原件与跨报表差额' : '原始配置快照' }}</h3>
-        <p class="group-label"><b>{{chosen.group_name || '广告组 '+chosen.group_id}}</b> · {{chosen.campaign_name || '广告活动 '+chosen.campaign_id}}</p>
+        <p class="group-label"><b>{{adName(chosen.group_name,chosen.group_id,'广告组')}}</b> · {{adName(chosen.campaign_name,chosen.campaign_id,'广告活动')}}</p>
         <p class="muted">{{ day }} · 广告组 {{ chosen.group_id }} · 活动 {{ chosen.campaign_id }}</p>
       </div>
       <button class="btn sm" @click="close">收起</button>

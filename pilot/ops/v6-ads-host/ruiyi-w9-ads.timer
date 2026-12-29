@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh pilot daily channel evidence and reuse hourly SP receipts
+
+[Timer]
+OnCalendar=*-*-* *:28:00 UTC
+AccuracySec=10s
+Persistent=false
+Unit=ruiyi-w9-ads.service
+
+[Install]
+WantedBy=timers.target

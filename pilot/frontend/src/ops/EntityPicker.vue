@@ -4,12 +4,14 @@ import { api, ApiError, can } from '../api'
 import Icon from '../components/Icon.vue'
 import StateFeedback from '../components/StateFeedback.vue'
 import { useOps, type Entity } from './context'
+import { entityAdName } from './adLabels'
 import ThumbImage from './ThumbImage.vue'
 
 const props = defineProps<{
   label: string
   kind: 'product'|'category'|'campaign'|'group'
   value?: string|null
+  selectedId?: string
   params?: Record<string,string|number|undefined>
   disabled?: boolean
   placeholder?: string
@@ -40,10 +42,14 @@ const options = computed(() => {
 })
 function display(value?:string|null) {
   if(!value)return ''
-  if((props.kind==='campaign'||props.kind==='group')&&/^\d+$/.test(value)){
-    return (props.kind==='campaign'?'广告活动 ':'广告组 ')+value
+  if(props.kind==='campaign'||props.kind==='group'){
+    return /^\d+$/.test(value.trim()) ? (props.kind==='campaign'?'广告活动 ':'广告组 ')+value : value
   }
   return Object.hasOwn(labels,value)?labels[value]:value
+}
+function caption(item:Entity) {
+  return props.kind==='campaign'||props.kind==='group'
+    ? entityAdName(item,props.kind) : display(item.label || item.name || item.id)
 }
 const imageAsin = (item: Entity) => item.asin || item.child_asin || item.parent_asin
 let latest: AbortController | undefined
@@ -116,6 +122,7 @@ async function toggle() {
   window.addEventListener('scroll',reposition,true)
 }
 function choose(item:Entity|null) {
+  if(item?.has_activity===false)return
   close(true)
   emit('pick',item)
 }
@@ -150,7 +157,7 @@ onBeforeUnmount(()=>close())
   <div class="picker" @keydown.esc="escape">
     <button ref="anchor" type="button" class="trigger" :class="{active:!!value}" aria-haspopup="listbox"
       :aria-controls="listId" :aria-expanded="open" :disabled="disabled" @click="toggle" @keydown.down.prevent="!open && toggle()">
-      <small>{{ label }}</small><strong>{{ display(value) || '全部' }}</strong><Icon class="caret" name="down" :size="13"/>
+      <small>{{ label }}</small><strong :title="display(value)">{{ display(value) || '全部' }}</strong><Icon class="caret" name="down" :size="13"/>
     </button>
     <div ref="dropdown" popover="manual" class="options">
       <input ref="input" role="combobox" :aria-controls="listId" :aria-expanded="true" :aria-label="'搜索'+label"
@@ -163,12 +170,14 @@ onBeforeUnmount(()=>close())
         <StateFeedback v-else-if="unavailable" :state="restricted?'forbidden':'error'" :message="unavailable" @retry="request" />
         <div v-else-if="!items.length" class="none">暂无匹配项<button class="btn ghost sm" @click="keyword=''">重置搜索</button></div>
         <button type="button" v-for="(item,index) in items" :key="item.id" :id="listId+'-'+index"
-          role="option" :aria-selected="item.id===value" class="choice" :class="{focus:index===focus}" @click="choose(item)">
+          role="option" :disabled="item.has_activity===false" :aria-selected="item.id===(selectedId||value)" class="choice" :class="{focus:index===focus}" @click="choose(item)">
           <ThumbImage v-if="can('matrix:read') && imageAsin(item)" :asin="imageAsin(item) || ''" :size="44" width="32" height="32" />
-          <span class="caption"><strong>{{ display(item.label || item.name || item.id) }}</strong>
-            <small class="mono" v-if="kind!=='category' && item.label!==item.id">{{ item.id }}</small>
+          <span class="caption"><strong>{{ caption(item) }}</strong>
+            <small v-if="item.has_activity===false">仅配置 · 期间无表现记录</small>
+            <small class="mono" v-if="kind!=='category' && caption(item)!==item.id">{{item.id}}</small>
           </span>
-          <span v-if="item.status && display(item.status)" class="badge">{{ labels[item.status] || '状态待核' }}</span>
+          <span v-if="item.status" class="badge" :class="{warning:item.status==='PAUSED'}"
+            :title="item.observed_day ? '配置核准于 '+item.observed_day : undefined">{{ labels[item.status] || '状态待核' }}</span>
           <span v-if="item.spend!=null" class="cost">{{ Number(item.spend).toLocaleString('en-US',{style:'currency',currency:'USD'}) }}</span>
         </button>
       </div>

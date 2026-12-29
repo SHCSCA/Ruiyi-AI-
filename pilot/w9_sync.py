@@ -1,0 +1,113 @@
+"""Owner-side intake of the scoped W9 advertising catalog. No network imports in Web readers."""
+from datetime import timedelta
+import json
+import os
+from pathlib import Path
+import sys
+
+import v6_focus as focus
+from v6_lingxing_pg import bound
+from v6_metrics import PT
+from v6_store import canonical,connect,digest
+from v6_release import require
+from w5_publish import capacity
+from w9_catalog import stage
+
+OWNER="host=/tmp port=5432 dbname=ruiyi user=ruiyi application_name=w9-channels connect_timeout=6"
+
+
+def operations(db,book):
+    """Replay only complete, authenticated brand/display campaign log receipts, never actor details."""
+    from v6_ad_facts import _pacific
+    from datetime import date
+    from lx_collect_routes import PATHS
+    import re
+    store,sid,profile=bound(db)
+    catalog={r["campaign_id"]:r["ad_type"] for r in book["campaigns"] if r["ad_type"]!="SP"}
+    if not catalog:
+        return []
+    end=date.fromisoformat(book["through"])
+    batches=db.execute("""SELECT DISTINCT ON(first_day,scope#>>'{filters,sponsored_type}')
+                      first_day,scope#>>'{filters,sponsored_type}',batch_id,received_rows
+        FROM v6.sys_batch WHERE store_id=%s AND sid=%s AND first_day=last_day
+        AND endpoint=%s AND first_day BETWEEN %s AND %s
+        AND scope#>>'{filters,sponsored_type}' IN ('sb','sd') AND scope#>>'{filters,operate_type}'='campaigns'
+        AND scope#>>'{filters,log_source}'='all' AND verified_at<=transaction_timestamp()
+        AND received_at<=verified_at AND state IN ('captured','empty') AND expected_rows=received_rows
+        AND issues->'blocking'='[]'::jsonb
+        ORDER BY first_day,scope#>>'{filters,sponsored_type}',received_at DESC,batch_id""",
+        (store,sid,PATHS[1],end-timedelta(days=364),end)).fetchall()
+    events=[]
+    for day,channel,bid,count in batches:
+        rows=db.execute("""SELECT raw_payload,page_no,row_no FROM v6.ods_record_resolved WHERE batch_id=%s""",
+                        (bid,)).fetchall()
+        require(len(rows)==count,"incomplete_channel_log")
+        for r,page,no in rows:
+            c=str(r.get("campaign_id"))
+            if c not in catalog or str(r.get("profile_id"))!=profile:
+                continue
+            k=catalog[c]
+            if channel!=("sd" if k=="SD" else "sb") or r.get("sponsored_type")!=channel:
+                continue
+            at=_pacific(r["operate_time"])
+            if at.date()!=day:
+                continue
+            def clean(values):
+                if not isinstance(values,list) or len(values)!=1 or not isinstance(values[0],dict):
+                    return None,None
+                code=str(values[0].get("code","")).upper()
+                v=str(values[0].get("value",""))
+                if code in ("BUDGET","IN_BUDGET","DAILY_BUDGET") and re.fullmatch(r"[0-9]{1,12}(?:[.][0-9]+)?",v):
+                    return "budget",v
+                if code in ("STATE","STATUS") and v.upper() in ("ENABLED","PAUSED","ARCHIVED"):
+                    return "state",v.upper()
+                return None,None
+            old,a=clean(r.get("operate_before"))
+            new,b=clean(r.get("operate_after"))
+            kind=old if old and old==new else "other"
+            source={"TimingTactics":"分时策略","WebPage":"手动操作","RuleEngine":"自动规则"}.get(r.get("function_name"),"领星操作日志")
+            events.append(dict(ad_type=k,campaign_id=c,day=str(day),at=at.isoformat(),key=digest(canonical([bid,page,no])),
+                 kind=kind,action={"state":"启停","budget":"改预算","other":"活动操作"}[kind],source=source,
+                 before=a if kind!="other" else None,after=b if kind!="other" else None))
+    return sorted(events,key=lambda x:x["key"])
+
+
+def capture(db,backfill):
+    from w9_collect import collect
+    from w9_tenure import membership
+    from w9_catalog import previous
+    prior=previous(db)
+    mapping=prior["mapping"] if prior else json.loads(os.environ["RUIYI_W9_PORTFOLIOS"])
+    os.environ["RUIYI_W9_PORTFOLIOS"]=canonical(mapping)
+    book=collect(db,backfill=backfill)
+    book["mapping"]=mapping.copy()
+    with db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        book["events"]=operations(db,book)
+        book["membership"]=membership(db,book)
+    return book
+
+
+def run():
+    import v6_ad_host
+    v6_ad_host._runtime()
+    focus.require_private_roster()
+    focus.enable(independent=True)
+    with connect(OWNER) as db:
+        book=capture(db,False)
+        with db.transaction():
+            capacity(db)
+            key=stage(db,book)
+            capacity(db)
+        print(json.dumps(dict(day=book["through"],catalog=key,channels=len(book["campaigns"]),
+                         requests=book["evidence"]["requests"],days=len(book["days"]))))
+
+
+if __name__=="__main__":
+    try:
+        run()
+    except Exception as error:
+        import traceback
+        print(json.dumps(dict(reason=type(error).__name__,frames=[
+            [Path(t.filename).name,t.lineno] for t in traceback.extract_tb(error.__traceback__)[-6:]])))
+        sys.exit(1)

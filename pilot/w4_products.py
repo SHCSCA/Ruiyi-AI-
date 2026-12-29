@@ -14,6 +14,7 @@ from w4_access import scope,snapshot
 from w4_filters import COMMON,check,period,invalid,days
 from w4_facts import CATEGORIES,KEYS,RATES,Facts,labels,metrics
 import w8_keywords
+import w9_ads_read
 
 router=APIRouter(prefix="/api/v2")
 DAY=timedelta(days=1)
@@ -97,19 +98,7 @@ def context(request:Request):
     check(request,{"release_id"})
     with snapshot(request,"overview:read") as (db,ctx,access):
         now=db.execute("SELECT clock_timestamp()").fetchone()[0].astimezone(PT)
-        types=[]
-        if access.permissions & {"ads:read","terms:read"}:
-            # Today's projection is SP-only. Avoid materializing JSON for every campaign-day.
-            typed=db.execute("""SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute
-                WHERE attrelid='w5.dm_campaign_daily'::regclass AND attname='ad_type' AND NOT attisdropped)""").fetchone()[0]
-            select="DISTINCT c.ad_type" if typed else "'SP'::text"
-            tail="AND c.ad_type IN ('SP','SB','SBV','SD') ORDER BY 1" if typed else "LIMIT 1"
-            types=[v for v, in db.execute(f"""SELECT {select}
-                FROM w5.publish_day d JOIN w5.dm_campaign_daily c
-                USING(store_id,sid,marketplace,pacific_date,batch_id)
-                WHERE d.store_id=%s AND d.release_id=%s AND d.domain='ads'
-                  AND d.pacific_date BETWEEN %s AND %s {tail}""",
-                (ctx["store_id"],ctx["release_id"],ctx["first"],ctx["last"]))]
+        types=w9_ads_read.types(db,ctx,access)
         return response(dict(store_id=ctx["store_id"],first_day=ctx["first"],last_day=ctx["last"],
                      release_id=ctx["release_id"],closed_through=ctx["closed_through"],
                      server_time=now,today=now.date(),published_at=ctx["published"],ad_types=types))
@@ -141,6 +130,7 @@ def trend(request:Request):
         facts=Facts(db,ctx,access,q,a,b,[before,*([year] if valid else [])],"trend")
         data=_result(request,access,facts,"trend")
         data["rank_moves"]=w8_keywords.moves(db,ctx,access,facts.groups)
+        data["brand_reference"]=w9_ads_read.reference(db,ctx,access,facts.groups,a,b,q)
         items=[dict(day=d,previous_day=d-length,metrics=facts.aggregate(d,d),
                     previous=facts.aggregate(d-length,d-length),rolling=d>ctx["last"]-3*DAY)
                for d in days(a,b)] if facts.children else []

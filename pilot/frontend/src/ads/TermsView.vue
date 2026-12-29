@@ -104,7 +104,7 @@ function refresh(result:{child_asin:string;status:string;revision:number},word:s
 <template>
   <div class="stack">
     <div class="panel-head">
-      <div><h1>广告组搜索词与投放</h1><p>按广告组查看原始表现。多款商品共同投放时保留整组数据。</p></div>
+      <div><h1>广告组搜索词与投放</h1><p>商品推广 (SP) 按广告组展示。多款商品共同投放时保留整组数据。</p></div>
       <button v-if="can('ads:read') && (chosen||data) && !direct" class="btn primary" :disabled="locked" @click="jump()">
         进入来源活动 / 广告组 ›
       </button>
@@ -113,11 +113,11 @@ function refresh(result:{child_asin:string;status:string;revision:number},word:s
       <nav class="trail" aria-label="逐级选择产品与投放范围">
         <EntityPicker kind="product" label="① 产品" :value="product" @pick="selectProduct($event);reset()"/>
         <span>›</span>
-        <EntityPicker kind="campaign" label="② 广告活动" :value="campaignLabel" :params="productQuery"
+        <EntityPicker kind="campaign" label="② 广告活动" :value="campaignLabel" :selected-id="campaign" :params="productQuery"
                       @pick="selectCampaign($event);reset()"/>
         <span>›</span>
         <EntityPicker kind="group" label="③ 广告组" :params="scope" :disabled="!campaign||waiting"
-                      :value="groupLabel" @pick="selectGroup($event);reset()"/>
+                      :value="groupLabel" :selected-id="chosen?.group_id" @pick="selectGroup($event);reset()"/>
         <button v-if="product||ops.selection.campaign_id" class="btn ghost sm" @click="selectProduct(null);reset()">重置层级</button>
       </nav>
       <div v-if="direct" class="auto" role="status">正在对比「{{keyword}}」在各广告组的表现</div>

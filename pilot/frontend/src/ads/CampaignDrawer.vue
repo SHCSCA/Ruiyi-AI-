@@ -7,7 +7,8 @@ import { useOps, type Entity } from '../ops/context'
 import Icon from '../components/Icon.vue'
 import SegmentedControl from '../components/SegmentedControl.vue'
 import { toast } from '../motion'
-import { adName,type Detail,type DrawerTab } from './model'
+import { channelLabel, entityAdName } from '../ops/adLabels'
+import type { Detail, DrawerTab } from './model'
 const Hourly = defineAsyncComponent(()=>import('./HourlyPanel.vue'))
 const Placement = defineAsyncComponent(()=>import('./PlacementPanel.vue'))
 const Timeline = defineAsyncComponent(()=>import('./TimelinePanel.vue'))
@@ -15,19 +16,22 @@ const props=defineProps<{detail:Detail}>()
 const emit=defineEmits<{close:[]}>()
 const ops=useOps()
 const element=ref<InstanceType<typeof DrawerSurface>>()
-const tab=ref<DrawerTab>(props.detail.tab || 'hourly-performance')
-const group=ref({ id:props.detail.group_id, name:props.detail.group })
-const tabs=[
+const grouped=props.detail.ad_type==='SP' && !!props.detail.group_id
+const tab=ref<DrawerTab>(grouped?props.detail.tab || 'hourly-performance':'timeline')
+const initial={id:props.detail.group_id,name:props.detail.group}
+const group=ref(initial)
+const tabs=([
   {value:'hourly-performance',label:'分时预算策略'},
   {value:'placements',label:'广告位表现与加价'},
   {value:'timeline',label:'操作时间轴'},
-]
+] as const).filter(entry=>entry.value==='timeline'?props.detail.has_timeline!==false:grouped)
 function chooseTab(key:string|number) {
   if (key==='hourly-performance' || key==='placements' || key==='timeline') tab.value=key
 }
 const scope=computed(()=>({parent_asin:props.detail.parent_asin,child_asin:props.detail.child_asin,
   campaign_id:props.detail.campaign_id}))
-const params=computed(()=>({...ops.range,...scope.value,group_id:group.value.id}))
+const params=computed(()=>({...ops.range,...scope.value,group_id:group.value.id,
+  ad_type:grouped?undefined:props.detail.ad_type}))
 const path=computed(()=>'campaigns/'+encodeURIComponent(props.detail.campaign_id)+'/'+tab.value)
 const initialDay=computed(()=>group.value.id===props.detail.group_id?props.detail.day:undefined)
 const copied=ref(false)
@@ -42,7 +46,7 @@ async function copy() {
   timer=window.setTimeout(()=>{copied.value=false},1500)
 }
 function change(item:Entity|null) {
-  group.value=item?{id:item.id,name:adName(item.label||item.name,item.id,'广告组')}:{id:props.detail.group_id,name:props.detail.group}
+  group.value=item?{id:item.id,name:entityAdName(item,'group')}:initial
 }
 function close() {
   element.value?.close()
@@ -65,17 +69,21 @@ onBeforeUnmount(()=>clearTimeout(timer))
           <button class="btn sm ghost" aria-label="关闭" @click="close"><Icon name="x"/></button>
         </div>
         <div class="toolbar">
-          <EntityPicker kind="group" label="广告组" :params="scope" :value="group.name" @pick="change"/>
-          <span class="muted">美西日期</span>
+          <EntityPicker v-if="grouped" kind="group" label="广告组" :params="scope"
+                        :value="group.name" :selected-id="group.id" @pick="change"/>
+          <template v-else>
+            <span class="badge info">{{channelLabel(detail.ad_type)}}</span>
+            <span class="portfolio" v-if="detail.portfolio_name && !/^\d+$/.test(detail.portfolio_name.trim())">{{detail.portfolio_name}}</span>
+          </template>
         </div>
         <DateBar compact/>
-        <SegmentedControl variant="tabs" label="广告活动详情" :options="tabs"
+        <SegmentedControl v-if="tabs.length>1" variant="tabs" label="广告活动详情" :options="tabs"
             :model-value="tab" @update:model-value="chooseTab"/>
       </header>
       <main :key="tab">
         <Hourly v-if="tab==='hourly-performance'" :path="path" :query="params" :initial-day="initialDay"/>
         <Placement v-else-if="tab==='placements'" :path="path" :query="params" :window="detail.window"/>
-        <Timeline v-else :path="path" :query="params"/>
+        <Timeline v-else :path="path" :query="params" :activity-only="!grouped"/>
       </main>
     </div>
   </DrawerSurface>
@@ -85,6 +93,7 @@ onBeforeUnmount(()=>clearTimeout(timer))
 header{flex:none;border-bottom:1px solid var(--line);padding:18px 22px 0;background:var(--surface);max-height:48dvh;overflow:auto}
 .toolbar{margin-bottom:9px}.toolbar+ :deep(.dates){margin-bottom:8px}
 .panel-head{margin-bottom:10px}
+.portfolio{white-space:normal;overflow-wrap:anywhere;color:var(--secondary)}
 .name{display:flex;flex:1;min-width:0;align-items:center;gap:10px}
 h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .code{background:var(--canvas);border:none;color:var(--muted);font-size:11px;flex:0 0 72px}

@@ -1,7 +1,10 @@
 import type { DateRange, Entity, Selection } from '../ops/context'
+import { adName } from '../ops/adLabels'
+export { adName }
 
 export type Amount = number | string | null | undefined
 export interface Metric {
+  has_activity?: boolean
   impressions?: Amount
   clicks?: Amount
   spend?: Amount
@@ -25,6 +28,7 @@ export interface Page<T> {
 }
 export interface CampaignGroup extends Metric {
   last_day?: string
+  observed_day?: string|null
   id: string
   campaign_id: string
   group_id: string
@@ -37,6 +41,10 @@ export interface CampaignGroup extends Metric {
 }
 export interface Campaign extends Metric {
   last_day?: string
+  observed_day?: string|null
+  portfolio_name?: string|null
+  portfolio_id?: string|null
+  has_timeline?: boolean
   campaign_id: string
   id: string
   name: string | null
@@ -95,13 +103,6 @@ export interface Target extends Metric {
   } | null
 }
 export type GroupRef = Pick<Term,'campaign_id'|'campaign_name'|'group_id'|'group_name'> & {term?:string}
-export function adName(raw:string|null|undefined, id:string, kind:'广告活动'|'广告组', hint?:string) {
-  const value=raw?.trim()
-  const fallback=kind+' '+id
-  if(value && !/^\d+$/.test(value) && value!==fallback)return value
-  const suggested=hint?.trim()
-  return suggested && !/^\d+$/.test(suggested) ? suggested : fallback
-}
 export const campaignName=(row:GroupRef)=>adName(row.campaign_name,row.campaign_id,'广告活动')
 export const groupName=(row:GroupRef)=>adName(row.group_name,row.group_id,'广告组')
 export const attribution=[1,7,14,30].map(value=>({value,label:value+' 天'}))
@@ -136,9 +137,12 @@ export interface Activity {
 export type DrawerTab = 'hourly-performance'|'placements'|'timeline'
 export interface Detail {
   campaign_id: string
-  group_id: string
+  group_id?: string
   name: string
-  group: string
+  group?: string
+  ad_type?: string
+  has_timeline?: boolean
+  portfolio_name?: string|null
   parent_asin?: string
   child_asin?: string
   day?:string
@@ -189,7 +193,7 @@ export const number = (v: Amount, decimals=0) => original(v)
 export const usd = (v: Amount) => original(v) ? '$'+number(v,2) : '—'
 export const pct = (v: Amount) => original(v) ? number(v,2)+'%' : '—'
 export const display:Record<string,string> = {
-  SP:'商品推广',SB:'品牌推广',SBV:'品牌视频',SD:'展示推广',
+  SP:'商品推广',SB:'品牌广告',SBV:'品牌视频',SD:'展示广告',
   ENABLED:'投放中',PAUSED:'已暂停',ARCHIVED:'已归档',DISABLED:'已停用',ACTIVE:'生效中',
   MANUAL_KW:'手动关键词',MANUAL_ASIN:'手动商品定向',AUTO:'自动投放',MANUAL:'手动投放',
   TIMING:'分时预算',BID:'分时调价',RULE:'自动规则',

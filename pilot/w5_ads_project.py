@@ -72,6 +72,10 @@ def fingerprints(db,ctx):
     """,args):
         if day and tag:
             parts[day].append(tag)
+    from w9_catalog import latest
+    catalog=ctx["ad_catalog_id"]=latest(db,ctx)
+    if catalog:
+        parts[last].append("verified-catalog:"+catalog)
     return {day:digest(canonical(["w5-sp/1",str(day),scope,ctx["batches"][day],day==last,
                                   sorted(parts[day])])) for day in days(first,last)}
 
@@ -208,6 +212,9 @@ def project(db,ctx):
     """New day bonds only. The enclosing owner transaction flips the manifest last."""
     from w5_ads_objects import targets,negatives,hours
     from w5_ads_events import operations,observations
+    from w9_catalog import pin
+    if ctx.get("ad_catalog_id"):
+        pin(db,ctx["store_id"],ctx["sid"],ctx["publish_id"],ctx["ad_catalog_id"])
     writer=Writer(db,ctx)
     existing=dict(db.execute("""
         SELECT pacific_date,batch_id FROM w5.ad_day_seal
