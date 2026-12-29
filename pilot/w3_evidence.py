@@ -18,6 +18,7 @@ from v6_metrics import InvalidEvidence
 from v6_store import connect
 import w3_evidence_excel as excel
 import w3_evidence_reports as comparisons
+from w3_ad_clock import advertising
 
 
 def _guard(request: Request):
@@ -42,7 +43,7 @@ Pin = Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")]
 
 
 @contextmanager
-def _snapshot(release_id):
+def _snapshot(release_id, *, products=False):
     if not focus.independent():
         raise HTTPException(403, "仅支持已授权的试点发布版本。")
     try:
@@ -54,6 +55,9 @@ def _snapshot(release_id):
                 raise HTTPException(409, "该发布版本不可用，请重新选择。")
             _verified(ctx)
             scope = _scope(db, ctx)
+            if not products:
+                previous = release_id is not None and current(db)["release_id"] != release_id
+                ctx = advertising(db, ctx, historical=previous)
             with repeated_selection(db, ctx):
                 yield db, ctx, scope
     except InvalidEvidence as exc:
@@ -157,7 +161,7 @@ def snapshots(release_id: Release, day: date, parent_asin: Parent,
 
 def _workbook(data, release_id, page, page_size):
     book = excel.parse(data)
-    with _snapshot(release_id) as (db, ctx, _):
+    with _snapshot(release_id, products=True) as (db, ctx, _):
         return response(excel.compare(db, ctx, book, page, page_size))
 
 

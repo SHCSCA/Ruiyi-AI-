@@ -121,6 +121,7 @@ def _retained(prior,day,endpoint,kinds,directory,mapping):
 
 
 def _history(source,end,directory,mapping,by_day,backfill,prior,evidence):
+    """Refresh only the hot window. w9_history.retain seals older dates once under the catalog lock."""
     facts,portfolios,coverage=[],[],[]
     for age in range(31):
         day=end-age*DAY

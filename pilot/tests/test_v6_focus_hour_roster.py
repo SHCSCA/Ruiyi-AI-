@@ -110,6 +110,16 @@ class HourRoster(TestCase):
         self.first=self.observed=STAMP+timedelta(seconds=1)
         self.assertEqual(self.discover(),())
 
+    def test_ad_clock_can_advance_without_replacing_product_membership(self):
+        product=STAMP-timedelta(hours=2)
+        self.ctx.update(product_published=product,ad_cutoff=STAMP)
+        self.assertEqual(self.discover(),(7,90,int(LARGE)))
+        self.assertEqual(self.batches.call_args.args[1]["published"],STAMP)
+        self.assertEqual(self.member.call_args.args[1]["published"],product)
+        self.ctx.update(product_published=STAMP+timedelta(seconds=1))
+        with self.assertRaises(InvalidEvidence):
+            self.discover()
+
     def test_missing_or_inconsistent_membership_disables_the_whole_read(self):
         self.members.pop((DAY, CHILD))
         self.assertEqual(self.discover(),())

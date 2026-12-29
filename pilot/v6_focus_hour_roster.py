@@ -83,13 +83,16 @@ def _exclusive(report, roster, profile, children):
 def discover(db, ctx, profile, day, *, audit=None) -> tuple[int, ...]:
     """Only D0, D-1 and D-2 of the supplied publication. No provider calls."""
     store, sid, account = bound(db)
-    stamp = ctx.get("published")
+    stamp = ctx.get("ad_cutoff",ctx.get("published"))
+    product = ctx.get("product_published",ctx.get("published"))
     require(focus.independent() and store.lower() == STORE and _identity(profile)
             and (store, sid, account) == (ctx.get("store_id"), ctx.get("sid"), profile)
             and ctx.get("scope_id") == focus.data_scope(sid)
             and type(ctx.get("release_id")) is int
             and focus.MIN_RELEASE <= ctx["release_id"] <= focus.MAX_RELEASE
             and isinstance(stamp, datetime) and stamp.utcoffset() is not None
+            and isinstance(product,datetime) and product.utcoffset() is not None
+            and product<=stamp==ctx.get("published") and product.astimezone(PT).date()==ctx.get("last")
             and ctx.get("last") == stamp.astimezone(PT).date()
             and type(day) is date and day in ctx["batches"] and ctx["first"] <= day
             and 0 <= (ctx["last"] - day).days <= 2, "invalid_focus_hour_scope")
@@ -113,7 +116,7 @@ def discover(db, ctx, profile, day, *, audit=None) -> tuple[int, ...]:
         if audit is not None:
             audit.update(reason="same_day_snapshot_unavailable")
         return ()
-    members, _ = _members(db, ctx, options, day, day)
+    members, _ = _members(db, dict(ctx,published=product), options, day, day)
     if members != {(day, child): parent for parent, children in focus.PAIRS.items() for child in children}:
         if audit is not None:
             audit.update(reason="product_scope_unverified")

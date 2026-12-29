@@ -51,7 +51,7 @@ class AuditEndpoints(TestCase):
         self.db = Mock()
 
         @contextmanager
-        def selected(_):
+        def selected(_, *, products=False):
             yield self.db, CTX, ("GOTONOVO-US", 1, "11")
         self.enterContext(patch.object(audit, "_snapshot", selected))
 

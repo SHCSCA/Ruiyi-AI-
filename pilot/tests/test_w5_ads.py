@@ -114,12 +114,20 @@ class PublishedAds(TestCase):
 
     def test_empty_hour_missing_and_true_zero_are_not_interchangeable(self):
         s=session()
-        s.db.execute.side_effect=[[(DAY,6,0,0,Decimal(0),0,Decimal(0))],[]]
+        s.db.execute.side_effect=[[(DAY,6,0,0,Decimal(0),0,Decimal(0))],[],[]]
         data=body(hourly(s,"21","37"))
         self.assertEqual(len(data["items"]),24)
         self.assertIsNone(data["items"][5]["spend"])
         self.assertEqual(Decimal(data["items"][6]["spend"]),0)
         self.assertEqual(data["budget"],[])
+
+    def test_negative_impression_group_has_no_partial_metrics(self):
+        s=session()
+        s.db.execute.side_effect=[[],[(DAY,"negative_impressions")],[]]
+        data=body(hourly(s,"21","37"))
+        self.assertIn("领星曝光数据异常，待核实",data["note"])
+        self.assertEqual(data["hour_issue"],"negative_impressions")
+        self.assertTrue(all(r["impressions"] is None and r["spend"] is None for r in data["items"]))
 
     def test_only_published_underlying_ad_queries_contribute_to_terms(self):
         s=session()

@@ -13,6 +13,15 @@ function dates(values: string[], manual: boolean) {
   if (manual && values.length === 2) return values[0] === values[1] ? values[0] : values.join(' 至 ')
   return values.join(' · ') || '—'
 }
+function progress(job: Job) {
+  const proof=job.proof
+  if(!proof || !proof.expected.length || proof.review_state)return ''
+  if(job.key==='focus-recheck')return proof.received.length?'有复核记录':'未见修订记录'
+  if(job.key==='focus-group-hours')return proof.received_at?'已收到报表，分组状态见广告详情':'暂未收到'
+  if(job.key!=='openapi-ads' && job.key!=='focus-product')return proof.received_at?'已收到数据，完整性待核实':'暂未收到'
+  if(proof.expected.every(day=>proof.received.includes(day)))return '全部收齐'
+  return proof.received_at?'部分收到':'暂未收到'
+}
 </script>
 
 <template>
@@ -25,10 +34,10 @@ function dates(values: string[], manual: boolean) {
       <span v-if="jobs.every(j => j.heartbeat?.timer)" class="badge info">
         已启用 {{ jobs.filter(j => j.heartbeat?.timer === 'active').length }} / {{ jobs.length }}
       </span>
-      <span v-else class="badge warning">心跳待核 {{ jobs.filter(j => !j.heartbeat?.timer).length }} / {{ jobs.length }}</span>
+      <span v-else class="badge warning">状态待核实 {{ jobs.filter(j => !j.heartbeat?.timer).length }} / {{ jobs.length }}</span>
     </div>
     <p v-if="jobs.some(j => !j.heartbeat?.timer)" class="notice warning">
-      部分定时器心跳不可用。可根据独立的收件记录核对。
+      部分任务的运行状态暂时无法读取，可单独核对收件记录。
     </p>
     <div class="table-wrap">
       <table :aria-label="schedule ? '定时任务计划' : '任务实际收件'">
@@ -36,7 +45,7 @@ function dates(values: string[], manual: boolean) {
           <tr>
             <th>任务</th><th>定时器</th><th>最近触发</th>
             <template v-if="schedule"><th>下一次触发</th><th>最近退出</th><th>服务结果</th></template>
-            <template v-else><th>应到业务日</th><th>实到业务日</th><th>最近收件</th></template>
+            <template v-else><th>计划同步日期</th><th>收件进度与日期</th><th>最近收件</th></template>
           </tr>
         </thead>
         <tbody>
@@ -54,6 +63,8 @@ function dates(values: string[], manual: boolean) {
             <template v-else-if="job.proof">
               <td class="dates">{{ dates(job.proof.expected, !!job.proof.review_state) }}</td>
               <td class="dates">
+                <div v-if="progress(job)" :class="{'muted':progress(job)!=='部分收到'}">{{ progress(job) }}</div>
+                <span v-if="job.key==='openapi-ads' && job.proof.received.length">已收齐日期 </span>
                 {{ dates(job.proof.received, !!job.proof.review_state) }}
                 <div v-if="job.proof.review_state" class="muted">
                   {{ reviews[job.proof.review_state] ?? '待核' }}
@@ -67,7 +78,7 @@ function dates(values: string[], manual: boolean) {
         </tbody>
       </table>
     </div>
-    <p v-if="!schedule" class="muted">应到日按最近一轮计划推算。实到日表示至少有一批有效回执，管理员复核按最近一次申请列示。</p>
+    <p v-if="!schedule" class="muted">广告日报与设置按日期核对全部分项，返回空表也算已收到。自动复核只在金额变化时记录修订。管理员复核按最近一次申请列示。</p>
   </section>
 </template>
 

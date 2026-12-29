@@ -13,12 +13,14 @@ from psycopg import sql
 import v6_focus as focus
 from v6_deployment import STORE
 from v6_focus_openapi import query
-from v6_metrics import PERFORMANCE, PT, decimal
+from v6_metrics import PERFORMANCE, PT, InvalidEvidence, decimal
 from v6_release import require
 from v6_store import canonical, digest
 from v6_traffic_fields import number
 
 FIELDS = ("order_items", "volume", "amount", "spend", "ad_sales_amount")
+LABELS = dict(order_items="订单量",volume="销量",amount="销售额",spend="广告花费",
+              ad_sales_amount="广告销售额",sessions_total="会话数",page_views_total="页面浏览量")
 _HEX = re.compile("[0-9a-f]{64}")
 
 
@@ -58,7 +60,7 @@ def _project(meta):
                 and asin in focus.members(item["parent_asin"]), "parent_child_scope_mismatch")
         children[asin] = item
     require(set(children) == focus.CHILDREN, "parent_child_incomplete")
-    output = {}
+    output, differences, missing = {}, [], []
     for row in data["list"]:
         label, = row["parent_asins"]
         parent = label["parent_asin"]
@@ -69,13 +71,20 @@ def _project(meta):
                 and sorted(c["asin"] for c in row["asins"]) == sorted(focus.members(parent)),
                 "parent_membership_mismatch")
         controls = {k:decimal(row[k],k) for k in FIELDS}
+        family = dict(family=_members(parent), family_no=sorted(focus.PARENTS).index(parent)+1)
         for k,v in controls.items():
-            require(v == sum((decimal(children[c][k],k) for c in focus.members(parent)),Decimal(0)),
-                    "parent_control_difference")
-        visits = {k:number(row[k],k,count=True) for k in ("sessions_total","page_views_total")}
-        require(None not in visits.values(), "parent_traffic_missing")
+            expected = sum((decimal(children[c][k],k) for c in focus.members(parent)),Decimal(0))
+            if v != expected:
+                differences.append(dict(**family, field=k, label=LABELS[k], children=str(expected),
+                                        native=str(v), delta=str(v-expected)))
+        visits = {k:number(row.get(k),k,count=True) for k in ("sessions_total","page_views_total")}
+        missing.extend(dict(**family,field=k,label=LABELS[k],delta=None) for k,v in visits.items() if v is None)
         output[parent] = dict(parent_asin=parent, members=sorted(focus.members(parent)),
                               member_sha256=_members(parent), **controls, **visits)
+    if differences or missing:
+        error = InvalidEvidence("parent_control_difference" if differences else "parent_traffic_missing")
+        error.differences = differences + missing
+        raise error
     return [output[p] for p in sorted(output)]
 
 

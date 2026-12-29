@@ -59,6 +59,7 @@ export interface Campaign extends Metric {
   groups: CampaignGroup[]
 }
 export interface Term extends Metric {
+  masked_product?:boolean
   term: string
   campaign_id: string
   group_id: string
@@ -107,6 +108,7 @@ export const campaignName=(row:GroupRef)=>adName(row.campaign_name,row.campaign_
 export const groupName=(row:GroupRef)=>adName(row.group_name,row.group_id,'广告组')
 export const attribution=[1,7,14,30].map(value=>({value,label:value+' 天'}))
 export interface Seen {
+  hour_issue?: 'negative_impressions'|null
   day: string
   release_id: number
   daily_budget?: Amount

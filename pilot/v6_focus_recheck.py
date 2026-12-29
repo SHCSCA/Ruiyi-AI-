@@ -17,6 +17,7 @@ import v6_focus_job as job
 import v6_focus_openapi as api
 import v6_focus_release as publication
 from v6_focus_recheck_rules import CHECKPOINTS, MONEY, compare, due, revision
+from v6_focus_recheck_pacing import ticket
 from v6_focus_schema import COLUMNS
 import v6_primary as primary
 from v6_metrics import InvalidEvidence, PERFORMANCE, PT
@@ -247,7 +248,8 @@ def _scheduled(db,scope,today,window,reader,original):
                     require(plan[1]["release_id"]==release and plan[2].get(day)==age
                             and plan[1]["published"]<=started and job.bound(db)==scope,
                             "recheck_plan_changed")
-                params,raw=reader.read(scope[1],day,sorted(focus.CHILDREN),window._before_rpc)
+                with ticket():
+                    params,raw=reader.read(scope[1],day,sorted(focus.CHILDREN),window._before_rpc)
                 at=window._clock()
                 api.decode(scope,day,params,raw)
                 result=_commit(db,scope,today,None,window,plan,{day:age},{day:Observation(at,raw)},started)
@@ -302,7 +304,8 @@ def run(db,*,interval=None,pin=None,plan_only=False):
             for day in selected:
                 with _guard(db,f"ruiyi:focus-product:{scope[0]}:{day}"):
                     window.ready()
-                    params,raw=reader.read(scope[1],day,sorted(focus.CHILDREN),window._before_rpc)
+                    with ticket():
+                        params,raw=reader.read(scope[1],day,sorted(focus.CHILDREN),window._before_rpc)
                     at=window._clock()
                     api.decode(scope,day,params,raw)
                     observed[day]=Observation(at,raw)

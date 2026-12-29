@@ -15,7 +15,11 @@ from promote import ROOT, ENV, assets, digest, git, need, paths
 LOCAL = ("test_w4_products.Measures", "test_w4_products.ReportLocks", "test_w4_products.SettingsVersions",
          "test_w9_channels.Rules", "test_v6_focus_recheck_rules", "test_v6_focus_recheck.Calendar",
          "test_v6_focus_recheck_closure.Closure", "test_v6_recheck_retry_guards",
-         "test_v6_primary", "test_v6_focus_openapi", "test_w11_archive")
+         "test_v6_primary", "test_v6_focus_openapi", "test_w11_archive","test_w12_terms",
+         "test_w8_parent","test_w4_parent","test_w8_parent_closure","test_w3_monitor","test_w3_evidence",
+         "test_w9_collect","test_w12_catalog","test_w5_ads.PublishedAds","test_v6_focus_api_ads.FocusApiAds",
+         "test_v6_focus_hour_job","test_v6_focus_hour_roster","test_v6_focus_group_hours.GroupHours",
+         "test_v6_midnight_receipts117","test_w12_ads","test_v6_windows_ad_cli","test_v6_schedule")
 
 
 def main():
@@ -43,7 +47,8 @@ def main():
     need(not receipt.exists() and not events.exists(),"acceptance already started")
     with events.open("x"):
         pass
-    doc=dict(passed=False,base=baseline,branch=branch)
+    doc=dict(passed=False,base=baseline,branch=branch,inventory=digest(folder/"collector-baseline.json"))
+    need(json.loads((folder/"collector-baseline.json").read_bytes())["base"]==baseline,"unreviewed inputs")
 
     def record(label,**fields):
         event=dict(at=datetime.now().astimezone().isoformat(),event=label,**fields)
@@ -83,6 +88,9 @@ def main():
         doc["evidence"]=digest(folder/"isolated-result.json")
         doc["tests"]=bool(doc["python"] and doc["frontend"] and report["tests"]["passed"])
         doc["browser"]=report["browser"]["passed"]
+        doc["drills"]={name:report["events"].get(name+"_drill",{}).get("passed",False)
+                       for name in ("ads","catalog","parent")}
+        record("drills",**doc["drills"])
         doc["cleanup"]=report["cleanup"]
         doc["intraday"]=bool(report["events"].get("intraday",{}).get("passed"))
         record("isolated",tests=report["tests"]["count"],browser=doc["browser"],intraday=doc["intraday"],

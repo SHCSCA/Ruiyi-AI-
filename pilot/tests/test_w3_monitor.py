@@ -117,6 +117,7 @@ class MonitorRoutes(TestCase):
         self.enterContext(patch.object(monitor.focus, "independent", return_value=True))
         self.enterContext(patch.object(monitor.focus, "data_scope", return_value=SCOPE["scope_id"]))
         self.enterContext(patch.object(monitor, "current", return_value=SCOPE))
+        self.enterContext(patch.object(monitor, "advertising", return_value=SCOPE))
         self.enterContext(patch.object(monitor, "bound", return_value=(SHOP, 1234, "123")))
         self.db = MagicMock()
         self.db.info.dbname = monitor.DATABASE

@@ -75,6 +75,7 @@ def install(db,scope,ctx,live):
     db.execute(schema.schema())
     db.execute(sql("w4_parent.sql"))
     db.execute(sql("w11_intraday.sql"))
+    db.execute(sql("w12_hours.sql"))
     # Retain the signed roster and digest. The fixture starts a private chain at the previous day's head.
     db.execute("""INSERT INTO v6.focus_manifest(store_id,sid,scope_id,first_day,effective_day,last_day,
                 legacy_release_id,product_received_at,published_at,batches,manifest_sha256)

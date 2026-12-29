@@ -43,7 +43,7 @@ def performance(db,ctx,bindings):
          USING(store_id,sid,marketplace,pacific_date,batch_id,campaign_id,group_id)
        WHERE d.store_id=%s AND d.release_id=%s AND d.domain='ads' AND d.pacific_date BETWEEN %s AND %s
          AND cardinality(g.asins)=1 AND g.asins[1]=ANY(%s::text[]) AND g.asins[1]=ANY(g.active_asins)
-         AND lower(btrim(t.term))=ANY(%s::text[])"""
+         AND t.target_kind<>'masked_product' AND lower(btrim(t.term))=ANY(%s::text[])"""
     search=sorted({w for values in bindings.values() for w in values})
     for c,d,word,cost,clicks,orders,sales in db.execute(query,(STORE,ctx.get("base_id",ctx["release_id"]),start,
             ctx["closed_through"],list(bindings),search)):

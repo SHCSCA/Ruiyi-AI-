@@ -27,12 +27,17 @@ def hourly(s,cid,gid):
     query=pinned("ad_group_hour","a.hour_label,a.impressions,a.clicks,a.spend,a.orders,a.sales",
                  "AND a.campaign_id=%(cid)s AND a.group_id=%(gid)s")
     hourly={h:amounts(*m) for _,h,*m in s.db.execute(query,args)}
+    query=pinned("ad_group_hour_issue","a.reason",
+                 "AND a.campaign_id=%(cid)s AND a.group_id=%(gid)s")
+    issue=next((code for _,code in s.db.execute(query,args)),None)
+    if issue:
+        hourly={}
     slots=(bounds(day)[1]-bounds(day)[0])//timedelta(hours=1)
     items=[]
     for h in range(24):
-        issue=("ambiguous_fall_hour" if h==1 and slots==25 else
+        clock_issue=("ambiguous_fall_hour" if h==1 and slots==25 else
                "nonexistent_spring_hour" if h==2 and slots==23 else None)
-        items.append(dict(hour=h,clock_issue=issue,**total([hourly.get(h,{})])))
+        items.append(dict(hour=h,clock_issue=clock_issue,**total([hourly.get(h,{})])))
     wide=s.keyed(cid,gid,wide=True)
     cfg=Configuration(s,day,{cid})
     budget=[]
@@ -50,10 +55,13 @@ def hourly(s,cid,gid):
     note="活动日预算为美西时间的独立观测，不可累加。组报表未标明时区或归因窗，不能据此断言调价效果。"
     if not budget:
         note+="当日缺少可核对的活动预算快照。"
-    if len(hourly)!=24:
+    if issue:
+        from w12_hours import NOTICE
+        note+=NOTICE+"。"
+    elif len(hourly)!=24:
         note+="广告组小时表现不全，缺值已留空。"
     header=cfg.header(cid)
-    return response(dict(release_id=s.ctx["release_id"],day=day,items=items,budget=budget,events=events,
+    return response(dict(release_id=s.ctx["release_id"],day=day,items=items,budget=budget,events=events,hour_issue=issue,
                          recent_days=sorted(approved,reverse=True)[:7],note=note,
                          daily_budget=header["daily_budget"],template=header["template"],
                          base_budget=header["base_budget"],template_fields=cfg.templates.get(cid,{}).get("template_fields",{})))

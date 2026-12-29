@@ -21,6 +21,7 @@ class HourlyHost(TestCase):
         self.enterContext(patch.object(job.ads,'_session',return_value=(self.ctx,PROFILE)))
         self.enterContext(patch.object(job,'bound',return_value=(SHOP,SID,PROFILE)))
         self.current=self.enterContext(patch.object(job,'current',return_value=self.ctx))
+        self.enterContext(patch('w3_ad_clock.advertising',side_effect=lambda db,ctx:ctx))
         self.enterContext(patch.object(job.live,'_lock'))
         self.clock=self.enterContext(patch.object(job.live,'_now',return_value=AT))
         self.auth=self.enterContext(patch.object(job.live,'approved',return_value={'old':'not a campaign list'}))
@@ -87,6 +88,16 @@ class HourlyHost(TestCase):
         report=job.run(self.db,self.reader,collect=True)
         self.assertEqual(report['counts'],{'retry':1,'deferred':2})
         self.capture.assert_called_once()
+
+    def test_a_repaired_d2_uses_its_review_without_reopening_failed_queue_entry(self):
+        self.queue.side_effect=[None,None,dict(status="failed",reason="validation")]
+        with patch("w12_hours.reviewed",return_value=1) as review:
+            out=job.run(self.db,self.reader)
+            review.assert_called_once()
+        self.assertEqual(out["items"][-1]["reason"],"reviewed_isolation")
+        self.assertEqual(out["items"][-1]["status"],"retained")
+        self.capture.assert_not_called()
+        self.connect.assert_not_called()
 
     def test_no_retarget_and_validate_rows_inside_the_writers_transaction(self):
         now,policy,plans,_=job._prepare(self.db,self.ctx,PROFILE,self.reader)

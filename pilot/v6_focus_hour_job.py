@@ -45,6 +45,8 @@ def _rosters(reader,ctx,profile,today):
         pinned=current(reader,release_id=ctx["release_id"])
         require(pinned==ctx and bound(reader)==(ctx["store_id"],ctx["sid"],profile),
                 "hour_binding_changed")
+        from w3_ad_clock import advertising
+        pinned=advertising(reader,pinned)
         selections=[]
         for age in (0,1,2):
             audit={}
@@ -58,7 +60,8 @@ def _prepare(db,ctx,profile,reader):
     today=now.astimezone(PT).date()
     require(ctx["last"]==today and ctx["published"]<=now,"awaiting_today_release")
     policy=live.Policy(profile,(ENDPOINT,),hourly=(ENDPOINT,),history_days=1,ad_history_days=1,
-                       storage_path="/data",min_free_mib=DATA_RESERVE_MIB,max_db_mib=REPORT_LIMIT_MIB,
+                       storage_path="/data",min_free_mib=max(DATA_RESERVE_MIB,4629),
+                       max_db_mib=min(REPORT_LIMIT_MIB,19982),
                        max_pages=1)
     # Historical contract approval proves availability of this endpoint only.
     # Never reuse the old campaign list. A fresh dated #6/#50 proof is required.
@@ -84,6 +87,11 @@ def _prepare(db,ctx,profile,reader):
                 entry.update(status="retained" if ok else "blocked",reason="same_slot" if ok else "receipt_conflict")
             elif prior and prior["status"]=="failed":
                 entry.update(status="blocked",reason=prior["reason"] or "failed_task")
+                if age==2 and prior["reason"]=="validation":
+                    from w12_hours import reviewed
+                    isolated=reviewed(db,ctx,task,job,now)
+                    if isolated:
+                        entry.update(status="retained",reason="reviewed_isolation",isolated_groups=isolated)
             else:
                 plans.append((item,entry))
             report.append(entry)
@@ -105,13 +113,11 @@ class _HourlyLane(ads._Lane):
         if result["status"]=="captured":
             # Reject a duplicate native hour, cross-profile row or invalid
             # amount before the transaction commits the batch and queue state.
-            from v6_ad_hours import _rows
-            from v6_focus_group_hours import _valid_row
-            ref=dict(state=result["state"],endpoint_id=ENDPOINT,batch_id=result["batch"],
-                     batch_rows=result["rows"],request_ids=tuple(map(str,job.campaign_ids)),day=job.report_date)
-            data=_rows(self.db,ref,job.profile_id)
-            require(ref["state"]==result["state"] and len(data)==result["rows"]
-                    and all(_valid_row(row) for _,row in data),"invalid_hourly_receipt")
+            from w12_hours import record,verify_batch
+            _,blocked=verify_batch(self.db,job,result["batch"],result["state"],result["rows"])
+            record(self.db,lease,result["batch"],pages,blocked,"capture")
+            if blocked:
+                result["isolated_groups"]=len(blocked)
         return result
 
 

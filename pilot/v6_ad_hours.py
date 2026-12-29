@@ -313,10 +313,14 @@ def evidence(db,ctx,q,hour=None,page=1,size=50):
         ref=found.get((day,q.profile_id,q.campaign_id),_missing(day,i))
         raw[i]=_rows(db,ref,q.profile_id)
         refs.append(_public(ref))
+    from w12_hours import split,NOTICE
+    raw[27],blocked=split(raw[27])
     daily_ref,reference=_day_report(db,ctx,q)
     refs.append(daily_ref)
     signature=_proof(meta,refs,[q.profile_id,q.campaign_id,q.ad_group_id,size],q.evidence_id)
     data=build(day,q.profile_id,q.campaign_id,q.ad_group_id,raw,refs,reference,hour,page,size)
+    if (q.campaign_id,q.ad_group_id) in blocked:
+        data.update(status="negative_impressions",note=NOTICE)
     return {**meta,"evidence_id":signature,"evidence":refs,**data}
 
 
@@ -334,22 +338,28 @@ def directory(db,ctx,first,last,wanted,page,size,expected=None):
             obj=by_batch.setdefault(ref["batch_id"],(ref,profile,set()))
             obj[2].add(campaign)
     records=defaultdict(list)
+    isolated=set()
     refused={r["batch_id"] for (d,_,_),r in index.items() if d==focus and r["state"]=="conflict"}
     for ref,profile,campaigns in by_batch.values():
         rows=_rows(db,ref,profile)
         if ref["state"]!="captured":
             refused.add(ref["batch_id"])
             continue
+        from w12_hours import split,NOTICE
+        rows,blocked=split(rows)
+        isolated.update((profile,c,g) for c,g in blocked if c in campaigns)
         for _,r in rows:
             cid=str(r["campaign_id"])
             if cid in campaigns:
                 records[(profile,cid,str(r["group_id"]))].append(r)
-    ordered=sorted(records)
+    ordered=sorted(set(records)|isolated)
     groups=[]
     for profile,cid,gid in ordered[(page-1)*size:page*size]:
         rows=records[(profile,cid,gid)]
         groups.append(dict(ad_type="SP",profile_id=profile,campaign_id=cid,ad_group_id=gid,
                            observed_hours=len(rows),metrics=summarize(rows)))
+        if (profile,cid,gid) in isolated:
+            groups[-1].update(status="negative_impressions",note=NOTICE)
     # Bind each assignment, including negative outcomes. A newer response
     # may supersede just one member of an older, overlapping request.
     refs=[(who,cid,_public(ref)) for (d,who,cid),ref in sorted(index.items()) if d==focus]

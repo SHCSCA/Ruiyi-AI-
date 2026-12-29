@@ -82,10 +82,13 @@ const extra=computed(()=>ranges.filter(([key])=>original(data.value?.template_fi
               <InfoTip text="下图使用领星原有的小时标签。领星未注明时区和订单归因周期，缺失小时留空。对照预算时请留意，不能据此判断一次调价的效果。"/>
             </h3>
           </div>
-          <SegmentedControl label="分时表现指标" :model-value="index" :options="choices"
+          <SegmentedControl v-if="!data.hour_issue" label="分时表现指标" :model-value="index" :options="choices"
                             @update:model-value="index=Number($event)"/>
         </div>
-        <HourBars :label="metric.label" :points="actual" :money="metric.money" :color="metric.color"/>
+        <p v-if="data.hour_issue==='negative_impressions'" class="notice warning" role="status">
+          领星曝光数据异常，待核实。该组当天的小时明细暂不展示。
+        </p>
+        <HourBars v-else :label="metric.label" :points="actual" :money="metric.money" :color="metric.color"/>
       </section>
       <details class="panel">
         <summary><span class="arrow" aria-hidden="true">›</span>实际预算变更记录 <span class="badge">{{data.events.length}} 条</span></summary>

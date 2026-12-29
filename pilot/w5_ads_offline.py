@@ -357,10 +357,9 @@ def words(s,links):
         identity=_identity(raw,s.scope,day,cid,gid,kind,link.members)
         require(identity==(target,match,word) and text==raw["target_text"],"invalid_term_link")
         facts={key:_measure(raw,col,value,key) for col,value,key in zip(columns,amounts,_FIELDS,strict=True)}
-        if not word or s.clean(word)!=word:
-            continue
-        records.append((day,cid,gid,word,match,text,kind,target,values(facts)))
-    return records,states
+        records.append((day,cid,gid,word,match,text,kind,target,facts))
+    from w12_term_scope import project
+    return project(records,s.clean),states
 
 
 

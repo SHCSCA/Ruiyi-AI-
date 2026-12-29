@@ -404,6 +404,18 @@ def reserve(db, lease, *, store_limit, endpoint_limit, window_seconds=60):
         return 0
 
 
+def busy_endpoints(db,store_id,limit):
+    """Advisory only, never grants a permit or changes the shared sliding window."""
+    require(type(limit) is int and 0<limit<=6,"invalid_request_budget")
+    rows=db.execute("""SELECT endpoint FROM v6.sys_capture_request
+          WHERE store_id=%s AND used_at>statement_timestamp()-interval '60 seconds'
+          GROUP BY endpoint HAVING count(*)>=%s
+          UNION SELECT endpoint FROM v6.sys_capture_gate
+          WHERE store_id=%s AND (paused OR not_before>statement_timestamp())""",
+          (store_id,limit,store_id))
+    return {ep for ep, in rows}
+
+
 def retire(db, store_id, *, limit=500):
     """Close obsolete queue records for monitoring. Fences already block every stale write."""
     require(type(limit) is int and 1 <= limit <= 10000, "invalid_limit")

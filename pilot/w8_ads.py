@@ -50,7 +50,7 @@ def attach(s,output):
         row.update(index.get(k,dict(campaign_name=None,group_name=None)))
         child=row["asins"][0] if len(row["asins"])==1 else None
         row.update(child_asin=child,monitored=False,keyword_count=0,profile_revision=None)
-        if allowed and child:
+        if allowed and child and not row.get("masked_product"):
             profile,rev=existing.get(child,(None,0))
             configured=profile.rank_keywords or [] if profile else []
             row.update(monitored=row["term"].strip().lower() in configured,
@@ -75,7 +75,7 @@ def top_group(s):
     if needle:
         if len(needle)>160:
             invalid()
-        sql=pinned("dm_search_term_daily","a.campaign_id,a.group_id,a.term","AND lower(btrim(a.term))=%(needle)s")
+        sql=pinned("dm_search_term_daily","a.campaign_id,a.group_id,a.term","AND a.target_kind<>'masked_product' AND lower(btrim(a.term))=%(needle)s")
         for day,c,g,term in s.db.execute(sql,dict(params(s),needle=needle)):
             if (day,c,g) in s.links and s.clean(term)==term:
                 keys.add((c,g))
@@ -105,7 +105,7 @@ def evidence_names(request,ctx,scope,day,rows):
              LEFT JOIN w5.ad_catalog_release USING(store_id,sid,marketplace,release_id)
              WHERE store_id=%s AND source_release_id=%s AND published_at<=transaction_timestamp()
              ORDER BY release_id DESC LIMIT 1""",(STORE,ctx["release_id"])).fetchone()
-        if not version:
+        if not version or ctx.get("ad_release_id",version[0])!=version[0]:
             return
         db.execute("SELECT set_config('w5.release',%s,true)",(str(version[0]),))
         data=dict(store_id=STORE,sid=scope[1],marketplace="US",release_id=version[0],catalog_id=version[1])

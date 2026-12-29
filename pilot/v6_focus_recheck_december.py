@@ -10,6 +10,7 @@ import sys
 import time
 
 import v6_focus_recheck as review
+from v6_focus_recheck_pacing import ticket
 from v6_metrics import PT, InvalidEvidence
 from v6_release import days, require
 from v6_store import canonical, digest
@@ -20,74 +21,86 @@ LAST = date(2026, 12, 28)
 DATES = tuple(days(FIRST, LAST))
 MEASURES = ("amount", "volume", "spend", "ad_sales_amount")
 SAFE = {"recheck_period_difference", "recheck_day_difference", "recheck_already_applied",
+        "november_spec_difference",
         "recheck_outside_window", "recheck_same_hour", "recheck_missing_close",
         "incomplete_recheck_projection", "invalid_recheck_membership"}
 
 
-def _totals(rows):
+def _totals(rows, measures=MEASURES):
     with localcontext() as ctx:
         ctx.prec = 100
-        totals = {k: sum((Decimal(row[k]) for row in rows), Decimal(0)) for k in MEASURES}
-        require(totals["volume"] == int(totals["volume"]), "invalid_recheck_count")
-        return {k: str(int(v)) if k == "volume" else
+        totals = {k: sum((Decimal(row[k]) for row in rows), Decimal(0)) for k in measures}
+        counts = {"volume", "order_items"}
+        require(all(totals[k] == int(totals[k]) for k in counts.intersection(measures)), "invalid_recheck_count")
+        return {k: str(int(v)) if k in counts else
                 format(v.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")
                 for k, v in totals.items()}
 
 
-def _pin(db, scope, today, start):
-    require(LAST < today <= FIRST + 60*review.DAY, "recheck_missing_close")
-    require(10 <= start.astimezone(PT).minute <= 47, "recheck_outside_window")
+def _pin(db, scope, today, start, *, dates=None, latest_minute=47):
+    first, last = (FIRST, LAST) if dates is None else (dates[0], dates[-1])
+    require(last < today <= first + 60*review.DAY, "recheck_missing_close")
+    require(10 <= start.astimezone(PT).minute <= latest_minute, "recheck_outside_window")
     review._capacity(db)
     plan = review._plan(db, scope, today, None)
     prior = plan[1]
-    require(prior["first"] <= FIRST and prior["closed_through"] >= LAST, "recheck_missing_close")
+    require(prior["first"] <= first and prior["closed_through"] >= last, "recheck_missing_close")
     require(not db.execute("""SELECT EXISTS(SELECT FROM v6.focus_recheck
         WHERE store_id=%s AND sid=%s AND scope_id=%s AND run_day=%s AND checkpoint=0
         AND report_date BETWEEN %s AND %s)""",
-        (*scope[:2], prior["scope_id"], today, FIRST, LAST)).fetchone()[0], "recheck_already_applied")
-    review.publication._verify_dates(db, prior, FIRST, LAST)
+        (*scope[:2], prior["scope_id"], today, first, last)).fetchone()[0], "recheck_already_applied")
+    review.publication._verify_dates(db, prior, first, last)
     # One bounded preflight before the first RPC. The exact per-day latest
     # check is still enforced inside the write transaction for each change.
     collision = db.execute("""SELECT EXISTS (SELECT FROM lx_source.receipt
         WHERE store_id=%s AND attrs->>'kind'=%s AND acquired_at>=%s
           AND (attrs->>'day' BETWEEN %s AND %s
                OR attrs#>>'{query,start_date}' BETWEEN %s AND %s))""",
-        (scope[0], review.cap.KIND, review.job._hour(start), str(FIRST), str(LAST),
-         str(FIRST), str(LAST))).fetchone()
+        (scope[0], review.cap.KIND, review.job._hour(start), str(first), str(last),
+         str(first), str(last))).fetchone()
     require(collision == (False,), "recheck_same_hour")
     return plan
 
 
-def _collect(db, scope, window):
+def _collect(db, scope, window, *, dates=None, measures=MEASURES):
+    dates = DATES if dates is None else dates
+    first, last = dates[0], dates[-1]
     observations, daily = {}, {}
+    quota_wait_ms = 0
     with review.primary.session():
         reader = review.primary.current_primary()
         require(reader is not None, "missing_explicit_connector")
         reader.single_attempt = True
-        for day in DATES:
+        for day in dates:
             with review._guard(db, f"ruiyi:focus-product:{scope[0]}:{day}"):
-                window.ready()
-                params, raw = reader.read(scope[1], day, sorted(review.focus.CHILDREN), window._before_rpc)
-                observations[day] = review.Observation(window._clock(), raw)
+                with ticket(required=True) as delay:
+                    quota_wait_ms += delay
+                    window.ready()
+                    params, raw = reader.read(scope[1], day, sorted(review.focus.CHILDREN), window._before_rpc)
+                    observations[day] = review.Observation(window._clock(), raw)
                 _, daily[day] = review.api.decode(scope, day, params, raw)
-        window.ready()
-        params, raw = reader.read_period(scope[1], FIRST, LAST, window._before_rpc)
-        at = window._clock()
-        _, rows = review.api.period_decode(scope, FIRST, LAST, params, raw)
-    return observations, daily, dict(lingxing=_totals(rows), control_sha256=digest(raw),
-                                      control_at=at.isoformat(), start=str(FIRST), end=str(LAST))
+        with ticket(required=True) as delay:
+            quota_wait_ms += delay
+            window.ready()
+            params, raw = reader.read_period(scope[1], first, last, window._before_rpc)
+            at = window._clock()
+        _, rows = review.api.period_decode(scope, first, last, params, raw)
+    return observations, daily, dict(lingxing=_totals(rows, measures), control_sha256=digest(raw),
+                                      requests=len(observations)+1, quota_wait_ms=quota_wait_ms,
+                                      control_at=at.isoformat(), start=str(first), end=str(last))
 
 
-def _compare_daily(daily, actual):
-    require(tuple(daily) == tuple(actual) == DATES, "recheck_day_difference")
+def _compare_daily(daily, actual, *, dates=None, measures=MEASURES):
+    dates = DATES if dates is None else dates
+    require(tuple(daily) == tuple(actual) == dates, "recheck_day_difference")
     checked = unequal = 0
-    for day in DATES:
+    for day in dates:
         left, right = daily[day], actual[day]
         # Validate membership and required typed fields before indexing by ASIN.
         review.compare(right, left)
         values = {r["child_asin"]: r for r in right}
         for row in left:
-            for key in MEASURES:
+            for key in measures:
                 checked += 1
                 unequal += int(row[key] != values[row["child_asin"]][key])
     if unequal:
@@ -97,35 +110,37 @@ def _compare_daily(daily, actual):
     return dict(checked_cells=checked, unequal_cells=unequal)
 
 
-def _apply(db, scope, started, window, plan, observations, daily, control):
+def _apply(db, scope, started, window, plan, observations, daily, control, *, dates=None,
+           measures=MEASURES, label="v1.2.4-december"):
+    dates = DATES if dates is None else dates
     today = started.astimezone(PT).date()
     legacy, prior, _, pin = plan
-    require(tuple(observations) == DATES, "recheck_plan_changed")
-    totals = _totals([r for day in DATES for r in daily[day]])
+    require(tuple(observations) == dates, "recheck_plan_changed")
+    totals = _totals([r for day in dates for r in daily[day]], measures)
     if totals != control["lingxing"]:
         exc = InvalidEvidence("recheck_period_difference")
         exc.evidence = dict(control, daily_sum=totals)
         raise exc
-    # The 28th is now a closed day and can also have a late attribution.
     # A 0 denotes a supplemental review, not completion of the 18:35 pass.
-    selected = dict.fromkeys(DATES, 0)
+    selected = dict.fromkeys(dates, 0)
     with review._publishing(db, scope, today, None, window, plan) as now:
-        original = {d: review._rows(db, prior, d) for d in DATES}
-        before = _totals([r for d in DATES for r in original[d]])
+        original = {d: review._rows(db, prior, d) for d in dates}
+        before = _totals([r for d in dates for r in original[d]], measures)
         result = review._apply(db, scope, legacy, prior, selected, observations, started, now)
         current = review.publication.head(db, legacy)
-        actual = {d: review._rows(db, current, d) for d in DATES}
-        proof = _compare_daily(daily, actual)
-        after = _totals([r for day in DATES for r in actual[day]])
+        actual = {d: review._rows(db, current, d) for d in dates}
+        proof = _compare_daily(daily, actual, dates=dates, measures=measures)
+        after = _totals([r for day in dates for r in actual[day]], measures)
         require(after == totals, "recheck_period_difference")
-        for d, entry in zip(DATES, result["days"], strict=True):
+        for d, entry in zip(dates, result["days"], strict=True):
             require(entry["day"] == str(d), "recheck_day_difference")
             if entry["revised"]:
-                entry.update(before=_totals(original[d]), after=_totals(actual[d]))
-        binding = digest(canonical(["v1.2.4-december", pin, str(FIRST), str(LAST), prior["manifest_sha256"]]))
+                entry.update(before=_totals(original[d], measures), after=_totals(actual[d], measures))
+        binding = digest(canonical([label, pin, str(dates[0]), str(dates[-1]), prior["manifest_sha256"]]))
         result.update(control, before=before, after=after, daily_sum=totals, **proof,
-                      plan_sha256=binding, catchup_days=len(DATES)-1,
-                      closed_day=str(LAST), closed_day_revised=result["days"][-1]["revised"])
+                      plan_sha256=binding, catchup_days=len(dates)-int(label=="v1.2.4-december"),
+                      revised_dates=[entry["day"] for entry in result["days"] if entry["revised"]],
+                      closed_day=str(dates[-1]), closed_day_revised=result["days"][-1]["revised"])
     return result
 
 
@@ -144,21 +159,25 @@ def run(db):
         return _apply(db, scope, started, window, plan, *received)
 
 
-def main(args):
+def invoke(args, action):
     if args != ["--apply"]:
         return 2
     try:
         with review.job.host_connection("check") as db:
-            report = run(db)
+            report = action(db)
         print(canonical(report), flush=True)
         return 0
     except Exception as exc:
         reason = str(exc) if isinstance(exc, InvalidEvidence) and str(exc) in SAFE else review._reason(exc)
         report = dict(status="withheld", reason=reason)
-        if reason in ("recheck_period_difference", "recheck_day_difference"):
+        if reason in ("recheck_period_difference", "recheck_day_difference", "november_spec_difference"):
             report.update(getattr(exc, "evidence", {}))
         print(canonical(report), flush=True)
         return 3
+
+
+def main(args):
+    return invoke(args, run)
 
 
 if __name__ == "__main__":

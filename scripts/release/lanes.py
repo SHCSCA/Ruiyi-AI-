@@ -14,7 +14,8 @@ from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, N
                   routed, run, runtime, socket_ready, unit, wait_idle, warm, write)
 import httpx
 
-SHARED = (HOURLY, REVIEWS)
+import collectors
+SHARED = (HOURLY, REVIEWS,*collectors.SHARED)
 BASE = (OLDJOB, OLDTODAY)
 CURRENT_JOBS = (JOB, TODAY)
 BACKFILL = LANE+"-alignment.service"
@@ -63,6 +64,8 @@ def workers():
                   "Unit="+OLDJOB+".service" in src, "project cadence")
         else:
             check("w5_projector.py --once" in src, "project entry")
+        if name==OLDJOB+".service":
+            src += "\n[Service]\nTimeoutStartSec=780s\n"
         target = name.replace(PRIOR_LANE,LANE)
         # Replace only complete release paths/cache namespaces. Older version strings may be prefixes.
         content = src.replace(PRIOR,TAG).replace(PRIOR_LANE,LANE)
@@ -84,10 +87,11 @@ def focus_settings():
         if name==HOURLY:
             text += "ReadWritePaths="+str(COLD)+"\n"
         else:
-            text += "TimeoutStartSec=360s\n"
+            text += collectors.PACING+"TimeoutStartSec=600s\n"
         result[service] = text
     result[REVIEWS+".timer"] = ("[Timer]\nOnCalendar=\nOnCalendar=*-*-* 18:35:00 America/Los_Angeles\n"
                                "Persistent=false\n")
+    result.update(collectors.additions())
     return result
 
 
@@ -99,12 +103,13 @@ def alignment_unit():
     src = base.read_text("utf-8")
     check("RUIYI_FOCUS_OPENAPI=relay" in src and "LoadCredentialEncrypted=lx-relay:" in src
           and "User=ruiyi-pilot" in src and "Type=oneshot" in src, "alignment isolation")
-    return src + "\n[Service]\n" + f"""WorkingDirectory={NEW}
+    runner = "november" if CONFIG.get("november") else "december"
+    return src + "\n[Service]\n" + collectors.PACING + f"""WorkingDirectory={NEW}
 Environment=RUIYI_INTRADAY_SLOT=1
 ExecStart=
-ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u v6_focus_recheck_december.py --apply
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u v6_focus_recheck_{runner}.py --apply
 Restart=no
-TimeoutStartSec=360s
+TimeoutStartSec=840s
 StandardOutput=append:{RESULT}
 StandardError=journal
 """
@@ -112,6 +117,7 @@ StandardError=journal
 
 def deploy_settings():
     overrides = focus_settings()
+    collectors.snapshot(overrides)
     for name, content in overrides.items():
         directory = SYSTEM/(name+".d")
         folder(directory)
@@ -155,7 +161,7 @@ def prepare(archive, info):
               (SYSTEM/WEB).exists() and ready(WEB) and field(WEB,"WorkingDirectory")==str(NEW), "reserved port")
     files = workers()
     focus_settings()
-    if CONFIG["december"]:
+    if CONFIG["december"] or CONFIG.get("november"):
         files[BACKFILL] = alignment_unit()
     for name in files:
         if (SYSTEM/name).exists():
@@ -213,6 +219,7 @@ def protect():
     for service in (OLDREFRESH,REFRESH):
         if field(service,"LoadState")=="loaded":
             unit("disable","--now",service)
+    collectors.restore()
     return event("fallback",release=SAFE,gate=GATE.read_text().strip(),https=routed(SAFE))
 
 
@@ -235,6 +242,7 @@ def switch():
         digest(template(n).encode())==value for n,value in receipt["units"].items()), "staged drift")
     check(all(ready(n+".timer") for n in (*BASE,*SHARED)) and ready(WEB) and socket_ready()
           and not any(ready(n+".timer") for n in CURRENT_JOBS), "workers not staged")
+    collectors.inventory(json.loads(collectors.OLD_FILES.read_bytes()))
     warm(TAG)
     warm(SAFE)
     # No changes to existing schedules until all preconditions, warmups and head checks pass.
@@ -244,10 +252,14 @@ def switch():
         drain(SHARED)
         unit("disable","--now",OLDREFRESH)
         deploy_settings()
+        collectors.verify()
         approved = head()
         unit("enable",WEB,REFRESH)
         move_to(TAG)
         arm()
+        # Retire the old idle pools only after the new TLS route is verified.
+        # Keep all packages and fallback descriptors in place.
+        unit("disable","--now",OLDWEB)
         return event("promoted",release=TAG,head=approved["release"],catalog_id=approved["catalog_id"],
                      nginx_test=True,nginx_reload=True,socket=True,refresh_requested=False)
     except BaseException:
@@ -274,9 +286,12 @@ def paused():
 
 def catchup():
     paused()
-    check(CONFIG["december"] and template(BACKFILL)==alignment_unit(),"unexpected one-shot")
+    november=CONFIG.get("november")
+    check((november or CONFIG["december"]) and template(BACKFILL)==alignment_unit(),"unexpected one-shot")
     clock = datetime.now(PT)
-    check(clock.date().isoformat()>="2026-12-29" and 10<=clock.minute<=47,"outside approved catchup window")
+    check(clock.date().isoformat()>="2026-12-29" and 10<=clock.minute<=(40 if november else 47),
+          "outside approved catchup window")
+    first,last=("2026-11-01","2026-11-30") if november else ("2026-12-01","2026-12-28")
     current = head()
     check(current["through"]>="2026-12-28","still intraday")
     with owner() as db,db.transaction():
@@ -284,22 +299,25 @@ def catchup():
         conflict = db.execute("""SELECT EXISTS (
               SELECT FROM lx_source.receipt WHERE store_id='GOTONOVO-US'
                 AND attrs->>'kind'='focus_product_capture_v1'
-                AND (attrs->>'day' BETWEEN '2026-12-01' AND '2026-12-28'
-                     OR attrs#>>'{query,start_date}' BETWEEN '2026-12-01' AND '2026-12-28')
-                AND acquired_at>=date_trunc('hour',transaction_timestamp()))""").fetchone()
+                AND (attrs->>'day' BETWEEN %s AND %s
+                     OR attrs#>>'{query,start_date}' BETWEEN %s AND %s)
+                AND acquired_at>=date_trunc('hour',transaction_timestamp()))""",(first,last,first,last)).fetchone()
         check(conflict==(False,),"wait for next hour before catchup")
     check(not RESULT.exists() and not RESULT.is_symlink() and field(BACKFILL)=="inactive","catchup already attempted")
     # Exclusive file also guards against a lost SSH response. Never replay a successful or ambiguous invocation.
     with RESULT.open("xb") as f:
         os.fchmod(f.fileno(),0o600)
     try:
-        unit("start",BACKFILL,timeout=420)
+        unit("start",BACKFILL,timeout=895)
     except RuntimeError:
         for line in RESULT.read_bytes().splitlines():
             if line.startswith(b"{"):
                 data = json.loads(line)
                 if data.get("status")=="withheld" and re.fullmatch("[a-z0-9_]{1,60}",data.get("reason","")):
-                    event("withheld",reason=data["reason"])
+                    keys=("amount","volume","order_items","spend","ad_sales_amount")
+                    event("withheld",reason=data["reason"],amounts={k:{f:data[k][f] for f in keys if f in data[k]}
+                          for k in ("lingxing","daily_sum") if isinstance(data.get(k),dict)},
+                          unequal_cells=data.get("unequal_cells"))
         raise
     check(field(BACKFILL,"Result")=="success","catchup failed")
     return alignment()
@@ -310,16 +328,20 @@ def alignment():
     verify_file(RESULT)
     rows = [json.loads(v) for v in RESULT.read_bytes().splitlines() if v.startswith(b"{")]
     result, = [r for r in rows if r.get("status") in ("revised","reviewed")]
+    november=CONFIG.get("november")
+    count=30 if november else 28
+    fields=("amount","volume","spend","ad_sales_amount")+(("order_items",) if november else ())
     check(result["unequal_cells"]==0 and result["after"]==result["lingxing"]==result["daily_sum"] and
-          result["catchup_days"]==27 and result["closed_day"]=="2026-12-28" and
-          result["checked_cells"]==28*28*4 and len(result["days"])==28, "alignment mismatch")
-    fields = ("amount","volume","spend","ad_sales_amount")
+          result["catchup_days"]==(30 if november else 27) and
+          result["closed_day"]==("2026-11-30" if november else "2026-12-28") and
+          result["checked_cells"]==count*28*len(fields) and len(result["days"])==count,"alignment mismatch")
     return event("alignment",status=result["status"],prior_release_id=result["prior_release_id"],
                  release_id=result["release_id"],days=len(result["days"]),unequal_cells=result["unequal_cells"],
                  revised_dates=[d["day"] for d in result["days"] if d["revised"]],
                  control_at=result["control_at"],control_sha256=result["control_sha256"],
                  checked_cells=result["checked_cells"],closed_day_revised=result["closed_day_revised"],
-                 plan_sha256=result["plan_sha256"],catchup_days=result["catchup_days"],closed_day=result["closed_day"],
+                 requests=result.get("requests"),elapsed_ms=result.get("elapsed_ms"),
+                 quota_wait_ms=result.get("quota_wait_ms"),plan_sha256=result["plan_sha256"],catchup_days=result["catchup_days"],closed_day=result["closed_day"],
                  revisions=[{k:d[k] for k in ("day","before","after","source_sha256","checked_at")}
                             for d in result["days"] if d["revised"]],
                  **{k:{f:result[k][f] for f in fields} for k in ("before","after","lingxing","daily_sum")})
@@ -331,6 +353,6 @@ def project():
     with owner() as db,db.transaction():
         capacity(db)
     wait_idle(JOB)
-    unit("start",JOB+".service",timeout=600)
+    unit("start",JOB+".service",timeout=820)
     check(field(JOB+".service","Result")=="success","projector did not complete")
     return head()

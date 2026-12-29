@@ -50,7 +50,7 @@ def _scope(db,ctx,options):
     return proof
 
 
-def _valid_row(row):
+def _valid_row(row,*,allow_negative_impressions=False):
     # V3 #27 has integer IDs and counts. Costs and rates are JSON numbers.
     # Reject booleans, excessive precision, non-integral quantities and missing
     # base measures. Nullable and absent rates never replace a base measure.
@@ -64,8 +64,9 @@ def _valid_row(row):
         if type(v) not in (int,Decimal):
             return False
         x=Decimal(v)
-        if (not x.is_finite() or x<0 or x.adjusted()>=30 or x.as_tuple().exponent < -24
-                or k in _COUNTS and (type(v) is not int or v>2**53-1)):
+        isolated=allow_negative_impressions and k=="impressions"
+        if (not x.is_finite() or (x<0 and not isolated) or x.adjusted()>=30 or x.as_tuple().exponent < -24
+                or k in _COUNTS and (type(v) is not int or abs(v)>2**53-1)):
             return False
     return True
 
@@ -77,8 +78,13 @@ def _hourly(db,ctx,q):
     rows=hours._rows(db,ref,q.profile_id)
     if ref["state"] not in {"captured","empty"}:
         return ("missing" if ref["state"] in {"intraday_only","missing"} else "conflict"),None,{},None
-    if any(not _valid_row(row) for _,row in rows):
+    from w12_hours import split
+    try:
+        rows,blocked=split(rows)
+    except InvalidEvidence:
         return "conflict",None,{},None
+    if (q.campaign_id,q.ad_group_id) in blocked:
+        return "negative_impressions",None,{},ref["batch_id"]
     # Validate the whole page above, then discard every unrequested row.
     exact={r["hour"]:r for _,r in rows if str(r["campaign_id"])==q.campaign_id
            and str(r["group_id"])==q.ad_group_id}
@@ -154,6 +160,9 @@ def read(db,ctx,options):
                  status=status,intraday=live,pt_hours=length,observed_hours=len(rows),items=items,
                  group_observed=observed,group_daily=reference,daily_received_at=daily_at,
                  hourly_minus_daily=gap)
+    if state=="negative_impressions":
+        from w12_hours import NOTICE
+        payload["note"]=NOTICE
     payload["evidence_id"]=digest(canonical(["focus-group-hours/1",proof,batch,daily_batch,payload]))
     return payload
 

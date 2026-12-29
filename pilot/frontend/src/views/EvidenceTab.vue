@@ -35,8 +35,8 @@ onMounted(reload)
       </div>
       <p v-if="invalid" class="notice warning">请输入 F- 开头的版本号或数字，留空读取最新版本。</p>
       <div v-if="data" class="toolbar">
-        <span class="badge info">{{ version(data.release_id) }}</span>
-        <span>发布于 {{ time(data.published_at) }}</span>
+        <span class="badge info">商品版本 {{ version(data.release_id) }}</span>
+        <span>广告数据截至 {{ time(data.published_at) }}</span>
         <span class="muted">{{ data.first }} 至 {{ data.last }} · 仅限试点</span>
       </div>
       <nav class="toolbar" aria-label="原件核对方式">

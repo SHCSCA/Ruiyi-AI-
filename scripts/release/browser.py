@@ -20,8 +20,8 @@ MASK = ".account-button,.username,.avatar,#account-menu,.login-card,input[type=p
 PORTFOLIO = "aside[data-portfolio-summary]"
 CHROME = "chromium_headless_shell-1223/chrome-headless-shell-win64/chrome-headless-shell.exe"
 READ = re.compile(
-    r"/(?:login|workbench-next|favicon\.ico|w3-assets/assets/[\w.-]+-[a-f0-9]{16}\.(?:css|js)"
-    r"|api/v2/(?:auth/me|operations/context|overview/trend|assets/asin-thumb/[A-Z0-9]{10}))")
+    r"/(?:login|admin/audit|workbench-next|favicon\.ico|w3-assets/assets/[\w.-]+-[a-f0-9]{16}\.(?:css|js)"
+    r"|api/v2/(?:auth/me|operations/context|admin/audit/receipts|overview/trend|assets/asin-thumb/[A-Z0-9]{10}))")
 
 
 def need(ok, reason):
@@ -161,7 +161,13 @@ class Walk:
                 self.report["tacos"] = dict(current=current, previous=previous, change=shown)
             self.portfolio(row["brand_reference"])
         else:
-            self.capture(key)
+            reference=row.get("brand_reference")
+            if reference:
+                self.report.setdefault("reference",{})[key]=reference
+            if self.version and key=="last-month":
+                need(reference and reference["coverage"]["sp"]>=3 and reference["coverage_days"]>=3,
+                     "historical day lost")
+            self.layouts(key,False)
 
     def portfolio(self, ref):
         self.step = "channels"
@@ -181,25 +187,53 @@ class Walk:
                 need("$" not in value, "missing evidence")
             values[key] = value
         self.report["channels"] = values
+        self.layouts("7d",True)
+
+    def layouts(self,key,channel):
+        card=self.page.locator(PORTFOLIO)
         for width, height in ((1540, 980), (1280, 900)):
             for theme in ("light","dark"):
-                label = f"7d-{width}-{theme}"
+                label = f"{key}-{width}-{theme}"
                 self.page.set_viewport_size(dict(width=width, height=height))
                 self.page.emulate_media(color_scheme=theme)
                 self.page.evaluate("window.scrollTo(0,0)")
                 self.page.wait_for_timeout(340)
                 result = self.report["layouts"][label] = layout(self.page)
                 self.capture(label)
+                need(result["width"]==width and result["dark"]==(theme=="dark") and
+                     result["overflow"]==0,"overflow")
+                if not channel:
+                    continue
                 card.scroll_into_view_if_needed()
                 path = self.out / f"{self.name}-{label}-channels.png"
                 need(not path.exists() and not path.is_symlink(), "duplicate channel screenshot")
                 card.screenshot(path=str(path))
                 self.report["screens"].append(path.name)
-                need(result["width"] == width and result["dark"] == (theme == "dark") and
-                     result["overflow"] <= 1, "overflow")
+
         self.page.set_viewport_size(dict(width=1540, height=980))
         self.page.emulate_media(color_scheme="light")
         self.page.evaluate("window.scrollTo(0,0)")
+
+    def audit_receipts(self,cutoff):
+        self.step="advertising_receipts"
+        path="/api/v2/admin/audit/receipts"
+        with self.page.expect_response(lambda r:self.path(r.url)==path) as receipt:
+            self.inspect(self.page.goto(self.base+"/admin/audit"),"audit")
+        self.inspect(receipt.value,"receipts")
+        data=receipt.value.json()
+        log=data["operations"]
+        need(log and data["coverage"] and log["as_of"]==data["coverage"]["as_of"]==cutoff and
+             len(log["items"])==7 and data["log_day"]==str(self.today),"ad clock mismatch")
+        stamp=cutoff[:19].replace("T"," ")
+        self.page.locator('table[aria-label="七类操作日志"]').wait_for()
+        self.page.get_by_text("广告数据截至 "+stamp,exact=False).first.scroll_into_view_if_needed()
+        self.page.wait_for_timeout(300)
+        self.report["receipts"]=dict(cutoff=cutoff,product=data["published"],logs=len(log["items"]),
+                                     diagnostics=log.get("diagnostics"),contracts=len(data["coverage"]["items"]))
+        # The date controls and other admin panels are outside the approved D2 check.
+        name="public-ad-cutoff.png"
+        self.page.screenshot(path=str(self.out/name),mask=[self.page.locator(MASK)],mask_color="#94a3b8")
+        self.report["screens"].append(name)
 
     def error(self, exc):
         self.report["errors"].append(dict(step=self.step, kind=type(exc).__name__,
@@ -221,14 +255,17 @@ class Walk:
             month_end = today.replace(day=1) - timedelta(days=1)
             if audit:
                 self.step = "audit"
-                audit(context, self.report["release_id"])
+                cutoff=audit(context, self.report["release_id"])
             for args in (("7d","近7天",today-timedelta(days=6),today,first),
                          ("30d","近30天",today-timedelta(days=29),today),
-                         ("last-month","上月",month_end.replace(day=1),month_end)):
+                         ("last-month","上月",month_end.replace(day=1),month_end),
+                         ("month","本月",today.replace(day=1),today)):
                 try:
                     self.check_range(*args)
                 except Exception as exc:
                     self.error(exc)
+            if audit:
+                self.audit_receipts(cutoff)
         finally:
             try:
                 if self.logged_in:
