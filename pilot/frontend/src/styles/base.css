@@ -22,8 +22,6 @@
   --info-tint: #eff6ff;
   --shadow: 0 1px 2px rgb(15 23 42 / 4%);
   --pop: 0 12px 40px rgb(15 23 42 / 14%);
-  --ease: cubic-bezier(.2,.7,.25,1);
-  --fast: 140ms var(--ease);
   --bg-surface: var(--surface);
   --bg-subtle: var(--subtle);
   --bg-canvas: var(--canvas);
@@ -85,7 +83,6 @@ button, .btn {
   transition:color var(--fast), background var(--fast), border-color var(--fast), transform var(--fast);
 }
 button:enabled:hover, a.btn:hover { background:var(--subtle); border-color:var(--muted); color:var(--text) }
-button:enabled:active, a.btn:active { transform:translateY(1px) }
 button:disabled, input:disabled, select:disabled, textarea:disabled { opacity:.58; cursor:not-allowed }
 .btn.primary { background:#0d857c; border-color:#0d857c; color:white; box-shadow:var(--shadow) }
 .btn.primary:enabled:hover, a.btn.primary:hover { background:#0f766e; border-color:#0f766e; color:white }
@@ -160,9 +157,8 @@ dialog {
   box-shadow:var(--pop); background:var(--surface); color:var(--text); overflow:auto; overscroll-behavior:contain;
 }
 dialog::backdrop { background:rgb(2 6 23 / 48%) }
-dialog[open] { animation:surface-in 180ms var(--ease) }
+html { scrollbar-gutter:stable }
 body:has(dialog[open]) { overflow:hidden }
-@keyframes surface-in { from { opacity:0; transform:translateY(5px) } to { opacity:1; transform:none } }
 @media (max-width:800px) {
   .panel { padding:15px }
   th, td { padding:9px 11px }

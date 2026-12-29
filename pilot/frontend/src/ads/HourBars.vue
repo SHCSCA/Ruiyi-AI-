@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BarController, BarElement, CategoryScale, Chart, LinearScale, Tooltip } from 'chart.js'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { reduced } from '../motion'
 import { number, original, usd, type Amount } from './model'
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
 const props=defineProps<{label:string; points:{hour:number;value:Amount;caption?:string}[]; money:boolean; color:string}>()
@@ -16,7 +17,7 @@ function render() {
     chart.data.datasets[0].label=props.label
     chart.data.datasets[0].backgroundColor=props.color+'cf'
     chart.data.datasets[0].hoverBackgroundColor=props.color
-    chart.update(matchMedia('(prefers-reduced-motion: reduce)').matches?'none':undefined)
+    chart.update(reduced.matches?'none':undefined)
     return
   }
   const style=getComputedStyle(canvas.value)
@@ -28,7 +29,7 @@ function render() {
     }]},
     options:{
       responsive:true,maintainAspectRatio:false,
-      animation:matchMedia('(prefers-reduced-motion: reduce)').matches?false:{duration:190},
+      animation:reduced.matches?false:{duration:240,easing:'easeOutQuart'},
       interaction:{mode:'index',intersect:false},
       plugins:{legend:{display:false},tooltip:{padding:10,cornerRadius:8,callbacks:{
         title:items=>items[0]?.label+' 时',
@@ -43,9 +44,15 @@ function render() {
     },
   })
 }
-onMounted(render)
+function motionChanged(){
+  chart?.stop()
+  chart?.destroy()
+  chart=undefined
+  render()
+}
+onMounted(()=>{render();reduced.addEventListener('change',motionChanged)})
 watch(()=>[props.points,props.label],render)
-onBeforeUnmount(()=>chart?.destroy())
+onBeforeUnmount(()=>{reduced.removeEventListener('change',motionChanged);chart?.destroy()})
 </script>
 
 <template>

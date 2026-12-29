@@ -11,7 +11,7 @@ const invalid=computed(()=>{
   return ''
 })
 const valid=computed(()=>!!password.value&&!!confirm.value&&!invalid.value)
-defineExpose({valid})
+defineExpose({valid,dirty:computed(()=>!!(confirm.value||password.value))})
 onBeforeUnmount(()=>{password.value='';confirm.value=''})
 </script>
 <template>

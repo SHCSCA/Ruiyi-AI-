@@ -59,9 +59,14 @@ function apply() {
     return mutate(route,'PUT',{...fields,auth_version:original.auth_version},signal)
   },()=>emit('saved',(original?'已更新账号 ':'已创建账号 ')+normalized.value+'。'))
 }
+const modal=ref<InstanceType<typeof Modal>>()
+const initialRole=role.value
+const dirty=computed(()=>!locked.value && (original ? changedProfile.value||changedScope.value :
+  !!(username.value||display.value||password.value||inputs.value?.dirty||role.value!==initialRole||
+    scope.value.scope_mode!=='CUSTOM_ASIN'||scope.value.scope_keys.length||!active.value)))
 </script>
 <template>
-  <Modal :title="original?'编辑账号':'新增账号'" :busy="busy" wide @close="emit('close',locked)"
+  <Modal ref="modal" :dirty="dirty" :title="original?'编辑账号':'新增账号'" :busy="busy" wide @close="emit('close',locked)"
          :subtitle="preview?'第 2 步 · 核对生效后的权限和商品范围':'第 1 步 · 选择角色和可见商品'">
     <form v-show="!preview" id="rb-user" method="post" autocomplete="off" @submit.prevent="review">
       <fieldset class="stack" :disabled="busy||locked">
@@ -135,7 +140,7 @@ function apply() {
     </template>
     <div v-if="issue" class="notice danger" role="alert">{{issue}}</div>
     <template #footer>
-      <button v-if="!preview||locked" :disabled="busy" @click="emit('close',locked)">{{locked?'返回并刷新':'取消'}}</button>
+      <button v-if="!preview||locked" :disabled="busy" @click="modal?.close()">{{locked?'返回并刷新':'取消'}}</button>
       <button v-else :disabled="busy" @click="preview=undefined;issue=''">返回修改</button>
       <button v-if="!preview" form="rb-user" data-preview class="btn primary" :disabled="busy||invalid||locked">
         {{busy?'正在核对…':'核对变更'}}

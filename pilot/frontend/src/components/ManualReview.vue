@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Icon from './Icon.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { api, ApiError } from '../api'
 import { amountText, edition, fieldNames, pacific, root, shift, stateLabels, validJob } from '../reviews'
@@ -182,7 +183,8 @@ async function run(action: Action) {
     </template>
     <dialog ref="dialog" aria-labelledby="manual-title">
       <div v-if="job" class="stack">
-        <h2 id="manual-title">确认提交修订？</h2>
+        <div class="panel-head"><h2 id="manual-title">确认提交修订？</h2>
+          <button type="button" class="btn ghost sm" aria-label="关闭" @click="dialog?.close()"><Icon name="x"/></button></div>
         <p>{{ parent ? '父体' : '子体' }} {{ asin }} · {{ job.first_day }} 至 {{ job.last_day }}</p>
         <p>将提交当前预览所有页中 {{ impactChildren }} 个子体、{{ impactDays }} 个业务日的差异。滚动期数据和其他商品保持不变。</p>
         <div class="toolbar">

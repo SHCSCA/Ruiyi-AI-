@@ -38,7 +38,13 @@ const options = computed(() => {
   for (const [key,value] of Object.entries(params)) if (value != null && (value!=='' || key==='q')) query.set(key,String(value))
   return '/api/v2/entities?' + query
 })
-const display = (value?: string|null) => value && (Object.hasOwn(labels,value) ? labels[value] : value)
+function display(value?:string|null) {
+  if(!value)return ''
+  if((props.kind==='campaign'||props.kind==='group')&&/^\d+$/.test(value)){
+    return (props.kind==='campaign'?'广告活动 ':'广告组 ')+value
+  }
+  return Object.hasOwn(labels,value)?labels[value]:value
+}
 const imageAsin = (item: Entity) => item.asin || item.child_asin || item.parent_asin
 let latest: AbortController | undefined
 let timer:number
@@ -87,6 +93,7 @@ function reposition() {
   const width=Math.min(390,window.innerWidth-24)
   const above=window.innerHeight-box.bottom<355 && box.top>window.innerHeight-box.bottom
   Object.assign(dropdown.value.style,{
+    transformOrigin:above?'bottom left':'top left',
     width:width+'px',
     left:Math.max(12,Math.min(box.left,window.innerWidth-width-12))+'px',
     top:above?'auto':box.bottom+6+'px',
@@ -100,8 +107,8 @@ async function toggle() {
   void request()
   await nextTick()
   if (!open.value) return
-  dropdown.value?.showPopover?.()
   reposition()
+  dropdown.value?.showPopover?.()
   input.value?.focus()
   document.addEventListener('pointerdown',outside,true)
   document.addEventListener('focusin',outside,true)
@@ -111,6 +118,12 @@ async function toggle() {
 function choose(item:Entity|null) {
   close(true)
   emit('pick',item)
+}
+function escape(event:KeyboardEvent){
+  if(!open.value)return
+  event.stopPropagation()
+  event.preventDefault()
+  close(true)
 }
 function step(delta:number) {
   focus.value=Math.max(-1,Math.min(focus.value+delta,items.value.length-1))
@@ -134,12 +147,12 @@ onBeforeUnmount(()=>close())
 </script>
 
 <template>
-  <div class="picker" @keydown.esc.stop.prevent="close(true)">
+  <div class="picker" @keydown.esc="escape">
     <button ref="anchor" type="button" class="trigger" :class="{active:!!value}" aria-haspopup="listbox"
       :aria-controls="listId" :aria-expanded="open" :disabled="disabled" @click="toggle" @keydown.down.prevent="!open && toggle()">
-      <small>{{ label }}</small><strong>{{ display(value) || '全部' }}</strong><Icon name="down" :size="13"/>
+      <small>{{ label }}</small><strong>{{ display(value) || '全部' }}</strong><Icon class="caret" name="down" :size="13"/>
     </button>
-    <div v-if="open" ref="dropdown" popover="manual" class="options">
+    <div ref="dropdown" popover="manual" class="options">
       <input ref="input" role="combobox" :aria-controls="listId" :aria-expanded="true" :aria-label="'搜索'+label"
         :aria-activedescendant="listId+'-'+focus" aria-autocomplete="list" maxlength="120"
         type="search" v-model="keyword" :placeholder="placeholder || '输入编号、名称或关键词'" autocomplete="off"
@@ -170,7 +183,7 @@ onBeforeUnmount(()=>close())
 .trigger small{color:var(--muted);white-space:nowrap}
 .trigger strong{font-weight:600;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .trigger.active,.trigger[aria-expanded=true]{background:var(--tint);color:var(--accent);border-color:var(--aqua)}
-.options{position:fixed;inset:auto;margin:0;z-index:100;width:380px;max-width:96vw;padding:9px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);box-shadow:var(--pop);animation:surface-in var(--fast);overflow:auto}
+.options{position:fixed;inset:auto;margin:0;z-index:100;width:380px;max-width:96vw;padding:9px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);box-shadow:var(--pop);overflow:auto}
 .options input{width:100%}
 .list{margin-top:6px;max-height:min(340px,48vh);overflow:auto;overscroll-behavior:contain}
 .choice{width:100%;justify-content:flex-start;gap:8px;text-align:left;border:0;padding:8px 9px;background:transparent}

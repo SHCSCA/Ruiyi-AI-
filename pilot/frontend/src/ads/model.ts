@@ -56,6 +56,10 @@ export interface Term extends Metric {
   group_id: string
   campaign_name?: string | null
   group_name?: string | null
+  child_asin?: string|null
+  monitored?: boolean
+  keyword_count?: number
+  profile_revision?: number
   shared?: boolean
   day?: string
   status?: string
@@ -80,7 +84,27 @@ export interface Target extends Metric {
   observed_at?: string|null
   created_at?: string|null
   bid_status?: string|null
+  rank?: {
+    organic:number|null
+    advertising:number|null
+    organic_page:number|null
+    organic_page_rank:number|null
+    ad_page:number|null
+    ad_page_rank:number|null
+    status?:string
+  } | null
 }
+export type GroupRef = Pick<Term,'campaign_id'|'campaign_name'|'group_id'|'group_name'> & {term?:string}
+export function adName(raw:string|null|undefined, id:string, kind:'广告活动'|'广告组', hint?:string) {
+  const value=raw?.trim()
+  const fallback=kind+' '+id
+  if(value && !/^\d+$/.test(value) && value!==fallback)return value
+  const suggested=hint?.trim()
+  return suggested && !/^\d+$/.test(suggested) ? suggested : fallback
+}
+export const campaignName=(row:GroupRef)=>adName(row.campaign_name,row.campaign_id,'广告活动')
+export const groupName=(row:GroupRef)=>adName(row.group_name,row.group_id,'广告组')
+export const attribution=[1,7,14,30].map(value=>({value,label:value+' 天'}))
 export interface Seen {
   day: string
   release_id: number
@@ -136,6 +160,19 @@ export interface Filters {
 export const emptyFilters = ():Filters => ({
   search:'',method:'',budget_tool:'',status:'',ad_type:'',quick:'',metrics:{},sort:'spend',order:'desc',window:7,
 })
+export function changed(v:Filters) {
+  return !!(v.search||v.method||v.budget_tool||v.status||v.ad_type||v.quick||
+    Object.keys(v.metrics).length||v.sort!=='spend'||v.order!=='desc'||v.window!==7)
+}
+export const sortFields={
+  spend:'花费',orders:'订单',sales:'销售额',clicks:'点击',acos:'ACOS',roas:'ROAS',
+  impressions:'曝光',ctr:'CTR',cpc:'CPC',cvr:'CVR',name:'名称',
+}
+export const campaignSort={...sortFields,daily_budget:'日预算',base_budget:'基准预算'}
+export const targetSort={...sortFields,bid:'当前竞价',suggested_bid:'西柚建议竞价',aba:'ABA',weekly:'周搜索量',difficulty:'竞争难度'}
+export function sortBy(filters:Filters,sort:string):Filters {
+  return {...filters,sort,order:filters.sort===sort && filters.order==='desc'?'asc':'desc'}
+}
 export function args(filters:Filters, range:DateRange, selected:Selection) {
   const {metrics,search,...fixed} = filters
   return {...range,...fixed,...metrics,search:search.trim(),...productParams(selected)}
@@ -148,9 +185,9 @@ export function setProduct(item:Entity|null):Selection {
 }
 export const original = (v: Amount) => v != null && v !== '' && Number.isFinite(Number(v))
 export const number = (v: Amount, decimals=0) => original(v)
-  ? Number(v).toLocaleString('en-US',{minimumFractionDigits:decimals,maximumFractionDigits:decimals}) : '--'
-export const usd = (v: Amount) => original(v) ? '$'+number(v,2) : '--'
-export const pct = (v: Amount) => original(v) ? number(v,2)+'%' : '--'
+  ? Number(v).toLocaleString('en-US',{minimumFractionDigits:decimals,maximumFractionDigits:decimals}) : '—'
+export const usd = (v: Amount) => original(v) ? '$'+number(v,2) : '—'
+export const pct = (v: Amount) => original(v) ? number(v,2)+'%' : '—'
 export const display:Record<string,string> = {
   SP:'商品推广',SB:'品牌推广',SBV:'品牌视频',SD:'展示推广',
   ENABLED:'投放中',PAUSED:'已暂停',ARCHIVED:'已归档',DISABLED:'已停用',ACTIVE:'生效中',
@@ -159,16 +196,16 @@ export const display:Record<string,string> = {
   EXACT:'精准匹配',BROAD:'广泛匹配',PHRASE:'词组匹配',PRODUCT:'商品定向',KEYWORD:'关键词',
   NEG_EXACT:'精准否定',NEG_PHRASE:'词组否定',NEG_ASIN:'否定商品',ASIN:'商品 ASIN',
   CAMPAIGN:'活动级',AD_GROUP:'广告组级',GROUP:'广告组级',
-  READY:'已收齐',EMPTY:'空表',NO_RECORD:'无记录',MISSING:'缺少报表',INTRADAY:'盘中',
-  UNAVAILABLE:'暂无可用数据',UNVERIFIED:'待核对',PARTIAL:'部分可用',EMPTY_TERMS:'原词空表',
+  READY:'已收齐',EMPTY:'无记录（已收件）',NO_RECORD:'无记录',MISSING:'缺少报表',INTRADAY:'盘中',
+  UNAVAILABLE:'暂无可用数据',UNVERIFIED:'待核对',PARTIAL:'部分可用',EMPTY_TERMS:'无记录（已收件）',
   NO_GROUP_TERMS:'本组无原词',TERMS_UNAVAILABLE:'缺少原词',OBSERVED:'已观测',
 }
 export function label(value:string | null | undefined) {
-  if (!value || typeof value!=='string') return '--'
+  if (!value || typeof value!=='string') return '—'
   return display[value.toUpperCase()] || (/[\u3400-\u9fff]/.test(value) ? value : '待核实')
 }
 export function stamp(value:string | null | undefined) {
-  if (!value) return '--'
+  if (!value) return '—'
   if (value.length<=10) return value
   const time=Date.parse(value)
   if (Number.isNaN(time) || !/(Z|[+-]\d\d:\d\d)$/.test(value)) return value.replace('T',' ')

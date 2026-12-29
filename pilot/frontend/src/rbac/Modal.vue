@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import {useEditGuard} from '../products/useEditGuard'
+import UnsavedPrompt from '../products/UnsavedPrompt.vue'
 import Icon from '../components/Icon.vue'
 
-const props=defineProps<{title:string;subtitle?:string;busy?:boolean;wide?:boolean}>()
+const props=defineProps<{title:string;subtitle?:string;busy?:boolean;wide?:boolean;dirty?:boolean}>()
 const emit=defineEmits<{close:[]}>()
 const panel=ref<HTMLDialogElement>()
 const id=useId()
-function close(){
-  if(!props.busy)emit('close')
-}
+const {asking,guard,discard,keep}=useEditGuard(()=>!!props.dirty,()=>!!props.busy)
+function close(){guard(()=>panel.value?.close())}
+defineExpose({close})
 onMounted(()=>panel.value?.showModal())
 onBeforeUnmount(()=>panel.value?.close())
 </script>
 
 <template>
   <dialog ref="panel" class="rb-modal" :class="{wide}" :aria-labelledby="id" :aria-busy="!!busy"
-          @cancel.prevent="close">
+          @cancel.prevent="close" @close="emit('close')">
     <header>
       <div>
         <h2 :id="id">{{title}}</h2>
@@ -26,7 +28,8 @@ onBeforeUnmount(()=>panel.value?.close())
       </button>
     </header>
     <div class="rb-body stack"><slot /></div>
-    <footer v-if="$slots.footer" class="rb-footer"><slot name="footer"/></footer>
+    <UnsavedPrompt v-if="asking" @keep="keep" @discard="discard"/>
+    <footer v-else-if="$slots.footer" class="rb-footer"><slot name="footer"/></footer>
   </dialog>
 </template>
 

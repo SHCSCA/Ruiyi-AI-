@@ -5,11 +5,13 @@ import w4_ads
 import w4_keywords
 import w4_products
 import w4_thumbs
+import w8_keywords
+import w8_batch
 
 
 def mount(app):
     os.environ["RUIYI_W5_ACTIVE"]="1"
-    for module in (w4_products,w4_ads,w4_keywords,w4_thumbs):
+    for module in (w4_products,w4_ads,w4_keywords,w4_thumbs,w8_keywords,w8_batch):
         for route in module.router.routes:
             endpoint=route.endpoint
             if "GET" in route.methods and module is not w4_thumbs:

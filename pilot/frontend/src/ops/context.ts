@@ -18,6 +18,7 @@ export interface Entity {
 export interface Selection {
   day?: string
   alert?: string
+  keyword?: string
   child_asin?: string
   parent_asin?: string
   campaign_id?: string
@@ -27,6 +28,7 @@ export interface Selection {
   focus?: 'timeline'
 }
 export interface OpsContext {
+  ad_types: string[]
   release_id: number
   first_day: string
   last_day: string
@@ -56,7 +58,7 @@ export type Preset = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'lastMonth
 const range = reactive<DateRange>({ release_id: 0, start_date: '', end_date: '' })
 const context = reactive<OpsContext>({
   release_id: 0, first_day: '', last_day: '', closed_through: '', today: '',
-  published_at: '', server_time: '', store_id: '',
+  published_at: '', server_time: '', store_id: '', ad_types: [],
 })
 const state = reactive({
   context, range, view: 'overview' as View, selection: {} as Selection, preset: '7d' as Preset,
@@ -125,8 +127,6 @@ function setCategory(id: string | null, label?: string) {
   if (id) range.category = id
   else delete range.category
   state.categoryLabel = label || id || ''
-  state.selection = {}
-  state.key++
   remember(false)
 }
 export function cancelContext() { latest?.abort() }
@@ -148,7 +148,7 @@ async function refresh() {
     state.preset = '7d'
   }
   state.ready = true
-  state.key++
+  if (first) state.key++
   remember(false)
 }
 export function useOps() { return state }

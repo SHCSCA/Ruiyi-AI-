@@ -120,3 +120,8 @@ GRANT SELECT ON w5.publish_manifest,w5.publish_day,w5.sys_scope_rule,w5.preferen
     w5.categories,w5.profiles,w5.rules,w5.keyword_rank,w5.keyword_bid TO ruiyi_web_reader;
 GRANT SELECT ON w5.publish_manifest,w5.sys_scope_rule,w5.preference_version TO ruiyi_pc_app;
 GRANT UPDATE(data_version,updated_at_utc) ON w5.preference_version TO ruiyi_pc_app;
+ALTER TABLE w5.keyword_rank
+    ADD COLUMN IF NOT EXISTS organic_page integer CHECK (organic_page>0),
+    ADD COLUMN IF NOT EXISTS organic_page_rank integer CHECK (organic_page_rank>0),
+    ADD COLUMN IF NOT EXISTS ad_page integer CHECK (ad_page>0),
+    ADD COLUMN IF NOT EXISTS ad_page_rank integer CHECK (ad_page_rank>0);

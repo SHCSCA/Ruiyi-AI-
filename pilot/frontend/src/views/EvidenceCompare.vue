@@ -9,8 +9,10 @@ const day = ref(props.ledger.closed_through)
 const parent = ref(props.ledger.parents[0] ?? '')
 const needle = ref('')
 const parents = computed(() => props.ledger.parents.filter(key => key.includes(needle.value.trim().toUpperCase())))
+const emptyTip='领星接口正常返回，当日无对应业务记录。'
+function receipt(state:string|null){return state==='empty'||state==='empty_terms'?emptyTip:undefined}
 const hints = [
-  ['2026-07-20', 'R06 销售差额'], ['2025-12-19', 'R07 原词空表'],
+  ['2026-07-20', 'R06 销售差额'], ['2025-12-19', 'R07 原词无记录（已收件）'],
   ['2026-12-21', 'R28 关键词差额'], ['2026-12-22', '配置观测'],
 ].filter(([date]) => date >= props.ledger.first && date <= props.ledger.last)
 const {data, busy, problem, denied, load, reset} = useEvidence<Slice<GroupRow>>()
@@ -61,12 +63,16 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
     <form class="stack" @submit.prevent="find()">
       <div class="toolbar">
         <label class="field">美西业务日<input v-model="day" type="date" required :min="ledger.first" :max="ledger.last"/></label>
-        <label v-if="ledger.parents.length>15" class="field">搜索父体
+        <label v-if="ledger.parents.length>10" class="field">搜索父体
           <input v-model="needle" type="search" maxlength="10" placeholder="输入父 ASIN"/>
         </label>
         <div class="field">选择父体
-          <div class="toolbar" role="group" aria-label="选择父体">
-            <button v-for="asin in parents.slice(0,15)" :key="asin" type="button" class="btn mono"
+          <select v-if="ledger.parents.length>10" v-model="parent" aria-label="选择父体">
+            <option v-if="!parents.includes(parent)" disabled :value="parent">{{parents.length?'请选择':'没有匹配项'}}</option>
+            <option v-for="asin in parents" :key="asin" :value="asin">{{asin}}</option>
+          </select>
+          <div v-else class="toolbar" role="group" aria-label="选择父体">
+            <button v-for="asin in parents" :key="asin" type="button" class="btn mono"
                     :aria-pressed="parent === asin" @click="parent = asin">{{ asin }}</button>
             <span v-if="!parents.length" class="muted">未找到该父体</span>
           </div>
@@ -79,7 +85,7 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
                 :aria-pressed="day===hint[0]" @click="day=hint[0]">{{ hint[1] }} · {{ hint[0] }}</button>
       </div>
     </form>
-    <p class="muted">仅列出当日已核实全部商品归属的广告组。差额按推广商品减原词计算，空表和未收件均留空，不拆分共享组金额。</p>
+    <p class="muted">仅列出当日已核实全部商品归属的广告组。差额按推广商品减原词计算，<span :title="emptyTip">无记录（已收件）</span>和未收件均留空，不拆分共享组金额。</p>
     <StateFeedback v-if="busy" state="loading"/>
     <StateFeedback v-else-if="problem" :state="denied ? 'forbidden' : 'error'" :message="problem" @retry="find(wanted)"/>
     <StateFeedback v-else-if="data && !data.total" state="empty" message="当前父体和日期未找到完整归属证据，请更换范围。"/>
@@ -93,11 +99,13 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
           <tbody>
             <template v-for="item in data.items" :key="item.campaign_id+'-'+item.group_id">
               <tr :class="{selected:chosen?.group_id===item.group_id}">
-                <td class="mono">{{ item.group_id }}<div class="muted">{{ item.campaign_id }}</div>
+                <td class="group-label"><b>{{item.group_name || '广告组 '+item.group_id}}</b>
+                  <div class="muted">{{item.campaign_name || '广告活动 '+item.campaign_id}}</div>
+                  <small class="muted mono">组 {{item.group_id}} · 活动 {{item.campaign_id}}</small>
                   <span v-if="item.shared" class="badge info">共享组</span></td>
                 <td>
-                  <div>商品 · {{ time(item.product.received_at) }} · {{ label(item.product.status) }}</div>
-                  <div>原词 · {{ time(item.terms.received_at) }} · {{ label(item.terms.status) }}</div>
+                  <div :title="receipt(item.product.status)">商品 · {{ time(item.product.received_at) }} · {{ label(item.product.status) }}</div>
+                  <div :title="receipt(item.terms.status)">原词 · {{ time(item.terms.received_at) }} · {{ label(item.terms.status) }}</div>
                   <strong>差额</strong>
                 </td>
                 <td v-for="field in ['clicks','cost','orders','sales']" :key="field" class="num">
@@ -106,7 +114,7 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
                   <strong :class="{delta:item.difference[field]!=null && Number(item.difference[field])!==0}">
                     {{ item.difference[field] ?? '—' }}</strong>
                 </td>
-                <td><span class="badge" :class="item.reconciliation.status==='matched' ? 'success' : 'warning'">
+                <td><span class="badge" :title="receipt(item.reconciliation.status)" :class="item.reconciliation.status==='matched' ? 'success' : 'warning'">
                   {{ label(item.reconciliation.status) }}</span></td>
                 <td><div class="toolbar">
                   <button class="btn sm" :aria-expanded="chosen?.group_id===item.group_id && detail==='reports'"
@@ -131,6 +139,7 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
     <div class="panel-head">
       <div>
         <h3>{{ detail==='reports' ? '六路原件与跨报表差额' : '原始配置快照' }}</h3>
+        <p class="group-label"><b>{{chosen.group_name || '广告组 '+chosen.group_id}}</b> · {{chosen.campaign_name || '广告活动 '+chosen.campaign_id}}</p>
         <p class="muted">{{ day }} · 广告组 {{ chosen.group_id }} · 活动 {{ chosen.campaign_id }}</p>
       </div>
       <button class="btn sm" @click="close">收起</button>
@@ -151,7 +160,7 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
               <th v-for="f in fields" :key="f" class="num">{{ label(f) }}</th></tr></thead>
             <tbody>
               <tr v-for="row in report.sources" :key="row.role">
-                <td>{{ label(row.role) }}</td><td>{{ label(row.status) }}</td>
+                <td>{{ label(row.role) }}</td><td :title="receipt(row.status)">{{ label(row.status) }}</td>
                 <td>{{ time(row.received_at) }}</td><td class="num">{{ row.rows ?? '—' }}</td>
                 <td v-for="f in fields" :key="f" class="num">{{ row.values?.[f] ?? '—' }}</td>
               </tr>
@@ -179,6 +188,8 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
 </template>
 
 <style scoped>
+.group-label{white-space:normal;overflow-wrap:anywhere}
+td.group-label{min-width:208px;max-width:340px}
 .submit { align-self:flex-end }
 [aria-pressed=true], [aria-expanded=true] { color:var(--accent); background:var(--subtle); border-color:var(--brand) }
 .selected td, .selected th { background:var(--subtle) }

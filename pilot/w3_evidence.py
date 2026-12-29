@@ -128,9 +128,13 @@ def index(release_id: Annotated[int | None, Query(ge=focus.MIN_RELEASE, le=focus
 
 
 @router.get("/evidence/groups")
-def groups(release_id: Release, day: date, parent_asin: Parent, page: Page = 1):
+def groups(request: Request, release_id: Release, day: date, parent_asin: Parent, page: Page = 1):
     with _snapshot(release_id) as (db, ctx, scope):
-        return response(comparisons.groups(db, ctx, scope, day, parent_asin, page))
+        data=comparisons.groups(db, ctx, scope, day, parent_asin, page)
+        if getattr(request.state.access,"scope_version",0):
+            from w8_ads import evidence_names
+            evidence_names(request,ctx,scope,day,data["items"])
+        return response(data)
 
 
 @router.get("/evidence/reports")

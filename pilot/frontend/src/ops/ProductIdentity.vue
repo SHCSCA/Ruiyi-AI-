@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { can } from '../api'
+import {toast} from '../motion'
 import ThumbImage from './ThumbImage.vue'
 
 const props = withDefaults(defineProps<{
@@ -34,6 +35,7 @@ function nextImage() {
 }
 const zoomFailed = ref(false)
 const open = ref(false)
+const mounted = ref(false)
 const position = ref({left:'0px',top:'0px'})
 const feedback = ref('')
 let timer:number
@@ -48,6 +50,7 @@ async function show() {
   const box = thumbnail.value.getBoundingClientRect()
   const x = box.right + 208 > window.innerWidth ? box.left-204 : box.right+10
   position.value = {left:Math.max(6,x)+'px',top:Math.max(8,Math.min(box.top-100,window.innerHeight-274))+'px'}
+  mounted.value = true
   open.value = true
   await nextTick()
   if (!open.value) return
@@ -60,13 +63,16 @@ async function copy() {
   try {
     await navigator.clipboard.writeText(props.asin)
     feedback.value = '已复制'
+    toast('已复制 '+props.asin)
     emit('copied',props.asin)
   } catch {
-    feedback.value = '请手动复制'
+    feedback.value = ''
+    toast('请手动复制 '+props.asin)
   }
   timer = window.setTimeout(() => { feedback.value = '' },1500)
 }
 watch(() => [props.asin, ...(props.imageAsins ?? [])].join(','), () => {
+  mounted.value=false
   imageIndex.value=0
   failed.value = zoomFailed.value = false
   close()
@@ -82,7 +88,7 @@ onBeforeUnmount(() => { close(); clearTimeout(timer) })
         <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 16l5-5 5 5 3-3 5 5"/><circle cx="15" cy="9" r="1.5"/>
       </svg>
       <i v-if="finish" :title="finish.label" :style="{background:finish.color}" />
-      <div v-if="open" popover="manual" ref="popup" class="zoom" :style="position">
+      <div v-if="mounted" popover="manual" ref="popup" class="zoom" :style="position">
         <ThumbImage :asin="imageAsin" :size="zoomFailed?44:160" :alt="title||asin" @unavailable="zoomFailed=true" />
         <strong>{{ title||asin }}</strong>
         <span class="muted">{{ finish ? finish.label+' · ' : '' }}{{ asin }}</span>
@@ -91,9 +97,8 @@ onBeforeUnmount(() => { close(); clearTimeout(timer) })
     <div class="description">
       <span v-if="title && title!==asin" :title="title" class="product-name">{{ title }}</span>
       <div class="secondary">
-        <button type="button" class="copy mono" title="复制 ASIN" @click.stop="copy">{{ asin }} <span aria-hidden="true">⧉</span></button>
-        <span aria-live="polite" v-if="feedback">{{ feedback }}</span>
-        <small v-else-if="finish">{{ finish.label }}</small>
+        <button type="button" class="copy mono" title="复制 ASIN" @click.stop="copy">{{ asin }} <span aria-hidden="true" v-if="feedback" class="motion-check">✓</span><span v-else aria-hidden="true">⧉</span></button>
+        <small v-if="finish">{{ finish.label }}</small>
         <small v-if="subtitle">{{ subtitle }}</small>
       </div>
     </div>
@@ -104,14 +109,16 @@ onBeforeUnmount(() => { close(); clearTimeout(timer) })
 .thumb{display:grid;place-items:center;position:relative;flex:none;background:var(--subtle);color:var(--muted);border:1px solid var(--line);border-radius:7px}
 .thumb img{background:#fff;width:100%;height:100%;min-height:0;object-fit:contain;border-radius:6px}
 .thumb i{position:absolute;bottom:-3px;right:-3px;width:12px;height:12px;border-radius:50%;border:2px solid var(--surface);outline:1px solid #0001}
-.zoom{position:fixed;inset:auto;margin:0;padding:10px;width:190px;max-width:96vw;background:var(--surface);box-shadow:var(--pop);border:1px solid var(--line);border-radius:12px;pointer-events:none;color:var(--text);white-space:normal;z-index:70;animation:surface-in var(--fast)}
+.zoom{position:fixed;inset:auto;margin:0;padding:10px;width:190px;max-width:96vw;background:var(--surface);box-shadow:var(--pop);border:1px solid var(--line);border-radius:12px;pointer-events:none;color:var(--text);white-space:normal;z-index:70;transform-origin:left center}
 .zoom img{display:block;height:165px;margin-bottom:7px}
 .zoom strong,.product-name{font-size:12px;font-weight:650;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;line-height:1.4}
 .product-name{max-width:230px;color:var(--text)}
 .description{min-width:0}
 .secondary{flex-wrap:wrap;gap:4px 6px;font-size:11px;color:var(--muted)}
 .secondary small{font-size:11px}
-.copy,.copy:enabled:hover{font-size:11px;padding:1px 4px;min-height:19px;border:0;background:var(--canvas);color:var(--secondary);user-select:text;white-space:nowrap}
+.copy span{display:inline-block;width:13px;text-align:center}
+.copy .motion-check{color:var(--accent);font-weight:800}
+.copy,.copy:enabled:hover{width:calc(10ch + 30px);font-size:11px;padding:1px 4px;min-height:19px;border:0;background:var(--canvas);color:var(--secondary);user-select:text;white-space:nowrap}
 .copy:enabled:hover{color:var(--accent);background:var(--tint)}
 .small .product-name{-webkit-line-clamp:1}
 </style>

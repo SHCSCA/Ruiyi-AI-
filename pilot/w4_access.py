@@ -13,9 +13,13 @@ ROOT="/api/v2/"
 STATIC={
     "operations/context":"overview:read","overview/trend":"overview:read",
     "daily/summary":"overview:read","matrix":"matrix:read","entities":"matrix:read",
-    "ads/campaigns":"ads:read","ads/entities":"ads:read",
+    "ads/campaigns":"ads:read","ads/entities":"ads:read","ads/top-group":"terms:read",
 }
 PARAMS=(
+    ("GET",r"products/parents/[A-Z0-9]{10}/core-keywords","matrix:read"),
+    ("POST",r"products/parents/[A-Z0-9]{10}/core-keywords/distribute","keywords:write"),
+    ("POST",r"products/[A-Z0-9]{10}/core-keywords/monitor","keywords:write"),
+    ("POST",r"products/parents/[A-Z0-9]{10}/target-acos","profile:write"),
     ("GET",r"assets/asin-thumb/[A-Z0-9]{10}","matrix:read"),
     ("GET",r"products/[A-Z0-9]{10}/core-keywords","matrix:read"),
     ("PUT",r"products/[A-Z0-9]{10}/core-keywords","keywords:write"),

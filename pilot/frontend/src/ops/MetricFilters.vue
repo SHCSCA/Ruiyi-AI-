@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import DrawerSurface from '../components/DrawerSurface.vue'
 import Icon from '../components/Icon.vue'
+import { useEditGuard } from '../products/useEditGuard'
+import UnsavedPrompt from '../products/UnsavedPrompt.vue'
 
 const props = defineProps<{modelValue:Record<string,string>; disabled?:boolean; product?:boolean}>()
-const emit = defineEmits<{ 'update:modelValue':[value:Record<string,string>]; editing:[open:boolean] }>()
-const drawer = ref<HTMLDialogElement>()
+const emit = defineEmits<{ 'update:modelValue':[value:Record<string,string>]; editing:[open:boolean];apply:[] }>()
+const drawer=ref<InstanceType<typeof DrawerSurface>>()
 const draft = ref<Record<string,string>>({})
 const fields = [
   {id:'spend',label:'广告花费',unit:'美元'}, {id:'clicks',label:'点击量',unit:'次'},
@@ -17,18 +20,30 @@ const error = computed(() => {
   }
   return ''
 })
+const visible=ref(false)
+const changed=computed(()=>visible.value&&Object.keys({...draft.value,...props.modelValue}).some(
+  k=>String(draft.value[k]??'').trim()!==(props.modelValue[k]??'')
+))
+const {asking,guard,keep,discard}=useEditGuard(()=>changed.value)
 function open() {
   draft.value={...props.modelValue}
+  visible.value=true
   emit('editing',true)
-  drawer.value?.showModal()
+}
+function close(){guard(()=>drawer.value?.close())}
+function closed(){
+  if (visible.value)emit('editing',false)
+  visible.value=false
 }
 function apply() {
-  if (error.value) return
+  if (error.value||asking.value) return
   const changes:Record<string,string>={}
   for (const [key,value] of Object.entries(draft.value)) {
     if (String(value).trim()) changes[key]=String(value).trim()
   }
   emit('update:modelValue',changes)
+  emit('editing',false)
+  emit('apply')
   drawer.value?.close()
 }
 </script>
@@ -40,11 +55,11 @@ function apply() {
     </svg>
     数值区间筛选<span v-if="Object.keys(modelValue).length" class="badge info">{{ Object.keys(modelValue).length }}</span>
   </button>
-  <dialog ref="drawer" @close="emit('editing',false)" @click.self="drawer?.close()" aria-labelledby="filter-title">
+  <DrawerSurface v-if="visible" ref="drawer" @closed="closed" @dismiss="close" title-id="filter-title">
     <form class="stack" @submit.prevent="apply">
       <div class="panel-head">
         <h2 id="filter-title">数值区间筛选</h2>
-        <button class="btn ghost sm" type="button" aria-label="关闭筛选" @click="drawer?.close()"><Icon name="x" /></button>
+        <button class="btn ghost sm" type="button" aria-label="关闭" @click="close"><Icon name="x" /></button>
       </div>
       <label v-for="item in fields" :key="item.id" class="field">
         <span>{{ item.label }} <span class="muted">{{ item.unit }}</span></span>
@@ -56,20 +71,20 @@ function apply() {
       </label>
       <slot />
       <p v-if="error" role="alert" class="notice warning">{{ error }}</p>
-      <footer class="toolbar">
-        <button type="button" class="btn ghost" @click="draft={}">清空区间</button>
-        <button type="button" @click="drawer?.close()">取消</button>
+      <UnsavedPrompt v-if="asking" @keep="keep" @discard="discard"/>
+      <footer v-else class="toolbar">
+        <button v-if="Object.values(draft).some(v=>String(v).trim())" type="button" class="btn ghost" @click="draft={}">清空区间</button>
+        <button type="button" @click="close">取消</button>
         <button class="btn primary" :disabled="!!error">应用筛选</button>
       </footer>
     </form>
-  </dialog>
+  </DrawerSurface>
 </template>
 
 <style scoped>
 .filter{background:var(--info-tint);color:var(--info);border-color:color-mix(in srgb,var(--info) 23%,transparent)}
-dialog{inset:0 0 0 auto;margin:0;max-height:100dvh;height:100dvh;border-radius:16px 0 0 16px;animation-name:in}
-form{height:100%;gap:22px}.field{gap:8px}.interval{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+form{min-height:100%;gap:22px}.field{gap:8px}.interval{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 footer{margin-top:auto;padding:18px 0 6px;border-top:1px solid var(--line);justify-content:end}
-footer button:first-child{margin-right:auto}
-@keyframes in{from{opacity:0;transform:translateX(35px)}to{opacity:1;transform:none}}
+footer button.ghost{margin-right:auto}
+.unsaved{flex:none;margin-top:auto}
 </style>

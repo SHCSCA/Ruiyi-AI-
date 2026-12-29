@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import Icon from '../components/Icon.vue'
 import { computed, ref } from 'vue'
 import { api, can } from '../api'
 import StateFeedback from '../components/StateFeedback.vue'
 import MonitorJobs from './MonitorJobs.vue'
 import { auditPath, stamp, useAuditRead, type LogItem, type Receipts } from './monitor'
 
+const emptyTip='领星接口正常返回，当日无对应业务记录。'
 const { data, status, issue, load, pending } = useAuditRead<Receipts>('receipts')
 const chosenDay = ref('')
 const search = ref('')
@@ -20,12 +22,12 @@ const groups: Record<string, string> = {
   targets: '商品定向', negativeKeywords: '否定关键词', negativeTargets: '否定商品',
 }
 const reports: Record<string, string> = {
-  normal_empty: '正常空表', temporary_rejection: '临时拒绝', recovered_after_rejection: '拒绝后补收',
-  empty: '空表', captured: '已收到', received: '已收到', missing: '未收到', unverified: '待核',
+  normal_empty: '无记录（已收件）', temporary_rejection: '临时拒绝', recovered_after_rejection: '拒绝后补收',
+  empty: '无记录（已收件）', captured: '已收到', received: '已收到', missing: '未收到', unverified: '待核',
   needs_close: '待闭日收件',
 }
 const labels: Record<string, string> = {
-  observed: '有明细', empty: '仅空表', extracted: '提取件', partial: '未收齐', quarantine: '隔离待核',
+  observed: '有明细', empty: '无记录（已收件）', extracted: '提取件', partial: '未收齐', quarantine: '隔离待核',
   unverified: '待核',
 }
 const reasons: Record<string, string> = {
@@ -69,7 +71,7 @@ async function requestOnce() {
       auditPath + '/supplement?' + params, { method: 'POST' })
     if (reply.status === 'no_verified_gap') result.value = '未证实存在收件缺口，已停止。'
     else if (reply.status === 'observed') result.value = '已收到 ' + reply.matched_campaigns + ' 个试点活动的模板绑定。'
-    else if (reply.status === 'empty_for_pilot') result.value = '本次收到空表，未见试点活动的模板绑定。'
+    else if (reply.status === 'empty_for_pilot') result.value = '本次无记录（已收件），未见试点活动的模板绑定。'
     else throw new Error('未能确认本次结果，请先核对收件记录。')
   } catch (error) {
     failed.value = true
@@ -91,7 +93,7 @@ async function requestOnce() {
     <div class="stat-grid">
       <div class="stat">领星接口合同已核验<strong>{{ data.coverage ? data.coverage.verified + ' / ' + data.coverage.items.length : '待核' }}</strong></div>
       <div class="stat">已有明细<strong>{{ observed ?? '—' }}</strong></div>
-      <div class="stat">仅有空表<strong>{{ empty ?? '—' }}</strong></div>
+      <div class="stat" :title="emptyTip">无记录（已收件）<strong>{{ empty ?? '—' }}</strong></div>
       <div class="stat">分时模板补查<strong>{{ !data.supplement ? '待核' : data.supplement.paused ? '已暂停' : data.supplement.may_request ? '需许可' : '暂缓' }}</strong></div>
     </div>
 
@@ -101,7 +103,7 @@ async function requestOnce() {
       <div class="panel-head">
         <div>
           <h3>换日操作日志 · R27</h3>
-          <p>美西 {{ data.log_day }} 日内最后一个试点版本。空表与拒绝分开核对。</p>
+          <p>美西 {{ data.log_day }} 日内最后一个试点版本。无记录（已收件）与拒绝分开核对。</p>
         </div>
         <form class="toolbar" @submit.prevent="refresh()">
           <input aria-label="操作日志业务日" type="date" :value="chosenDay || data.log_day"
@@ -125,10 +127,10 @@ async function requestOnce() {
               <tr v-for="item in data.operations.items" :key="item.part">
                 <td>{{ groups[item.part] ?? item.part }}</td>
                 <td>
-                  <span class="badge" :class="item.received_at ? 'success' : 'warning'">
+                  <span class="badge" :title="item.status==='empty'||item.receipt_state==='normal_empty'?emptyTip:undefined" :class="item.received_at ? 'success' : 'warning'">
                     {{ reports[item.receipt_state ?? item.status] ?? '待核' }}
                   </span>
-                  <small v-if="item.recovered_after_rejection && item.status === 'empty'"> 空表</small>
+                  <small :title="emptyTip" v-if="item.recovered_after_rejection && item.status === 'empty'"> 无记录（已收件）</small>
                   <small v-if="item.latest_failed_refresh"> 后续刷新被拒</small>
                 </td>
                 <td>{{ stamp(item.received_at) }}</td>
@@ -168,7 +170,8 @@ async function requestOnce() {
       </p>
       <dialog ref="modal" aria-labelledby="supplement-heading">
         <form class="stack" @submit.prevent="requestOnce">
-          <h3 id="supplement-heading">确认补查分时模板？</h3>
+          <div class="panel-head"><h3 id="supplement-heading">确认补查分时模板？</h3>
+            <button type="button" aria-label="关闭" class="btn sm ghost" @click="modal?.close()"><Icon name="x"/></button></div>
           <p>仅核查美西 {{ data.last }} 最新试点版本的模板缺口。失败也可能消耗额度，执行中请保持此页打开。</p>
           <div class="toolbar">
             <button type="button" autofocus @click="modal?.close()">取消</button>
@@ -182,13 +185,13 @@ async function requestOnce() {
       <div class="panel-head">
         <div>
           <h3>接口合同覆盖矩阵</h3>
-          <p>按接口统计技术回执，不包含账号级商品明细。空表不代表业务数值为零。</p>
+          <p>按接口统计技术回执，不包含账号级商品明细。无记录（已收件）不代表业务数值为零。</p>
         </div>
         <div v-if="data.coverage" class="toolbar">
           <input v-model="search" type="search" aria-label="搜索接口" placeholder="输入编号、分组或接口名" />
           <select v-model="filter" aria-label="筛选回执状态">
             <option value="all">全部状态</option><option value="observed">有明细</option>
-            <option value="empty">仅空表</option><option value="review">其他待核</option>
+            <option value="empty">无记录（已收件）</option><option value="review">其他待核</option>
           </select>
         </div>
       </div>
@@ -199,13 +202,13 @@ async function requestOnce() {
         </div>
         <div v-if="visible.length" class="table-wrap contracts">
           <table aria-label="接口回执与合同字段覆盖">
-            <thead><tr><th>编号与接口名</th><th>分组</th><th>合同</th><th>覆盖</th><th>实到日期范围</th><th class="num">明细批</th><th class="num">空表批</th><th class="num">提取件</th><th class="num">待核批</th></tr></thead>
+            <thead><tr><th>编号与接口名</th><th>分组</th><th>合同</th><th>覆盖</th><th>实到日期范围</th><th class="num">明细批</th><th class="num" :title="emptyTip">无记录（已收件）</th><th class="num">提取件</th><th class="num">待核批</th></tr></thead>
             <tbody>
               <tr v-for="x in visible" :key="x.id">
                 <td><span class="mono muted">#{{ x.id }}</span> {{ x.name }}</td>
                 <td>{{ x.group }}</td>
                 <td>{{ x.contract_verified ? x.field_count + ' 字段' : '未核验' }}</td>
-                <td><span class="badge" :class="x.status === 'observed' ? 'success' : x.status === 'empty' ? 'info' : 'warning'">
+                <td><span class="badge" :title="x.status==='empty'?emptyTip:undefined" :class="x.status === 'observed' ? 'success' : x.status === 'empty' ? 'info' : 'warning'">
                   {{ x.catalog_only ? '仅目录' : labels[x.status] ?? '待核' }}</span></td>
                 <td>{{ x.first && x.last ? x.first + ' 至 ' + x.last : '—' }}</td>
                 <td class="num">{{ x.observed }}</td><td class="num">{{ x.empty }}</td>

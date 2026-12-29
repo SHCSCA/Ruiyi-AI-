@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {vSlide} from '../motion'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import UsersTab from './UsersTab.vue'
 import RolesTab from './RolesTab.vue'
@@ -27,7 +28,7 @@ onUnmounted(()=>window.removeEventListener('hashchange',navigate))
       <h1 id="rbac-title">权限与账号管理（RBAC）</h1>
       <span class="badge success">管理员专属</span>
     </div>
-    <nav class="rb-tabs" aria-label="权限与账号管理页签">
+    <nav v-slide class="rb-tabs slide-track slide-tabs" aria-label="权限与账号管理页签">
       <a v-for="item in tabs" :key="item.id" :href="'#'+item.id"
          :aria-current="item.id===active.id?'page':undefined">{{item.label}}</a>
     </nav>
@@ -37,12 +38,5 @@ onUnmounted(()=>window.removeEventListener('hashchange',navigate))
 
 <style scoped>
 .rbac>.panel-head{margin-bottom:0}
-.rb-tabs{display:flex;gap:clamp(14px,2.8vw,36px);overflow:auto;border-bottom:1px solid var(--control)}
-.rb-tabs a{position:relative;padding:3px 0 12px;color:var(--muted);font-size:14px;font-weight:550;
-  text-decoration:none;white-space:nowrap;outline-offset:-3px;transition:color var(--fast)}
-.rb-tabs a::after{content:'';background:var(--brand);position:absolute;inset:auto 0 0;height:3px;
-  transform:scaleX(0);border-radius:4px;transition:transform var(--fast)}
-.rb-tabs a:hover,.rb-tabs a[aria-current]{color:var(--accent)}
-.rb-tabs a[aria-current]::after{transform:scaleX(1)}
-.rb-tab{animation:surface-in 160ms var(--ease)}
+.rb-tab{animation:surface-in 140ms var(--ease-out)}
 </style>

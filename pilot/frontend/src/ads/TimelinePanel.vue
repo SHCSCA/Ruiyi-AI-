@@ -1,20 +1,22 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import StateFeedback from '../components/StateFeedback.vue'
 import { display, stamp, type Activity } from './model'
 import { useRows } from './query'
 import Pager from './Pager.vue'
+import SegmentedControl from '../components/SegmentedControl.vue'
 const props=defineProps<{path:string;query:Record<string,string|number|undefined>}>()
 const actions=[
   ['all','全部动作'],['budget','改预算'],['bid','调竞价'],['negative','否定词与否定商品'],
   ['state','启停'],['placement','广告位'],['name','名称修改'],
-]
+].map(([value,label])=>({value,label}))
 const selection=ref('all')
 const day=ref('')
+watch(()=>[props.query.start_date,props.query.end_date],()=>{day.value=''})
 const params=computed(()=>({...props.query,action:selection.value,day:day.value}))
 const {data,busy,current,issue,denied,go,load}=useRows<Activity>(computed(()=>props.path),params)
 function translated(v:Activity['before']) {
-  if (v==null || v==='') return '--'
+  if (v==null || v==='') return '—'
   const text=String(v)
   return display[text.toUpperCase()] || text.replace(/\b[A-Z_]{3,}\b/g,code=>display[code] || '待核实')
 }
@@ -41,22 +43,21 @@ function reset() {
       </label>
     </div>
     <div class="toolbar">
-      <button v-for="[code,title] in actions" class="btn sm" :key="code" :aria-pressed="selection===code"
-              @click="selection=code">{{ title }}</button>
+      <SegmentedControl label="操作类型" :model-value="selection" :options="actions" @update:model-value="selection=String($event)"/>
     </div>
     <div v-if="data?.note" class="notice warning">{{data.note}}</div>
-    <StateFeedback v-if="busy" state="loading"/>
+    <StateFeedback v-if="busy&&!data" state="loading"/>
     <StateFeedback v-else-if="issue" :state="denied?'forbidden':'error'" :message="issue" @retry="load"/>
     <StateFeedback v-else-if="!data?.items.length" state="empty" message="当前条件没有已核实的操作记录。">
-      <button @click="reset">重置筛选</button>
+      <button v-if="day||selection!=='all'" @click="reset">重置筛选</button>
     </StateFeedback>
     <template v-else>
-      <ol>
+      <ol class="refresh-content" :class="{'is-refreshing':busy}" :aria-busy="busy">
         <li v-for="(item,i) in data.items" :key="i">
           <time class="mono">{{ stamp(item.at) }}</time>
           <span class="badge" :class="variant(item.action)">{{item.action}}</span>
           <div>
-            <strong>{{item.object || '--'}}</strong>
+            <strong>{{/^[0-9]+$/.test(item.object||'')?'广告对象':item.object || '—'}}</strong>
             <p><span>{{translated(item.before)}}</span> → <b>{{translated(item.after)}}</b></p>
             <small v-if="item.is_dedup_folded" class="badge info">已折叠 · 含 {{ item.raw_log_count }} 条领星原始日志</small>
           </div>

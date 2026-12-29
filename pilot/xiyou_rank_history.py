@@ -52,6 +52,7 @@ class CachedRank(BaseModel):
     rank: int = Field(gt=0)
     position: Literal["or", "sp", "sb", "sbv"]
     page_rank: int | None = Field(gt=0)
+    page: int | None = Field(default=None, gt=0)
 
 
 class RankEvidence(BaseModel):
@@ -63,9 +64,8 @@ class RankEvidence(BaseModel):
 def fetch_rank_evidence(token, asin, keyword, end):
     snapshots, days = live_read(token, asin, keyword, end - timedelta(days=7), end)
     return {"observed_at": datetime.now(timezone.utc).isoformat(), "source_days": days,
-            "rows": [{"day": day.isoformat(), "rank_type": rank_type, "rank": rank,
-                      "position": position, "page_rank": page}
-                     for (day, rank_type), (rank, position, page) in sorted(snapshots.items())]}
+            "rows": [observation(day, kind, entry)
+                     for (day, kind), entry in sorted(snapshots.items())]}
 
 
 def lookup_ranks(asin, keyword, end):
@@ -100,13 +100,27 @@ def candidate_rank(entry, position_field="displayPosition"):
         return None
     if type(rank) is not int or not 0 < rank <= 2 ** 31 - 1:
         raise CheckError("invalid_absolute_rank")
-    page = entry.get("pageRank")
-    if page is not None and (type(page) is not int or not 0 <= page <= 2 ** 31 - 1):
-        raise CheckError("invalid_page_rank")
-    return POSITION_TYPES[position], (rank, position, page or None)
+    page, within = entry.get("page"), entry.get("pageRank")
+    for value in (page, within):
+        if value is not None and (type(value) is not int or not 0 <= value <= 2 ** 31 - 1):
+            raise CheckError("invalid_page_rank")
+    # Keep the historical tuple wire shape for a total-only observation.
+    row = (rank, position, within or None)
+    return POSITION_TYPES[position], row + (page,) if page and within else row
 
 
-def best_positions(entries, position_field="displayPosition"):
+def observation(day, kind, entry):
+    return dict(day=day.isoformat(), rank_type=kind, rank=entry[0], position=entry[1],
+                page_rank=entry[2], page=entry[3] if len(entry)==4 else None)
+
+
+def best_positions(entries, position_field="displayPosition", *, prefer_sp=True):
+    def order(item):
+        rank, position, within = item[:3]
+        # Never combine a page from one placement with a rank from another.
+        priority = {"sp":0, "sb":1, "sbv":2, "or":0}[position] if prefer_sp else 0
+        return priority, rank, position, len(item)!=4, within or 2**31
+
     positions = {}
     for entry in entries:
         if not isinstance(entry, dict):
@@ -115,14 +129,12 @@ def best_positions(entries, position_field="displayPosition"):
             continue
         rank_type, item = candidate
         current = positions.get(rank_type)
-        if current is None or (item[0], item[1], item[2] or 2 ** 31) < (
-            current[0], current[1], current[2] or 2 ** 31
-        ):
+        if current is None or order(item) < order(current):
             positions[rank_type] = item
     return positions
 
 
-def parse_trends(payloads, start, end):
+def trend_days(payloads, start, end, *, prefer_sp=True):
     payloads = list(payloads)
     if not payloads or not isinstance(payloads[0], dict):
         raise CheckError("missing_rank_response")
@@ -142,7 +154,17 @@ def parse_trends(payloads, start, end):
         if day in dates or not start <= day <= end:
             raise CheckError("duplicate_or_out_of_scope_rank_date")
         dates.add(day)
-        snapshots.update({(day, kind): item for kind, item in best_positions(point["displayPositions"]).items()})
+        entries = point["displayPositions"]
+        positions = best_positions(entries, prefer_sp=prefer_sp or any(
+            isinstance(e, dict) and e.get("page") and e.get("pageRank") for e in entries))
+        snapshots.update({(day, kind): item for kind, item in positions.items()})
+    return snapshots, dates
+
+
+def parse_trends(payloads, start, end):
+    # The offline legacy importer keeps its original best-total rule for
+    # historical payloads with no page. The PG job always requests SP first.
+    snapshots, dates = trend_days(payloads, start, end, prefer_sp=False)
     return snapshots, len(dates)
 
 
@@ -163,7 +185,7 @@ def live_read(credential, asin, keyword, start, end):
     return parse_trends(tool_data(reply), start, end)
 
 
-def parse_daily_ranks(payloads, words, day, observed_at):
+def parse_daily_ranks(payloads, words, day, observed_at, *, prefer_sp=True):
     payloads = list(payloads)
     if not payloads or not isinstance(payloads[0], dict) or any(panel != payloads[0] for panel in payloads[1:]):
         raise CheckError("invalid_daily_rank_response")
@@ -197,11 +219,12 @@ def parse_daily_ranks(payloads, words, day, observed_at):
             except (KeyError, TypeError, ValueError):
                 raise CheckError("invalid_daily_rank_time") from None
             dated.append(entry)
-        by_kind = best_positions(dated, "position")
-        result[word].update(source_days=1, rows=[
-            {"day": day.isoformat(), "rank_type": kind, "rank": rank, "position": position, "page_rank": page_rank}
-            for kind, (rank, position, page_rank) in by_kind.items()
-        ])
+        if row["ranks"] and not dated:
+            continue
+        by_kind = best_positions(dated, "position", prefer_sp=prefer_sp or any(
+            e.get("page") and e.get("pageRank") for e in dated))
+        result[word].update(source_days=1, rows=[observation(day, kind, item)
+                                               for kind, item in by_kind.items()])
     return result
 
 
@@ -220,14 +243,15 @@ def fetch_daily_ranks(token, asin, words, day):
     args = {"country": "US", "asin": asin, "start_date": day.isoformat(), "end_date": day.isoformat(),
             "filters": [{"field": "searchTerm", "type": "or", "filter": words}], "page": 1, "page_size": XIYOU_RANK_PAGE_SIZE}
     reply = call_wrapper(client, XIYOU_DAILY_RANK, args, 2110)
-    return parse_daily_ranks(tool_data(reply), words, day, datetime.now(timezone.utc).isoformat())
+    return parse_daily_ranks(tool_data(reply), words, day, datetime.now(timezone.utc).isoformat(),
+                             prefer_sp=False)
 
 
 def snapshot_rows(asin, keyword, snapshots, observed_at):
     if observed_at.utcoffset() is None:
         raise CheckError("invalid_observation_time")
     observed = observed_at.astimezone(timezone.utc).isoformat(timespec="microseconds")
-    return [("US", asin, keyword.strip().lower(), rank_type, day.isoformat(), observed, *item)
+    return [("US", asin, keyword.strip().lower(), rank_type, day.isoformat(), observed, *item[:3])
             for (day, rank_type), item in snapshots.items()]
 
 

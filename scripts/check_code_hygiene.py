@@ -13,7 +13,8 @@ PILOT=ROOT/"pilot"
 DIST=PILOT/"frontend/dist"
 LIMIT=500_000
 READ=("w4_access","w4_app","w4_products","w4_facts","w4_filters","w4_keywords","w4_thumbs",
-      "v6_sp_placement_reference","w5_runtime","w5_cache","w5_directory","w5_rank_read")
+      "v6_sp_placement_reference","w5_runtime","w5_cache","w5_directory","w5_rank_read",
+      "w8_ads","w8_batch","w8_keywords")
 ODS=re.compile(r"\b(?:ods_record(?:_resolved)?|ods_response|lx_source\s*\.\s*ad_row)\b",re.I)
 SWITCH=re.compile(r"演示账号|测试切换|模拟登录|切换身份|mockLogin|mockUser|useMock|demoAccount",re.I)
 KNOWN=re.compile(r"shc"+"123"+"456"+r"|admin\s*[/：:]\s*"+"123"+"456",re.I)

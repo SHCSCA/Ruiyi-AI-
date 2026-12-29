@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconcile native parent traffic after the Pacific daily close
+
+[Timer]
+OnCalendar=*-*-* 10:36:00 UTC
+AccuracySec=5s
+Persistent=false
+Unit=ruiyi-w8-parent.service
+
+[Install]
+WantedBy=timers.target

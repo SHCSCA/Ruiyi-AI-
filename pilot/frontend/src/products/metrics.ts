@@ -30,7 +30,7 @@ const dollars: Field[] = ['sales', 'ad_sales', 'spend', 'cpc']
 const ratios: Field[] = ['acos', 'tacos', 'ctr', 'cvr', 'volume_cvr', 'ad_cvr', 'natural_share']
 export function format(key: Field, value: Value) {
   const n = numberOf(value)
-  if (n === null) return '--'
+  if (n === null) return '—'
   if (dollars.includes(key)) return usd.format(n)
   if (ratios.includes(key)) return precise.format(n) + '%'
   if (key === 'roas') return precise.format(n)
@@ -42,7 +42,7 @@ export function change(value: Value, base: Value) {
 }
 export function sign(value: Value) {
   const n = numberOf(value)
-  if (n === null) return '--'
+  if (n === null) return '—'
   const rounded = +n.toFixed(2)
   return (rounded > 0 ? '+' : '') + precise.format(rounded) + '%'
 }
@@ -53,7 +53,8 @@ export function tone(field: Field, value: Value) {
 }
 export function missing(metrics: Metrics, field: Field) {
   if (numberOf(metrics[field]) !== null) return labels[field]
-  if (['sessions', 'page_views', 'cvr', 'volume_cvr'].includes(field) && metrics.reason) return metrics.reason
+  if (['sessions', 'page_views', 'cvr', 'volume_cvr'].includes(field) && metrics.reason)
+    return metrics.reason.includes('凭证')?'该日期的父体流量尚未核实':metrics.reason
   if (['stock', 'dos'].includes(field)) return '期末没有可核实的库存数据'
   if (ratios.includes(field) || field === 'roas' || field === 'cpc') return '原值未返回或计算依据不足'
   return '数据不完整或未返回'
@@ -66,6 +67,7 @@ export interface Report<Row> {
 export interface Product {
   parent_asin: string
   child_asin: string | null
+  keyword_count?: number
   title: string | null
   finish: string | null
   category: string

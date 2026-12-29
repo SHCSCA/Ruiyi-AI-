@@ -27,6 +27,8 @@ interface Side {
   values: Metrics | null
 }
 export interface GroupRow {
+  group_name?:string|null
+  campaign_name?:string|null
   campaign_id: string
   group_id: string
   shared: boolean
@@ -60,9 +62,9 @@ export const names: Record<string, string> = {
   sales: '广告销售额', orders: '订单', units: '件数', cost: '花费', clicks: '点击', impressions: '曝光',
   campaign: '活动', group: '广告组', products: '推广商品', product: '推广商品', terms: '原词',
   keyword: '关键词', target: '商品定向', keyword_terms: '关键词原词', target_terms: '商品定向原词',
-  keywords: '关键词', targets: '商品定向', ready: '已收件', intraday: '盘中', empty: '空表',
+  keywords: '关键词', targets: '商品定向', ready: '已收件', intraday: '盘中', empty: '无记录（已收件）',
   no_record: '本组无行', unavailable: '待核', missing: '缺回执', different: '有差额',
-  matched: '一致', empty_terms: '原词空表', no_group_terms: '本组无原词', incomplete: '缺字段',
+  matched: '一致', empty_terms: '原词无记录（已收件）', no_group_terms: '本组无原词', incomplete: '缺字段',
   terms_unavailable: '原词缺报', product_unavailable: '商品缺报',
   top: '首页顶部', rest: '搜索其余位置', productPage: '商品页', business: '企业购',
   enabled: '开启', paused: '暂停', archived: '已归档', disabled: '停用', active: '生效',
