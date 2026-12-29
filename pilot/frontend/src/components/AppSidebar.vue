@@ -23,9 +23,9 @@ const clock = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 })
-const west = ref(clock.format(new Date()))
+const west = ref(clock.format(new Date(Date.now()+ops.elapsed)))
 let timer: number
-onMounted(() => { timer = window.setInterval(() => { west.value = clock.format(new Date()) }, 15_000) })
+onMounted(() => { timer = window.setInterval(() => { west.value = clock.format(new Date(Date.now()+ops.elapsed)) }, 15_000) })
 onUnmounted(() => window.clearInterval(timer))
 </script>
 

@@ -32,7 +32,7 @@ const percent = (used: number, total: number) => Math.max(0, Math.min(100, 100 *
           <strong class="value">{{ amount(data.history.remaining_bytes) }}</strong>
         </div>
         <div class="meter" :class="data.history.state" aria-hidden="true">
-          <span :style="{ width: percent(data.database_bytes, data.history.limit_mib * mib) + '%' }"></span>
+          <span :style="{ transform: 'scaleX('+percent(data.database_bytes, data.history.limit_mib * mib)/100+')' }"></span>
         </div>
         <div class="panel-head metrics">
           <span>已用 {{ amount(data.database_bytes) }}</span>
@@ -51,7 +51,7 @@ const percent = (used: number, total: number) => Math.max(0, Math.min(100, 100 *
             <strong class="value">{{ amount(data.disk.free_bytes) }}</strong>
           </div>
           <div class="meter" :class="data.disk.state" aria-hidden="true">
-            <span :style="{ width: percent(data.disk.total_bytes - data.disk.free_bytes, data.disk.total_bytes) + '%' }"></span>
+            <span :style="{ transform: 'scaleX('+percent(data.disk.total_bytes - data.disk.free_bytes, data.disk.total_bytes)/100+')' }"></span>
             <i :style="{ right: percent(data.disk.reserve_mib * mib, data.disk.total_bytes) + '%' }"></i>
           </div>
           <div class="panel-head metrics">
@@ -90,7 +90,7 @@ const percent = (used: number, total: number) => Math.max(0, Math.min(100, 100 *
 .metrics { color:var(--secondary); font-size:13px }
 .value { display:block; font-size:clamp(23px,2vw,29px); line-height:1.5; font-variant-numeric:tabular-nums }
 .meter { height:9px; background:var(--line); border-radius:6px; position:relative }
-.meter span { display:block; height:100%; border-radius:inherit; background:var(--brand); transition:width .18s ease }
+.meter span { display:block; height:100%; border-radius:inherit; background:var(--brand); transform-origin:left; transition:transform var(--t-data) var(--ease-out) }
 .meter.near span { background:var(--warning) }
 .meter.blocked span { background:var(--danger) }
 .meter i { position:absolute; top:-3px; bottom:-3px; width:2px; border-radius:2px; background:var(--danger) }

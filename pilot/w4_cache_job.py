@@ -9,6 +9,7 @@ import v6_focus as focus
 from v6_metrics import PT
 from w3_identity import STORE
 from w4_xiyou_client import Source
+import w8_rank_backfill as backfill
 from xiyou_rank_history import parse_daily_ranks
 from xiyou_keyword import keyword_fields
 
@@ -50,26 +51,24 @@ def parse_bids(payload,words):
     return seen
 
 
-def write(db,when,ordinal,words,*,asin=None,day=None,payload=None):
+def write(db,when,ordinal,words,*,asin=None,day=None,payload=None,failed_cost=None):
     """Persist a complete parsed response or an explicit failure, never a synthetic position."""
     t=slot(when)
     ok=payload is not None
-    credit=payload["cost_credits"] if ok else None
+    credit=payload["cost_credits"] if ok else failed_cost
     with db.transaction():
         db.execute("SELECT set_config('w4.store',%s,true)",(STORE,))
         if asin:
             if asin not in focus.CHILDREN or not day or len(words)>5:
                 raise ValueError("unauthorized child")
-            db.execute("SELECT set_config('w4.selected_child',%s,true)",(asin,))
+            backfill.bind_child(db,asin)
             result=parse_daily_ranks([payload],words,day,when.isoformat()) if ok else {}
             for word in words:
                 obs=result.get(word)
-                ranks={r["rank_type"]:r["rank"] for r in obs["rows"]} if obs else {}
-                state=("failed" if not ok else "ranked" if ranks else
+                organic,ad,*pages=backfill.columns(obs["rows"] if obs else [])
+                state=("failed" if not ok else "ranked" if organic or ad else
                        "unranked" if obs and obs["source_days"] else "unobserved")
-                db.execute("""INSERT INTO w4.xiyou_keyword_rank_cache
-                    VALUES (%s,'US',%s,%s,%s,%s,%s,%s,%s,%s)""",
-                    (STORE,t,asin,word,day,state,ranks.get("organic"),ranks.get("advertising"),when))
+                db.execute(backfill.INSERT_CACHE,(STORE,t,asin,word,day,state,organic,ad,when,*pages))
         else:
             bids=parse_bids(payload,words) if ok else {}
             with db.cursor() as cursor:
@@ -77,10 +76,77 @@ def write(db,when,ordinal,words,*,asin=None,day=None,payload=None):
                     VALUES (%s,'US',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     [(STORE,t,w,("failed" if not ok else "returned" if w in bids else "unobserved"),
                       *bids.get(w,(None,)*8),when) for w in words])
-        db.execute("""INSERT INTO w4.xiyou_cost
-            (store_id,marketplace,slot,operation,ordinal,credits,result,request_size)
-            VALUES (%s,'US',%s,%s,%s,%s,%s,%s)""",
-            (STORE,t,"rank" if asin else "bid",ordinal,credit,"ok" if ok else "failed",len(words)))
+        backfill.cost_row(db,t,ordinal,len(words),credit,ok,"rank" if asin else "bid")
+
+
+def available(quota):
+    if (quota.get("callable") is not True or any(type(quota.get(k)) is not int or quota[k]<0
+            for k in ("week","month","cost"))):
+        return 0
+    return max(0,min(BUDGET-quota["cost"],quota["week"]-500,quota["month"]-1500))
+
+
+def actual_cost(payload):
+    value=payload["cost_credits"]
+    if type(value) is not int or value<0:
+        raise ValueError("unverified cost")
+    return value
+
+
+def collect(db,source,t,day,watch,terms,left):
+    left=min(BUDGET,left)
+    with db.transaction():
+        pending,daily=backfill.missing(db,watch,day)
+    ordinal=0
+    for asin,word in pending:
+        when=datetime.now(UTC)
+        if left<backfill.COST or slot(when)!=t:
+            return "budget_or_slot_end"
+        if not backfill.reserve(db,t,ordinal,asin,word,day):
+            continue
+        cost=None
+        try:
+            response=source.trends(asin,word,day)
+            cost=actual_cost(response)
+            latest=backfill.complete(db,t,ordinal,asin,word,day,when,response)
+        except Exception:
+            with db.transaction():
+                backfill.cost_row(db,t,ordinal,1,cost,False)
+            return "pricing_changed" if cost is not None and cost>backfill.COST else "source_error"
+        ordinal+=1
+        left-=max(backfill.COST,cost)
+        if cost>backfill.COST:
+            return "pricing_changed"
+        if not latest:
+            daily.setdefault(asin,[]).append(word)
+    # Core bids get priority. Rotate the remaining campaign words, never the roster.
+    core=sorted({w.casefold() for words in watch.values() for w in words})
+    rest=sorted(set(terms)-set(core))
+    if rest:
+        pivot=(int(t.timestamp())//14400*max(1,BUDGET-len(watch)-len(core)))%len(rest)
+        rest=rest[pivot:]+rest[:pivot]
+    jobs=[*sorted(daily.items()),*((None,group) for group in chunks(core+rest))]
+    for asin,words in jobs:
+        when=datetime.now(UTC)
+        if left<1 or slot(when)!=t:
+            return "budget_or_slot_end"
+        selected=words if asin else words[:left]
+        estimate=1 if asin else len(selected)
+        cost=None
+        try:
+            payload=source.ranks(asin,selected,day) if asin else source.bids(selected)
+            cost=actual_cost(payload)
+            write(db,when,ordinal,selected,asin=asin,day=day,payload=payload)
+        except Exception:
+            write(db,when,ordinal,selected,asin=asin,day=day,failed_cost=cost)
+            return "pricing_changed" if cost is not None and cost>estimate else "source_error"
+        ordinal+=1
+        left-=max(estimate,cost)
+        if cost>estimate:
+            return "pricing_changed"
+        if len(selected)<len(words):
+            return "budget_or_slot_end"
+    return "complete"
 
 
 def run(db):
@@ -89,6 +155,9 @@ def run(db):
     from v6_profiles import _profiles
     from v6_deployment import HISTORY_LIMIT_MIB,DATA_RESERVE_MIB
     import shutil
+    focus.require_private_roster()
+    if not focus.independent() or not db.autocommit:
+        raise RuntimeError("worker binding")
     with db.transaction():
         now,size=db.execute("SELECT clock_timestamp(),pg_database_size(current_database())").fetchone()
         if size>=(HISTORY_LIMIT_MIB-16)*2**20 or shutil.disk_usage("/data").free<(DATA_RESERVE_MIB+16)*2**20:
@@ -100,42 +169,28 @@ def run(db):
     with db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         ctx=bind(db)
+        scope=db.execute("""SELECT r.parent_asin,r.child_asin,m.closed_through
+            FROM w5.publish_manifest m JOIN w5.sys_scope_rule r
+                 USING(store_id,sid,marketplace,scope_version)
+            WHERE m.store_id=%s AND m.sid=%s AND m.marketplace='US' AND m.head AND r.active
+              AND m.published_at<=transaction_timestamp()""",(STORE,ctx["sid"])).fetchall()
+        if (len(scope)!=28 or len(focus.PARENTS)!=4 or
+                {(p,c) for p,c,_ in scope}!={(p,c) for p in focus.PARENTS for c in focus.members(p)}):
+            raise RuntimeError("unapproved published roster")
+        day=min(scope[0][2],ctx["closed_through"],now.astimezone(PT).date()-timedelta(days=1))
         selected=_profiles(db,STORE,sorted(focus.CHILDREN))
         watch={a:list(dict.fromkeys(v.rank_keywords)) for a,(v,_) in selected.items() if v.rank_keywords}
+        if not set(watch)<=focus.CHILDREN or any(len(words)>5 for words in watch.values()):
+            raise RuntimeError("invalid keyword settings")
         access=SimpleNamespace(parents=focus.PARENTS)
         terms=sorted(set(bid_keywords(db,ctx,access)))
-        core=[w for a in sorted(watch) for w in watch[a]]
     if not watch and not terms:
         return "no_terms"
     source=Source()
-    quota=source.quota()
-    if not quota["callable"]:
+    left=available(source.quota())
+    if left<1:
         return "quota_pause"
-    left=min(BUDGET,quota["week"]-500,quota["month"]-1500)
-    # Rotate excess terms rather than perpetually serving only the first page.
-    terms=sorted(set(core+terms))
-    if terms:
-        pivot=(int(t.timestamp())//14400*max(1,BUDGET-len(watch)))%len(terms)
-        terms=terms[pivot:]+terms[:pivot]
-    day=min(ctx["closed_through"],now.astimezone(PT).date()-timedelta(days=1))
-    jobs=[(a,words) for a,words in sorted(watch.items())]
-    jobs.extend((None,group) for group in chunks(terms))
-    for idx,(asin,words) in enumerate(jobs):
-        if left<=0 or slot(datetime.now(UTC))!=t:
-            return "budget_or_slot_end"
-        words=words if asin else words[:left]
-        when=datetime.now(UTC)
-        try:
-            payload=source.ranks(asin,words,day) if asin else source.bids(words)
-            write(db,when,idx,words,asin=asin,day=day,payload=payload)
-            cost=payload["cost_credits"]
-        except Exception:
-            write(db,when,idx,words,asin=asin,day=day)
-            return "source_error"
-        left-=max(1 if asin else len(words),cost)
-        if cost>(1 if asin else len(words)):
-            return "pricing_changed"
-    return "complete"
+    return collect(db,source,t,day,watch,terms,left)
 
 
 if __name__=="__main__":
@@ -149,6 +204,8 @@ if __name__=="__main__":
                 from w5_signal import published
                 published(connection)
             print(status)
+            if status in ("pricing_changed","source_error"):
+                sys.exit(1)
     except Exception:
         print("worker_blocked")
         sys.exit(1)

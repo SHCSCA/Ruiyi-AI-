@@ -5,10 +5,14 @@ import Icon from './Icon.vue'
 import DateBar from '../ops/DateBar.vue'
 import { useOps } from '../ops/context'
 import { pacific } from '../reviews'
+import UnsavedPrompt from '../products/UnsavedPrompt.vue'
+import {useEditGuard} from '../products/useEditGuard'
 const ops = useOps()
-const operations = location.pathname === '/workbench-next'
-const now = ref(Date.now())
-let clock: number
+const operations = ['/workbench-next','/workbench'].includes(location.pathname)
+const clockTip=ref('')
+function updateTip(){
+  clockTip.value='当前美西时间 '+pacific(new Date(Date.now()+ops.elapsed).toISOString())+' · 数据发布时间 '+pacific(ops.context.published_at)
+}
 
 const roles: Record<string, string> = { admin: '超级管理员', operator: '广告运营', viewer: '只读访客' }
 const user = computed(() => session.value?.user)
@@ -21,6 +25,8 @@ const next = ref('')
 const repeat = ref('')
 const problem = ref('')
 const pending = ref(false)
+const {asking,guard,keep,discard}=useEditGuard(()=>!!(current.value||next.value||repeat.value),()=>pending.value)
+function dismiss(){guard(()=>form.value?.close())}
 
 function outside(event: Event) {
   if (!pending.value && !menu.value?.contains(event.target as Node)) menuOpen.value = false
@@ -65,12 +71,10 @@ async function finish(action: 'password' | 'logout') {
   }
 }
 onMounted(() => {
-  if (operations) clock = window.setInterval(() => { now.value = Date.now() }, 1000)
   document.addEventListener('pointerdown', outside)
   document.addEventListener('focusin', outside)
 })
 onUnmounted(() => {
-  window.clearInterval(clock)
   document.removeEventListener('pointerdown', outside)
   document.removeEventListener('focusin', outside)
 })
@@ -80,8 +84,7 @@ onUnmounted(() => {
   <header v-if="user" class="app-header" :class="{operations}">
     <div class="store">GOTONOVO-US <span class="badge">美国站</span>
       <template v-if="operations && ops.ready">
-        <span class="clock"><Icon name="clock" :size="14"/>美西 {{ pacific(new Date(now+ops.elapsed).toISOString()) }}</span>
-        <span class="fresh">数据更新至 {{ pacific(ops.context.published_at).slice(5,16) }}</span>
+        <span class="fresh" tabindex="0" :title="clockTip" @mouseenter="updateTip" @focus="updateTip">数据更新至 {{ pacific(ops.context.published_at).slice(5,16) }}</span>
       </template>
     </div>
     <div ref="menu" class="account" @keydown.esc.stop="closeMenu">
@@ -89,8 +92,9 @@ onUnmounted(() => {
         @click="menuOpen = !menuOpen">
         <span class="avatar">{{ user.username.slice(0, 1).toUpperCase() }}</span>
         <span class="username">{{ user.username }}</span>
-        <Icon name="down" :size="15" />
+        <Icon class="caret" name="down" :size="15" />
       </button>
+      <Transition name="anchor">
       <div v-if="menuOpen" id="account-menu" class="account-menu">
         <div class="role">{{ user.role_name || (Object.hasOwn(roles,user.role) ? roles[user.role] : '自定义角色') }}</div>
         <button type="button" :disabled="pending" @click="edit"><Icon name="lock" />修改密码</button>
@@ -99,14 +103,15 @@ onUnmounted(() => {
         </button>
         <p v-if="problem" class="notice danger" role="alert">{{ problem }}</p>
       </div>
+      </Transition>
     </div>
     <DateBar v-if="operations && ops.ready" />
   </header>
-  <dialog ref="form" aria-labelledby="password-title" @cancel="pending && $event.preventDefault()" @close="clear">
+  <dialog ref="form" aria-labelledby="password-title" @cancel.prevent="dismiss" @close="clear">
     <form class="stack" @submit.prevent="finish('password')">
       <div class="panel-head">
         <h2 id="password-title">修改密码</h2>
-        <button type="button" class="btn ghost sm" aria-label="关闭" :disabled="pending" @click="form?.close()">
+        <button type="button" class="btn ghost sm" aria-label="关闭" :disabled="pending" @click="dismiss">
           <Icon name="x" />
         </button>
       </div>
@@ -123,10 +128,11 @@ onUnmounted(() => {
       <p class="muted">保存后需重新登录。首次使用请尽快修改初始密码。</p>
       <p v-if="problem" class="notice danger" role="alert">{{ problem }}</p>
       <div class="toolbar actions">
-        <button type="button" :disabled="pending" @click="form?.close()">取消</button>
+        <button type="button" :disabled="pending" @click="dismiss">取消</button>
         <button type="submit" class="btn primary" :disabled="pending">{{ pending ? '正在保存…' : '保存密码' }}</button>
       </div>
     </form>
+    <UnsavedPrompt v-if="asking" @keep="keep" @discard="discard"/>
   </dialog>
 </template>
 
@@ -139,7 +145,7 @@ onUnmounted(() => {
 .store span { font-size:11px; font-weight:500 }
 .operations { flex-wrap:wrap; padding-block:9px; z-index:20; gap:7px 10px }
 .operations .store { flex-wrap:wrap; min-width:0; gap:5px 10px }
-.store .clock,.fresh { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:500; color:var(--muted) }
+.fresh { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:500; color:var(--muted) }
 .store .fresh { padding:3px 9px; color:var(--accent); background:var(--tint); border-radius:6px }
 .fresh::before { content:''; width:6px; height:6px; background:var(--brand); border-radius:99px }
 .account { position:relative; min-width:0; z-index:3 }
@@ -152,10 +158,10 @@ onUnmounted(() => {
 .account-menu {
   position:absolute; top:calc(100% + 6px); right:0; width:198px;
   border:1px solid var(--line); border-radius:12px; box-shadow:var(--pop);
-  padding:6px; background:var(--surface); animation:surface-in var(--fast);
+  padding:6px; background:var(--surface); transform-origin:top right;
 }
 .role { padding:7px 11px 10px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; border-bottom:1px solid var(--line); margin-bottom:4px }
 .account-menu button { justify-content:flex-start; border:none; width:100%; gap:12px; padding:10px }
 .actions { justify-content:flex-end }
-@media (max-width:500px) { .store span { display:none } }
+@media (max-width:500px) { .store .badge { display:none }.operations .store{flex:1}.username{max-width:7ch} }
 </style>

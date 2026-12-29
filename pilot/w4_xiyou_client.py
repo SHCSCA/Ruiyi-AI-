@@ -1,5 +1,5 @@
-"""Worker-only transport for the three approved, read-only Xiyou calls."""
-from datetime import date
+"""Worker-only transport for the four approved, read-only Xiyou calls."""
+from datetime import date, timedelta
 import http.client
 import json
 import os
@@ -8,9 +8,12 @@ import time
 
 import mcp_check as mcp
 
-TASK = ("先用 1 款试点子体做 1 次最小实测，核实测试服西柚凭据连通性与实际单次扣点数，"
-        "每 4 小时批量缓存排名与单次最多 100 词 get_keyword_info 西柚建议竞价。")
+TASK = ("新增新词一次性 30 天历史回补（get_asin_keyword_rank_trends，2点/词，幂等+熔断）；"
+        "全站排名升级为西柚同款 P1-XX（P1 首页高亮）；"
+        "后续每日定时任务继续用 get_asin_keywords_daily 按子体批量追更最新 1 天排名永久沉淀历史。"
+        "开启测试服 ruiyi-w4-xiyou.timer（仅限 4 试点父体）并安全实跑 1 次。")
 DAILY = "get_asin_keywords_daily"
+TRENDS = "get_asin_keyword_rank_trends"
 BID = "get_keyword_info"
 QUOTA = "get_account_credit_quota"
 
@@ -19,12 +22,14 @@ class Source:
     def __init__(self):
         service = mcp.SERVICES["xiyou"]
         credential = os.environ.get(service.key_env)
+        if not mcp.visible_header(credential):
+            raise mcp.CheckError("invalid_credential_format")
         self.client = mcp.HTTPSClient(service, credential, 20)
         self.tools = mcp.catalog(self.client,credential)
         self.request_id = 9000
 
     def _request(self, name, args, reason):
-        if name not in (QUOTA,DAILY,BID) or name not in self.tools or not mcp.xiyou_call_allowed(name,args):
+        if name not in (QUOTA,DAILY,TRENDS,BID) or name not in self.tools or not mcp.xiyou_call_allowed(name,args):
             raise mcp.CheckError("unsupported_read")
         self.request_id += 1
         # The old collector accepts context fields only for the single-word endpoints.
@@ -58,12 +63,21 @@ class Source:
                     callable=d["callable"],time=d["queriedAt"],cost=p["cost_credits"])
 
     def ranks(self,asin,words,day):
-        if not isinstance(day,date):
-            raise ValueError("invalid day")
+        from v6_focus import CHILDREN
+        if type(day) is not date or asin not in CHILDREN:
+            raise ValueError("invalid rank selection")
         args=dict(asin=asin,country="US",start_date=str(day),end_date=str(day),page=1,
                   page_size=mcp.XIYOU_RANK_PAGE_SIZE,
                   filters=[dict(field="searchTerm",type="or",filter=words)])
         return self._request(DAILY,args,"查询试点单款在指定日期的自然和广告排名及实际扣点，供后台定时缓存。")
+
+    def trends(self,asin,word,day):
+        from v6_focus import CHILDREN
+        if (type(day) is not date or asin not in CHILDREN or not isinstance(word,str)
+                or not 1<=len(word)<=160 or not word.isprintable() or word!=word.strip()):
+            raise ValueError("invalid rank selection")
+        args=dict(asin=asin,country="US",keyword=word,start_date=str(day-timedelta(days=29)),end_date=str(day))
+        return self._request(TRENDS,args,"只读取已登记试点核心词近 30 个结账日的自然和广告页码、页内位置及总排名。")
 
     def bids(self,words):
         if not 1<=len(words)<=100 or any(not 1<=len(w)<=160 or not w.isprintable() for w in words):

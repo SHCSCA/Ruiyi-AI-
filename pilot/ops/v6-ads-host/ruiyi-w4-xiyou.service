@@ -8,10 +8,11 @@ After=network-online.target
 Type=oneshot
 User=ruiyi-pilot
 Group=ruiyi-pilot
-WorkingDirectory=/data/ruiyi-w4/pilot
+WorkingDirectory=/opt/ruiyi/releases/v1.2.1
 EnvironmentFile=/etc/ruiyi-pilot/ads-host.env
 EnvironmentFile=/etc/ruiyi-pilot/xiyou-token.env
 Environment=RUIYI_V6_DEPLOYMENT=gotonovo-us-test RUIYI_FOCUS_OPENAPI=direct
+Environment=PYTHONPATH=/opt/ruiyi/runtime PYTHONUTF8=1 RUIYI_W5_NOTIFY=1
 LoadCredentialEncrypted=pg_password:/etc/ruiyi-pilot/ads-credentials/pg_password
 ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u w4_cache_job.py
 TimeoutStartSec=15min

@@ -25,9 +25,11 @@ function perform() {
     return mutate(route,'PUT',{active:!props.user.active,auth_version},signal)
   },()=>emit('saved',props.user.display_name+'（'+props.user.username+'）已完成'+title+'。'))
 }
+const modal=ref<InstanceType<typeof Modal>>()
+const dirty=computed(()=>!locked.value && !!(challenge.value||password.value||inputs.value?.dirty))
 </script>
 <template>
-  <Modal :busy="busy" :title="title" @close="emit('close',locked)">
+  <Modal ref="modal" :dirty="dirty" :busy="busy" :title="title" @close="emit('close',locked)">
     <div class="rb-name">{{user.display_name}} <span class="rb-code">{{user.username}}</span></div>
     <form class="stack" id="account-action" method="post" @submit.prevent="perform" autocomplete="off">
       <div v-if="deleting" class="notice danger">删除后账号将不能再登录，保留历史审计记录。若只需暂时限制访问，请选择停用。</div>
@@ -42,7 +44,7 @@ function perform() {
       <div v-if="issue" class="notice danger" role="alert">{{issue}}</div>
     </form>
     <template #footer>
-      <button type="button" @click="emit('close',locked)" :disabled="busy">{{locked?'返回并刷新':'取消'}}</button>
+      <button type="button" @click="modal?.close()" :disabled="busy">{{locked?'返回并刷新':'取消'}}</button>
       <button form="account-action" data-save class="btn" :class="deleting||(!reset&&user.active)?'danger':'primary'"
               :disabled="invalid">{{busy?'正在处理…':'确认'+title}}</button>
     </template>

@@ -14,6 +14,14 @@ from w4_ads_terms import bid_keywords, hot_terms, negatives, targetings, terms
 router = APIRouter(prefix="/api/v2/ads")
 
 
+@router.get("/top-group")
+def automatic_group(request:Request):
+    from w8_ads import top_group
+    from v6_data_routes import response
+    with session(request,"terms:read",campaign=request.query_params.get("campaign_id")) as s:
+        return response(dict(release_id=s.ctx["release_id"],group=top_group(s)))
+
+
 @contextmanager
 def session(request,permission="ads:read",*,entities=False,campaign=None,group=None,directory_only=False):
     q=parse(request)

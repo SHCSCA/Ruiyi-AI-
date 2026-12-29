@@ -241,7 +241,7 @@ def permits(path,params):
         return independent() and registered(path, params)
     if independent() and path.startswith("/api/v2/"):
         from w4_access import required
-        if required("GET",path) or required("PUT",path):
+        if required("GET",path) or required("PUT",path) or required("POST",path):
             return len(params.multi_items())==len(params)
     if path.startswith(REVIEW_ACTIVE_PATH):
         return not params and reviewable_asin(path[len(REVIEW_ACTIVE_PATH):])

@@ -32,9 +32,12 @@ function perform() {
     return mutate(route,'PUT',{...fields,revision:role.revision},signal)
   },()=>emit('saved',props.deleting?'':code.value,'已'+(props.deleting?'删除':role?'更新':'创建')+'角色「'+name.value.trim()+'」。'))
 }
+const modal=ref<InstanceType<typeof Modal>>()
+const dirty=computed(()=>!locked.value && !!(challenge.value||name.value!==(props.role?.name||'')||
+  code.value!==(props.role?.code||'')||additions.value.length||removals.value.length))
 </script>
 <template>
-  <Modal :title="title" :busy="busy" :wide="!deleting" @close="emit('close',locked)">
+  <Modal ref="modal" :dirty="dirty" :title="title" :busy="busy" :wide="!deleting" @close="emit('close',locked)">
     <form id="rb-role" method="post" @submit.prevent="perform" autocomplete="off">
       <fieldset class="stack" :disabled="busy||locked">
         <template v-if="deleting">
@@ -70,7 +73,7 @@ function perform() {
       <div v-if="issue" class="notice danger" role="alert">{{issue}}</div>
     </form>
     <template #footer>
-      <button type="button" :disabled="busy" @click="emit('close',locked)">{{locked?'返回并刷新':'取消'}}</button>
+      <button type="button" :disabled="busy" @click="modal?.close()">{{locked?'返回并刷新':'取消'}}</button>
       <button form="rb-role" data-save class="btn" :class="deleting?'danger':'primary'" :disabled="invalid">
         {{busy?'正在保存…':deleting?'确认删除':role?'确认保存':'确认创建'}}
       </button>

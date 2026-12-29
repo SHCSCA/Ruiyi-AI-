@@ -22,6 +22,7 @@ from w4_filters import check,invalid,days
 router=APIRouter(prefix="/api/v2/products")
 from w5_rank_read import bids,history
 from w5_directory import profiles as published_profiles
+from w8_keywords import performance,word_detail
 
 
 def movement(today,yesterday,key):
@@ -56,14 +57,10 @@ def keywords(request:Request,asin:str):
                 if isinstance(exc,HTTPException) and exc.status_code==403:
                     raise
                 state="unavailable"
-        totals={v["term"].casefold():v for v in source}
+        ad=performance(db,ctx,{asin:words}) if words and access.allows("terms:read") else {}
         values=[]
         for w in words:
-            trail=list(ranks[w].values())
-            newest=next((r for r in reversed(trail) if r["status"]!="unobserved"),trail[-1])
-            delta={key:movement(trail[-1],trail[-2],key) for key in ("organic","advertising")}
-            values.append(dict(term=w,history=trail,latest=newest,delta=delta,
-                               quote=quotes.get(w.casefold()),seven=totals.get(w.casefold())))
+            values.append(word_detail(asin,w,ranks[w].values(),ad,quotes.get(w.casefold())))
         return response(dict(asin=asin,release_id=ctx["release_id"],revision=rev,items=values,
                              source_state=state,through=ctx["closed_through"],
                              hot=[v for v in source if (v.get("orders") or 0)>0][:20]))

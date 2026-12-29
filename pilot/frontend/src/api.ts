@@ -17,7 +17,7 @@ export function destination() {
     return next + (['#roles', '#logs', '#users'].includes(location.hash) ? location.hash : '')
   }
   if (next && ['/workbench', '/workbench-next', '/admin/audit'].includes(next) && hasMenu(next)) return next
-  return hasMenu('/admin/audit') ? '/admin/audit' : '/workbench-next'
+  return '/workbench-next'
 }
 
 export class ApiError extends Error {

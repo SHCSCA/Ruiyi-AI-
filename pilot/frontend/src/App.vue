@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, h, onMounted, onUnmounted, ref } from 'vue'
 import { api, acceptSession, ApiError, can, destination, hasMenu, session, type Session } from './api'
+import ToastHost from './components/ToastHost.vue'
 import LoginView from './views/LoginView.vue'
 import AppHeader from './components/AppHeader.vue'
 import AppSidebar from './components/AppSidebar.vue'
@@ -76,6 +77,7 @@ onUnmounted(() => window.removeEventListener('pageshow', restore))
       </main>
     </div>
   </div>
+  <ToastHost />
 </template>
 
 <style scoped>

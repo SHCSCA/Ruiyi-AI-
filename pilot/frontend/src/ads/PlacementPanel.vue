@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import StateFeedback from '../components/StateFeedback.vue'
-import { number, pct, usd, original, type Placement } from './model'
+import { attribution, number, pct, usd, original, type Placement } from './model'
+import SegmentedControl from '../components/SegmentedControl.vue'
+import InfoTip from '../components/InfoTip.vue'
 import { endpoint, useRead } from './query'
 
 const props=defineProps<{path:string;query:Record<string,string|number|undefined>;window:number}>()
@@ -17,30 +19,30 @@ const {data,busy,issue,denied,load}=useRead<{
 }>(source)
 const rows=computed(()=>data.value?[...data.value.items,{...data.value.summary,placement:'合计'}]:[])
 function modifier(v:Placement['bid_modifier_pct']) {
-  return original(v) ? (Number(v)>0?'+':'')+pct(v) : '--'
+  return original(v) ? (Number(v)>0?'+':'')+pct(v) : '—'
 }
 </script>
 <template>
   <div class="stack panel">
     <div class="panel-head">
-      <div><h3>广告位表现与加价</h3><p>活动层级 · 花费占比以本活动全部广告位花费为基准。</p></div>
+      <div><h3>广告位表现与加价 <InfoTip text="这里显示整个活动的表现，各广告位的花费占比按本活动全部广告位的总花费计算。"/></h3></div>
       <div class="toolbar">
         <span class="muted">订单归因</span>
-        <button class="btn sm" v-for="n in [1,7,14,30]" :key="n" :aria-pressed="days===n" @click="days=n">{{n}} 天</button>
+        <SegmentedControl label="订单归因" :model-value="days" :options="attribution"
+            @update:model-value="days=Number($event)"/>
       </div>
     </div>
     <div class="toolbar">
-      <button class="btn sm" v-for="pos in positions" :key="pos.value" :aria-pressed="pos.value===region"
-              @click="region=pos.value">{{pos.label}}</button>
+      <SegmentedControl label="选择广告位" :model-value="region" :options="positions" @update:model-value="region=String($event)"/>
     </div>
     <span class="muted" v-if="data?.modifier_day">加价比例取自 {{data.modifier_day}} 的活动设置。</span>
     <p v-if="data?.note" class="notice" :class="{warning:days===1}">{{data.note}}</p>
-    <StateFeedback v-if="busy" state="loading" />
+    <StateFeedback v-if="busy&&!data" state="loading" />
     <StateFeedback v-else-if="issue" :state="denied?'forbidden':'error'" :message="issue" @retry="load" />
     <StateFeedback v-else-if="!data?.items.length" state="empty" message="当前区间暂无所选广告位表现。">
       <button v-if="region!=='all'" @click="region='all'">查看全部广告位</button>
     </StateFeedback>
-    <div class="table-wrap" v-else>
+    <div class="table-wrap" :class="{'is-refreshing':busy}" :aria-busy="busy" v-else>
       <table aria-label="广告位表现与加价">
         <thead>
           <tr><th>广告位</th><th>加价比例</th><th>曝光</th><th>点击 / CTR</th><th>花费 / 占比</th>

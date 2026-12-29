@@ -141,7 +141,7 @@ def _records(s,page_ids):
         if not header["name"]:
             header["name"]="广告活动 "+cid
         activity=dict(id=cid,campaign_id=cid,ad_type="SP",**header,asins=asins,
-                      groups=sorted_rows({},children),shared=len(asins)>1,days=max(r["days"] for r in children),
+                      groups=sorted_rows(s.q,children),shared=len(asins)>1,days=max(r["days"] for r in children),
                       last_day=max(r["last_day"] for r in children),**total(children))
         activity["over_target"]=_over(activity,targets)
         yield activity

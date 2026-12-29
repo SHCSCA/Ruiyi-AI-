@@ -4,7 +4,9 @@ import {
   CategoryScale, Chart, Filler, LinearScale, LineController, LineElement,
   PointElement, Tooltip, type ChartDataset, type ChartOptions, type Plugin, type ScriptableLineSegmentContext,
 } from 'chart.js'
-import { format, labels, numberOf, type Field, type Point } from './metrics'
+import { format, labels, type Field, type Point } from './metrics'
+
+import {plot} from './plot'
 
 Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip, Filler)
 
@@ -72,27 +74,27 @@ function draw() {
       ticks:{color,maxTicksLimit:5,font:{size:11},callback: (v:number|string) => format(field,v)},
     }
     const fill = context.createLinearGradient(0,0,0,268)
-    fill.addColorStop(0,color+'35')
+    fill.addColorStop(0,color+'2e')
     fill.addColorStop(1,color+'00')
-    const current = series.map(p=>numberOf(p.metrics[field]))
-    const prior = series.map(p=>numberOf(p.previous?.[field]))
+    const current = series.map(p=>plot(field,p.metrics).value)
+    const prior = series.map(p=>plot(field,p.previous).value)
     const common = {yAxisID:axis, borderColor:color, pointHoverRadius:5, pointHitRadius:10,
       pointHoverBackgroundColor:color, pointHoverBorderColor:'#fff', pointHoverBorderWidth:2,
       cubicInterpolationMode:'monotone' as const, spanGaps:false, tension:.35}
     datasets.push({ ...common, label:labels[field] + (props.compare ? ' · 本期' : ''),
       pointRadius:current.filter(n=>n!==null).length===1 ? 4 : 0,
-      data:current, borderWidth:2.35, backgroundColor:fill, fill:true,
+      data:current, borderWidth:1.35, backgroundColor:fill, fill:true,
       segment: { borderDash: (c:ScriptableLineSegmentContext) => series[c.p1DataIndex]?.rolling ? [3,3] : [] },
     })
     if (props.compare) datasets.push({ ...common, data:prior, label:labels[field]+' · 上期',
       pointRadius:prior.filter(n=>n!==null).length===1 ? 4 : 0,
-      borderWidth:1.7, borderColor:color+'b3', borderDash:[8,5], backgroundColor:'transparent',fill:false,
+      borderWidth:1.2, borderColor:color+'b3', borderDash:[8,5], backgroundColor:'transparent',fill:false,
     })
   })
   const options: ChartOptions<'line'> = {
     responsive:true, maintainAspectRatio:false, normalized:true,
     layout:{padding:{bottom:24,top:8,left:4,right:4}},
-    animation: motion.matches ? false : { duration:220,easing:'easeOutQuad' },
+    animation: motion.matches ? false : { duration:240,easing:'easeOutQuad' },
     interaction:{mode:'index',intersect:false,axis:'x'},
     onClick:(_, hits) => {
       const hit = hits[0]
@@ -106,14 +108,14 @@ function draw() {
           title(items) {
             const p = series[items[0]?.dataIndex]
             if (!p) return ''
-            const day = p.day === props.today ? ' · 盘中' : p.rolling ? ' · 滚动归因' : ''
-            return p.day + day + (props.compare ? '  /  ' + (p.previous_day || '--') : '')
+            const day = p.day === props.today ? ' · 盘中' : p.rolling ? ' · 订单仍会更新' : ''
+            return p.day + day + (props.compare ? '  /  ' + (p.previous_day || '—') : '')
           },
           label(item) {
             const field = props.lines[props.compare ? 0 : item.datasetIndex].field
             const p = series[item.dataIndex]
-            const value = props.compare && item.datasetIndex>0 ? p.previous?.[field] : p.metrics[field]
-            return item.dataset.label+'   '+format(field,value)
+            const metrics = props.compare && item.datasetIndex>0 ? p.previous : p.metrics
+            return item.dataset.label+'   '+plot(field,metrics).label
           },
         },
       },
@@ -133,11 +135,21 @@ function draw() {
 function move(step:number) {
   active.value = Math.max(0,Math.min(active.value+step,props.points.length-1))
 }
-watch(() => [props.points,props.compare,props.lines], () => { active.value=0; draw() }, {flush:'post'})
-onMounted(() => { draw(); dark.addEventListener('change', draw); motion.addEventListener('change', draw) })
+// Chart.js measures tick fonts on update. Let the browser lay out the new cards first.
+const layout=new ResizeObserver(()=>{
+  layout.disconnect()
+  draw()
+})
+function schedule(){
+  const box=canvas.value?.parentElement
+  if(box){ layout.disconnect(); layout.observe(box) }
+}
+watch(() => [props.points,props.compare,props.lines], () => { active.value=0; schedule() }, {flush:'post'})
+onMounted(() => { schedule(); dark.addEventListener('change', schedule); motion.addEventListener('change', schedule) })
 onBeforeUnmount(() => {
-  dark.removeEventListener('change', draw)
-  motion.removeEventListener('change', draw)
+  layout.disconnect()
+  dark.removeEventListener('change', schedule)
+  motion.removeEventListener('change', schedule)
   chart?.destroy()
 })
 </script>
@@ -149,7 +161,8 @@ onBeforeUnmount(() => {
     <div class="keyboard-tip" aria-live="polite" v-if="preview">
       {{ preview.day }}
       <span v-for="line in lines" :key="line.field">
-        {{ labels[line.field] }} {{ format(line.field,preview.metrics[line.field]) }}
+        {{ labels[line.field] }} {{ plot(line.field,preview.metrics).label }}
+        <small v-if="compare">上期 {{ plot(line.field,preview.previous).label }}</small>
       </span>
     </div>
   </div>
@@ -157,7 +170,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .chart-area{height:clamp(268px,32vh,360px);position:relative;min-width:0}
 canvas{cursor:pointer}
-.keyboard-tip{display:none;position:absolute;bottom:54px;left:12%;gap:16px;flex-wrap:wrap;
+.keyboard-tip{display:none;position:absolute;bottom:54px;left:6%;max-width:88%;gap:16px;flex-wrap:wrap;
   background:var(--surface);padding:8px 14px;border-radius:8px;border:1px solid var(--line);box-shadow:var(--shadow)}
 canvas:focus-visible + .keyboard-tip{display:flex}
 </style>

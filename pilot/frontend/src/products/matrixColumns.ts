@@ -37,7 +37,8 @@ const compact: Column[] = [
   {id:'tacos',title:'TACOS / 回报',fields:['tacos','roas']},
   {id:'stock',title:'可售 / 天数',fields:['stock','dos']},
 ]
-export const ids = full.map(col=>col.id)
+// Keep the catalog entry so the existing account's other preferences survive the upgrade.
+export const ids = full.filter(col=>col.id!=='stock').map(col=>col.id)
 export function useColumns() {
   const ops = useOps()
   const key = ['ruiyi','matrix','v1',session.value?.user.username,ops.context.store_id].join('.')

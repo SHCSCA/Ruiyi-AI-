@@ -17,7 +17,7 @@ ID = re.compile("[1-9][0-9]{0,30}")
 BASE = ("impressions", "clicks", "spend", "orders", "sales")
 METRICS = (*BASE, "ctr", "cvr", "cpc", "acos", "roas")
 OPTIONS = {
-    "window": ("1","7","14","30"), "mode": ("group","daily","compare","list"),
+    "window": ("1","7","14","30"), "mode": ("group","daily","compare","compare_daily","list"),
     "placement": ("top","rest","product","other","all","ALL"),
     "status": ("ALL","ENABLED","PAUSED","ARCHIVED"),
     "ad_type": ("ALL","SP","SB","SBV","SD"),
@@ -25,7 +25,8 @@ OPTIONS = {
     "budget_tool": ("ALL","TIMING","BID","RULE"),
     "kind": ("campaign","group"),
     "action": ("all","ALL","negative","budget","bid","placement","state","name","other"),
-    "sort": ("spend","orders","sales","clicks","acos","roas","name","impressions","ctr","cpc","cvr"),
+    "sort": ("spend","orders","sales","clicks","acos","roas","name","impressions","ctr","cpc","cvr",
+             "daily_budget","base_budget","bid","suggested_bid","aba","weekly","difficulty"),
     "quick": ("all","ALL","over_target","waste","paused_timing"),
 }
 FIELDS = COMMON | OPTIONS.keys() | {"search","term","day","campaign_id","group_id","locate_campaign",

@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { api, ApiError, can } from '../api'
 import { useOps } from '../ops/context'
+import {toast} from '../motion'
 import type { Report } from './metrics'
 import './reports.css'
 
@@ -78,7 +79,7 @@ export function useReport<T extends Report<unknown>>(
   }
   async function refresh() {
     if (!stale.value) return load()
-    try { await ops.refresh() }
+    try { await ops.refresh(); await load() }
     catch { issue.value = '无法获取最新数据，请稍后重试。' }
   }
   async function download() {
@@ -102,6 +103,7 @@ export function useReport<T extends Report<unknown>>(
       a.href = URL.createObjectURL(content)
       a.download = [title, data.start_date, data.end_date].join('-') + '.csv'
       a.click()
+      toast(title+'已导出')
       window.setTimeout(() => URL.revokeObjectURL(a.href), 5000)
     } catch (e) {
       if (writer === task) exportIssue.value = task.signal.aborted ? '导出超时，请稍后重试。'
@@ -113,7 +115,7 @@ export function useReport<T extends Report<unknown>>(
   }
   function schedule() {
     cancel()
-    if (!editing()) timer = window.setTimeout(() => { void load() }, 250)
+    if (!editing()) timer = window.setTimeout(() => { void load() }, 280)
   }
   watch(query, schedule, { flush: 'sync' })
   watch(editing, active => {

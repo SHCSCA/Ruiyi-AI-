@@ -7,6 +7,7 @@ from w4_ads_common import MATCH, accepted, contains, invalid, result, sorted_row
 from w4_ads_scope import Session, DAILY, amounts, params, pinned
 from w4_ads_settings import Configuration, _filters, _over, targets_for
 from w4_filters import days
+from w8_ads import attach,targeting_ranks
 
 
 def words(s,links):
@@ -23,8 +24,12 @@ def words(s,links):
         args["gid"]=next(iter(gids))
         clause+=" AND a.group_id=%(gid)s"
     if s.q.get("term"):
-        args["term"]=s.q["term"]
-        clause+=" AND md5(a.term)=md5(%(term)s) AND a.term=%(term)s"
+        if s.q.get("mode") in ("compare","compare_daily"):
+            args["term"]=s.q["term"].strip().lower()
+            clause+=" AND lower(btrim(a.term))=%(term)s"
+        else:
+            args["term"]=s.q["term"]
+            clause+=" AND md5(a.term)=md5(%(term)s) AND a.term=%(term)s"
     query=pinned("dm_search_term_daily",
                  "a.campaign_id,a.group_id,a.term,a.match_type,a.target_label,"+DAILY,clause)
     items=[]
@@ -37,6 +42,8 @@ def words(s,links):
 
 def terms(s,cid,gid):
     mode=s.q.get("mode","group")
+    if mode=="compare_daily":
+        mode="daily"
     phrase=s.q.get("term")
     if mode in ("daily","compare") and not phrase:
         invalid()
@@ -49,6 +56,8 @@ def terms(s,cid,gid):
     matches=defaultdict(set)
     texts=defaultdict(set)
     for day,campaign,group,word,match,text,metrics in rows:
+        if s.q.get("mode") in ("compare","compare_daily") and phrase and word.strip().lower()==phrase.strip().lower():
+            word=phrase
         if ((phrase and phrase!=word) or not contains(s.q,word)
                 or s.q.get("match_type","ALL") not in ("ALL","",match,match.upper())):
             continue
@@ -98,6 +107,8 @@ def terms(s,cid,gid):
         note=(note or "")+"共享广告组按整组显示，不分摊给单款。"
     if not output and len(eligible & set(states))==len(s.dates):
         note="所查日期没有匹配的客户搜索词，可查看来源组当日操作。"
+    if "export" not in s.q:
+        attach(s,output)
     return result(s,output,note=note,export=("campaign_id","group_id","term","day") if mode=="daily"
                   else ("campaign_id","group_id","term"))
 
@@ -184,7 +195,9 @@ def targetings(s,cid,gid):
             items.append(row)
     found=[v["text"] for v in items if v["keyword"]]
     cached=bids(s.db,s.scope[0],found) if found else {}
+    ranks=targeting_ranks(s,cid,gid,found)
     for row in items:
+        row["rank"]=ranks.get(row["text"]) if row["keyword"] else None
         suggestion=cached.get(row["text"].strip().casefold(),{}) if row.pop("keyword") else {}
         row.update(suggested_bid=suggestion.get("cpc"),aba=suggestion.get("aba"),
                    weekly=suggestion.get("weekly"),difficulty=suggestion.get("difficulty"),

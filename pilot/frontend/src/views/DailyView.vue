@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { can } from '../api'
+import SegmentedControl from '../components/SegmentedControl.vue'
+import InfoTip from '../components/InfoTip.vue'
 import StateFeedback from '../components/StateFeedback.vue'
 import { shift, useOps } from '../ops/context'
 import ReportPager from '../products/ReportPager.vue'
@@ -11,8 +13,13 @@ import {
 
 const ops = useOps()
 const grains = {day:'按日汇总',week:'按周汇总',month:'按月汇总'}
+const choices=(Object.keys(grains) as (keyof typeof grains)[]).map(value=>({value,label:grains[value]}))
 const grain = ref<keyof typeof grains>('day')
 const basis = ref<'t2'|'avg7'>('t2')
+const comparisons=computed(()=>[
+  {value:'t2',label:grain.value==='day'?'对比前日':'对比等长前期'},
+  {value:'avg7',label:'对比近7日均值'}
+] as const)
 const {data,busy,dirty,disabled,denied,issue,refresh,stale,exportIssue,
   download,exporting,page,pageSize} = useReport<Report<Period>>('daily/summary', () => ({
   granularity:grain.value,compare_base:basis.value,
@@ -24,7 +31,7 @@ const compared = computed(() => basis.value==='avg7' ? '近 7 日均值' :
 const period = (r: Period) => r.start_date===r.end_date ? r.start_date : r.start_date+' 至 '+r.end_date
 function phase(row: Period) {
   if (row.end_date>ops.context.closed_through) return '含盘中'
-  if (row.end_date>=shift(ops.context.today,-2)) return '滚动归因'
+  if (row.end_date>=shift(ops.context.today,-2)) return '近期更新'
   return '已结束'
 }
 function expand(row: Period) {
@@ -41,20 +48,12 @@ function clear() {
 </script>
 
 <template>
-  <section class="ops-report stack">
+  <section class="ops-report stack" :class="{'is-refreshing':!!data&&(busy||dirty)}">
     <header class="section-head">
       <h2>运营日报</h2>
       <div class="toolbar">
-        <div class="segments" role="group" aria-label="统计周期">
-          <button v-for="(name,key) in grains" :key="key" :aria-pressed="key===grain"
-                  @click="grain=key">{{ name }}</button>
-        </div>
-        <div class="segments" role="group" aria-label="对比基准">
-          <button :aria-pressed="basis==='t2'" @click="basis='t2'">
-            {{ grain==='day'?'对比前日 (T-2)':'对比等长前期' }}
-          </button>
-          <button :aria-pressed="basis==='avg7'" @click="basis='avg7'">对比近7日均值</button>
-        </div>
+        <SegmentedControl label="统计周期" v-model="grain" :options="choices"/>
+        <SegmentedControl label="对比基准" v-model="basis" :options="comparisons"/>
         <button v-if="can('export:csv')" class="btn primary" :disabled="disabled || !data?.items.length"
                 @click="download">{{ exporting?'正在导出…':'导出 CSV' }}</button>
       </div>
@@ -63,7 +62,7 @@ function clear() {
       {{ exportIssue }} <button v-if="stale" class="btn sm" @click="refresh">刷新</button>
     </div>
     <StateFeedback v-if="issue" :state="denied?'forbidden':'error'" :message="issue" @retry="refresh" />
-    <StateFeedback v-else-if="dirty || !data" state="loading" />
+    <StateFeedback v-else-if="!data" state="loading" />
     <StateFeedback v-else-if="!data.items.length" state="empty" message="此范围还没有可展示的日报。">
       <button @click="clear">重置筛选</button>
     </StateFeedback>
@@ -80,7 +79,7 @@ function clear() {
           </div>
           <span class="badge">{{ grain==='day'?'最近结束日 '+ops.context.closed_through:'点选统计周期查看每日明细' }}</span>
         </div>
-        <div class="progress" :class="{pending:busy}"></div>
+        
         <div class="table-wrap" tabindex="0" aria-label="经营指标，向右滚动查看全部">
           <table>
             <thead>
@@ -116,7 +115,7 @@ function clear() {
           </table>
         </div>
         <div class="section-head">
-          <span class="muted">汇总比率按同口径分子、分母合计后计算。基准缺失或非正时不计算涨跌。</span>
+          <span class="muted">统计说明<InfoTip text="汇总比率用区间合计数计算。对比值缺失或不大于零时不显示涨跌。最近几天的广告订单可能继续补入。"/></span>
           <ReportPager :total="data.total" :page="data.page" :page-size="data.page_size" :disabled="disabled"
                        @page="page" @resize="n=>pageSize=n" />
         </div>
