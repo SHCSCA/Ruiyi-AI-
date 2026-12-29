@@ -10,7 +10,7 @@ Wants=network-online.target
 Type=simple
 User=ruiyi-pilot
 Group=ruiyi-pilot
-WorkingDirectory=/opt/ruiyi/releases/v1.2.3
+WorkingDirectory=/opt/ruiyi/releases/v1.2.3-hotfix.1
 EnvironmentFile=/etc/ruiyi-pilot/lingxing-openapi.env
 Environment=RUIYI_STORAGE_BACKEND=v6_pg RUIYI_V6_DEPLOYMENT=gotonovo-us-test
 Environment=RUIYI_V6_STORE=GOTONOVO-US RUIYI_V6_STAGE=preview RUIYI_FOCUS_OPENAPI=relay

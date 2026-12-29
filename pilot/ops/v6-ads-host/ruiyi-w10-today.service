@@ -7,7 +7,7 @@ After=ruiyi-w10-refresh.service
 Type=oneshot
 User=ruiyi-pilot
 Group=ruiyi-pilot
-WorkingDirectory=/opt/ruiyi/releases/v1.2.3
+WorkingDirectory=/opt/ruiyi/releases/v1.2.3-hotfix.1
 Environment=PYTHONPATH=/opt/ruiyi/runtime PYTHONUTF8=1
 ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u w10_worker.py --tick
 Restart=no
