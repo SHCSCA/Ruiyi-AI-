@@ -41,7 +41,9 @@ def legacy(env,url):
         assert items["total"]==4
         response=c.get(A+"summary")
         summary=expect(response)
-        assert response.status_code==200 and summary=={"enabled":False}
+        assert response.status_code==200 and summary["enabled"] is True
+        assert "alerts:admin" in summary["capabilities"] and "alerts:read" in summary["capabilities"]
+        assert c.get(M+"notifications/channel").status_code in (403,404)
         assert "no-store" in response.headers.get("Cache-Control","")
         with psycopg.connect(env.owner) as db:
             after=signature(db)

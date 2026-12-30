@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 
 PUBLIC = "https://ruiyi.shcai.top"
-from m11_certificate import TAG, PATCH
+from m11_certificate import TAG, PATCH, M2
 LOGIN = "/api/v2/auth/login"
 ME = "/api/v2/auth/me"
 THUMBS = "/api/v2/assets/asin-thumb/"
@@ -22,7 +22,7 @@ READ = re.compile(
     r"admin/alerts/(?:rules|templates(?:/activity-[a-f0-9]{64})?)|assets/asin-thumb/[A-Z0-9]{10}))")
 PAGES = {"parents":"/workbench-next#alerts", "sync":"/workbench-next#alerts",
          "special":"/admin/audit#alert-rules"}
-if PATCH>=2:
+if M2 or PATCH>=2:
     PAGES["overview"]="/workbench-next#overview"
 MASK = ".app-header .account,.account-button,#account-menu,.login-card,.audit table tbody td:nth-child(4)"
 SPECIAL = 'dialog[open][aria-labelledby="override-title"]'
@@ -249,7 +249,7 @@ class _Visit:
             amount=int(group.locator("[data-health-count]").get_attribute("data-health-count"))
             targets=group.locator("[data-health-target]")
             names=targets.all_text_contents()
-            if PATCH>=2:
+            if M2 or PATCH>=2:
                 self.require(targets.count()==len(item["targets"])<=3,"unexpected_rows")
                 names=[]
                 for j,obj in enumerate(item["targets"]):
@@ -279,7 +279,7 @@ class _Visit:
             self.require(group.locator("h4").inner_text().strip()==item["title"].strip()
                          and amount==item["count"] and amount>0 and remaining==item["remaining"]
                          and names==item["targets"][:3] and len(names)<=3
-                         and all((n["name"].strip() and n["detail"].strip()) if PATCH>=2 else n.strip() for n in names),"health_detail_mismatch")
+                         and all((n["name"].strip() and n["detail"].strip()) if M2 or PATCH>=2 else n.strip() for n in names),"health_detail_mismatch")
             info["accounted"]+=amount
             info["targets_displayed"]+=len(names)
             info["remaining"]+=remaining
@@ -345,7 +345,7 @@ class _Visit:
         self.result["registration"]=dict(total=doc["total"],first_page_manual=count,
            observed=sum(1 for r in doc["items"] if r.get("last_action")),cells=grid,saved=False)
         p.keyboard.press("Escape")
-        if PATCH>=2:
+        if M2 or PATCH>=2:
             self.overview()
 
     def run(self,accounts):

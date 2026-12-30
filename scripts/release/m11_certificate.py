@@ -7,27 +7,34 @@ from zipfile import ZipFile
 
 from promote import ROOT, DIST, digest, git, need, paths
 from m1_certificate import CHECKS, _blobs, _changes, _evidence, regular, UNITS
-from m1_version import binding, number, prior_commit, validate
+from m1_version import binding, number, prior_commit, validate, M2_BRANCH, M2_INITIAL, M2_BASE, SENDER, is_m2
 
 BRANCH = git("branch","--show-current")
-TAG = BRANCH.removeprefix("hotfix/")
+TAG = M2_INITIAL if BRANCH==M2_BRANCH else BRANCH.removeprefix("hotfix/")
 PRIOR = binding(TAG)["prior"]
+M2 = is_m2(TAG)
 PATCH = number(TAG)
+PROFILE = PRIOR if M2 else PATCH
 # Existing rollback pins remain fixed independently of Git HEAD and the local frontend dist.
 PINS = {
     1: ("b2524099af9be20257773635090b4e85116d8479","9b57b9f6aba4ac067732b15d81c68aaccbe50a61",
         86,"6cb9d8bf456be7d24a96bca36028302698fa46c0d63578aab80b0138f2cd574c"),
     2: ("7dafab6603e2c58dcf8c487ea1f3b1aa4f7e659c","b20768d8eea0b416d1a208fc89ac975ad1cb4644",
         88,"ebb85441c5d2b573b56042b32576edcb59d5b534c2d57478ec1e45d7622f3b5c"),
+    "v2.0.2-m1": (M2_BASE,"abb2d42f57bc8cf1a8576f3524ef9008517ea089",
+        88,"1af6df25ca51d15a970ba6841b79a5195f2f6f17af2518cb059458f92b595d5b"),
 }
 PRIOR_COMMIT = git("rev-parse","refs/tags/"+PRIOR+"^{commit}")
 OLD_TREE = git("rev-parse",PRIOR_COMMIT+"^{tree}")
 TOOL_MERGE = "c5d23928e2f644665e13cc7416fc60c7ac8253c1"
 TOOL_COMMIT = "983203ec09482ec9bc42d882d30e508840697d3f"
 BASE = TOOL_MERGE if PATCH==2 else PRIOR_COMMIT
-INDEX = "m11-certificate.json"
+INDEX = "m2-certificate.json" if M2 else "m11-certificate.json"
 STEPS = CHECKS | {"isolation","ui11"}
 COMMANDS = {"typecheck":"types","bundle":"bundle","source":"source","front":"front","rules":"rules"}
+if M2:
+    STEPS |= {"m2_db","m2_delivery","m2_ui","deploy"}
+    COMMANDS["deploy"]="deploy"
 RECEIPTS = {n+".json" for n in STEPS} | {n+".log" for n in COMMANDS.values()} | {
     "before.json", "after.json", "result.json", "hygiene.json", "assets.json",
     "baseline-web.log", "m1-web.log", "rollback-web.log",
@@ -61,8 +68,8 @@ def lineage():
     need(BRANCH==binding(TAG)["branch"] and git("branch","--show-current")==BRANCH and
          git("rev-parse","refs/tags/"+PRIOR+"^{commit}")==PRIOR_COMMIT and
          git("rev-parse",PRIOR_COMMIT+"^{tree}")==OLD_TREE,"prior tag or branch drift")
-    if PATCH in PINS:
-        need(PINS[PATCH][:2]==(PRIOR_COMMIT,OLD_TREE),"prior deployment pin")
+    if PROFILE in PINS:
+        need(PINS[PROFILE][:2]==(PRIOR_COMMIT,OLD_TREE),"prior deployment pin")
     if BASE!=PRIOR_COMMIT:
         approved={"scripts/release/"+n for n in ("m1_units.py","m11_rollout.py","test_m11_units.py")}
         need(PATCH==2 and BASE==TOOL_MERGE and
@@ -73,8 +80,8 @@ def lineage():
 
 
 def rollback_assets(old,files):
-    if PATCH in PINS:
-        need((len(files),map_digest(files))==PINS[PATCH][2:],"rollback frontend drift")
+    if PROFILE in PINS:
+        need((len(files),map_digest(files))==PINS[PROFILE][2:],"rollback frontend drift")
         return {}
     # Subsequent maintenance versions compare previous tag evidence and the archive's
     # release.json digest against the actual deployed collector inventory.
@@ -105,8 +112,9 @@ def current(*,committed=False):
              "expected a clean single-commit M1 maintenance candidate")
     tracked=paths("diff","--name-only","--no-renames","-z",BASE,"--")
     names=tracked|paths("ls-files","--others","--exclude-standard","-z")
+    units=UNITS|({"deploy/alerts/"+SENDER} if M2 else set())
     need(names and all(regular(PurePosixPath(n)) and
-         (n.startswith(("pilot/","scripts/")) or n in UNITS) and
+         (n.startswith(("pilot/","scripts/")) or n in units) and
          not n.startswith(("pilot/frontend/dist/","pilot/frontend/node_modules/")) for n in names),
          "M1 maintenance source scope")
     return dict(head=head,base=BASE,branch=BRANCH,files={n:digest(ROOT/n) for n in sorted(names)})
@@ -136,12 +144,12 @@ def stage_evidence(out):
         gate=result[key]
         need(gate["passed"] is True and gate["code"]==0 and gate["log"]==fn+".log"
              and gate["sha256"]==digest(out/gate["log"]),"M1 maintenance command evidence "+key)
-    _evidence(result)
+    _evidence(result,delivery_tables=6 if M2 else 0)
     access=result["access"]
     need((access["waiting_scope"],access["waiting_remaining"],access["category_hits"])==(5,2,2),
          "M1 maintenance scoped health or category gate")
     need(result["isolation"]["stopped"] is True and result["isolation"]["pg_major"]==18 and
-         result["baseline"]["summary_http"]==200 and result["baseline"]["enabled"] is False,
+         result["baseline"]["summary_http"]==200 and result["baseline"]["enabled"] is M2,
          "prior rollback or shutdown evidence")
     need(result["ui11"]["passed"] is True and not result["ui11"].get("blocked")
          and not result["ui11"].get("issues"),"M1 maintenance UI evidence")
@@ -158,11 +166,14 @@ def stage_evidence(out):
         need(sync["accounted"]+sync["unlisted"]==sync["total"] and
              extra["checks"]["picker_"+screen]["passed"] and
              extra["checks"]["overrides_"+screen]["passed"],"M1 maintenance product or sync coverage")
-    need(result["rollback"]["extension_after"]["tables"]==13 and
+    need(result["rollback"]["extension_after"]["tables"]==(19 if M2 else 13) and
          re.fullmatch("[a-f0-9]{64}",result["rollback"]["extension_after"]["rows_sha256"]),
          "M1 maintenance durable rollback evidence")
     files={s["file"] for s in ui["screenshots"]+extra["screenshots"]}
-    if PATCH>=2:
+    if M2:
+        from m2_certificate import verify_results
+        files.update(verify_results(out,result))
+    if M2 or PATCH>=2:
         rollover=extra["rollover"]
         images=rollover["screens"]
         need(all(rollover[k] is True for k in ("passed","simulated","restored")) and
@@ -181,7 +192,7 @@ def review(out):
     initial=read(out,"before.json")
     need(initial==read(out,"after.json") and initial["base"]==BASE and initial["branch"]==BRANCH
          and initial["rollback_tree"]==OLD_TREE and
-         (initial["rollback_assets"]==PINS[PATCH][3] if PATCH in PINS else
+         (initial["rollback_assets"]==PINS[PROFILE][3] if PROFILE in PINS else
           re.fullmatch("[0-9a-f]{64}",initial["rollback_manifest"])),
          "M1 maintenance source changed during review")
     bundle=read(out,"assets.json")
@@ -218,9 +229,13 @@ def collector(out):
     for items in receipt["files"].values():
         need(isinstance(items,dict) and items and all(regular(PurePosixPath(n))
              and re.fullmatch("[a-f0-9]{64}",v) for n,v in items.items()),"prior inventory details")
-        if PATCH>=2:
-            manifest=("e013f3f929396a8235f8b5f8e005c531e162d5ff6ba64746adb4fddcd923f428"
-                      if PATCH==2 else read(out,"before.json")["rollback_manifest"])
+        if M2 or PATCH>=2:
+            if TAG==M2_INITIAL:
+                manifest="1a7cbbdab313482bff19d4c75adc789585f864176df241b61ccf6d662d4ae8d6"
+            elif PATCH==2:
+                manifest="e013f3f929396a8235f8b5f8e005c531e162d5ff6ba64746adb4fddcd923f428"
+            else:
+                manifest=read(out,"before.json")["rollback_manifest"]
             need(items["release.json"]==manifest,"prior package inventory mismatch")
     return digest(out/"collector-baseline.json")
 

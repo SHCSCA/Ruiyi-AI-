@@ -9,7 +9,7 @@ import traceback
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
-from m1_version import is_m1
+from m1_version import is_m1, is_m2
 
 PUBLIC = "https://ruiyi.shcai.top"
 HOME = "/workbench-next"
@@ -65,7 +65,7 @@ class Walk:
         path = self.path(req.url)
         # M1 adds a same-origin summary and read-only POST lookup to the existing reports.
         # Allow no other alert endpoints, no mutation and no query substitution.
-        if is_m1(self.version) and path and not urlsplit(req.url).query:
+        if (is_m1(self.version) or is_m2(self.version)) and path and not urlsplit(req.url).query:
             if req.method=="GET" and path=="/api/v2/alerts/summary":
                 return route.continue_()
             if req.method=="POST" and path=="/api/v2/alerts/markers":

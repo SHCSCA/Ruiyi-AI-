@@ -1,0 +1,46 @@
+[Unit]
+Description=Ruiyi personal notification delivery
+After=network-online.target postgresql.service
+AssertPathExists=@RELEASE@/m2_sender.py
+AssertPathExists=/tmp/.s.PGSQL.5432
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=ruiyi-alert-sender
+Group=ruiyi-alert-sender
+SupplementaryGroups=ruiyi-pilot
+WorkingDirectory=@RELEASE@
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=RUIYI_ALERT_MAX_MODE=OFF
+LoadCredentialEncrypted=dingtalk.json:/etc/credstore.encrypted/ruiyi-alert-dingtalk
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B m2_sender.py
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=30s
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=yes
+BindReadOnlyPaths=/tmp/.s.PGSQL.5432
+ReadOnlyPaths=@RELEASE@
+InaccessiblePaths=-@RELEASE@/v6_focus_members.private.json -/etc/ruiyi-v7 -/etc/ruiyi -/etc/credstore -/etc/credstore.encrypted
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+# Delivery stays physically offline until the approved egress allow-list drop-in is installed.
+# Only api.dingtalk.com over TLS is accepted by the fixed client.
+IPAddressDeny=any
+SocketBindDeny=any
+MemoryMax=160M
+TasksMax=16
+CPUQuota=25%
+
+[Install]
+WantedBy=multi-user.target

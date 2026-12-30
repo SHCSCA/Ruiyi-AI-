@@ -33,7 +33,9 @@ def _schema(db, accounts):
                    and isinstance(s.targets[0],ast.Name) and s.targets[0].id=="FIXTURE")
     db.execute(fixture[fixture.index("CREATE SCHEMA v6;"):])
     db.execute(w3_install.SCHEMA.read_text("utf8"))
-    db.execute(w3_install.seed_sql({**accounts,"shc":secrets.token_urlsafe(30)}))
+    # Retain the second synthetic administrator in memory for the concurrent edit check.
+    accounts["shc"]=secrets.token_urlsafe(30)
+    db.execute(w3_install.seed_sql(accounts))
     db.execute(w3_install.VERIFY)
     for name in ("w5_schema","w5_session","w6_rbac","w6_rbac_users","w6_rbac_roles",
                  "w5_products","w5_ads","w5_ads_logs","w9_ads","w9_history","w12_term_proof"):

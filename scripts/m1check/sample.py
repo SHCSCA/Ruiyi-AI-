@@ -39,7 +39,15 @@ def prepare(env):
         for ep in [3,48]:
             evidence.append(dict(day=str(today),endpoint=ep,source="v6",observed_at=at.isoformat(),
                      proof=fingerprint("sample",ep),body_sha256=[fingerprint("page",ep)]))
-        db.execute("UPDATE w5.ad_catalog_receipt SET evidence=%s",(Jsonb(dict(evidence=dict(receipts=evidence))),))
+        # Keep the immutable catalog copy and its native SP activity rows in agreement.
+        db.execute("""UPDATE w5.ad_catalog_receipt SET evidence=jsonb_build_object(
+              'evidence',%s::jsonb, 'days', (SELECT jsonb_agg(jsonb_build_object(
+                   'day',pacific_date,'campaign_id',campaign_id,'ad_type',ad_type,'spend',spend::text,
+                   'impressions',880,'clicks',12)) FROM (
+                       SELECT pacific_date,campaign_id,ad_type,CASE campaign_id
+                          WHEN '710000001' THEN 21 WHEN '710000002' THEN 19 ELSE 3 END AS spend
+                       FROM w5.ad_channel_day WHERE pacific_date=%s) s))""",
+                   (Jsonb(dict(receipts=evidence)), today))
         db.execute("""UPDATE w5.ad_channel_day SET spend=CASE campaign_id WHEN '710000001' THEN 21
                 WHEN '710000002' THEN 19 ELSE 3 END,clicks=12,impressions=880 WHERE pacific_date=%s""",(today,))
         db.execute("""UPDATE w5.ad_directory SET name=CASE campaign_id WHEN '710000001' THEN '瀑布龙头 · 精准词'

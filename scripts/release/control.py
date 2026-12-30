@@ -32,8 +32,12 @@ try:
             (Path(tmp)/f).write_bytes(bundle.read(f))
         sys.path.insert(0,tmp)
         import m1_version
-        if m1_version.is_maintenance(json.loads(bundle.read("settings.json"))["version"]):
+        tag=json.loads(bundle.read("settings.json"))["version"]
+        if m1_version.is_maintenance(tag) or m1_version.is_m2(tag):
             (Path(tmp)/"m11_rollout.py").write_bytes(bundle.read("m11_rollout.py"))
+        if m1_version.is_m2(tag):
+            for f in ("m2_acl.py","m2_rollout.py"):
+                (Path(tmp)/f).write_bytes(bundle.read(f))
         import host
         import lanes
         host.root_check()
@@ -111,7 +115,10 @@ class Control:
 
     def payload(self, task):
         need(task in TASKS, "unknown deployment operation")
-        if self.p.m11:
+        if self.p.m2:
+            from m2_certificate import configuration as verify_config
+            verify_config(self.cfg)
+        elif self.p.m11:
             from m11_certificate import configuration as verify_config
             verify_config(self.cfg)
         if self.p.m1:
@@ -124,6 +131,8 @@ class Control:
             files=("host.py","lanes.py","reconcile.py","collectors.py","m1_units.py","m1_version.py")
             if self.p.m11:
                 files+=("m11_rollout.py",)
+            if self.p.m2:
+                files+=("m2_acl.py","m2_rollout.py")
             for name in files:
                 z.write(HERE/name,name)
             z.writestr("task",task)
@@ -182,7 +191,8 @@ class Control:
                 if task in ("parents","sp_status","restore_channels","repair_hours","search_history","rolling") and item.get("event") in (task,"repair_error","regular_review_result"):
                     stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
                     self.p.save(task+"-"+stamp+".json",item)
-                if self.p.m1 and item.get("event") in {"m1_first","m1_prepared","m11_first","m11_prepared"}:
+                if self.p.m1 and item.get("event") in {"m1_first","m1_prepared","m11_first","m11_prepared",
+                                                       "m2_prepared","m2_first"}:
                     self.p.save(item["event"]+".json",item)
                 events.append(item)
                 self.log(item)

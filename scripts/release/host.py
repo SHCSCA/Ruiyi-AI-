@@ -4,7 +4,7 @@ from pathlib import Path
 import grp, hashlib, io, json, os, re, secrets, shutil, stat, subprocess as sp, time, zipfile
 import httpx
 import sys
-from m1_version import is_m1, is_maintenance, prior_commit, validate
+from m1_version import is_m1, is_maintenance, is_m2, M2_FILES, SENDER, prior_commit, validate
 
 ROOT=Path("/opt/ruiyi")
 RELEASES=ROOT/"releases"
@@ -20,11 +20,14 @@ TAG=CONFIG["version"]
 PRIOR=CONFIG["prior"]
 validate(CONFIG)
 PRIOR_COMMIT=prior_commit(CONFIG)
-M11=is_maintenance(TAG)
-M1=is_m1(TAG)
+M2=is_m2(TAG)
+M11=is_maintenance(TAG) or M2
+M1=is_m1(TAG) or M2
 ALERT_FILES=({"deploy/alerts/stop.sh"} | {
     f"deploy/alerts/ruiyi-alert-{task}.{kind}" for task in ("project","eval") for kind in ("service","timer")
 }) if M1 else set()
+if M2:
+    ALERT_FILES.add("deploy/alerts/"+SENDER)
 SAFE="w5-secure-ro-d7b04276ea6688e5"
 PORTS={TAG:CONFIG["port"],PRIOR:CONFIG["prior_port"],SAFE:18768}
 NEW=RELEASES/TAG
@@ -198,6 +201,8 @@ def install(archive,info):
         if M1:
             check(ALERT_FILES|{"m1_alerting.sql","m1_bootstrap.sql","m1_proof.py","m1_api.py","m1_eval.py"}<=expected
                   and {n for n in expected if n.startswith("deploy/")}==ALERT_FILES, "M1 package incomplete")
+        if M2:
+            check(M2_FILES<=expected and info["delivery"]=="OFF","M2 package or delivery mode")
         folder(target)
         for name,sha in meta["files"].items():
             dest=target/name
@@ -366,6 +371,10 @@ def state():
         if M11:
             import m11_rollout
             more["m11"]=m11_rollout.audit()
+        if M2:
+            import m2_rollout
+            more["m2"]=m2_rollout.status()
+            more["alerts"]["mode"]=more["m2"]["mode"]
     return event("state",tag=active,**more,gate=GATE.read_text().strip(),https=routed(active),timers=timers,
                  socket=bool((SYSTEM/REFRESH).exists() and socket_ready()),
                  hourly=field(HOURLY+".service","WorkingDirectory"),review=field(REVIEWS+".service","WorkingDirectory"),

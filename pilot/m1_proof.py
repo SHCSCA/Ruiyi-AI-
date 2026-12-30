@@ -71,6 +71,9 @@ class Writer:
         self.targets = {}
         self.watch = {}
         self.receipts = []
+        self.spend_members = {}
+        self.spend_history = []
+        self.spend = {}
         self.known = set()
 
     def put(self, kind, key, day, payload, *, parents=None, proof=None, at=None):
@@ -154,6 +157,8 @@ def _directory(w):
             if kind == "SP" and (cid, gid) in eligible:
                 groups[cid].append(dict(id=gid, name=name or gid))
             continue
+        if kind == "SP":
+            w.spend_members[cid] = sorted(children)
         goals = {w.targets.get(c) for c in children}
         target = next(iter(goals)) if len(goals) == 1 else None
         w.head[cid] = dict(name=name or cid, parents=sorted(parents), state=state, ad_type=kind,
@@ -169,31 +174,8 @@ def _directory(w):
 
 
 def _spend(w):
-    spend = _receipt(w.receipts, 3, w.day, w.args["cut"])
-    settings = _receipt(w.receipts, 48, w.day, w.args["cut"])
-    if not spend or not settings:
-        return False
-    rows = {}
-    # Neither group rows nor portfolio amounts contribute to the campaign numerator.
-    for cid, amount, clicks, impressions, budget, state, parents in w.db.execute("""
-        SELECT a.campaign_id,a.spend,a.clicks,a.impressions,c.daily_budget,c.state,c.parents
-          FROM w5.ad_channel_day a JOIN w5.ad_channel_coverage k
-               USING(store_id,catalog_id,ad_type,pacific_date)
-          JOIN w5.ad_directory c ON c.store_id=a.store_id AND c.catalog_id=a.catalog_id
-            AND c.ad_type=a.ad_type AND c.campaign_id=a.campaign_id AND c.group_id=''
-          WHERE a.store_id=%(store)s AND a.catalog_id=%(catalog)s AND a.ad_type='SP'
-            AND a.pacific_date=%(day)s AND c.observed_day=a.pacific_date AND k.complete
-            AND a.group_id='' AND a.child_asin='' AND a.parents=c.parents
-          ORDER BY a.campaign_id""", w.args):
-        if (cid not in w.head or w.head[cid]["parents"] != sorted(parents)
-                or any(v is None or v < 0 for v in (amount, clicks, impressions))):
-            continue
-        rows[cid] = [amount, clicks, impressions, budget, state, sorted(parents)]
-    if not rows:
-        return False
-    w.put("spend", "SP", w.day, dict(rows=rows, setting_at=settings[0].isoformat(),
-                                      setting_digest=settings[1]), proof=spend[1], at=spend[0])
-    return True
+    from m2_spend_evidence import assess
+    return assess(w)
 
 
 def project(db):
@@ -211,8 +193,11 @@ def project(db):
     known = {r[0] for r in db.execute("""SELECT source_digest FROM alerting.source_proof
                 WHERE store_id=%s AND kind IN ('operation','slot') AND day BETWEEN %s AND %s""",
                  (STORE, args["day"]-2*DAY, args["day"]))}
+    from m2_spend_evidence import prior_spend
+    spent = prior_spend(db, args["day"], args["version"])
     db.execute("RESET ROLE")
     w = Writer(db, args, roster)
+    w.spend_history = spent
     w.known = known
     _settings(w)
     _directory(w)
@@ -225,7 +210,7 @@ def project(db):
     rank_days(w)
     project_days(w)
     w.put("head", "current", w.day, dict(version_tag="m1.1", covered=covered, closed=str(w.closed),
-                                        directory=bool(w.head), watch=w.watch, titles=w.titles,
+                                         directory=bool(w.head), watch=w.watch, titles=w.titles, **w.spend,
                                         owners={a:p for a,p in sorted(w.roster.items()) if w.watch.get(a)}))
     db.execute("SET LOCAL ROLE ruiyi_alert_project")
     count = w.flush()

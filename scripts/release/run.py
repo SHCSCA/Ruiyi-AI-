@@ -8,7 +8,7 @@ import sys
 import traceback
 
 from control import Control, TASKS
-from m1_version import is_maintenance, number, validate
+from m1_version import is_maintenance, is_m2, number, validate
 from promote import ROOT, Promotion, digest, git, need
 
 
@@ -47,8 +47,11 @@ def configuration(args):
             cfg["intervals"].extend([["Dec01-12","2026-12-01","2026-12-12"],["Dec01-28","2026-12-01","2026-12-28"]])
         if args.november:
             cfg["intervals"].extend([["Nov","2026-11-01","2026-11-30"],["Dec01-28","2026-12-01","2026-12-28"]])
-    if is_maintenance(cfg["version"]):
-        import m11_certificate as cert
+    if is_maintenance(cfg["version"]) or is_m2(cfg["version"]):
+        if is_m2(cfg["version"]):
+            import m2_certificate as cert
+        else:
+            import m11_certificate as cert
         pin=args.certificate_sha256
         if path.exists():
             need(pin in (None,cfg["certificate_sha256"]),"different M1 acceptance index")
@@ -57,7 +60,9 @@ def configuration(args):
                  "M1 maintenance requires the verified acceptance index SHA-256")
             cfg["certificate_sha256"]=pin
             cfg["inventory_sha256"]=cert.collector(folder)
-            if number(cfg["version"])>=2:
+            if is_m2(cfg["version"]):
+                cfg["delivery"]="OFF"
+            if is_m2(cfg["version"]) or number(cfg["version"])>=2:
                 cfg["prior_commit"]=cert.PRIOR_COMMIT
     else:
         need(args.certificate_sha256 is None,"unexpected hotfix acceptance pin")
@@ -79,7 +84,10 @@ def check(cfg):
     need(re.fullmatch("[a-f0-9]{40}",cfg["base"] or "") and
          re.fullmatch(r"(?:feature|hotfix|fix|release)/[a-zA-Z0-9._/-]+",cfg["branch"]), "invalid release refs")
     validate(cfg)
-    if is_maintenance(cfg["version"]):
+    if is_m2(cfg["version"]):
+        from m2_certificate import configuration as verify_config
+        verify_config(cfg)
+    elif is_maintenance(cfg["version"]):
         from m11_certificate import configuration as verify_config
         verify_config(cfg)
     if cfg["version"]=="v2.0.0-m1":
@@ -142,6 +150,11 @@ def finish(control, accounts):
         need(alerts.get("first_attempted") and alerts.get("first_finished") and
              state.get("m11",{}).get("rank_directory")==state["hourly"] and
              state["timers"]["ruiyi-w4-xiyou"]=="active","M1 first pass or rank binding")
+    if p.m2:
+        m=state.get("m2",{})
+        need(m.get("mode")=="OFF" and m.get("service")=="inactive" and m.get("scheduler")=="disabled"
+             and m.get("outstanding")==0 and m.get("epoch",0)>0 and m.get("diagnostic_rls")
+             and m.get("forced_rls")==19 and m.get("functions")==3 and m.get("acl"),"M2 isolation")
     p.save("final-state.json",state)
     return data["audit"]
 

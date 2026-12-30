@@ -21,6 +21,9 @@ ALERT_UNITS={"deploy/alerts/stop.sh"} | {
     f"deploy/alerts/ruiyi-alert-{task}.{kind}"
     for task in ("project","eval") for kind in ("service","timer")
 }
+SENDER_UNIT="deploy/alerts/ruiyi-alert-sender.service"
+M2_REQUIRED={"m2_notify.sql","m2_grants.sql","m2_sender.py","m2_shutdown.py","m2_dingtalk.py",
+             "m2_spend_evidence.py","w4_rank_diag.py","w4_rank_diag.sql"}
 
 
 def check(ok):
@@ -33,7 +36,7 @@ def git(*args):
 
 
 def allowed(name):
-    if name in ALERT_UNITS:
+    if name in ALERT_UNITS or name==SENDER_UNIT:
         return True
     if ".private." in name or "\\" in name or ".." in PurePosixPath(name).parts:
         return False
@@ -50,15 +53,19 @@ def content(name,previous):
     return path.read_bytes()
 
 
-def build(dest,previous_assets=None,*,alerts=False):
+def build(dest,previous_assets=None,*,alerts=False,notifications=False):
     previous=previous_assets is not None
+    check(not notifications or (alerts and not previous))
     static=previous_assets if previous else PILOT/"frontend/dist"
     raw=git("ls-files","--cached","--others","--exclude-standard","-z","--",".")
     entries={name:content(name,previous).replace(b"\r\n",b"\n") for name in sorted(set(raw.decode().split("\0")))
              if allowed(name) and not name.startswith("frontend/")}
     if alerts:
-        check(not previous and not (entries.keys() & ALERT_UNITS))
-        for name in sorted(ALERT_UNITS):
+        units=ALERT_UNITS | ({SENDER_UNIT} if notifications else set())
+        check(not previous and not (entries.keys() & units))
+        if notifications:
+            check(M2_REQUIRED <= entries.keys())
+        for name in sorted(units):
             path=HERE.parent/name
             check(path.resolve(strict=True)==path and path.is_file())
             entries[name]=path.read_bytes().replace(b"\r\n",b"\n")

@@ -170,6 +170,11 @@ def _tables(db):
                 has_table_privilege('ruiyi_alert_sender',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
              WHERE n.nspname='alerting' AND c.relkind IN ('r','p','m')""").fetchall()
+    from m1_version import is_m2
+    if is_m2(TAG):
+        from m2_acl import verify, NEW as notification_tables
+        verify(db)
+        rows=[r for r in rows if r[0] not in notification_tables]
     check(len(rows)==len(TABLES) and {r[0] for r in rows}==TABLES and
           all(rls and owned and not sender for _,rls,owned,_,sender in rows), "alert table isolation")
     size = sum(r[3] for r in rows)

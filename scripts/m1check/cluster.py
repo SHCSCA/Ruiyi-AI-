@@ -93,7 +93,8 @@ def serve(env,pilot,*,extension,tag,old_dist=None):
     n=port()
     url=f"http://{HOST}:{n}"
     options=dict(clean_env(),M1_PORT=str(n),M1_EVIDENCE_DIR=str(env.out),RUIYI_V6_DSN=env.app,
-                 RUIYI_W5_DSN=env.reader,PYTHONUTF8="1",RUIYI_M1_ENABLED="1" if extension else "0")
+                 RUIYI_W5_DSN=env.reader,PYTHONUTF8="1",RUIYI_M1_ENABLED="1" if extension else "0",
+                 RUIYI_M2_ENABLED="1" if extension and not old_dist else "0")
     if old_dist:
         options["M1_DIST"]=str(old_dist)
     log=env.out/(tag+".log")

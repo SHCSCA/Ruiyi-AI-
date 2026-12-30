@@ -10,6 +10,8 @@ from w3_auth import json_body
 USER="/api/v2/alerts/"
 ADMIN_ROOT="/api/v2/admin/alerts/"
 router=APIRouter(include_in_schema=False)
+from m2_api import router as notifications
+router.include_router(notifications)
 
 
 @router.get(USER+"summary")

@@ -77,7 +77,7 @@ def _certificate(out):
     return table,hashes
 
 
-def _evidence(result):
+def _evidence(result, *, delivery_tables=0):
     projection=result["projection"]
     need(projection["forced_rls_tables"]==13 and projection["budget_hit"] is True
          and projection["repeat_unchanged"] is True and projection["permissions"]==14
@@ -100,7 +100,7 @@ def _evidence(result):
     rollback=result["rollback"]
     need(rollback["old"]==result["baseline"] and rollback["old"]["unchanged"] is True
          and rollback["extension_before"]==rollback["extension_after"]
-         and rollback["extension_after"]["delivery_tables"]==0,"M1 rollback")
+         and rollback["extension_after"]["delivery_tables"]==delivery_tables,"M1 rollback")
 
 
 def _changes(left,right):
@@ -191,12 +191,18 @@ def accepted(p):
     return sorted(names),proof
 
 
-def check_package(commit,files,pack):
+def check_package(commit,files,pack,*,notifications=False):
     deployed=paths("ls-tree","-r","--name-only","-z",commit,"--","pilot/")
     runtime={n.removeprefix("pilot/"):n for n in deployed
              if pack.allowed(n.removeprefix("pilot/")) and not n.startswith("pilot/frontend/")}
     required={n.removeprefix("pilot/") for n in deployed if re.fullmatch(r"pilot/m1_\w+\.(?:py|sql)",n)}
     runtime.update({n:n for n in UNITS})
+    if notifications:
+        from m1_version import M2_FILES, SENDER
+        runtime["deploy/alerts/"+SENDER]="deploy/alerts/"+SENDER
+        need(M2_FILES<=runtime.keys() and
+             all(n.removeprefix("pilot/") in runtime for n in deployed if
+                 re.fullmatch(r"pilot/(?:m2_\w+|w4_rank_diag)\.(?:py|sql)",n)),"incomplete M2 runtime")
     need({"m1_alerting.sql","m1_bootstrap.sql","m1_eval.py","m1_api.py","m1_proof.py"}<=required
          and required<=runtime.keys(),"M1 executable inputs")
     expected=set(runtime)|{"frontend/dist/"+n for n in assets()}

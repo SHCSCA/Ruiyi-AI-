@@ -51,7 +51,7 @@ def parse_bids(payload,words):
     return seen
 
 
-def write(db,when,ordinal,words,*,asin=None,day=None,payload=None,failed_cost=None):
+def write(db,when,ordinal,words,*,asin=None,day=None,payload=None,failed_cost=None,rejected=None):
     """Persist a complete parsed response or an explicit failure, never a synthetic position."""
     t=slot(when)
     ok=payload is not None
@@ -77,6 +77,14 @@ def write(db,when,ordinal,words,*,asin=None,day=None,payload=None,failed_cost=No
                     [(STORE,t,w,("failed" if not ok else "returned" if w in bids else "unobserved"),
                       *bids.get(w,(None,)*8),when) for w in words])
         backfill.cost_row(db,t,ordinal,len(words),credit,ok,"rank" if asin else "bid")
+    # This boundary is deliberately outside the billable operation's transaction.
+    # A diagnostic fault must never reach collect()'s failed-cost path.
+    if asin and (ok or rejected is not None):
+        try:
+            from w4_rank_diag import append
+            append(db,t,ordinal,asin,words,day,payload if ok else rejected)
+        except Exception:
+            pass
 
 
 def available(quota):
@@ -132,13 +140,13 @@ def collect(db,source,t,day,watch,terms,left):
             return "budget_or_slot_end"
         selected=words if asin else words[:left]
         estimate=1 if asin else len(selected)
-        cost=None
+        cost=payload=None
         try:
             payload=source.ranks(asin,selected,day) if asin else source.bids(selected)
             cost=actual_cost(payload)
             write(db,when,ordinal,selected,asin=asin,day=day,payload=payload)
         except Exception:
-            write(db,when,ordinal,selected,asin=asin,day=day,failed_cost=cost)
+            write(db,when,ordinal,selected,asin=asin,day=day,failed_cost=cost,rejected=payload)
             return "pricing_changed" if cost is not None and cost>estimate else "source_error"
         ordinal+=1
         left-=max(estimate,cost)

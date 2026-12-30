@@ -5,7 +5,7 @@ from pathlib import Path
 from host import (OLD, NEW, SYSTEM, ETC, TAG, CONFIG, CURRENT, GATE, STORE, field, ready, unit, run, digest,
                   owner, check, write, root_check, wait_idle)
 import m1_units as m1
-from m1_version import binding, number
+from m1_version import binding, number, is_m2
 
 RANK="ruiyi-w4-xiyou"
 INITIAL=number(TAG)==1
@@ -46,6 +46,12 @@ def rank_guard(path):
           and ready(RANK+".timer"),"rank service drift")
     baseline=RANK_DIR if INITIAL else NEW
     for file in ("w4_cache_job.py","w8_rank_backfill.py","w4_xiyou_client.py","v6_focus_members.private.json"):
+        if is_m2(TAG) and file=="w4_cache_job.py":
+            # W19 changes the approved callback only. Check both release manifests and
+            # every file on that path. Never treat a different cache client or tariff as compatible.
+            import m2_rollout
+            m2_rollout.verify_rank()
+            continue
         check((baseline/file).read_bytes()==(OLD/file).read_bytes(),"pilot rank baseline mismatch")
 
 

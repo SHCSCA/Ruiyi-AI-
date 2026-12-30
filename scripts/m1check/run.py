@@ -15,7 +15,7 @@ import http_checks
 import load
 
 sys.path.insert(1,str(ROOT/"scripts/release"))
-import m11_certificate as cert
+import m2_certificate as cert
 
 BASE=cert.BASE
 UI=PILOT/"frontend"
@@ -38,7 +38,7 @@ class Review:
             value=call()
             if not isinstance(value,dict) or not value:
                 raise RuntimeError("missing acceptance result")
-            passed=value.get("passed") if name in (*cert.COMMANDS,"browser","ui11") else True
+            passed=value.get("passed") if name in (*cert.COMMANDS,"browser","ui11","m2_db","m2_delivery","m2_ui") else True
             record.update(passed=passed is True,result=value)
         except Exception as exc:
             trace=traceback.extract_tb(exc.__traceback__)
@@ -95,7 +95,7 @@ def preserved(env):
            settings=db.execute("SELECT count(*) FROM alerting.rule_revision").fetchone()[0],
            proofs=db.execute("SELECT count(*) FROM alerting.source_proof").fetchone()[0],
            delivery_tables=db.execute("""SELECT count(*) FROM pg_tables WHERE schemaname='alerting'
-                                      AND tablename IN ('outbox','delivery')""").fetchone()[0])
+                                      AND left(tablename,7)='notify_'""").fetchone()[0])
 
 
 def additional_ui(env,url):
@@ -104,6 +104,22 @@ def additional_ui(env,url):
     result=ui11.run(env,url)
     result["rollover"]=rollover.run(env,url)
     result["passed"]=result["passed"] and result["rollover"]["passed"]
+    return result
+
+
+def ui_m2(env,url):
+    import m2screens,m2_http
+    http=m2_http.run(env,url)
+    result=m2screens.run(env,url)
+    result["http"]=http
+    result["passed"]=result["passed"] and http["passed"]
+    return result
+
+
+def scale(env,n):
+    import m2_scale
+    result=load.measure(env,n)
+    result.update(m2_scale.measure(env,n))
     return result
 
 
@@ -127,25 +143,34 @@ def suite(review,old,dist):
             major=db.execute("SELECT current_setting('server_version_num')::integer/10000").fetchone()[0]
             assert major==18
         sample.prepare(env)
-        with serve(env,old,extension=False,tag="baseline-web",old_dist=dist) as url:
-            review.step("baseline",lambda:http_checks.legacy(env,url))
         installed=review.step("projection",lambda:sample.install(env))
+        if installed:
+            with serve(env,old,extension=True,tag="baseline-web",old_dist=dist) as url:
+                review.step("baseline",lambda:http_checks.legacy(env,url))
+            import m2_fixture,m2_scenarios
+            installed=review.step("m2_db",lambda:m2_fixture.create(env))
         if installed:
             with serve(env,PILOT,extension=True,tag="m1-web") as url:
                 for name in ("access","configuration","load_web"):
                     review.step(name,lambda:getattr(http_checks,name)(env,url))
                 review.step("browser",lambda:screens.run(env,url))
                 review.step("ui11",lambda:additional_ui(env,url))
+                review.step("m2_ui",lambda:ui_m2(env,url))
+            review.step("m2_delivery",lambda:m2_scenarios.run(env))
+            from m2_shutdown import stop
+            with psycopg.connect(env.owner) as db:
+                assert stop(db)["mode"]=="OFF"
             before=preserved(env)
             def rollback():
-                with serve(env,old,extension=False,tag="rollback-web",old_dist=dist) as url:
+                with serve(env,old,extension=True,tag="rollback-web",old_dist=dist) as url:
                     old_result=http_checks.legacy(env,url)
+                    browser=cert.rollback_browser(env,url)
                 after=preserved(env)
-                assert before==after and not after["delivery_tables"]
-                return dict(old=old_result,extension_before=before,extension_after=after)
+                assert before==after and after["tables"]==19 and after["delivery_tables"]==6
+                return dict(old=old_result,extension_before=before,extension_after=after,browser=browser)
             review.step("rollback",rollback)
         for parents in (4,520):
-            review.step("scope-"+str(parents),lambda:load.measure(env,parents))
+            review.step("scope-"+str(parents),lambda:scale(env,parents))
     stopped=not (runtime/"pg18/postmaster.pid").exists()
     assert stopped
     return dict(stopped=stopped,pg_major=major)
@@ -176,7 +201,9 @@ def main():
         review.step("front",lambda:review.command("front",["node","--experimental-strip-types","--test",
                    "tests/operations.test.mjs"],UI))
         review.step("rules",lambda:review.command("rules",[py,"-B","-m","unittest","discover","-s","tests",
-                     "-p","test_m1*.py","-v"],PILOT))
+                     "-p","test_m[12]*.py","-v"],PILOT))
+        review.step("deploy",lambda:review.command("deploy",[py,"-B","-m","unittest","discover",
+                     "-s","scripts/release","-p","test_m*.py","-v"],ROOT))
         if built:
             review.step("isolation",lambda:suite(review,old,old_dist))
         cert.save(out,"after.json",cert.capture(old,old_dist))

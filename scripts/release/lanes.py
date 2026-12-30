@@ -9,15 +9,19 @@ from zoneinfo import ZoneInfo
 
 from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, M1, M11, NEW, OLD, OLDJOB,
                   OLDREFRESH, OLDTODAY, OLDWEB, PORTS, PRIOR, PRIOR_COMMIT, PRIOR_LANE, REFRESH, RELEASES, REVIEWS,
-                  SAFE, STAGED, SYSTEM, TAG, TODAY, WEB, capacity, check, cold_folder, confirm_site,
+                  SAFE, SOCKET, STAGED, SYSTEM, TAG, TODAY, WEB, capacity, check, cold_folder, confirm_site,
                   digest, event, field, folder, head, install, migrate, move_to, owner, ready, root_check,
                   routed, run, runtime, socket_ready, unit, wait_idle, warm, write)
 import httpx
 
+from m1_version import is_m2
 import collectors
 import m1_units
 if M11:
     import m11_rollout
+M2=is_m2(TAG)
+if M2:
+    import m2_rollout
 SHARED = (HOURLY, REVIEWS,*collectors.SHARED)
 BASE = (OLDJOB, OLDTODAY)
 CURRENT_JOBS = (JOB, TODAY)
@@ -53,6 +57,8 @@ def workers():
             if M11:
                 check(src.count("RUIYI_M1_ENABLED=1")==1 and "RUIYI_M1_PROJECT_DSN" not in src
                       and "RUIYI_M1_EVAL_DSN" not in src,"unexpected alert Web settings")
+                if M2:
+                    src=m2_rollout.web(src)
             elif M1:
                 check("RUIYI_M1_" not in src,"pre-existing M1 Web configuration")
                 src += "\n[Service]\nEnvironment=RUIYI_M1_ENABLED=1\n"
@@ -189,7 +195,9 @@ def prepare(archive, info):
     approved = head()
     cold_folder()
     migrate()
-    if M11:
+    if M2:
+        event("m2_prepared",**m2_rollout.prepare())
+    elif M11:
         event("m11_prepared",**m11_rollout.prepare())
     elif M1:
         event("m1_prepared", **m1_units.prepare())
@@ -230,6 +238,15 @@ def drain(names, *, retire=False):
 def protect():
     """A confirmed failure always closes writes before selecting the preheated PostgreSQL reader."""
     root_check()
+    pending_fence=False
+    if M2:
+        try:
+            m2_rollout.quiesce("protect")
+        except Exception:
+            # Never leave the write gate open while the DB is unavailable.
+            # The W18 rollback also independently requires a committed sender fence.
+            pending_fence=True
+            event("m2_stop_incomplete")
     write(GATE,"readonly",replace=True)
     if M1:
         try:
@@ -246,11 +263,14 @@ def protect():
         if field(service,"LoadState")=="loaded":
             unit("disable","--now",service)
     collectors.restore()
+    check(not pending_fence,"sender fence incomplete in protected mode")
     return event("fallback",release=SAFE,gate=GATE.read_text().strip(),https=routed(SAFE))
 
 
 def arm():
     ensure(TAG)
+    if M2:
+        m2_rollout.ensure_off()
     check(all(field(n+".timer")=="inactive" for n in BASE) and ready(WEB) and socket_ready(),
           "prior workers still active or candidate not ready")
     check(all(field(n+".service","WorkingDirectory")==str(NEW) for n in SHARED), "shared directory")
@@ -264,6 +284,8 @@ def arm():
 
 def switch():
     ensure(PRIOR)
+    if M2:
+        m2_rollout.ensure_off(initial=True,staged=True)
     verify_file(STAGED)
     receipt = json.loads(STAGED.read_bytes())
     check(receipt["index"]==digest((NEW/"release.json").read_bytes()) and all(
@@ -290,6 +312,8 @@ def switch():
         drain(SHARED)
         if M11:
             m11_rollout.activate()
+        if M2:
+            m2_rollout.bind()
         unit("disable","--now",OLDREFRESH)
         deploy_settings()
         collectors.verify()
@@ -298,7 +322,9 @@ def switch():
         move_to(TAG)
         if M1:
             proof=m1_units.first()
-            if M11:
+            if M2:
+                event("m2_first",**m11_rollout.first_receipt(proof),notification=m2_rollout.ensure_off())
+            elif M11:
                 event("m11_first",**m11_rollout.first_receipt(proof))
             else:
                 event("m1_first",**proof)
@@ -315,6 +341,8 @@ def switch():
 
 def pause():
     ensure(TAG)
+    if M2:
+        m2_rollout.quiesce("pause")
     check(all(ready(n+".timer") for n in (*SHARED,*CURRENT_JOBS)), "timers not active")
     try:
         if M1:
@@ -328,6 +356,8 @@ def pause():
 
 def paused():
     ensure(TAG)
+    if M2:
+        m2_rollout.ensure_off()
     check(all(field(n+".timer")=="inactive" for n in (*SHARED,*CURRENT_JOBS,*BASE)), "timer active")
     check(ready(WEB) and socket_ready(),"lane unavailable")
     if M1:
@@ -343,6 +373,8 @@ def rollback_m1():
     check(json.loads((OLD/"release.json").read_bytes())["commit"]==PRIOR_COMMIT,"old commit mismatch")
     check(collectors.ROLLBACK.is_file(),"old bindings missing")
     verify_file(collectors.ROLLBACK)
+    if M2:
+        m2_rollout.quiesce("rollback")
     write(GATE,"readonly",replace=True)
     try:
         m1_units.stop()
@@ -351,6 +383,8 @@ def rollback_m1():
         collectors.restore()
         if M11:
             m11_rollout.restore()
+        if M2:
+            m2_rollout.bind(restore=True)
         collectors.inventory(json.loads(collectors.OLD_FILES.read_bytes()))
         check(all(field(n+".service","WorkingDirectory")==str(OLD) for n in SHARED),
               "old bindings not restored")

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 from zipfile import ZipFile, ZIP_DEFLATED
-from m1_version import is_m1, is_maintenance
+from m1_version import is_m1, is_maintenance, is_m2
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT/"pilot/frontend/dist"
@@ -74,11 +74,15 @@ class Promotion:
 
     @property
     def m1(self):
-        return is_m1(self.tag)
+        return is_m1(self.tag) or self.m2
 
     @property
     def m11(self):
-        return is_maintenance(self.tag)
+        return is_maintenance(self.tag) or self.m2
+
+    @property
+    def m2(self):
+        return is_m2(self.tag)
 
     def inventory(self):
         if self.m1:
@@ -103,6 +107,11 @@ class Promotion:
         return {ref:oid for oid,ref in (line.split() for line in lines)}
 
     def accepted(self):
+        if self.m2:
+            import m2_certificate
+            self.parent=self.candidate_base=self.base
+            names,self.proof=m2_certificate.accepted(self)
+            return names
         if self.m11:
             import m11_certificate
             self.parent=self.candidate_base=self.base
@@ -292,7 +301,7 @@ class Promotion:
         sys.path.insert(0,str(ROOT/"scripts"))
         import w6_release as pack
         bins = self.out/"packages"
-        manifest = pack.build(bins,alerts=True) if self.m1 else pack.build(bins)
+        manifest = pack.build(bins,alerts=True,notifications=self.m2) if self.m1 else pack.build(bins)
         raw = bins/(manifest["version"]+".zip")
         need(digest(raw)==manifest["sha256"], "package digest")
         archive = bins/(self.tag+".zip")
@@ -316,7 +325,7 @@ class Promotion:
                 need(meta["version"]==self.tag and meta["commit"]==receipt["commit"] and
                      meta["source_tree"]==receipt["source_tree"] and meta["base"]==self.base and
                      meta["requires_pg"]==18 and meta["read_only"] is False,"M1 package metadata")
-                m1_certificate.check_package(receipt["commit"],files,pack)
+                m1_certificate.check_package(receipt["commit"],files,pack,notifications=self.m2)
             for name, checksum in files.items():
                 need(pack.allowed(name) and sha256(bundle.read(name)).hexdigest()==checksum,"bundle integrity")
                 if not name.startswith("frontend/dist/"):
