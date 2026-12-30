@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import v6_focus as focus
 from v6_context import current
-from v6_deployment import STORE,HISTORY_LIMIT_MIB,DATA_RESERVE_MIB
+from v6_deployment import STORE,PROJECTION_LIMIT_MIB,PROJECTION_RESERVE_MIB
 from v6_lingxing_pg import bound
 from v6_release import days,require
 from v6_store import digest,canonical
@@ -20,8 +20,8 @@ DAY=timedelta(days=1)
 
 def capacity(db):
     size=db.execute("SELECT pg_database_size(current_database())").fetchone()[0]
-    require(size<(HISTORY_LIMIT_MIB-64)*1048576 and
-            shutil.disk_usage("/data").free>(DATA_RESERVE_MIB+128)*1048576,"projection_capacity")
+    require(size<PROJECTION_LIMIT_MIB*1048576 and
+            shutil.disk_usage("/data").free>PROJECTION_RESERVE_MIB*1048576,"projection_capacity")
     return size
 
 

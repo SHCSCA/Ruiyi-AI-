@@ -16,6 +16,7 @@ import v6_focus_capture as cap
 import v6_focus_job as job
 import v6_focus_openapi as api
 import v6_focus_release as publication
+import v6_focus_recheck_schedule as schedule
 from v6_focus_recheck_rules import CHECKPOINTS, MONEY, compare, due, revision
 from v6_focus_recheck_pacing import ticket
 from v6_focus_schema import COLUMNS
@@ -185,7 +186,8 @@ _PASS_ERRORS=frozenset({
     "timing_priority","primary_temporarily_unavailable","wait_expired","hourly_priority",
     "missing_explicit_connector","focus_lock_lost","invalid_focus_scope","invalid_focus_request",
     "projection_capacity","ambiguous_focus_receipt","invalid_relay_config","invalid_api_account",
-    "invalid_focus_pair","invalid_focus_response",
+    "invalid_focus_pair","invalid_focus_response","invalid_recheck_slot","product_clock_changed",
+    "unexpected_holder","services_unavailable","timing_offline","invalid_pilot_state",
 })
 
 
@@ -236,6 +238,7 @@ def _scheduled(db,scope,today,window,reader,original):
     pending={str(day):age for day,age in selected.items()}
     failures=[]
     interrupted=None
+    waited=0
     for day,age in selected.items():
         try:
             with _guard(db,f"ruiyi:focus-product:{scope[0]}:{day}"):
@@ -248,7 +251,8 @@ def _scheduled(db,scope,today,window,reader,original):
                     require(plan[1]["release_id"]==release and plan[2].get(day)==age
                             and plan[1]["published"]<=started and job.bound(db)==scope,
                             "recheck_plan_changed")
-                with ticket():
+                with ticket() as delay:
+                    waited+=delay or 0
                     params,raw=reader.read(scope[1],day,sorted(focus.CHILDREN),window._before_rpc)
                 at=window._clock()
                 api.decode(scope,day,params,raw)
@@ -257,6 +261,11 @@ def _scheduled(db,scope,today,window,reader,original):
                 release=result["release_id"]
                 successful.extend(result["days"])
                 del pending[str(day)]
+        except schedule.BeforeDispatch:
+            # Raised only at a pre-wire guard. A network/validation error never
+            # enters the continuation set and is never automatically repeated.
+            interrupted="window_end"
+            break
         except Exception as exc:
             reason=_reason(exc)
             if str(day) not in pending:
@@ -269,7 +278,7 @@ def _scheduled(db,scope,today,window,reader,original):
     return dict(status="partial" if failures or interrupted else
                 ("reviewed" if release==prior["release_id"] else "revised"),
                 prior_release_id=prior["release_id"],release_id=release,days=successful,
-                rows=28*len(successful),pending=list(pending),failures=failures,
+                rows=28*len(successful),pending=list(pending),failures=failures,quota_wait_ms=waited,
                 **({"reason":interrupted} if interrupted else {}))
 
 
@@ -280,6 +289,15 @@ def run(db,*,interval=None,pin=None,plan_only=False):
             interval is not None and (plan_only or type(pin) is str and publication._HEX.fullmatch(pin))),
             "invalid_recheck_approval")
     since=time.monotonic()
+    round_type=job._Round
+    if interval is None and not plan_only:
+        if schedule.release_requested():
+            require(schedule.enabled(),"invalid_recheck_approval")
+            round_type=schedule.ReleaseWindow
+        elif schedule.enabled():
+            activated=cap._clock(db)
+            if schedule.morning(activated):
+                return schedule.run(db,activated,since)
     with _guard(db,job.LOCK):
         with cap.snapshot(db):
             scope=job.bound(db)
@@ -291,7 +309,7 @@ def run(db,*,interval=None,pin=None,plan_only=False):
                             release_id=prior["release_id"],dates={str(k):v for k,v in selected.items()})
             require(pin is None or hmac.compare_digest(token,pin),"recheck_plan_changed")
             _capacity(db)
-        window=job._Round(db,scope,started,time.sleep,since)
+        window=round_type(db,scope,started,time.sleep,since)
         with primary.session():
             reader=primary.current_primary()
             require(reader is not None,"missing_explicit_connector")
@@ -313,6 +331,7 @@ def run(db,*,interval=None,pin=None,plan_only=False):
 
 
 def main(args):
+    since=time.monotonic()
     try:
         if args in (["--due"],["--plan"]):
             options=dict(plan_only=args[0]=="--plan")
@@ -324,6 +343,8 @@ def main(args):
             return 2
         with job.host_connection("check") as db:
             report=run(db,**options)
+        if args==["--due"]:
+            report.update(elapsed_ms=round((time.monotonic()-since)*1000))
         print(canonical(report),flush=True)
         return 0 if report["status"] in ("reviewed","revised","already_checked","planned") else 3
     except Exception as exc:

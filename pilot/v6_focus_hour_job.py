@@ -18,7 +18,7 @@ from lx_collect_routes import Job
 from v6_ad_host import host_connection
 from v6_api_ads_host import connection
 from v6_context import current
-from v6_deployment import DATA_RESERVE_MIB, REPORT_LIMIT_MIB
+from v6_deployment import PROJECTION_LIMIT_MIB, PROJECTION_MIN_FREE_MIB
 from v6_focus_hour_roster import discover
 from v6_lingxing_pg import bound
 from v6_metrics import InvalidEvidence, PT
@@ -60,8 +60,8 @@ def _prepare(db,ctx,profile,reader):
     today=now.astimezone(PT).date()
     require(ctx["last"]==today and ctx["published"]<=now,"awaiting_today_release")
     policy=live.Policy(profile,(ENDPOINT,),hourly=(ENDPOINT,),history_days=1,ad_history_days=1,
-                       storage_path="/data",min_free_mib=max(DATA_RESERVE_MIB,4629),
-                       max_db_mib=min(REPORT_LIMIT_MIB,19982),
+                       storage_path="/data",min_free_mib=PROJECTION_MIN_FREE_MIB,
+                       max_db_mib=PROJECTION_LIMIT_MIB,
                        max_pages=1)
     # Historical contract approval proves availability of this endpoint only.
     # Never reuse the old campaign list. A fresh dated #6/#50 proof is required.

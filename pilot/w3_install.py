@@ -10,18 +10,19 @@ import secrets
 import sys
 
 from psycopg import sql
+from v6_deployment import HISTORY_LIMIT_MIB
 from w3_identity import STORE, encode
 
 
 ROLES = {"admin":"admin","shc":"admin","operator":"operator","viewer":"viewer"}
 SCHEMA = Path(__file__).with_name("w3_security.sql")
-PREFLIGHT = """
+PREFLIGHT = f"""
 DO $check$
 BEGIN
     IF current_database()<>'ruiyi' OR current_setting('port')<>'5432'
        OR current_setting('server_version_num')::int/10000<>18
        OR current_user<>'ruiyi'
-       OR pg_database_size(current_database())>=20046::bigint*1048576-16777216
+       OR pg_database_size(current_database())>={HISTORY_LIMIT_MIB - 16}::bigint*1048576
        OR (SELECT count(*) FROM v6.deployment_binding)<>1
        OR NOT EXISTS (SELECT FROM v6.deployment_binding
             WHERE database_name=current_database() AND deployment='gotonovo-us-test'

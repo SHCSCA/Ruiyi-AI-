@@ -13,8 +13,7 @@ class History(TestCase):
         ctx=dict(first=repair.FIRST,last=now.date(),closed_through=now.date()-timedelta(days=1))
         req=repair.request(ctx,"123",now)
         self.assertEqual((req.policy.ads,req.policy.ad_budget,req.policy.endpoint_budget),((6,10),12,6))
-        self.assertLessEqual(req.policy.max_db_mib,19982)
-        self.assertGreater(req.policy.min_free_mib,4628)
+        self.assertEqual((req.policy.max_db_mib,req.policy.min_free_mib),(23054,4629))
         with self.assertRaises(InvalidEvidence):
             repair.request(ctx,"123",now+timedelta(days=1))
 

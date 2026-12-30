@@ -90,7 +90,8 @@ export function allowed(view: View) {
   return views.some(item => item.id === view && can(item.permission))
 }
 export function currentView() {
-  const requested = location.hash.slice(1)
+  // Old advertising bookmarks may include a stale attribution query after the hash.
+  const requested = location.hash.slice(1).replace(/^(ads|terms)\?.*$/, '$1')
   return views.find(item => item.id === requested)?.id ??
     views.find(item => can(item.permission))?.id ?? 'overview'
 }

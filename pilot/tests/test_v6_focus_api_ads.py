@@ -104,6 +104,8 @@ class FocusApiAds(TestCase):
 
     def test_plan_has_full_set_no_cross_channel_or_backdated_settings_and_no_mutations(self):
         data=lane.plan(self.db)
+        policy=self.approved.call_args.args[2]
+        self.assertEqual((policy.max_db_mib,policy.min_free_mib),(23054,4629))
         self.assertEqual(data["counts"],{"due":44})
         self.assertEqual([sum(x["age"]==i for x in data["items"]) for i in lane.AGES],[18,13,13])
         self.assertEqual({x["variant"] for x in data["items"] if x["endpoint_id"]==10},{"keyword","target"})

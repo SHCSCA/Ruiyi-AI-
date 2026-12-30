@@ -22,7 +22,7 @@ CHROME = "chromium_headless_shell-1223/chrome-headless-shell-win64/chrome-headle
 READ = re.compile(
     r"/(?:login|admin/audit|workbench-next|favicon\.ico|w3-assets/assets/[\w.-]+-[a-f0-9]{16}\.(?:css|js)"
     r"|api/v2/(?:auth/me|operations/context|admin/audit/receipts|overview/trend|assets/asin-thumb/[A-Z0-9]{10}"
-    r"|entities|ads/entities|ads/top-group|ads/groups/[1-9][0-9]{0,30}/terms))")
+    r"|entities|ads/entities|ads/top-group|ads/campaigns|ads/groups/[1-9][0-9]{0,30}/terms))")
 
 
 def need(ok, reason):
@@ -271,6 +271,12 @@ class Walk:
                          ("month","本月",today.replace(day=1),today)):
                 try:
                     self.check_range(*args)
+                except Exception as exc:
+                    self.error(exc)
+            import ad_browser
+            for step in (lambda:ad_browser.yesterday(self,TREND),lambda:ad_browser.campaigns(self)):
+                try:
+                    step()
                 except Exception as exc:
                     self.error(exc)
             try:

@@ -30,7 +30,6 @@ const product=computed(()=>ops.selection.child_asin || ops.selection.parent_asin
 const params=computed(()=>({
   ...args(filters.value,ops.range,ops.selection),
   ad_type:filters.value.ad_type || 'ALL',
-  window:isBrand(filters.value.ad_type)?14:filters.value.window,
   locate_campaign:locate.value?ops.selection.campaign_id:undefined,
   locate_group:locate.value?ops.selection.group_id:undefined,
 }))
@@ -93,7 +92,7 @@ function inspect(c:Campaign,g?:CampaignGroup,history=false) {
   detail.value={...productParams(ops.selection),campaign_id:c.campaign_id,
     ad_type:c.ad_type,has_timeline:c.has_timeline,portfolio_name:c.portfolio_name,
     group_id:byGroup?g?.group_id:undefined,group:byGroup&&g?groupTitle(g):undefined,
-    name:campaignTitle(c),window:isBrand(c.ad_type)?14:filters.value.window,
+    name:campaignTitle(c),
     day:history?ops.selection.day:g?.last_day||c.last_day,
     tab:!byGroup||(history&&c.has_timeline!==false)?'timeline':undefined}
 }

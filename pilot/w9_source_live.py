@@ -12,7 +12,7 @@ from lx_collect_routes import Job, SETTINGS
 from lx_contract import V3_VERSION, endpoint_contract
 import v6_primary
 import v6_schedule as schedule
-from v6_deployment import DATA_RESERVE_MIB, HISTORY_LIMIT_MIB
+from v6_deployment import PROJECTION_LIMIT_MIB, PROJECTION_RESERVE_MIB
 from v6_lingxing_pg import bound
 from v6_metrics import PT
 from v6_release import require
@@ -41,8 +41,8 @@ class Receipt:
 
 def capacity(db):
     size=db.execute("SELECT pg_database_size(current_database())").fetchone()[0]
-    require(type(size) is int and 0<size<(HISTORY_LIMIT_MIB-64)*1024**2
-            and shutil.disk_usage("/data").free>(DATA_RESERVE_MIB+128)*1024**2,"collector_capacity")
+    require(type(size) is int and 0<size<PROJECTION_LIMIT_MIB*1024**2
+            and shutil.disk_usage("/data").free>PROJECTION_RESERVE_MIB*1024**2,"collector_capacity")
 
 
 def scoped(scope,rows,*,day=None):

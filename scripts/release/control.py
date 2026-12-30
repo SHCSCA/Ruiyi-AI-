@@ -12,7 +12,7 @@ import zipfile
 from promote import ROOT, digest, need
 
 HERE = Path(__file__).resolve().parent
-TASKS = {"prepare","switch","pause","catchup","alignment","project","arm","head","state","protect","reference","hold","restore_channels","repair_hours","search_history","parents","sp_status"}
+TASKS = {"prepare","switch","pause","catchup","alignment","project","arm","head","state","protect","reference","hold","restore_channels","repair_hours","search_history","rolling","parents","sp_status"}
 DRIVER = r"""
 import fcntl, io, json, os, re, resource, sys, tempfile, traceback, zipfile
 from pathlib import Path
@@ -33,16 +33,16 @@ try:
         import host
         import lanes
         host.root_check()
-        if task in ("prepare","switch","pause","catchup","project","arm","restore_channels","repair_hours","search_history","parents"):
+        if task in ("prepare","switch","pause","catchup","project","arm","restore_channels","repair_hours","search_history","rolling","parents"):
             lock_fd=os.open(host.ROOT,os.O_DIRECTORY|os.O_RDONLY)
             fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if task=="prepare":
             import collectors
             collectors.inventory(json.loads(bundle.read("inventory.json")),save=True)
             lanes.prepare(bundle.read("package.zip"),json.loads(bundle.read("info")))
-        elif task in ("parents","sp_status","restore_channels","repair_hours","search_history"):
+        elif task in ("parents","sp_status","restore_channels","repair_hours","search_history","rolling"):
             import collectors
-            if task in ("parents","sp_status","search_history"):
+            if task in ("parents","sp_status","search_history","rolling"):
                 getattr(collectors,task)()
             else:
                 collectors.repair(task)
@@ -164,7 +164,7 @@ class Control:
                 need(task=="reference" and ref is None, "unexpected protected response")
                 ref = item["protected"]
             elif "event" in item:
-                if task in ("parents","sp_status","restore_channels","repair_hours","search_history") and item.get("event") in (task,"repair_error"):
+                if task in ("parents","sp_status","restore_channels","repair_hours","search_history","rolling") and item.get("event") in (task,"repair_error","regular_review_result"):
                     stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
                     self.p.save(task+"-"+stamp+".json",item)
                 events.append(item)

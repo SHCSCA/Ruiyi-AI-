@@ -1,4 +1,4 @@
-"""Boundary behavior of the designated preview's two intake limits."""
+"""Boundary behavior of the designated preview's intake and publication limits."""
 from datetime import datetime, timezone
 import os
 import unittest
@@ -30,12 +30,15 @@ class IntakeGuards(unittest.TestCase):
 
     def test_preview_storage_defaults(self):
         with patch.dict(os.environ, {deployment.ENV:deployment.DEPLOYMENT}):
-            self.assertEqual(scheduler._storage_defaults(), ("/data", 4500, 21120))
+            self.assertEqual(scheduler._storage_defaults(), ("/data", 4500, 24192))
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(scheduler._storage_defaults(), (".", 2800, None))
         self.assertEqual(deployment.PRODUCT_LIMIT_MIB-deployment.REPORT_LIMIT_MIB, 50)
-        self.assertEqual(deployment.REPORT_LIMIT_MIB, 21070)
-        self.assertEqual(deployment.HISTORY_LIMIT_MIB, 20046)
+        self.assertEqual(deployment.REPORT_LIMIT_MIB, 24142)
+        self.assertEqual(deployment.HISTORY_LIMIT_MIB, 23118)
+        self.assertEqual(deployment.PROJECTION_LIMIT_MIB, 23054)
+        self.assertEqual(deployment.PROJECTION_RESERVE_MIB, 4628)
+        self.assertEqual(deployment.PROJECTION_MIN_FREE_MIB, 4629)
 
     def test_product_limit_and_filesystem_floor_are_independent(self):
         policy = scheduler.Policy(storage_path="/data", min_free_mib=deployment.DATA_RESERVE_MIB,
@@ -43,10 +46,11 @@ class IntakeGuards(unittest.TestCase):
         db = MagicMock()
         with patch.object(scheduler.shutil, "disk_usage") as usage:
             usage.return_value.free = 4500 * scheduler.MIB
-            db.execute.return_value.fetchone.return_value = (21120 * scheduler.MIB-1,)
+            limit = deployment.PRODUCT_LIMIT_MIB * scheduler.MIB
+            db.execute.return_value.fetchone.return_value = (limit-1,)
             policy.guard(db)
             usage.assert_called_once_with("/data")
-            db.execute.return_value.fetchone.return_value = (21120 * scheduler.MIB,)
+            db.execute.return_value.fetchone.return_value = (limit,)
             with self.assertRaisesRegex(scheduler.StorageGuard, "database_limit"):
                 policy.guard(db)
             db.execute.return_value.fetchone.return_value = (1,)
@@ -56,9 +60,10 @@ class IntakeGuards(unittest.TestCase):
 
     def test_all_three_reports_stop_at_the_same_byte(self):
         now = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)
+        limit = deployment.REPORT_LIMIT_MIB * scheduler.MIB
         for report in (v6_recent_terms, v6_mcp_brand, v6_mcp_product):
-            for size, expected in ((15950*scheduler.MIB, 'idle'), (21070*scheduler.MIB-1, 'idle'),
-                                   (21070*scheduler.MIB, 'capacity'), (21070*scheduler.MIB+1, 'capacity')):
+            for size, expected in ((limit-3072*scheduler.MIB, 'idle'), (limit-1, 'idle'),
+                                   (limit, 'capacity'), (limit+1, 'capacity')):
                 with self.subTest(report=report.__name__, size=size):
                     db = MagicMock(autocommit=True)
                     db.execute.return_value.fetchone.side_effect = [(True,), (now, size)]
@@ -78,13 +83,13 @@ class IntakeGuards(unittest.TestCase):
         db=MagicMock()
         with patch.dict(os.environ,{},clear=True), patch("shutil.disk_usage") as disk:
             disk.return_value.free=6_000*scheduler.MIB
-            for check,previous,error,reason in [
-                    (recovery,14926,InvalidEvidence,"history_near_capacity"),
-                    (_capacity,15950,_Stop,"database_limit"),
-                    *[(guard,16000,_Stop,"database_limit")
+            for check,maximum,error,reason in [
+                    (recovery,deployment.HISTORY_LIMIT_MIB,InvalidEvidence,"history_near_capacity"),
+                    (_capacity,deployment.REPORT_LIMIT_MIB,_Stop,"database_limit"),
+                    *[(guard,deployment.PRODUCT_LIMIT_MIB,_Stop,"database_limit")
                       for guard in (_product_capacity,focus_job,focus_capture,focus_publish)]]:
-                limit=(previous+5*1024)*scheduler.MIB
-                for n in (previous*scheduler.MIB,limit-1):
+                limit=maximum*scheduler.MIB
+                for n in (limit-3072*scheduler.MIB,limit-1):
                     db.execute.return_value.fetchone.return_value=(n,)
                     check(db)
                 for n in (limit,limit+1):
@@ -95,3 +100,28 @@ class IntakeGuards(unittest.TestCase):
             for check in (_capacity,focus_capture,focus_publish,focus_job):
                 with self.assertRaisesRegex(_Stop,"data_reserve"):
                     check(db)
+
+    def test_projection_and_channel_intake_keep_the_same_strict_reserves(self):
+        from v6_metrics import InvalidEvidence
+        from w5_publish import capacity as publish
+        from w9_source_live import capacity as channel
+        db = MagicMock()
+        limit = 23_054 * scheduler.MIB
+        floor = 4_628 * scheduler.MIB
+        with patch("shutil.disk_usage") as usage:
+            for check, reason in ((publish, "projection_capacity"), (channel, "collector_capacity")):
+                usage.return_value.free = floor+1
+                for n in (limit-3072*scheduler.MIB, limit-1):
+                    db.execute.return_value.fetchone.return_value = (n,)
+                    check(db)
+                db.execute.return_value.fetchone.return_value = (limit,)
+                with self.assertRaisesRegex(InvalidEvidence, reason):
+                    check(db)
+                db.execute.return_value.fetchone.return_value = (limit-1,)
+                usage.return_value.free = floor
+                with self.assertRaisesRegex(InvalidEvidence, reason):
+                    check(db)
+
+    def test_admin_bootstrap_keeps_its_own_history_margin(self):
+        from w3_install import PREFLIGHT
+        self.assertIn("pg_database_size(current_database())>=23102::bigint*1048576", PREFLIGHT)

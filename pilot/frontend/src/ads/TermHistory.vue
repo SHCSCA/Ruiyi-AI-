@@ -9,13 +9,13 @@ import { dailyCalendar, dailyLines, dailyStatus, sameDays, selectedDays, type Da
 import { useRows } from './query'
 import Pager from './Pager.vue'
 
-const props=defineProps<{row:Term;mode:'daily'|'compare';window:number;locked?:boolean;direct?:boolean}>()
+const props=defineProps<{row:Term;mode:'daily'|'compare';locked?:boolean;direct?:boolean}>()
 const emit=defineEmits<{jump:[item:Term,day?:string];close:[]}>()
 const ops=useOps()
 const path=computed(()=>'groups/'+encodeURIComponent(props.row.group_id)+'/terms')
 const params=computed(()=>({...ops.range,...productParams(ops.selection),
   campaign_id:props.row.campaign_id,term:props.row.term,
-  mode:props.direct&&props.mode==='daily'?'compare_daily':props.mode,window:props.window}))
+  mode:props.direct&&props.mode==='daily'?'compare_daily':props.mode}))
 // TermGrid keys this component by mode. A year of daily data fits in one bounded request.
 const {data,busy,issue,denied,current,load,go,exporting,downloading,save,error,stopDownload}=
   useRows<Term>(path,params,props.mode==='daily'?366:50)
@@ -57,7 +57,7 @@ function download() {
     dayStatus:selected.value,matches:page=>sameDays(days,page),
   })
 }
-watch(()=>[props.row.term,props.row.campaign_id,props.row.group_id,props.window,ops.range.start_date,
+watch(()=>[props.row.term,props.row.campaign_id,props.row.group_id,ops.range.start_date,
            ops.range.end_date,ops.range.category,ops.selection.parent_asin,ops.selection.child_asin],()=>{
   selected.value='all'
   expanded.value.clear()

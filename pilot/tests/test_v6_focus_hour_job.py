@@ -48,6 +48,8 @@ class HourlyHost(TestCase):
 
     def test_dry_run_and_empty_scope_never_open_remote_session(self):
         self.assertEqual(job.run(self.db,self.reader)['counts'],{'due':3})
+        policy=self.auth.call_args.args[2]
+        self.assertEqual((policy.max_db_mib,policy.min_free_mib),(23054,4629))
         self.discover.return_value=()
         self.assertEqual(job.run(self.db,self.reader,collect=True)['attempted'],0)
         self.connect.assert_not_called()

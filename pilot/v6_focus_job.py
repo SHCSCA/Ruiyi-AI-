@@ -36,30 +36,35 @@ _OWNED="""SELECT count(DISTINCT k.name)=2 FROM unnest(%s::text[]) AS k(name)
        AND l.mode='ExclusiveLock' AND l.granted"""
 
 
+def _openapi_priority(db,scope):
+    """Shared ownership vetoes. Each lane also enforces its own admission clock."""
+    services,locks=_services(db)
+    # MCP is optional. Only a fully absent service has no scheduling
+    # claim. A partial registration or an unrecognised holder still vetoes.
+    if (set(services)!={"timing","reports"} or set(locks)!={"timing","terms","sp","brand"}
+            or any(not s["exclusive"] and not
+                   (s.get("connections")==s.get("lock_holders")==s.get("matching_holders")==0)
+                   for s in services.values())):
+        return "services_unavailable"
+    if any(status not in {"idle","held"} for status in locks.values()):
+        return "unexpected_holder"
+    if "held" in locks.values():
+        return "collector_busy"
+    if services["timing"]["exclusive"]:
+        timing=pulse(db,scope)
+        if not timing.online:
+            return "timing_offline"
+        if timing.pending:
+            return "timing_priority"
+    return None
+
+
 def _reserved(db,p):
     """The shared guard groups unknown lock owners and expected work together."""
     if v6_primary.current_primary() is not None:
         if not 10<=p["now"].astimezone(PT).minute<54:
             return "hourly_priority"
-        services,locks=_services(db)
-        # MCP is optional. Only a fully absent service has no scheduling
-        # claim. A partial registration or an unrecognised holder still vetoes.
-        if (set(services)!={"timing","reports"} or set(locks)!={"timing","terms","sp","brand"}
-                or any(not s["exclusive"] and not
-                       (s.get("connections")==s.get("lock_holders")==s.get("matching_holders")==0)
-                       for s in services.values())):
-            return "services_unavailable"
-        if any(status not in {"idle","held"} for status in locks.values()):
-            return "unexpected_holder"
-        if "held" in locks.values():
-            return "collector_busy"
-        if services["timing"]["exclusive"]:
-            timing=pulse(db,p["scope"])
-            if not timing.online:
-                return "timing_offline"
-            if timing.pending:
-                return "timing_priority"
-        return None
+        return _openapi_priority(db,p["scope"])
     reason=_reservation(db,p)
     if reason=="collector_busy":
         services,locks=_services(db)
@@ -77,6 +82,8 @@ class _Deferred(Exception):
 
 
 class _Round:
+    rpc_budget=_RPC_BEFORE
+
     def __init__(self,db,scope,now,pause,since):
         self.db,self.scope,self.pause=db,scope,pause
         self.start=self.previous=now
@@ -101,7 +108,7 @@ class _Round:
         if (self.pause is None or self.waited+delay>_WAIT_LIMIT or self.previous.astimezone(PT).minute<10
                 or self.previous+timedelta(seconds=delay)>=self.slot+timedelta(minutes=54)):
             raise _Deferred(reason)
-        if self._elapsed(self.previous)+delay>=_RPC_BEFORE:
+        if self._elapsed(self.previous)+delay>=self.rpc_budget:
             raise _Deferred("wait_expired")
         started=time.monotonic()
         self.pause(delay)
@@ -143,7 +150,7 @@ class _Round:
         # Initialization, schema discovery and action may each need multiple
         # RPCs. Never start another one on a stale slot or near service expiry.
         clock=self._clock()
-        if self._elapsed(clock)>=_RPC_BEFORE or not 10<=clock.astimezone(PT).minute<54:
+        if self._elapsed(clock)>=self.rpc_budget or not 10<=clock.astimezone(PT).minute<54:
             raise _Deferred("wait_expired")
 
     def _read(self,sid,requested,children):

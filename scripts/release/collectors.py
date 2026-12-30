@@ -246,3 +246,85 @@ StandardOutput=append:"""+str(receipt)+"\nStandardError=journal\n"
     check(p.returncode==0 and len(rows)==2 and rows[-1]["status"]=="finished"
           and rows[-1]["remaining"]==0 and rows[-1]["attempted"]==sum(rows[0]["by_endpoint"].values()),
           "search history incomplete")
+
+
+def _review_snapshot(db,day):
+    row=db.execute("""WITH h AS (SELECT store_id,sid,scope_id,release_id,last_day,last_day-1 AS closed_through
+             FROM v6.focus_manifest WHERE store_id=%s ORDER BY release_id DESC LIMIT 1)
+        SELECT h.release_id,h.last_day,h.closed_through,count(*),count(DISTINCT f.child_asin),
+               count(DISTINCT f.parent_asin),sum(f.spend),sum(f.ad_sales_amount),
+               count(f.spend),count(f.ad_sales_amount)
+        FROM h JOIN v6.focus_release_day d USING(store_id,scope_id,release_id)
+        JOIN v6.focus_product_daily f USING(store_id,sid,scope_id,batch_id,report_date)
+        WHERE d.report_date=%s AND f.currency_code='USD' AND f.source_scope='asin'
+        GROUP BY 1,2,3""",(STORE,day)).fetchone()
+    check(row and row[2]==day and row[3:6]==(28,28,4) and row[8:]==(28,28),"unexpected review scope")
+    return dict(source=row[0],today=str(row[1]),day=str(day),spend=str(row[6]),ad_sales=str(row[7]))
+
+
+def rolling():
+    """One controlled normal --due pass. No retry of an uncertain or partially completed run."""
+    from datetime import datetime,timedelta,date
+    from zoneinfo import ZoneInfo
+    from lanes import paused,wait_idle,verify_file,template
+    paused()
+    runtime(NEW)
+    now=datetime.now(ZoneInfo("America/Los_Angeles"))
+    day=date.fromisoformat(CONFIG["review_day"])
+    check(now.date()==day+timedelta(days=1) and (10<=now.minute<=16 or 31<=now.minute<=39),
+          "outside controlled review window")
+    for name in (REVIEWS,PARENT,SP,HOURS,CHANNEL,"ruiyi-openapi-negatives"):
+        wait_idle(name)
+    with owner() as db:
+        capacity(db)
+        before=_review_snapshot(db,day)
+        check(not db.execute("""SELECT 1 FROM v6.focus_recheck WHERE store_id=%s AND
+              run_day=%s AND checkpoint>0 LIMIT 1""",(STORE,now.date())).fetchone(),"regular review already recorded")
+        check(db.execute("""SELECT source_release_id FROM w5.publish_manifest
+              WHERE store_id=%s AND head""",(STORE,)).fetchone()==(before["source"],),"unpublished product version")
+    name=CONFIG["lane"]+"-rolling.service"
+    receipt=ETC/(TAG+"-rolling.jsonl")
+    check(not receipt.exists() and not receipt.is_symlink(),"review already attempted")
+    base=SYSTEM/(REVIEWS+".service")
+    verify_file(base)
+    body=base.read_text("utf8")
+    check(field(REVIEWS+".service","FragmentPath")==str(base) and
+          field(REVIEWS+".service","WorkingDirectory")==str(NEW) and
+          all(x in body for x in ("RUIYI_FOCUS_OPENAPI=relay","LoadCredentialEncrypted=lx-relay:",
+              "Type=oneshot","User=ruiyi-pilot","v6_focus_recheck.py --due")), "bad review template")
+    content=body.split("[Install]")[0]+"\n[Service]\n"+PACING+f"""WorkingDirectory={NEW}
+Environment=RUIYI_INTRADAY_SLOT=1 RUIYI_RECHECK_RELEASE=1
+ExecStart=
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B -u v6_focus_recheck.py --due
+Restart=no
+TimeoutStartSec=870s
+StandardOutput=append:{receipt}
+StandardError=journal
+"""
+    write(SYSTEM/name,content,mode=0o600)
+    unit("daemon-reload")
+    check(template(name)==content and field(name)=="inactive" and field(name,"WorkingDirectory")==str(NEW)
+          and "v6_focus_recheck.py --due" in field(name,"ExecStart"),"review binding")
+    paused()
+    check(datetime.now(ZoneInfo("America/Los_Angeles")).hour==now.hour, "review hour changed")
+    with receipt.open("xb") as stream:
+        os.fchmod(stream.fileno(),0o600)
+    event("regular_review_requested",before=before)
+    proc=sp.run(["/usr/bin/systemctl","start",name],stdin=sp.DEVNULL,capture_output=True,timeout=900)
+    rows=[json.loads(v) for v in receipt.read_bytes().splitlines() if v.startswith(b"{")]
+    check(len(rows)==1,"missing rolling receipt")
+    data=rows[0]
+    with owner() as db:
+        capacity(db)
+        after=_review_snapshot(db,day)
+    fields=("status","reason","elapsed_ms","prior_release_id","release_id","quota_wait_ms","pending","failures","rows")
+    days=[{k:x.get(k) for k in ("day","checkpoint","revised","amounts","fields","checked_at","source_sha256")}
+          for x in data.get("days",[])]
+    event("regular_review_result",before=before,after=after,days=days,**{k:data.get(k) for k in fields})
+    ages=(*range(1,15),30,60)
+    expected={(str(now.date()-timedelta(days=a)),a) for a in ages}
+    check(proc.returncode==0 and data["status"] in ("reviewed","revised") and not data.get("pending")
+          and not data.get("failures") and data["prior_release_id"]==before["source"]
+          and data["release_id"]==after["source"] and data["rows"]==28*len(ages)
+          and len(days)==len(ages) and {(x["day"],x["checkpoint"]) for x in days}==expected,
+          "regular review incomplete")

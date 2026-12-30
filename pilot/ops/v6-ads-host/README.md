@@ -12,7 +12,7 @@
 - 每小时第 54 分钟，`ruiyi-focus-group-hours.timer` 在测试服触发单店 SP 广告组小时报表。核实同一版本、同日推广商品报表与配置后再按活动打包请求。时点数据进入下一发布版本。日志中的 `missing_evidence` 或退出码 4 表示有日期缺少归属证据，查看具体原因后再判断覆盖范围。
 - 两项 MCP 辅助服务已按用户决定暂停。保留历史数据及限流记录，用户通知恢复之前不得启用或主动试探。以下旧版 MCP 部署和恢复说明仅作维护参考。
 - 测试服通过已核验的固定出口调用领星。密文 `pg_api_password` 与 `lx-relay` 由 systemd 提供，OpenAPI 应用授权只放在主机受限文件。专用 PostgreSQL 角色 `ruiyi_api_collector` 的权限见 `openapi-collector-grants.sql`。未开放领星广告写接口。按月检查四个广告事实表的后续分区，由库所有者提前建立，采集角色无建表权限。
-- 按 `v6_deployment.py` 的配置，商品、广告日报及历史采集暂停线分别为 21,120、21,070、20,046 MiB。数据盘另留 4,500 MiB。先触及任何适用的保护条件就暂停写入。查看 `systemctl list-timers 'ruiyi-*'`、各单元最近的 Result、attempted 和 counts，并核对数据库收件及发布版本。服务就绪不代表数据已齐。
+- 按 `v6_deployment.py` 的配置，商品、广告日报及历史采集的数据库暂停线分别为 24,192、24,142、23,118 MiB。数据盘另留 4,500 MiB。W5 发布及配套广告采集在数据库达到 23,054 MiB 时暂停。发布要求数据盘可用空间大于 4,628 MiB，SP、广告组小时和搜索词补采按整 MiB 检查，至少保留 4,629 MiB。查看 `systemctl list-timers 'ruiyi-*'`、各单元最近的 Result、attempted 和 counts，并核对数据库收件及发布版本。服务就绪不代表数据已齐。
 - MCP 遇到 429 后使用 PostgreSQL 中的 `lx_source.mcp_rate_window` 共享冷却。之后的 429 如包含格式正确的领星请求标识，可在 `lx_source.mcp_rate_diagnostic` 核对。只记录识别过的标识、时点和方法等固定字段，不保存认证头、错误原文或密钥。
 
 ## 分时模板的单次补查

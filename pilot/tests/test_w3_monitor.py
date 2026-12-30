@@ -69,6 +69,14 @@ class MonitorSignals(TestCase):
         self.assertEqual(schedule._run_day("focus-product", NOW.replace(hour=0, minute=22)), DAY)
         self.assertEqual(schedule._run_day("focus-recheck", NOW.replace(hour=18, minute=35)), DAY)
 
+    def test_review_day_changes_at_seven_beijing_in_winter_and_summer(self):
+        from zoneinfo import ZoneInfo
+        for d in (date(2026,12,30),date(2027,6,17)):
+            now=datetime(d.year,d.month,d.day,7,0,tzinfo=ZoneInfo("Asia/Shanghai"))
+            self.assertEqual(schedule._run_day("focus-recheck",now),d-timedelta(days=1))
+            self.assertEqual(schedule._run_day("focus-recheck",now-timedelta(seconds=1)),d-timedelta(days=2))
+        self.assertIn("07:00",host.JOBS["focus-recheck"][1])
+
     def test_cooldown_lower_bound_never_overrides_provider(self):
         db = MagicMock()
         future = NOW + timedelta(hours=8)
@@ -154,7 +162,7 @@ class MonitorRoutes(TestCase):
         self.assertEqual(result.status_code, 200)
         self.db.execute.assert_any_call("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         self.assertEqual(result.json()["database_bytes"], monitor.MIB)
-        self.assertEqual(result.json()["history"]["limit_mib"], 20_046)
+        self.assertEqual(result.json()["history"]["limit_mib"], 23_118)
         self.assertEqual(result.json()["disk"]["state"], "unknown")
         self.assertEqual(result.json()["archive"]["cleanup"], "paused")
         self.assertEqual(len(result.json()["jobs"]), 6)
