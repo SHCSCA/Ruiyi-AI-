@@ -9,12 +9,13 @@ from unittest.mock import MagicMock
 from fastapi import HTTPException
 from starlette.datastructures import QueryParams
 
-from w4_ads_common import result
+from w4_ads_common import result,parse
 from w4_ads_scope import Session, pinned
 from w4_ads_detail import timeline, hourly, placements
 from w4_ads_terms import negatives, terms
 from v6_sp_placement_reference import observations
 from w5_ads_seed import seed
+from w12_term_calendar import first_record,proofs
 
 TODAY=date(2026,12,27)
 DAY=TODAY-timedelta(days=3)
@@ -44,6 +45,54 @@ def body(response):
 
 
 class PublishedAds(TestCase):
+    def test_first_record_uses_the_full_physical_release_and_exact_authorized_triple(self):
+        for mode in ("daily","compare_daily"):
+            s=session(term="Tap",mode=mode,match_type="exact")
+            s.ctx=dict(CTX,base_id=1500000000,first=TODAY-timedelta(days=365))
+            s.db.execute.return_value=SimpleNamespace(fetchone=lambda:(s.ctx["first"],))
+            self.assertEqual(first_record(s,"21","37","Tap",{DAY}),s.ctx["first"])
+            query,args=s.db.execute.call_args.args
+            expected="tap" if mode=="compare_daily" else "Tap"
+            self.assertEqual((args["cid"],args["gid"],args["word"],args["lo"],args["hi"],args["release"]),
+                             ("21","37",expected,s.ctx["first"],TODAY,1500000000))
+            self.assertIn("g.active_asins && %(selected)s",query)
+            self.assertIn("g.asins <@ %(allowed)s",query)
+            self.assertNotIn("match_type",query)
+            self.assertIn("md5(t.term)" if mode=="daily" else "lower(btrim(t.term))",query)
+
+    def test_directory_only_days_require_complete_membership_and_both_report_variants(self):
+        s=session(mode="daily",term="tap",child_asin=A)
+        s.links.clear()
+        for parents,members,selected,permit in (
+                ([P],[A,B],[A],True),([P],[A,C],[A],False),([P],[B],[A],False),
+                ([P],[A,B],[B],False),([P,"foreign"],[A],[A],False)):
+            s.db.execute.side_effect=[SimpleNamespace(fetchone=lambda:(True,)),
+                                      [(DAY,True,parents,members,selected)]]
+            reports,owner=proofs(s,"21","37")
+            self.assertEqual(reports,{DAY})
+            self.assertEqual(bool(owner),permit)
+            stmt,args=s.db.execute.call_args.args
+            self.assertIn("w5.term_day_proof",stmt)
+            self.assertIn("w5.term_group_proof",stmt)
+            self.assertEqual((args["cid"],args["gid"],args["release"]),("21","37",CTX["release_id"]))
+        s.db.execute.side_effect=[SimpleNamespace(fetchone=lambda:(False,))]
+        self.assertEqual(proofs(s,"21","37"),(set(),{}))
+
+    def test_term_calendar_can_request_the_full_366_day_projection_only_on_daily_routes(self):
+        def request(path,**q):
+            return SimpleNamespace(url=SimpleNamespace(path=path),query_params=QueryParams(q))
+        path="/api/v2/ads/groups/37/terms"
+        first=TODAY-timedelta(days=365)
+        for mode in ("daily","compare_daily"):
+            q=parse(request(path,page_size=366,mode=mode,start_date=str(first),end_date=str(TODAY)))
+            s=Session(MagicMock(),dict(CTX,first=first),ACCESS,q)
+            self.assertEqual(len(s.dates),366)
+        with self.assertRaises(HTTPException):
+            parse(request(path,page_size=366,mode="group"))
+        with self.assertRaises(HTTPException):
+            parse(request(path,mode="daily",day_status="unknown"))
+        with self.assertRaises(HTTPException):
+            parse(request("/api/v2/ads/campaigns",mode="daily",page_size=366))
     def test_only_approved_batch_joins_on_each_domain_and_market(self):
         stmt=pinned("dm_search_term_daily","a.term")
         for key in ("p.domain='ads'","p.release_id=%(release)s","a.store_id=%(store)s",

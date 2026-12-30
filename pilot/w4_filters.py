@@ -14,7 +14,7 @@ def invalid():
     raise HTTPException(422,"请检查查询条件、日期或指标范围。")
 
 
-def check(request,allowed):
+def check(request,allowed,*,daily_terms=False):
     q=request.query_params
     if len(q.multi_items())!=len(q) or not set(q)<=set(allowed):
         invalid()
@@ -30,7 +30,8 @@ def check(request,allowed):
             invalid()
     if not re.fullmatch("[1-9][0-9]{0,5}",q.get("page","1")):
         invalid()
-    if q.get("page_size","20") not in {"20","50","100"} or q.get("export","csv")!="csv":
+    sizes={"20","50","100","366"} if daily_terms else {"20","50","100"}
+    if q.get("page_size","20") not in sizes or q.get("export","csv")!="csv":
         invalid()
     if q.get("order","desc") not in ("asc","desc"):
         invalid()

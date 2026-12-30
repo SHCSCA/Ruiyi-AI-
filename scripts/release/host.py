@@ -171,6 +171,7 @@ def install(archive,info):
                    "v6_focus_capture.py","v6_focus_job.py","v6_product_rolling_trail.py",
                    "w5_projector.py","w11_intraday.sql","w11_recheck.sql","w11_slot.py",
                    "v6_focus_recheck_november.py","w8_parent_sync.py","w12_hour_repair.py",
+                   "w12_term_proof.sql","w12_term_proof.py","w12_term_calendar.py",
                    "w12_hours.sql","w12_hours.py","w9_history.sql","w9_sync.py","w3_ad_clock.py",
                    "v6_api_ads_host.py","v6_focus_hour_job.py","v6_focus_hour_roster.py","w11_archive.py","w11_close.py",
                    "v6_focus_recheck.py","frontend/dist/.vite/manifest.json","frontend/dist/index.html"}<=expected,
@@ -264,7 +265,7 @@ def migrate():
         capacity(db)
         db.execute(W10_DDL)
         db.execute(DDL)
-        for file in ("w11_intraday.sql","w12_hours.sql","w9_history.sql"):
+        for file in ("w11_intraday.sql","w12_hours.sql","w9_history.sql","w12_term_proof.sql"):
             db.execute((NEW/file).read_text("utf-8"))
         row=db.execute("""SELECT has_table_privilege('lx_source.receipt','INSERT'),
             has_table_privilege('v6.focus_manifest','INSERT'),

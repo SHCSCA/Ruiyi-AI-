@@ -108,7 +108,8 @@ class Session:
         else:
             self.dates=days(*period(q,ctx))
         year=(len(self.dates)==366 and self.dates[0].year==self.dates[-1].year)
-        if not self.dates or len(self.dates)>365 and not year:
+        full_calendar=len(self.dates)==366 and q.get("mode") in ("daily","compare_daily")
+        if not self.dates or len(self.dates)>365 and not (year or full_calendar):
             invalid()
         self.allowed,self.selected=selection(self)
         self.names=access.parents | self.allowed
@@ -140,7 +141,7 @@ class Session:
         query=pinned("dm_ad_group_daily",projection,extra)
         for d,c,g,all_asins,active,wide,state,negative,*values in self.db.execute(query,args):
             members=frozenset(all_asins)
-            if not (members<=self.allowed and self.selected.intersection(active)):
+            if not (members<=self.allowed and set(active)<=members and self.selected.intersection(active)):
                 continue
             self.links[d,c,g]=Link(members,frozenset(self.selected.intersection(active)),amounts(*values))
             self.negatives[d,c,g]=negative
@@ -154,9 +155,12 @@ class Session:
         return {d for d,c,g in self.links if c==cid and (gid is None or g==gid)
                 and (not wide or (d,c) not in self.blocked)}
 
-    def group(self,cid,gid,*,wide=False):
+    def validate_group(self,cid,gid):
         if not ID.fullmatch(cid or "") or not ID.fullmatch(gid or "") or self.profile in (cid,gid):
             invalid()
+
+    def group(self,cid,gid,*,wide=False):
+        self.validate_group(cid,gid)
         permitted=self.keyed(cid,gid,wide=wide)
         if not permitted:
             raise HTTPException(403,"所选时间内无法核实完整的广告组权限。")

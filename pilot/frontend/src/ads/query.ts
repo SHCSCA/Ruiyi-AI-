@@ -3,7 +3,7 @@ import { api, ApiError, can } from '../api'
 import { toast } from '../motion'
 import { holdPublication } from '../ops/context'
 import { readPublished, versionOnly } from '../ops/publishedRead'
-import type { Page } from './model'
+import type { Page, TermDayStatus } from './model'
 
 type Parameters = Record<string,string|number|null|undefined>
 export function endpoint(path:string, parameters:Parameters) {
@@ -109,18 +109,30 @@ export function useRows<T>(path:ComputedRef<string>, params:ComputedRef<Paramete
     queryKey.value=pin||''
     page.value=n
   }
-  async function save(filename:string) {
+  async function save(filename:string, selection?:{dayStatus:TermDayStatus; matches:(page:Page<T>)=>boolean}) {
     if (!exporting.value) return
     const request = new AbortController()
     const pinned = new URL(base.value,location.origin)
     if (read.data.value?.query_id) pinned.searchParams.set('query_id',read.data.value.query_id)
     for (const k of ['locate_campaign','locate_group']) pinned.searchParams.delete(k)
-    pinned.searchParams.set('export','csv')
     stop()
     download=request
     downloading.value=true
     const timeout=window.setTimeout(()=>request.abort(),120000)
     try {
+      if (selection) {
+        // Local filters are instant. A narrower download must first acquire its own server cursor.
+        pinned.searchParams.delete('query_id')
+        pinned.searchParams.set('day_status',selection.dayStatus)
+        const check=new URL(pinned)
+        check.searchParams.set('page','1')
+        check.searchParams.set('page_size',String(size.value))
+        const page=await readPublished<Page<T>>(check.href,request.signal)
+        if (request.signal.aborted || !read.current.value) return
+        if (!page.query_id || !selection.matches(page)) throw new Error('日期或数据已变化，请重新查询后导出。')
+        pinned.searchParams.set('query_id',page.query_id)
+      }
+      pinned.searchParams.set('export','csv')
       const res=await fetch(pinned, {signal:request.signal,credentials:'same-origin',mode:'same-origin',cache:'no-store',redirect:'error'})
       if (res.status===401) {
         location.replace('/login')

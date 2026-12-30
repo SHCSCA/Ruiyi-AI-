@@ -22,7 +22,7 @@ LOCAL = ("test_w4_products.Measures", "test_w4_products.ReportLocks", "test_w4_p
          "test_v6_midnight_receipts117","test_w12_ads","test_v6_windows_ad_cli","test_v6_schedule",
          "test_v6_focus_channels_ads.ChannelReports","test_v6_focus_target_days.TargetDays",
          "test_v6_annual_native.SelectorContract","test_v6_period_bindings.PeriodScheduler",
-         "test_w4_ads.ArithmeticAndEvidence","test_w4_ads.GroupScope","test_w12_search_repair")
+         "test_w4_ads","test_w12_search_repair","test_w12_term_proof")
 
 
 def main():

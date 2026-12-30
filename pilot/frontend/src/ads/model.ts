@@ -17,12 +17,10 @@ export interface Metric {
   roas?: Amount
   over_target?: boolean|null
 }
+export type TermDayStatus = 'active'|'before_first_seen'|'zero_activity'|'missing_report'
 export interface TermCalendar {
-  first_seen:string
-  observed:string[]
-  before_first:string[]
-  verified_zero:string[]
-  unverified:string[]
+  first_seen_day:string|null
+  counts:Record<TermDayStatus,number>
   intraday:string[]
 }
 export interface Page<T> {
@@ -85,6 +83,14 @@ export interface Term extends Metric {
   target?: string|null
   asins?: string[]
   aba?: Amount
+}
+export interface TermDay extends Term {
+  day:string
+  status:TermDayStatus
+  status_label:string
+  first_seen_day:string|null
+  intraday:boolean
+  missing_reason?:'missing_report'|'unverified_group'|null
 }
 export interface Target extends Metric {
   text: string|null

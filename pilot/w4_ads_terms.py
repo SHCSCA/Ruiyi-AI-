@@ -32,6 +32,8 @@ def words(s,links):
         else:
             args["term"]=s.q["term"]
             clause+=" AND md5(a.term)=md5(%(term)s) AND a.term=%(term)s"
+        args["masked"]=s.q["term"]==MASKED
+        clause+=" AND (a.target_kind='masked_product')=%(masked)s"
     query=pinned("dm_search_term_daily",
                  "a.campaign_id,a.group_id,a.term,a.match_type,a.target_label,"+DAILY,clause)
     items=[]
@@ -49,9 +51,25 @@ def terms(s,cid,gid):
     phrase=s.q.get("term")
     if mode in ("daily","compare") and not phrase:
         invalid()
+    if phrase and (not phrase.strip() or s.clean(phrase)!=phrase):
+        invalid()
     if phrase==MASKED and mode=="compare":
         invalid()
-    eligible=s.group(cid,gid)
+    if mode=="daily":
+        from w12_term_calendar import classify, proofs
+        s.validate_group(cid,gid)
+        if not s.selected or s.q.get("ad_type","ALL") not in ("SP","ALL"):
+            raise HTTPException(403,"无法核实该广告组的搜索词归属。")
+        evidence=proofs(s,cid,gid)
+        if getattr(s,"term_proof_bound",False):
+            # A dated directory can reveal an out-of-scope sibling. The real
+            # term row still needs the complete, current membership to be visible.
+            owners=evidence[1]
+            s.links={k:v for k,v in s.links.items() if k[1:]==(cid,gid)
+                     and k[0] in owners and v.members<=owners[k[0]]}
+        eligible=s.keyed(cid,gid)
+    else:
+        eligible=s.group(cid,gid)
     links={k:v for k,v in s.links.items() if mode=="compare" or k[1:]==(cid,gid)}
     rows,states=words(s,links)
     grouped=defaultdict(list)
@@ -59,13 +77,17 @@ def terms(s,cid,gid):
     asins=defaultdict(set)
     matches=defaultdict(set)
     texts=defaultdict(set)
+    excluded=set()
     for day,campaign,group,word,match,text,metrics in rows:
         if mode=="daily" and (day not in eligible or (campaign,group)!=(cid,gid)):
             continue
         if s.q.get("mode") in ("compare","compare_daily") and phrase and word.strip().lower()==phrase.strip().lower():
             word=phrase
-        if ((phrase and phrase!=word) or not contains(s.q,word)
-                or s.q.get("match_type","ALL") not in ("ALL","",match,match.upper())):
+        if phrase and phrase!=word:
+            continue
+        if (not contains(s.q,word)
+                or s.q.get("match_type","ALL") not in ("ALL","",match,(match or "").upper())):
+            excluded.add(day)
             continue
         key=(campaign,group,word,day if mode=="daily" else None)
         grouped[key].append(metrics)
@@ -76,10 +98,7 @@ def terms(s,cid,gid):
             matched.add(word)
     calendar=None
     if mode=="daily":
-        from w12_term_calendar import classify
-        if getattr(s,"group_states",None):
-            states={d:v for (d,c,g),v in s.group_states.items() if (c,g)==(cid,gid)}
-        calendar=classify(s,cid,gid,phrase,grouped,states,asins)
+        calendar,classification=classify(s,cid,gid,phrase,grouped,asins,evidence)
     output=[]
     goals=targets_for(s)
     filtered=any(s.q.get(k) not in (None,"","ALL") for k in ("method","status","budget_tool"))
@@ -103,15 +122,22 @@ def terms(s,cid,gid):
             if not _filters(s.q,item):
                 continue
         item["over_target"]=_over(item,goals)
+        if not accepted(s.q,item):
+            continue
         if day:
-            verified_zero=day in calendar["verified_zero"]
-            item.update(day=day,status="verified_zero" if verified_zero else "ready")
-            if verified_zero:
+            item.update(classification[day])
+            if item["status"]!="active":
+                if day in excluded or not contains(s.q,word):
+                    continue
                 item.update(match_type=None,target=None)
-        if accepted(s.q,item):
-            output.append(item)
+        output.append(item)
     if mode=="daily":
-        output.sort(key=lambda r:r["day"],reverse=True)
+        counts=calendar["counts"]
+        for k in counts:
+            counts[k]=sum(row["status"]==k for row in output)
+        if s.q.get("day_status","all")!="all":
+            output=[r for r in output if r["status"]==s.q["day_status"]]
+        output.sort(key=lambda r:r["day"],reverse=s.q.get("order","desc")=="desc")
     else:
         output=sorted_rows(s.q,output)
     note=None if mode=="daily" else s.span(eligible & set(states))
@@ -125,8 +151,9 @@ def terms(s,cid,gid):
         note="所查日期没有匹配的客户搜索词，可查看来源组当日操作。"
     if "export" not in s.q:
         attach(s,output)
-    return result(s,output,note=note,**({"calendar":calendar} if calendar else {}),
-                  export=("campaign_id","group_id","term","day") if mode=="daily"
+    extra=dict(calendar=calendar,first_seen_day=calendar["first_seen_day"]) if calendar else {}
+    return result(s,output,note=note,**extra,
+                  export=("campaign_id","group_id","term","day","status_label","first_seen_day","intraday") if mode=="daily"
                   else ("campaign_id","group_id","term"))
 
 

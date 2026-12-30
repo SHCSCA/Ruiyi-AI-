@@ -16,6 +16,7 @@ from v6_release import require, days
 from v6_store import canonical,digest
 from w4_ads_common import total,values
 import w5_ads_offline as legacy
+import w12_term_proof as term_proof
 
 WINDOWS=(1,7,14,30)
 COLUMNS={
@@ -80,6 +81,9 @@ def fingerprints(db,ctx):
         parts[day].append(token)
     from w9_catalog import latest
     catalog=ctx["ad_catalog_id"]=latest(db,ctx)
+    # Bootstrap dated term evidence even with an unchanged catalog. Historical
+    # ad day hashes and their existing financial projections remain reusable.
+    parts[last].append(term_proof.VERSION)
     if catalog:
         parts[last].append("verified-catalog:"+catalog)
     # Active-day ads depend on the signed member set (the caller includes
@@ -232,7 +236,7 @@ def project(db,ctx):
     """,(*writer.scope[:2],list(writer.days.values()))))
     pending=sorted(d for d,k in writer.days.items() if existing.get(d)!=k)
     if not pending:
-        return {}
+        return dict(term_proof=term_proof.project(db,ctx,writer.scope[2]))
     with repeated_selection(db,ctx):
         sessions={w:legacy.Session(db,ctx,writer.scope[2],pending,w) for w in WINDOWS}
         base=sessions[7]
@@ -261,4 +265,5 @@ def project(db,ctx):
             writer.add("ad_day_seal",day,focus.PARENTS,count,day in proofs.complete,expected,
                        proofs.counts[day])
         writer.flush()
-    return dict(writer.counts)
+        evidence=term_proof.project(db,ctx,writer.scope[2])
+    return dict(writer.counts,term_proof=evidence)
