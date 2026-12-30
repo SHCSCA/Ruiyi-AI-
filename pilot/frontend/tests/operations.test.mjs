@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {dates, presetRange} from '../src/ops/calendar.ts'
 import {change, format, sign, valueFor} from '../src/products/metrics.ts'
 import {plot} from '../src/products/plot.ts'
+import {dailyCalendar,dailyLines,dailyStatus,sameDays,selectedDays} from '../src/ads/termDays.ts'
 
 test('Pacific business day anchors every preset, including a closed prior month', () => {
   const today='2026-12-28'
@@ -55,4 +56,88 @@ test('zero attributed sales draw zero ACOS only in the chart, never for missing 
   assert.deepEqual(plot('acos',{spend:null,ad_sales:0,acos:null}),{value:null,label:'—'})
   assert.equal(format('spend',0),'$0.00')
   assert.equal(format('spend',null),'—')
+})
+
+function daily(day,status,overrides={}) {
+  const metrics = status==='active'
+    ? {impressions:130,clicks:4,spend:'1.16',orders:1,sales:'17.30',acos:'6.705'}
+    : status==='zero_activity'
+      ? {impressions:0,clicks:0,spend:'0.00',orders:0,sales:'0.00',acos:null}
+      : {impressions:null,clicks:null,spend:null,orders:null,sales:null,acos:null}
+  return {campaign_id:'11',group_id:'22',term:'sink',day,status,first_seen_day:'2026-12-18',
+    intraday:false,missing_reason:status==='missing_report'?'missing_report':null,...metrics,...overrides}
+}
+function termPage(items) {
+  const counts={active:0,zero_activity:0,before_first_seen:0,missing_report:0}
+  for (const item of items) counts[item.status]++
+  return {release_id:1,query_id:'a'.repeat(64),items,total:items.length,page:1,page_size:366,
+          calendar:{first_seen_day:items[0]?.first_seen_day??null,counts,intraday:items.filter(x=>x.intraday).map(x=>x.day)}}
+}
+function earlyDays() {
+  return Array.from({length:18},(_,i)=>daily(new Date(Date.UTC(2026,11,17-i)).toISOString().slice(0,10),'before_first_seen'))
+}
+
+test('a verified zero is neutral, a missing report and unverified ownership never become zero',()=>{
+  const page=termPage([daily('2026-12-22','zero_activity',{intraday:true}),
+    daily('2026-12-21','missing_report',{missing_reason:'unverified_group'}),
+    daily('2026-12-20','missing_report'),daily('2026-12-19','zero_activity'),daily('2026-12-18','active')])
+  const result=dailyCalendar(page)
+  assert.deepEqual(result.choices.map(c=>c.label),['全部 5 天','有触发 1 天','无触发(0) 2 天','首次出现前 0 天','缺报表 1 天 · 归属待核 1 天'])
+  assert.deepEqual(result.rows.map(dailyStatus),['今日盘中暂无','归属待核','报表待补采','当日无触发','有触发'])
+  assert.equal(dailyStatus(daily('2026-12-22','active',{intraday:true})),'盘中有触发')
+  assert.deepEqual(selectedDays(result.rows,'zero_activity').map(d=>d.day),['2026-12-22','2026-12-19'])
+  assert.equal(selectedDays(result.rows,'missing_report').every(row=>row.spend===null),true)
+  const uncertain=dailyCalendar(termPage([page.items[1]]))
+  assert.equal(uncertain.choices.at(-1).label,'归属待核 1 天')
+})
+
+test('before-first days collapse as one reversible range, without hiding missing dates or changing export rows',()=>{
+  const page=termPage([daily('2026-12-18','active'),...earlyDays()])
+  const {rows,choices}=dailyCalendar(page)
+  assert.equal(choices.some(c=>c.key==='missing_report'),false)
+  const folded=dailyLines(rows,new Set())
+  assert.equal(folded.length,2)
+  assert.deepEqual(folded[1],{kind:'range',start:'2026-11-30',end:'2026-12-17',count:18,
+              key:'2026-11-30/2026-12-17',firstSeen:'2026-12-18'})
+  const opened=new Set([folded[1].key])
+  const details=dailyLines(rows,opened).filter(x=>x.kind==='day')
+  assert.deepEqual(details.map(d=>d.row),page.items)
+  assert.equal(dailyStatus(details[1].row),'首次出现于 2026-12-18')
+  assert.equal(details[1].row.spend,null)
+  opened.clear()
+  assert.deepEqual(dailyLines(rows,opened),folded)
+  const split=earlyDays()
+  split[8]=daily(split[8].day,'missing_report')
+  assert.deepEqual(dailyLines(split,new Set()).map(x=>x.kind),['range','day','range'])
+  const before=selectedDays(split,'before_first_seen')
+  assert.deepEqual(dailyLines(before,new Set()).map(x=>x.count),[8,9])
+  assert.equal(sameDays(before,termPage(before)),true)
+  assert.equal(sameDays(before,termPage(before.slice(1))),false)
+})
+
+test('calendar and filtered export reject partial, inconsistent or changed rows',()=>{
+  const data=[daily('2026-12-19','zero_activity'),daily('2026-12-18','active')]
+  const page=termPage(data)
+  assert.equal(dailyCalendar({...page,total:3}),null)
+  assert.equal(dailyCalendar(termPage([data[0],data[0]])),null)
+  assert.equal(dailyCalendar(termPage([daily('2026-12-19','zero_activity',{spend:null})])),null)
+  assert.equal(dailyCalendar(termPage([daily('2026-12-19','missing_report',{clicks:0})])),null)
+  assert.equal(dailyCalendar(termPage([daily('2026-12-17','before_first_seen',{first_seen_day:null})])),null)
+  for(const patch of [{status:'active'},{day:'2026-12-20'},{first_seen_day:null},{campaign_id:'12'},
+                       {group_id:'23'},{term:'faucet'},{spend:'0.05'},{intraday:true},{status_label:'new'},{ctr:'3'}]) {
+    assert.equal(sameDays(data,termPage([{...data[0],...patch},data[1]])),false)
+  }
+  assert.equal(sameDays(data,page),true)
+  page.calendar.counts.active=2
+  assert.equal(dailyCalendar(page),null)
+})
+
+test('full leap-year history stays in one daily response across both Pacific offset changes',()=>{
+  const history=Array.from({length:366},(_,i)=>daily(new Date(Date.UTC(2024,11,31-i)).toISOString().slice(0,10),
+                  'before_first_seen',{first_seen_day:'2025-01-01'}))
+  const {rows}=dailyCalendar(termPage(history))
+  const [range]=dailyLines(rows,new Set())
+  assert.equal(range.count,366)
+  assert.equal(range.start,'2024-01-01')
+  assert.equal(range.end,'2024-12-31')
 })

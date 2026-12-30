@@ -96,7 +96,7 @@ def seed(root, identity, accounts):
     with psycopg.connect(os.environ["RUIYI_V6_INTEGRATION_DSN"]) as db:
         check_database(db, identity)
         db.execute(PROFILE)
-        for filename in ("w5_ads.sql", "w5_ads_logs.sql", "w9_ads.sql", "w9_history.sql", "w4_cache.sql", "w8_rank_upgrade.sql"):
+        for filename in ("w5_ads.sql", "w5_ads_logs.sql", "w9_ads.sql", "w9_history.sql", "w12_term_proof.sql", "w4_cache.sql", "w8_rank_upgrade.sql"):
             db.execute((root / "pilot" / filename).read_text("utf8"))
         # The ad snapshot must match the product head. Only published W5 ad rows travel.
         with psycopg.connect("host=/tmp port=5432 dbname=ruiyi user=ruiyi application_name=w10-read-ads",
@@ -127,15 +127,50 @@ def seed(root, identity, accounts):
                         sink.write(chunk)
                 counts[name] = db.execute("SELECT count(*) FROM w5." + name).fetchone()[0]
             catalog = copy_channels(src, db)
+            evidence = term_snapshot(db,src)
         require(db.execute("SELECT count(DISTINCT parent_asin),count(DISTINCT child_asin) "
                            "FROM w5.dm_child_daily").fetchone() == (4, 28), "empty pilot scope")
         require(all(counts[t] for t in ADS[:3]), "missing campaign, group or term rows")
         for name in (*ADS, "dm_parent_daily", "dm_child_daily", "publish_day", "product_window"):
             db.execute("ANALYZE w5." + name)
-    emit("snapshot", dict(loaded=True, from_published_head=True, private_scope_rows=catalog,
+    emit("snapshot", dict(loaded=True, from_published_head=True, private_scope_rows=catalog,terms=evidence,
                           copied_raw_evidence=False))
     emit("seed", dict(ads=counts, source_read_only=True, private_pg=58917, redis_ping=True,
                       source_bytes=size, source_free_bytes=free, credentials="temporary"))
+
+
+def term_snapshot(db,src):
+    """Reconstruct the publication-bound calendar with the same owner and reader constraints as live."""
+    from v6_lingxing_pg import bound
+    import w12_term_proof
+    shop,sid,profile=bound(src)
+    keys=("publish_id","release_id","scope_version","scope_id","published","ad_catalog_id","first","last")
+    row=db.execute("""SELECT m.release_id,m.source_release_id,m.scope_version,m.scope_id,m.ad_cutoff,
+               c.catalog_id,m.first_day,m.last_day FROM w5.publish_manifest m
+               JOIN w5.ad_catalog_release c USING(store_id,sid,marketplace,release_id)
+               WHERE m.head AND m.store_id=%s AND m.sid=%s AND m.marketplace='US'""",(shop,sid)).fetchone()
+    ctx=dict(zip(keys,row,strict=True),store_id=shop,sid=sid,marketplace="US")
+    ctx["ad_days"]=dict(db.execute("""SELECT pacific_date,batch_id FROM w5.publish_day
+             WHERE store_id=%s AND sid=%s AND release_id=%s AND domain='ads' ORDER BY pacific_date""",
+             (shop,sid,ctx["publish_id"])).fetchall())
+    require(len(ctx["ad_days"])==366,"incomplete reporting calendar")
+    summary=w12_term_proof.project(db,ctx,profile,source=src)
+    require(w12_term_proof.project(db,ctx,profile,source=src)["new_days"]==0,"term proof repeated writes")
+    db.commit()
+    with psycopg.connect(os.environ["RUIYI_W5_DSN"]) as reader:
+        require(reader.execute("SELECT current_user,current_setting('port'),current_setting('transaction_read_only')").fetchone()
+                ==("ruiyi_web_reader","58917","on"), "wrong term role")
+        reader.execute("SELECT set_config('w5.store',%s,true),set_config('w5.release',%s,true),"
+                   "set_config('w5.all_parents','1',true)",(shop,str(ctx["publish_id"])))
+        complete,days=reader.execute("""SELECT count(*) FILTER(WHERE complete),count(*)
+                   FROM w5.term_day_proof WHERE pacific_date BETWEEN %s::date-29 AND %s""",
+                   (ctx["last"],ctx["last"])).fetchone()
+        groups=reader.execute("SELECT count(*) FROM w5.term_group_proof").fetchone()[0]
+        require(days==complete==30 and groups>0,"incomplete pilot receipt calendar")
+        reader.execute("SELECT set_config('w5.release','0',true)")
+        require(not reader.execute("SELECT 1 FROM w5.term_group_proof LIMIT 1").fetchone() and
+                not reader.execute("SELECT 1 FROM w5.term_day_proof LIMIT 1").fetchone(),"unpinned evidence")
+    return dict(complete=complete,days=days,group_days=groups,projection=summary)
 
 
 def copy_channels(src, db):

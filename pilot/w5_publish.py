@@ -12,7 +12,8 @@ from v6_release import days,require
 from v6_store import digest,canonical
 
 HOME=Path(__file__).parent
-DDL=("w5_schema.sql","w5_session.sql","w5_products.sql","w5_ads.sql","w5_ads_logs.sql","w9_ads.sql","w9_history.sql")
+DDL=("w5_schema.sql","w5_session.sql","w5_products.sql","w5_ads.sql","w5_ads_logs.sql",
+     "w9_ads.sql","w9_history.sql","w12_term_proof.sql")
 STORE_ID=STORE.upper()
 DAY=timedelta(days=1)
 
@@ -212,7 +213,12 @@ def publish(db,*,install=False,before_publish=None):
         product=(w5_product_project.project(db,ctx) if before_publish is None else w10_projection.project(db,ctx))
         capacity(db)
         ad_ctx=dict(ctx,product_published=ctx["published"],published=ctx.get("ad_cutoff",ctx["published"]))
-        advertising=w5_ads_project.project(db,ad_ctx) if before_publish is None else dict(reused=True)
+        if before_publish is None:
+            advertising=w5_ads_project.project(db,ad_ctx)
+        else:
+            from w12_term_proof import inherit
+            inherit(db,ctx,prior[0])
+            advertising=dict(reused=True)
         rank=w5_rank_project.project(db,ctx) if before_publish is None else dict(reused=True)
         end=capacity(db)
         if prior:

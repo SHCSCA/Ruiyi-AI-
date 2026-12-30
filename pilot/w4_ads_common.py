@@ -15,6 +15,7 @@ from w4_filters import COMMON, check, invalid, matches
 
 ID = re.compile("[1-9][0-9]{0,30}")
 BASE = ("impressions", "clicks", "spend", "orders", "sales")
+DAY_STATES = ("active","before_first_seen","zero_activity","missing_report")
 METRICS = (*BASE, "ctr", "cvr", "cpc", "acos", "roas")
 OPTIONS = {
     "window": ("1","7","14","30"), "mode": ("group","daily","compare","compare_daily","list"),
@@ -41,11 +42,16 @@ TITLE = dict(name="广告活动",term="客户搜索词",campaign_id="活动编�
              impressions="曝光",clicks="点击",spend="花费（美元）",orders="广告订单",sales="广告销售额（美元）",
              ctr="点击率（%）",cvr="广告转化率（%）",cpc="单次点击花费",acos="ACOS（%）",roas="ROAS")
 TITLE.update(observed_day="配置观测日",portfolio_name="广告组合",scope_label="统计口径")
+TITLE.update(status_label="状态分类",first_seen_day="first_seen_day",intraday="盘中")
 METHODS = {"MANUAL":"手动投放","AUTO":"自动投放","MANUAL_KW":"手动关键词","MANUAL_ASIN":"手动商品定向"}
 
 
 def parse(request):
-    q = check(request, FIELDS)
+    daily=(request.query_params.get("mode") in ("daily","compare_daily")
+           and getattr(getattr(request,"url",None),"path","").endswith("/terms"))
+    q = check(request, FIELDS|{"day_status"} if daily else FIELDS,daily_terms=daily)
+    if q.get("day_status","all") not in ("all",*DAY_STATES):
+        invalid()
     for key, values in OPTIONS.items():
         if key in q and q[key] not in values:
             invalid()
@@ -143,6 +149,8 @@ def csv_value(value,key):
         return ""
     if key=="method":
         value=METHODS.get(value,"")
+    if key=="intraday":
+        return "是" if value else "否"
     if key=="status":
         value=STATE.get(value,{"ready":"已收到","empty":"空表","missing":"无数据","no_record":"无记录"}.get(value,""))
     if isinstance(value,str) and (key.endswith("_id") or value.lstrip().startswith(("=","+","-","@"))):
@@ -159,11 +167,18 @@ def result(session,rows,*,note=None,export=None,page=None,total_rows=None,**extr
     # Locate requests change only the displayed page, never the row set.
     filters=sorted((k,v) for k,v in q.items() if k not in {
         "release_id","page","page_size","export","query_id","locate_campaign","locate_group"})
+    daily="calendar" in extra and q.get("mode") in ("daily","compare_daily")
+    # Daily exports intentionally omit display-only names and shortcut metadata.
+    # Bind the same ordered values, classification and selected status on both reads.
+    evidence=([session.ctx["data_version"],session.ctx.get("preference_version")]
+              if "data_version" in session.ctx else None)
+    if daily:
+        fields=(*export,*METRICS)
+        evidence=[evidence,digest(canonical(public([[r.get(k) for k in fields] for r in rows])))]
     pin=digest(canonical(["ads/1",session.path,session.ctx["release_id"],session.ctx["manifest_sha256"],
                           access.principal.username,access.auth_version,sorted(access.parents),filters,
                           sorted(getattr(access,"permissions",())),getattr(access,"scope_version",None),
-                          digest(canonical(public(rows))) if "data_version" not in session.ctx else
-                          [session.ctx["data_version"],session.ctx.get("preference_version")]]))
+                          evidence if evidence is not None else digest(canonical(public(rows)))]))
     if ("query_id" in q or int(q.get("page","1"))>1 or "export" in q) and q.get("query_id")!=pin:
         raise HTTPException(409,"筛选、授权或数据已变化，请重新查询后翻页或导出。")
     if q.get("export"):
@@ -180,7 +195,7 @@ def result(session,rows,*,note=None,export=None,page=None,total_rows=None,**extr
                              *(csv_value(label if k=="scope_label" else row.get(k),k) for k in fields)])
         return Response(output.getvalue().encode("utf-8-sig"),media_type="text/csv",
                         headers={"Content-Disposition":'attachment; filename="ads.csv"'})
-    size=20 if q.get("kind") else int(q.get("page_size","20"))
+    size=20 if q.get("kind") else int(q.get("page_size","366" if daily else "20"))
     start=(page-1)*size if total_rows is None else 0
     return response(dict(release_id=session.ctx["release_id"],query_id=pin,items=rows[start:start+size],total=len(rows) if total_rows is None else total_rows,
                          page=page,page_size=size,note=note,**extra))

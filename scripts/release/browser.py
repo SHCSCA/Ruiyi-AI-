@@ -21,7 +21,8 @@ PORTFOLIO = "aside[data-portfolio-summary]"
 CHROME = "chromium_headless_shell-1223/chrome-headless-shell-win64/chrome-headless-shell.exe"
 READ = re.compile(
     r"/(?:login|admin/audit|workbench-next|favicon\.ico|w3-assets/assets/[\w.-]+-[a-f0-9]{16}\.(?:css|js)"
-    r"|api/v2/(?:auth/me|operations/context|admin/audit/receipts|overview/trend|assets/asin-thumb/[A-Z0-9]{10}))")
+    r"|api/v2/(?:auth/me|operations/context|admin/audit/receipts|overview/trend|assets/asin-thumb/[A-Z0-9]{10}"
+    r"|entities|ads/entities|ads/top-group|ads/groups/[1-9][0-9]{0,30}/terms))")
 
 
 def need(ok, reason):
@@ -234,6 +235,14 @@ class Walk:
         name="public-ad-cutoff.png"
         self.page.screenshot(path=str(self.out/name),mask=[self.page.locator(MASK)],mask_color="#94a3b8")
         self.report["screens"].append(name)
+        table=self.page.locator('table[aria-label="数据接口接入情况"]')
+        table.locator("thead").scroll_into_view_if_needed()
+        labels=["已取得数据的日期范围","收到数据的批次","已拉取 · 无数据","从已有数据提取"]
+        need(all(x in table.locator("thead").inner_text() for x in labels),"audit labels")
+        self.report["receipts"]["labels"]=labels
+        name="public-receipt-labels.png"
+        self.page.screenshot(path=str(self.out/name),mask=[self.page.locator(MASK)],mask_color="#94a3b8")
+        self.report["screens"].append(name)
 
     def error(self, exc):
         self.report["errors"].append(dict(step=self.step, kind=type(exc).__name__,
@@ -241,7 +250,7 @@ class Walk:
 
     def walk(self, browser, username, password, audit):
         context = browser.new_context(viewport=dict(width=1540,height=980), locale="zh-CN",
-            timezone_id="Asia/Shanghai", color_scheme="light", service_workers="block", accept_downloads=False)
+            timezone_id="Asia/Shanghai", color_scheme="light", service_workers="block", accept_downloads=True)
         context.route("**/*", self.guard)
         if hasattr(context,"route_web_socket"):
             context.route_web_socket("**/*", lambda socket: socket.close())
@@ -264,6 +273,13 @@ class Walk:
                     self.check_range(*args)
                 except Exception as exc:
                     self.error(exc)
+            try:
+                import term_browser
+                term_browser.check(self)
+            except Exception as exc:
+                self.error(exc)
+            finally:
+                self.page.set_default_timeout(90_000)
             if audit:
                 self.audit_receipts(cutoff)
         finally:

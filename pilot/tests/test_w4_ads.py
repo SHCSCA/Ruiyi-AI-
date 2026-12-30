@@ -15,6 +15,7 @@ import w4_ads_detail as detail
 import w4_ads_scope as scope
 import w4_ads_settings as settings
 import w4_ads_terms as terms
+import w12_term_calendar as calendar
 from w4_access import required
 
 DAY=date(2026,12,12)
@@ -41,7 +42,7 @@ def session(**fields):
     s.window=7
     s.allowed=s.selected={A,B}
     s.names={PARENT,A,B}
-    s.ctx=dict(release_id=RID,manifest_sha256="1"*64)
+    s.ctx=dict(release_id=RID,manifest_sha256="1"*64,closed_through=NEXT)
     s.links,s.blocked=links,blocked
     s.dates=[DAY,NEXT]
     s.db=MagicMock()
@@ -50,6 +51,10 @@ def session(**fields):
 
 
 class GroupScope(TestCase):
+    def proof(self,reports,owners,first):
+        self.enterContext(patch.object(calendar,"proofs",return_value=(reports,owners)))
+        self.enterContext(patch.object(calendar,"first_record",return_value=first))
+
     def test_every_sibling_before_product_filter(self):
         rows=[fact(A,"1.00"),fact(B,"2.01"),fact(A,"5.10",day=NEXT),fact(C,"0.00",day=NEXT)]
         result,blocked=scope.classify(rows,[],{A,B},{A})
@@ -104,49 +109,67 @@ class GroupScope(TestCase):
     def test_dates_without_group_membership_cannot_return_a_daily_amount(self):
         obj=session(mode="daily",term="tap")
         record=(DAY,"22","33","tap","exact","sink",obj.links[DAY,"22","33"].facts)
+        self.proof({DAY,NEXT},{DAY:{A,B}},DAY)
         with patch.object(terms,"words",return_value=([record],{DAY:"no_record"})):
             rows=json.loads(terms.terms(obj,"22","33").body)["items"]
-        self.assertEqual([r["day"] for r in rows],[str(DAY)])
-        self.assertEqual(rows[0]["status"],"ready")
-        self.assertTrue(rows[0]["shared"])
-        self.assertEqual(rows[0]["match_type"],"精准匹配")
+        self.assertEqual([r["day"] for r in rows],[str(NEXT),str(DAY)])
+        self.assertEqual((rows[0]["status"],rows[0]["missing_reason"]),("missing_report","unverified_group"))
+        self.assertTrue(all(rows[0][k] is None for k in common.METRICS))
+        self.assertEqual(rows[0]["asins"],[])
+        self.assertEqual(rows[1]["status"],"active")
+        self.assertTrue(rows[1]["shared"])
+        self.assertEqual(rows[1]["match_type"],"精准匹配")
 
-    def test_term_calendar_distinguishes_verified_zero_from_pending_and_reported_zero(self):
+    def test_group_click_differences_do_not_override_complete_reports_or_a_real_zero_row(self):
         for mode in ("daily","compare_daily"):
             obj=session(mode=mode,term="tap")
             obj.links[NEXT,"22","33"]=obj.links[DAY,"22","33"]
             zero={k:0 for k in ("impressions","clicks","spend","orders","sales")}
             record=(DAY,"22","33","tap","exact","sink",zero)
-            for missing in ("no_record","missing","empty","partial"):
-                with self.subTest(mode=mode,missing=missing),patch.object(
-                        terms,"words",return_value=([record],{DAY:"ready",NEXT:missing})):
+            for complete in (True,False):
+                with self.subTest(mode=mode,complete=complete),patch.object(
+                        terms,"words",return_value=([record],{DAY:"partial",NEXT:"partial"})), \
+                        patch.object(calendar,"first_record",return_value=DAY), \
+                        patch.object(calendar,"proofs",return_value=(
+                            {NEXT} if complete else set(),{DAY:{A,B},NEXT:{A,B}})):
                     result=json.loads(terms.terms(obj,"22","33").body)
-                    complete=missing in ("no_record","empty")
-                    self.assertEqual(result["total"],2 if complete else 1)
-                    category="verified_zero" if complete else "unverified"
-                    self.assertEqual(result["calendar"][category],[str(NEXT)])
+                    self.assertEqual(result["total"],2)
+                    category="zero_activity" if complete else "missing_report"
+                    self.assertEqual(result["calendar"]["counts"][category],1)
+                    generated=result["items"][0]
                     if complete:
-                        generated=result["items"][0]
                         self.assertEqual((generated["status"],generated["impressions"],generated["clicks"]),
-                                         ("verified_zero",0,0))
+                                         ("zero_activity",0,0))
                         self.assertIsNone(generated["acos"])
+                    else:
+                        self.assertEqual(generated["status_label"],"报表待补采")
+                        self.assertTrue(all(generated[k] is None for k in common.METRICS))
                     row=result["items"][-1]
+                    self.assertEqual(row["status"],"active")
                     self.assertEqual((row["day"],row["clicks"],Decimal(row["spend"])),(str(DAY),0,0))
-            with patch.object(terms,"words",return_value=([],{DAY:"empty"})):
+            with patch.object(terms,"words",return_value=([],{DAY:"empty"})), \
+                 patch.object(calendar,"proofs",return_value=({DAY},{DAY:{A,B}})), \
+                 patch.object(calendar,"first_record",return_value=None):
                 self.assertEqual(json.loads(terms.terms(obj,"22","33").body)["items"],[])
 
-    def test_pre_first_and_intraday_are_not_zero_filled(self):
+    def test_before_first_empty_and_in_progress_empty_are_distinct(self):
         s=session(mode="daily",term="tap")
         last=NEXT+timedelta(days=1)
         s.dates.append(last)
         s.ctx.update(closed_through=NEXT)
         s.links[NEXT,"22","33"]=s.links[DAY,"22","33"]
+        self.proof(set(s.dates),{d:{A,B} for d in s.dates},NEXT)
         record=(NEXT,"22","33","tap","exact","sink",s.links[DAY,"22","33"].facts)
         with patch.object(terms,"words",return_value=([record],{DAY:"ready",NEXT:"ready"})):
             result=json.loads(terms.terms(s,"22","33").body)
-        self.assertEqual(result["calendar"]["before_first"],[str(DAY)])
+        self.assertEqual(result["calendar"]["counts"]["before_first_seen"],1)
         self.assertEqual(result["calendar"]["intraday"],[str(last)])
-        self.assertEqual([row["day"] for row in result["items"]],[str(NEXT)])
+        live,observed,prior=result["items"]
+        self.assertEqual((live["day"],live["status_label"],live["clicks"]),(str(last),"今日盘中暂无",0))
+        self.assertEqual(observed["status"],"active")
+        self.assertEqual(prior["status"],"before_first_seen")
+        self.assertTrue(all(prior[k] is None for k in common.METRICS))
+        self.assertTrue(all(r["first_seen_day"]==str(NEXT) for r in result["items"]))
 
     def test_verified_term_coverage_preserves_unallocated_clicks(self):
         from w12_term_calendar import coverage
