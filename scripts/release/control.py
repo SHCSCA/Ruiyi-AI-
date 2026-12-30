@@ -27,12 +27,13 @@ try:
     with tempfile.TemporaryDirectory(dir="/var/tmp",prefix="ruiyi-release-") as tmp, \
          zipfile.ZipFile(io.BytesIO(raw)) as bundle:
         task = bundle.read("task").decode("ascii")
-        files=("settings.json","host.py","lanes.py","reconcile.py","collectors.py","m1_units.py")
-        if json.loads(bundle.read("settings.json"))["version"]=="v2.0.1-m1":
-            files+=("m11_rollout.py",)
+        files=("settings.json","host.py","lanes.py","reconcile.py","collectors.py","m1_units.py","m1_version.py")
         for f in files:
             (Path(tmp)/f).write_bytes(bundle.read(f))
         sys.path.insert(0,tmp)
+        import m1_version
+        if m1_version.is_maintenance(json.loads(bundle.read("settings.json"))["version"]):
+            (Path(tmp)/"m11_rollout.py").write_bytes(bundle.read("m11_rollout.py"))
         import host
         import lanes
         host.root_check()
@@ -120,7 +121,7 @@ class Control:
                 need(not self.p.cfg["december"] and not self.p.cfg.get("november"),"M1 reconciliation scope")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            files=("host.py","lanes.py","reconcile.py","collectors.py","m1_units.py")
+            files=("host.py","lanes.py","reconcile.py","collectors.py","m1_units.py","m1_version.py")
             if self.p.m11:
                 files+=("m11_rollout.py",)
             for name in files:

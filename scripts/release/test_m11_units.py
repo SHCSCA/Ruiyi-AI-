@@ -4,7 +4,9 @@ from pathlib import Path, PurePosixPath
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
+
+from m1_version import binding
 
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +26,8 @@ def check(ok, reason):
 
 
 class ReleaseUnits(unittest.TestCase):
+    version = "v2.0.1-m1"
+
     def setUp(self):
         contents, metadata = {}, {}
         self.contents, self.metadata = contents, metadata
@@ -53,8 +57,8 @@ class ReleaseUnits(unittest.TestCase):
         host = self.host = ModuleType("host")
         host.SYSTEM = File("/etc/systemd/system")
         host.ETC = File("/etc/ruiyi-v7")
-        host.TAG = "v2.0.1-m1"
-        host.CONFIG = {"prior": "v2.0.0-m1", "lane": "ruiyi-w17", "port": 18777}
+        host.TAG = self.version
+        host.CONFIG = binding(host.TAG)
         host.OLD = File("/opt/ruiyi/releases") / host.CONFIG["prior"]
         host.NEW = File("/opt/ruiyi/releases") / host.TAG
         host.CURRENT = host.OLD
@@ -75,7 +79,10 @@ class ReleaseUnits(unittest.TestCase):
         with patch.dict(sys.modules, host=host, **dependencies):
             self.m1 = load("m1_units")
             self.rollout = load("m11_rollout")
-        self.rollout.rank_guard = Mock()
+        if self.rollout.INITIAL:
+            self.rollout.rank_guard = Mock()
+        else:
+            self.setup_rank()
         self.old, self.new = {}, {}
         for name in (*self.m1.SERVICES, *self.m1.TIMERS):
             raw = (HERE.parents[1] / "deploy/alerts" / name).read_text("utf8")
@@ -89,6 +96,19 @@ class ReleaseUnits(unittest.TestCase):
         self.m1._files = Mock(return_value=self.new)
         self.unit("daemon-reload")
 
+    def setup_rank(self):
+        from hashlib import sha256
+        r = self.rollout
+        self.host.digest = r.digest = lambda raw: sha256(raw).hexdigest()
+        r.ALLOWED = {self.host.SYSTEM / "w8-price": r.digest(b"guard")}
+        self.contents[self.host.SYSTEM / "w8-price"] = "guard"
+        self.contents[r.OVERRIDE] = r._worker_text(self.host.OLD)
+        self.contents[self.host.ETC/(self.host.TAG+"-rank.previous")] = self.contents[r.OVERRIDE]
+        for n in ("w4_cache_job.py","w8_rank_backfill.py","w4_xiyou_client.py","v6_focus_members.private.json"):
+            self.contents[self.host.OLD / n] = self.contents[self.host.NEW / n] = n
+        self.fields[r.RANK+".service"] = dict(User="ruiyi-pilot", ExecStart="w8_price_cap",
+            DropInPaths=str(r.OVERRIDE.parent/"60-rank-cost.conf")+" "+str(r.OVERRIDE))
+
     def backup(self, name):
         return self.host.ETC / (self.host.TAG + "-" + name + ".previous")
 
@@ -99,6 +119,9 @@ class ReleaseUnits(unittest.TestCase):
 
     def unit(self, command, *args):
         if command == "daemon-reload":
+            r = self.rollout
+            if not r.INITIAL:
+                self.fields[r.RANK+".service"]["WorkingDirectory"] = self.contents[r.OVERRIDE].split("=")[1].strip()
             for name in self.m1.SERVICES:
                 text = self.contents[self.host.SYSTEM / name]
                 for line in text.splitlines():
@@ -191,6 +214,72 @@ class ReleaseUnits(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.rollout.restore()
         self.assertEqual(self.contents[self.host.SYSTEM / name], self.new[name])
+
+
+class SubsequentUnits(ReleaseUnits):
+    version = "v2.0.2-m1"
+
+    def test_first_event_with_real_stats_and_audit_shapes(self):
+        m,r=self.m1,self.rollout
+        db=MagicMock()
+        db.execute.side_effect=[
+            [],Mock(fetchall=lambda:[("head",1)]),Mock(fetchone=lambda:(30,4,0,0,56,0)),
+            [("rank","waiting","P1",4)],
+            Mock(fetchall=lambda:[(n,True,True,1,False) for n in m.TABLES]),
+            Mock(fetchall=lambda:[("rank","rank_feed","waiting",4,4),("term","waste","normal",26,26)])
+        ]
+        m._local=MagicMock()
+        m._local.return_value.__enter__.return_value=db
+        m._restricted=Mock()
+        m.capacity.return_value=dict(used_mib=1,remaining_mib=2,disk_free_mib=3)
+        proof=dict(**m._stats(),**m._tables(db),first={n:"success" for n in m.SERVICES})
+        receipt=dict(event="m11_first",at="now",**r.first_receipt(proof))
+        self.assertEqual(receipt["pending_sync"],4)
+        self.assertEqual(receipt["audit_pending_sync"],4)
+        self.assertEqual(receipt["tables"],13)
+
+    def test_first_receipt_rejects_collisions_and_mismatches(self):
+        for detail in ({"pending_sync":4},{"name":"shadow"},{"event":"shadow"},{"at":"shadow"},
+                       {"audit_pending_sync":3}):
+            with self.subTest(detail=detail), patch.object(self.rollout,"audit",return_value=detail):
+                with self.assertRaises(RuntimeError):
+                    self.rollout.first_receipt({"pending_sync":4})
+
+    def test_rank_directory_rebound_and_restored(self):
+        r = self.rollout
+        self.assertEqual(r.RANK_DIR, self.host.OLD)
+        r.activate()
+        self.assertEqual(self.contents[r.OVERRIDE], r._worker_text(self.host.NEW))
+        r.restore()
+        self.assertEqual(self.contents[r.OVERRIDE], r._worker_text(self.host.OLD))
+        self.assertEqual(self.fields[r.RANK+".service"]["WorkingDirectory"], str(self.host.OLD))
+
+    def test_reject_rank_override_and_code_drift(self):
+        r = self.rollout
+        changes = [(self.contents, r.OVERRIDE, r._worker_text(self.host.NEW)),
+                   (self.metadata, r.OVERRIDE, {"uid": 1}),
+                   (self.metadata, r.OVERRIDE, {"mode": 0o666}),
+                   (self.metadata, r.OVERRIDE, {"target": self.host.ETC / "foreign"}),
+                   (self.contents, self.host.NEW / "w4_cache_job.py", "drift"),
+                   (self.contents, self.host.SYSTEM / "w8-price", "changed"),
+                   (self.fields[r.RANK+".service"], "DropInPaths", "extra.conf"),
+                   (self.fields[r.RANK+".service"], "WorkingDirectory", str(self.host.NEW))]
+        for mapping, key, value in changes:
+            with self.subTest(key=key), patch.dict(mapping, {key:value}), self.assertRaises(RuntimeError):
+                r.before()
+        self.contents.pop(r.OVERRIDE)
+        with self.assertRaises(RuntimeError):
+            r.before()
+        self.host.unit.assert_not_called()
+
+    def test_rank_override_backup_required(self):
+        r = self.rollout
+        self.contents[self.host.ETC/(self.host.TAG+"-rank.previous")] = "drift"
+        with self.assertRaises(RuntimeError):
+            r.activate()
+        self.assertEqual(self.contents[r.OVERRIDE], r._worker_text(self.host.OLD))
+        with self.assertRaises(RuntimeError):
+            r.restore()
 
 
 if __name__ == "__main__":

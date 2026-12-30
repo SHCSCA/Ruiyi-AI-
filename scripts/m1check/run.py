@@ -100,13 +100,27 @@ def preserved(env):
 
 def additional_ui(env,url):
     import ui11
-    return ui11.run(env,url)
+    import rollover
+    result=ui11.run(env,url)
+    result["rollover"]=rollover.run(env,url)
+    result["passed"]=result["passed"] and result["rollover"]["passed"]
+    return result
 
 
 def suite(review,old,dist):
     import screens
     runtime=review.out.with_name(review.out.name+"-isolated-pg")
     runtime.mkdir(mode=0o700)
+    if os.name=="nt":
+        # initdb drops the Administrators SID. Scope access to this new test directory only.
+        import csv
+        sid=next(csv.reader([subprocess.check_output(
+            ["whoami.exe","/user","/fo","csv","/nh"],env=clean_env(),timeout=10
+        ).decode("utf8","replace").strip()]))[1]
+        if not sid.startswith("S-1-") or not all(n.isdigit() for n in sid[2:].split("-")):
+            raise RuntimeError("invalid local test identity")
+        subprocess.run(["icacls.exe",str(runtime),"/grant","*"+sid+":(OI)(CI)M"],
+                       env=clean_env(),check=True,stdout=subprocess.DEVNULL,timeout=10)
     with instance(runtime) as env:
         env.out=review.out
         with psycopg.connect(env.owner) as db:

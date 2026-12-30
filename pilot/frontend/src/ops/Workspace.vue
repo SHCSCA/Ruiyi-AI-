@@ -2,7 +2,7 @@
 import { defineAsyncComponent, h, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { ApiError } from '../api'
 import StateFeedback from '../components/StateFeedback.vue'
-import { allowed, useOps, previous, returnToIncident, cancelContext, validRange, type View } from './context'
+import { allowed, useOps, previous, returnToIncident, cancelContext, validRange, shift, type View } from './context'
 import { usePublicationPolling } from './publication'
 import { useAlerts } from '../alerts/store'
 import { incidentOverlay } from '../alerts/overlay'
@@ -61,10 +61,16 @@ onUnmounted(() => {
   <StateFeedback v-else-if="ops.view==='alerts'&&!alerts.ready" state="loading" />
   <StateFeedback v-else-if="ops.view==='alerts'&&alerts.failed" state="error" message="预警暂时无法读取，其他功能可以继续使用。" @retry="alerts.reload"/>
   <StateFeedback v-else-if="!allowed(ops.view)" state="forbidden" title="403 · 无权查看这项业务" />
+  <StateFeedback v-else-if="ops.view!=='alerts' && ops.awaitingToday" state="empty"
+    title="美西刚过零点，今日首轮数据同步中" message="同步完成后，今日数据会自动显示。">
+    <button type="button" class="btn" data-view-yesterday
+      @click="ops.setRange(ops.context.last_day,ops.context.last_day)">
+      {{ ops.context.last_day===shift(ops.context.today,-1) ? '查看昨日' : '查看最近一天' }}
+    </button>
+  </StateFeedback>
   <StateFeedback v-else-if="ops.view!=='alerts' && !validRange(ops.range.start_date,ops.range.end_date,ops.preset)" state="empty"
-    title="所选区间的数据尚未齐备" :message="ops.range.end_date>ops.context.last_day
-      ? '美西换日后正在等待新数据，发布后将自动显示。也可以先查看昨日。'
-      : '可查范围为 '+ops.context.first_day+' 至 '+ops.context.last_day+'，请选择范围内的日期。'"/>
+    title="所选区间的数据尚未齐备"
+    :message="'可查范围为 '+ops.context.first_day+' 至 '+ops.context.last_day+'，请选择范围内的日期。'"/>
   <section v-else class="ops-body" :key="ops.key">
     <div v-if="alerts.read&&ops.selection.fromIncident" class="toolbar notice return">
       <button class="btn sm" @click="returnToIncident">← 返回预警详情</button>

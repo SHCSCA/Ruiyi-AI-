@@ -1,7 +1,7 @@
 // Run against the real TypeScript functions with Node 22's native type stripping.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {dates, presetRange} from '../src/ops/calendar.ts'
+import {dates, presetRange, publishedRange} from '../src/ops/calendar.ts'
 import {change, format, sign, valueFor} from '../src/products/metrics.ts'
 import {plot} from '../src/products/plot.ts'
 import {dailyCalendar,dailyLines,dailyStatus,sameDays,selectedDays} from '../src/ads/termDays.ts'
@@ -31,6 +31,43 @@ test('new years, leap days and DST changes preserve calendar boundaries', () => 
   assert.deepEqual(presetRange('365d','2024-12-31'),{start:'2024-01-02',end:'2024-12-31'})
   assert.deepEqual(presetRange('7d','2026-03-10'),{start:'2026-03-04',end:'2026-03-10'})
   assert.deepEqual(presetRange('7d','2026-11-03'),{start:'2026-10-28',end:'2026-11-03'})
+})
+
+test('Pacific midnight keeps reports within published days until the first release', () => {
+  const stale={today:'2026-12-30',last_day:'2026-12-29',first_day:'2025-12-29'}
+  for(const [key,start,end] of [
+    ['7d','2026-12-23','2026-12-29'],
+    ['30d','2026-11-30','2026-12-29'],
+    ['month','2026-12-01','2026-12-29'],
+    ['lastMonth','2026-11-01','2026-11-30'],
+    ['year','2026-01-01','2026-12-29'],
+    ['365d','2025-12-30','2026-12-29'],
+    ['yesterday','2026-12-28','2026-12-28'],
+  ]) {
+    const interval=publishedRange(key,stale)
+    assert.deepEqual(interval,{start,end})
+    assert.ok(interval.start>=stale.first_day && interval.end<=stale.last_day)
+  }
+  assert.deepEqual(publishedRange('today',stale),{start:stale.today,end:stale.today})
+})
+
+test('catching up without changing the Pacific clock restores all live presets', () => {
+  const calendar={today:'2027-01-01',last_day:'2026-12-31',first_day:'2026-01-01'}
+  const live={...calendar,last_day:calendar.today}
+  for(const key of ['7d','30d','month','lastMonth','year','365d','yesterday','today']) {
+    assert.deepEqual(publishedRange(key,calendar),presetRange(key,key==='today'?calendar.today:calendar.last_day))
+    assert.deepEqual(publishedRange(key,live),presetRange(key,calendar.today))
+    assert.deepEqual(publishedRange(key,{...live,last_day:'2027-01-02'}),publishedRange(key,live))
+  }
+  assert.deepEqual(publishedRange('7d',live),{start:'2026-12-26',end:'2027-01-01'})
+  assert.deepEqual(publishedRange('month',live),{start:'2027-01-01',end:'2027-01-01'})
+})
+
+test('the first day bounds a partially retained year and leap days stay calendar days', () => {
+  const leap={today:'2024-03-01',last_day:'2024-02-29',first_day:'2024-02-01'}
+  assert.deepEqual(publishedRange('year',leap),{start:'2024-02-01',end:'2024-02-29'})
+  assert.deepEqual(publishedRange('7d',leap),{start:'2024-02-23',end:'2024-02-29'})
+  assert.deepEqual(publishedRange('30d',leap),{start:'2024-02-01',end:'2024-02-29'})
 })
 
 test('percentage metrics subtract percentage points, other metrics use relative change', () => {

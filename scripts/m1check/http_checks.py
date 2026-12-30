@@ -74,6 +74,10 @@ def access(env,url):
         assert sum(h["count"] for h in queue["health"])==queue["counts"]["sync"]
         grouped_sync=next(h for h in queue["health"] if h["title"]=="分时设置待同步" and h["count"]==5)
         assert len(grouped_sync["targets"])==3 and grouped_sync["remaining"]==2
+        assert all(set(t)=={"asin","name","detail"} and t["name"] and t["detail"]
+                   and (not t["asin"] or t["asin"] in env.families)
+                   for h in queue["health"] for t in h["targets"])
+        assert all(t["asin"] and t["detail"].startswith("早间预算 · ") for t in grouped_sync["targets"])
         selected=expect(admin.get(A+"parents",params={"category":"faucet","page_size":20}))
         assert {r["asin"] for r in selected["items"]}=={list(env.families)[i] for i in (0,3)}
         assert all(r["category"]=="faucet" and r["child_count"]==len(env.families[r["asin"]])
@@ -87,7 +91,10 @@ def access(env,url):
             assert own_sync["count"]==(4 if parent==a else 1)
             products=expect(person.get(A+"parents"))
             assert products["total"]==1 and products["items"][0]["asin"]==parent
-            assert listed(person,parent_asin=next(p for p in env.families if p!=parent))["total"]==0
+            assert all(t["asin"]==parent for h in own["health"] for t in h["targets"])
+            assert all(t["name"]==products["items"][0]["name"] for t in own_sync["targets"])
+            hidden=listed(person,parent_asin=next(p for p in env.families if p!=parent))
+            assert hidden["total"]==hidden["counts"]["sync"]==0 and hidden["health"]==[]
             expect(person.get(M+"rules"),403)
         row=expect(user.get(A+"incidents/"+env.budget_id))
         expect(reader.get(A+"incidents/"+env.budget_id),404)

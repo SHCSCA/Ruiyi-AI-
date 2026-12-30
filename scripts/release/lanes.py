@@ -8,7 +8,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, M1, M11, NEW, OLD, OLDJOB,
-                  OLDREFRESH, OLDTODAY, OLDWEB, PORTS, PRIOR, PRIOR_LANE, REFRESH, RELEASES, REVIEWS,
+                  OLDREFRESH, OLDTODAY, OLDWEB, PORTS, PRIOR, PRIOR_COMMIT, PRIOR_LANE, REFRESH, RELEASES, REVIEWS,
                   SAFE, STAGED, SYSTEM, TAG, TODAY, WEB, capacity, check, cold_folder, confirm_site,
                   digest, event, field, folder, head, install, migrate, move_to, owner, ready, root_check,
                   routed, run, runtime, socket_ready, unit, wait_idle, warm, write)
@@ -164,7 +164,7 @@ def ensure(tag):
 def prepare(archive, info):
     ensure(PRIOR)
     check((OLD/"release.json").is_file() and
-          json.loads((OLD/"release.json").read_bytes())["commit"]==CONFIG["base"], "prior commit mismatch")
+          json.loads((OLD/"release.json").read_bytes())["commit"]==PRIOR_COMMIT, "prior commit mismatch")
     check(all(ready(name) for name in (OLDWEB,OLDREFRESH,"ruiyi-w7-safe.service","ruiyi-w7-cache.service"))
           and field(OLDWEB,"WorkingDirectory")==str(OLD),"rollback services")
     check(all(ready(n+".timer") for n in (*BASE,*SHARED)), "legacy schedules not running")
@@ -281,6 +281,10 @@ def switch():
     warm(SAFE)
     # No changes to existing schedules until all preconditions, warmups and head checks pass.
     approved = head()
+    if M11:
+        # Recovery must already have the verified prior bindings if activation fails.
+        # deploy_settings() rechecks this same receipt before it changes any override.
+        collectors.snapshot(focus_settings())
     try:
         drain(BASE,retire=True)
         drain(SHARED)
@@ -295,7 +299,7 @@ def switch():
         if M1:
             proof=m1_units.first()
             if M11:
-                event("m11_first",**proof,**m11_rollout.audit())
+                event("m11_first",**m11_rollout.first_receipt(proof))
             else:
                 event("m1_first",**proof)
         arm()
@@ -336,7 +340,7 @@ def rollback_m1():
     check(M1 and CURRENT.resolve(strict=True) in (NEW,RELEASES/SAFE),"not the M1 rollback pair")
     root_check()
     confirm_site()
-    check(json.loads((OLD/"release.json").read_bytes())["commit"]==CONFIG["base"],"old commit mismatch")
+    check(json.loads((OLD/"release.json").read_bytes())["commit"]==PRIOR_COMMIT,"old commit mismatch")
     check(collectors.ROLLBACK.is_file(),"old bindings missing")
     verify_file(collectors.ROLLBACK)
     write(GATE,"readonly",replace=True)
