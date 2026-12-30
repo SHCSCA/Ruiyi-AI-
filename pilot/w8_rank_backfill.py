@@ -26,7 +26,32 @@ def bind_child(db, asin):
                (STORE,asin))
 
 
-def missing(db, watch, day):
+def _pending(words,reserved,rows,slot):
+    """Allow one follow-up of an empty observation, in a later four-hour slot only."""
+    outcomes={}
+    for term,stamp,status in rows:
+        outcomes.setdefault(term,[]).append((stamp,status))
+    trends,daily=[],[]
+    for word in dict.fromkeys(words):
+        attempts=sorted(outcomes.get(word,[]))
+        if any(state in ("ranked","unranked") for _,state in attempts):
+            continue
+        if slot is not None and any(t>=slot for t,_ in attempts):
+            continue
+        empty=next((t for t,state in attempts if state=="unobserved"),None)
+        if empty is not None:
+            # An empty follow-up (or a failed one) must not consume a third slot.
+            if any(t>empty for t,_ in attempts):
+                continue
+            daily.append(word)
+        elif word not in reserved:
+            trends.append(word)
+        else:
+            daily.append(word)
+    return trends,daily
+
+
+def missing(db, watch, day, *, slot=None):
     """Unknown charging outcomes are held for review. The daily lane remains independent."""
     trends, daily = [], {}
     for asin, words in sorted(watch.items()):
@@ -34,14 +59,13 @@ def missing(db, watch, day):
         reserved={k for k, in db.execute("""SELECT keyword FROM w4.xiyou_rank_backfill
             WHERE store_id=%s AND marketplace='US' AND child_asin=%s AND keyword=ANY(%s::text[])""",
             (STORE,asin,words))}
-        seen={k for k, in db.execute("""SELECT keyword FROM w4.xiyou_keyword_rank_cache
+        rows=db.execute("""SELECT keyword,slot,status FROM w4.xiyou_keyword_rank_cache
             WHERE store_id=%s AND marketplace='US' AND child_asin=%s AND keyword=ANY(%s::text[])
-              AND report_day=%s AND status<>'failed'""",(STORE,asin,words,day))}
-        for word in words:
-            if word not in reserved:
-                trends.append((asin,word))
-            elif word not in seen:
-                daily.setdefault(asin,[]).append(word)
+              AND report_day=%s""",(STORE,asin,words,day))
+        history,remaining=_pending(words,reserved,rows,slot)
+        trends.extend((asin,word) for word in history)
+        if remaining:
+            daily[asin]=remaining
     return trends,daily
 
 

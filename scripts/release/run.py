@@ -8,7 +8,7 @@ import sys
 import traceback
 
 from control import Control, TASKS
-from promote import ROOT, Promotion, git, need
+from promote import ROOT, Promotion, digest, git, need
 
 
 COMMANDS = ("promote","push","ci","tag","package","public","close",*(TASKS-{"reference","hold"}))
@@ -46,6 +46,18 @@ def configuration(args):
             cfg["intervals"].extend([["Dec01-12","2026-12-01","2026-12-12"],["Dec01-28","2026-12-01","2026-12-28"]])
         if args.november:
             cfg["intervals"].extend([["Nov","2026-11-01","2026-11-30"],["Dec01-28","2026-12-01","2026-12-28"]])
+    if cfg["version"]=="v2.0.1-m1":
+        import m11_certificate as cert
+        pin=args.certificate_sha256
+        if path.exists():
+            need(pin in (None,cfg["certificate_sha256"]),"different W17 acceptance index")
+        else:
+            need(pin and re.fullmatch("[a-f0-9]{64}",pin) and pin==digest(folder/cert.INDEX),
+                 "W17 requires the verified acceptance index SHA-256")
+            cfg["certificate_sha256"]=pin
+            cfg["inventory_sha256"]=cert.collector(folder)
+    else:
+        need(args.certificate_sha256 is None,"unexpected hotfix acceptance pin")
     check(cfg)
     promotion = Promotion(folder,cfg)
     promotion.save("release-config.json",cfg)
@@ -63,6 +75,9 @@ def check(cfg):
          "candidate must use a separate lane")
     need(re.fullmatch("[a-f0-9]{40}",cfg["base"] or "") and
          re.fullmatch(r"(?:feature|hotfix|fix|release)/[a-zA-Z0-9._/-]+",cfg["branch"]), "invalid release refs")
+    if cfg["version"]=="v2.0.1-m1":
+        from m11_certificate import configuration as verify_config
+        verify_config(cfg)
     if cfg["version"]=="v2.0.0-m1":
         need(len(cfg["intervals"])==2 and not any(cfg.get(k) for k in ("november","december","review_day")),
              "M1 needs exactly four ranges without external calls")
@@ -116,6 +131,10 @@ def finish(control, accounts):
     if p.m1:
         need(data["audit"]["csv_count"]==12 and data["audit"]["ranges"]==4 and
              data["audit"]["unequal_cells"]==0,"M1 four outlets")
+    if p.m11:
+        alerts=state.get("alerts",{})
+        need(alerts.get("mode")=="OFF" and all(alerts.get("units",{}).get(name)=="active" for name in
+             ("ruiyi-alert-project.timer","ruiyi-alert-eval.timer")),"W17 alert timers or delivery mode")
     p.save("final-state.json",state)
     return data["audit"]
 
@@ -128,6 +147,8 @@ def main(argv=None, accounts=None):
         parser.add_argument("--"+key)
     parser.add_argument("--port",type=int)
     parser.add_argument("--prior-port",type=int)
+    parser.add_argument("--certificate-sha256",type=str.lower,
+                        help="SHA-256 emitted by the single W17 isolated run")
     parser.add_argument("--interval",action="append",nargs=3,metavar=("LABEL","START","END"))
     parser.add_argument("--review-day",help="authorize one regular review pinned to this last closed Pacific date")
     parser.add_argument("--november",action="store_true",help="authorized November 2026 correction")

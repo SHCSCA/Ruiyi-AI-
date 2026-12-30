@@ -64,7 +64,7 @@ class Walk:
         path = self.path(req.url)
         # M1 adds a same-origin summary and read-only POST lookup to the existing reports.
         # Allow no other alert endpoints, no mutation and no query substitution.
-        if self.version=="v2.0.0-m1" and path and not urlsplit(req.url).query:
+        if self.version in ("v2.0.0-m1","v2.0.1-m1") and path and not urlsplit(req.url).query:
             if req.method=="GET" and path=="/api/v2/alerts/summary":
                 return route.continue_()
             if req.method=="POST" and path=="/api/v2/alerts/markers":

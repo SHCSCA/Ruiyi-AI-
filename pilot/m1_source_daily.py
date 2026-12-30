@@ -7,36 +7,50 @@ from m1_rule import DAY, PT
 
 def channel_days(w):
     # Include cold, release-pinned campaign days needed by the earliest 30-day replay window.
+    coverage = defaultdict(dict)
+    coverage_sql = """SELECT pacific_date,ad_type,complete FROM w5.ad_channel_coverage
+                       WHERE store_id=%(store)s AND catalog_id=%(catalog)s
+                         AND pacific_date BETWEEN %(closed)s::date-46 AND %(closed)s"""
     source = """SELECT f.store_id,f.catalog_id,f.parents,f.ad_type,f.campaign_id,f.group_id,
-                 f.pacific_date,f.child_asin,f.impressions,f.clicks,f.spend,f.orders,f.sales,d.portfolio_id
+                 f.pacific_date,f.child_asin,f.impressions,f.clicks,f.spend,f.orders,f.sales,
+                 f.parents=d.parents AS owner_ok
           FROM w5.ad_channel_day f
           JOIN w5.ad_directory d USING(store_id,catalog_id,ad_type,campaign_id,group_id)
           JOIN w5.ad_channel_coverage k USING(store_id,catalog_id,ad_type,pacific_date)
-          WHERE f.parents=d.parents AND k.complete"""
+          WHERE k.complete"""
     if w.db.execute("SELECT to_regclass('w5.ad_history_daily') IS NOT NULL").fetchone()[0]:
+        coverage_sql += """ UNION ALL SELECT pacific_date,ad_type,true FROM w5.ad_history_bound
+                       WHERE store_id=%(store)s AND catalog_id=%(catalog)s
+                         AND pacific_date BETWEEN %(closed)s::date-46 AND %(closed)s"""
         source += """ UNION ALL SELECT store_id,catalog_id,parents,ad_type,campaign_id,group_id,
-                     pacific_date,child_asin,impressions,clicks,spend,orders,sales,portfolio_id
+                     pacific_date,child_asin,impressions,clicks,spend,orders,sales,true
                      FROM w5.ad_history_daily"""
+    for d, kind, complete in w.db.execute(coverage_sql, w.args):
+        coverage[d][kind] = bool(complete and coverage[d].get(kind, True))
     rows = defaultdict(dict)
+    invalid = defaultdict(set)
     query = f"""WITH facts AS ({source}), aggregated AS (
        SELECT pacific_date,campaign_id,ad_type,parents,
          CASE WHEN count(impressions)=count(*) THEN sum(impressions) END AS impressions,
          CASE WHEN count(clicks)=count(*) THEN sum(clicks) END AS clicks,sum(spend) AS spend,
          CASE WHEN count(orders[n])=count(*) THEN sum(orders[n]) END AS orders,
-         CASE WHEN count(sales[n])=count(*) THEN sum(sales[n]) END AS sales
+         CASE WHEN count(sales[n])=count(*) THEN sum(sales[n]) END AS sales,
+         bool_and(owner_ok) AND min(least(impressions,clicks,spend,orders[n],sales[n]))>=0 AS valid
        FROM facts CROSS JOIN LATERAL (SELECT CASE WHEN ad_type IN ('SB','SBV') THEN 3 ELSE 2 END AS n) ix
        WHERE store_id=%(store)s AND catalog_id=%(catalog)s
          AND pacific_date BETWEEN %(closed)s::date-46 AND %(closed)s
          AND (ad_type='SD' OR (group_id='' AND child_asin=''))
        GROUP BY 1,2,3,4)
        SELECT * FROM aggregated ORDER BY 1,2"""
-    for d, cid, ad, parents, views, clicks, spend, orders, sales in w.db.execute(query, w.args):
+    for d, cid, ad, parents, views, clicks, spend, orders, sales, valid in w.db.execute(query, w.args):
         if cid not in w.head or w.head[cid]["ad_type"] != ad:
+            invalid[d].add(cid)
             continue
         if not parents or not set(parents) <= set(w.parents):
             raise RuntimeError("unverified_past_roster")
-        if cid in rows[d]:
-            raise RuntimeError("conflicting_daily_scope")
+        if cid in rows[d] or not valid:
+            invalid[d].add(cid)
+            continue
         rows[d][cid] = [int(views) if views is not None else None, int(clicks) if clicks is not None else None,
                         spend, int(orders) if orders is not None else None, sales, parents]
     isolated = defaultdict(set)
@@ -44,11 +58,12 @@ def channel_days(w):
           FROM w5.publish_day p JOIN w5.ad_group_hour_issue i
                USING(store_id,sid,marketplace,pacific_date,batch_id)
           WHERE p.store_id=%(store)s AND p.release_id=%(release)s AND p.domain='ads'
-            AND p.pacific_date BETWEEN %(closed)s::date-46 AND %(day)s""", w.args):
+            AND p.pacific_date=%(day)s""", w.args):
         isolated[d].add(cid)
     for offset in range(47):
         d = w.closed - offset*DAY
-        w.put("daily", "campaigns", d, dict(rows=rows[d], isolated=sorted(isolated[d])))
+        w.put("daily", "campaigns", d, dict(rows=rows[d], coverage=coverage[d],
+                                            invalid=sorted(invalid[d])))
     if w.day > w.closed:
         w.put("isolation", "campaigns", w.day, dict(isolated=sorted(isolated[w.day])))
 
@@ -133,6 +148,15 @@ def term_days(w):
     from w12_term_scope import MASKED
     members = _members(w)
     negatives = _negatives(w)
+    complete = {d for d, in w.db.execute("""SELECT pacific_date FROM w5.term_day_proof
+                   WHERE store_id=%(store)s AND release_id=%(release)s AND complete
+                     AND pacific_date BETWEEN %(closed)s::date-42 AND %(closed)s""", w.args)}
+    reported = defaultdict(set)
+    for d,c,g in w.db.execute("""SELECT p.pacific_date,g.campaign_id,g.group_id FROM w5.publish_day p
+              JOIN w5.dm_ad_group_daily g USING(store_id,sid,marketplace,pacific_date,batch_id)
+              WHERE p.store_id=%(store)s AND p.release_id=%(release)s AND p.domain='ads'
+                AND p.pacific_date BETWEEN %(closed)s::date-42 AND %(closed)s""",w.args):
+        reported[d].add(c+"/"+g)
     rows = defaultdict(list)
     # Full published-history first appearance at exact raw spelling and case.
     sql = """WITH sliced AS (
@@ -149,10 +173,10 @@ def term_days(w):
       ), totals AS (
         SELECT campaign_id,group_id,term,pacific_date,
           min(pacific_date) OVER(PARTITION BY campaign_id,group_id,term) AS first_day,
-          CASE WHEN count(clicks)=count(*) THEN sum(clicks) END AS clicks,
-          CASE WHEN count(spend)=count(*) THEN sum(spend) END AS spend,
-          CASE WHEN count(orders)=count(*) THEN sum(orders) END AS orders,
-          CASE WHEN count(sales)=count(*) THEN sum(sales) END AS sales
+          CASE WHEN count(clicks)=count(*) AND min(clicks)>=0 THEN sum(clicks) END AS clicks,
+          CASE WHEN count(spend)=count(*) AND min(spend)>=0 THEN sum(spend) END AS spend,
+          CASE WHEN count(orders)=count(*) AND min(orders)>=0 THEN sum(orders) END AS orders,
+          CASE WHEN count(sales)=count(*) AND min(sales)>=0 THEN sum(sales) END AS sales
         FROM sliced GROUP BY 1,2,3,4)
       SELECT * FROM totals WHERE pacific_date BETWEEN %(closed)s::date-42 AND %(closed)s
       ORDER BY 4,1,2,3"""
@@ -169,4 +193,5 @@ def term_days(w):
         rows[day].append([c, g, term, str(first), clicks, spend, orders, sales])
     for offset in range(43):
         day = w.closed - offset*DAY
-        w.put("terms", "groups", day, dict(rows=rows[day], members=members[day], negatives=negatives[day]))
+        w.put("terms", "groups", day, dict(rows=rows[day], members=members[day], negatives=negatives[day],
+                                           complete=day in complete, reported=sorted(reported[day])))

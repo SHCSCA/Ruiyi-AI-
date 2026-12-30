@@ -108,10 +108,54 @@ def listing(s,q):
     total=rows[0][-1] if rows else 0
     if page>1 and not rows:
         total=s.db.execute(base+" SELECT count(*) FROM ordered WHERE rn=1",(*args,queue)).fetchone()[0]
-    health=s.db.execute(f"""SELECT body->>'title',body->>'reason',max(updated_at) FROM alerting.incident
-        WHERE {where} AND verdict='waiting' GROUP BY 1,2 ORDER BY 3 DESC,1 LIMIT 20""",args)
+    health=_health(s,where,args) if counts["sync"] else []
     return dict(items=items,revision=rev,total=total,page=page,page_size=size,counts=counts,
-                health=[dict(title=a,reason=b,at=c.isoformat()) for a,b,c in health])
+                health=health)
+
+
+def _health(s,where,args):
+    # The restricted session and the very same filter as the queue apply before ranking.
+    rows=s.db.execute(f"""WITH visible AS (
+      SELECT category,body->>'rule' AS rule,body->>'title' AS title,body->>'reason' AS reason,
+             body->>'product' AS product,body->>'object' AS obj,parents,updated_at,public_id
+        FROM alerting.incident WHERE {where} AND verdict='waiting'
+      ), numbered AS (
+        SELECT *,count(*) OVER grp AS n,max(updated_at) OVER grp AS last,
+               row_number() OVER (grp ORDER BY updated_at DESC,parents,obj,public_id) AS rn
+          FROM visible WINDOW grp AS (PARTITION BY category,rule,title,reason)
+      ) SELECT category,rule,title,reason,n,last,product,obj,parents
+          FROM numbered WHERE rn<=3 ORDER BY last DESC,category,rule,title,reason,rn""",args).fetchall()
+    rank_parents={p for cat,_,_,_,_,_,_,_,ps in rows if cat=='rank' for p in ps}
+    titles=_parent_names(s,rank_parents) if rank_parents else {}
+    result={}
+    for cat,rule,title,reason,n,at,product,obj,scope in rows:
+        group=result.setdefault((cat,rule,title,reason),dict(title=title,reason=reason,at=at.isoformat(),
+                                 count=n,targets=[],remaining=max(n-3,0)))
+        if cat=='rank' and len(scope)==1:
+            p=scope[0]
+            label=titles.get(p) or product or p
+            group["targets"].append(f"{label} · {p}" if label!=p else p)
+        else:
+            group["targets"].append(" · ".join(dict.fromkeys(x for x in (product,obj) if x)) or "当前负责产品")
+    return list(result.values())
+
+
+def _parent_names(s,selected,needle=""):
+    from w5_product_read import _protected
+    if not selected:
+        return {}
+    title_rows=s.db.execute("""SELECT DISTINCT ON (d.parent_asin) d.parent_asin,left(d.title,280)
+       FROM w5.dm_child_daily d JOIN w5.publish_day h USING(store_id,sid,marketplace,pacific_date,batch_id)
+       WHERE h.store_id=%s AND h.release_id=%s AND h.domain='product'
+       AND d.pacific_date=%s AND d.title IS NOT NULL AND d.parent_asin=ANY(%s::text[])
+       AND (strpos(lower(left(d.title,280)),%s)>0 OR strpos(lower(d.parent_asin),%s)>0)
+       ORDER BY d.parent_asin,(strpos(lower(left(d.title,280)),%s)>0) DESC,d.child_asin""",
+       (STORE,s.ctx.get("base_id",s.ctx["release_id"]),s.ctx["last"],sorted(selected),needle,needle,needle))
+    families={}
+    for p,c in s.access.roster:
+        if p in selected:
+            families.setdefault(p,set()).add(c)
+    return {p:_protected(title,families.get(p,set()),{p}) for p,title in title_rows if p in selected}
 
 
 def detail(s,pid):
@@ -142,23 +186,22 @@ def detail(s,pid):
 def parents(s,q):
     page,size=paging(q)
     needle=q.get("q","").casefold().strip()
-    guard(len(needle)<=160)
+    guard(len(needle)<=160 and "\0" not in needle)
+    from collections import Counter
     from w5_directory import labels
-    cats=labels(s.db,s.ctx,s.access,{})
-    titles={}
-    for parent,title in s.db.execute("""SELECT d.parent_asin,d.title FROM w5.dm_child_daily d
-       JOIN w5.publish_day h USING(store_id,sid,marketplace,pacific_date,batch_id)
-       WHERE h.store_id=%s AND h.release_id=%s AND h.domain='product'
-       AND d.pacific_date=%s AND d.title IS NOT NULL ORDER BY d.parent_asin,d.child_asin""",
-       (STORE,s.ctx.get("base_id",s.ctx["release_id"]),s.ctx["last"])):
-        titles.setdefault(parent,[]).append(title[:280])
-    items=[]
-    for p in sorted(s.access.parents):
-        family=titles.get(p,[])
-        match=next((x for x in family if needle in x.casefold()),None)
-        if match or needle in p.casefold():
-            items.append(dict(asin=p,name=match or next(iter(family),p),category=cats.get(p,["unclassified"])[0]))
-    return dict(items=items[(page-1)*size:page*size],total=len(items))
+    cats=labels(s.db,s.ctx,s.access,{"category":q.get("category")})
+    counts=Counter(p for p,_ in s.access.roster if p in s.access.parents)
+    allowed=sorted(counts.keys() & cats.keys())
+    start=(page-1)*size
+    exact=needle.upper() in allowed
+    if exact:
+        allowed=[needle.upper()]
+    search=needle if not exact else ""
+    titles=_parent_names(s,set(allowed if search else allowed[start:start+size]),search)
+    visible=[p for p in allowed if not search or p in titles or search in p.casefold()]
+    items=[dict(asin=p,name=titles.get(p) or p,category=cats[p][0],child_count=counts[p])
+           for p in visible[start:start+size]]
+    return dict(items=items,total=len(visible))
 
 
 def markers(s,doc):

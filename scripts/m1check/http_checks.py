@@ -39,10 +39,15 @@ def legacy(env,url):
         args=dict(start_date=str(env.today-6*DAY),end_date=str(env.today),release_id=ctx["release_id"])
         items=expect(c.get("/api/v2/matrix",params=args))
         assert items["total"]==4
-        assert c.get(A+"summary").status_code in (403,404)
+        response=c.get(A+"summary")
+        summary=expect(response)
+        assert response.status_code==200 and summary=={"enabled":False}
+        assert "no-store" in response.headers.get("Cache-Control","")
         with psycopg.connect(env.owner) as db:
-            assert signature(db)==env.baseline
-        return dict(accounts=14,head=ctx["release_id"],parents=items["total"],unchanged=True)
+            after=signature(db)
+            assert after==env.baseline
+        return dict(accounts=after[2],head=ctx["release_id"],parents=items["total"],
+                    unchanged=after==env.baseline,summary_http=response.status_code,enabled=summary["enabled"])
 
 
 def act(row,action="followup"):
@@ -66,10 +71,22 @@ def access(env,url):
         assert all(r["severity"]!="OPP" for r in top["items"])
         queue=listed(admin)
         assert top["counts"]==queue["counts"]
+        assert sum(h["count"] for h in queue["health"])==queue["counts"]["sync"]
+        grouped_sync=next(h for h in queue["health"] if h["title"]=="分时设置待同步" and h["count"]==5)
+        assert len(grouped_sync["targets"])==3 and grouped_sync["remaining"]==2
+        selected=expect(admin.get(A+"parents",params={"category":"faucet","page_size":20}))
+        assert {r["asin"] for r in selected["items"]}=={list(env.families)[i] for i in (0,3)}
+        assert all(r["category"]=="faucet" and r["child_count"]==len(env.families[r["asin"]])
+                   for r in selected["items"])
         a,b,*_=env.families
         for person,parent in [(user,a),(reader,b)]:
             own=listed(person)
             assert own["items"] and all(i["parents"]==[parent] for i in own["items"])
+            assert sum(h["count"] for h in own["health"])==own["counts"]["sync"]
+            own_sync=next(h for h in own["health"] if h["title"]=="分时设置待同步")
+            assert own_sync["count"]==(4 if parent==a else 1)
+            products=expect(person.get(A+"parents"))
+            assert products["total"]==1 and products["items"][0]["asin"]==parent
             assert listed(person,parent_asin=next(p for p in env.families if p!=parent))["total"]==0
             expect(person.get(M+"rules"),403)
         row=expect(user.get(A+"incidents/"+env.budget_id))
@@ -91,7 +108,8 @@ def access(env,url):
         clients=[user,admin]
         with ThreadPoolExecutor(max_workers=2) as pool:
             results=list(pool.map(lambda i: clients[i].post(A+"actions",json=requests[i]),[0,1]))
-        assert sorted(r.status_code for r in results)==[200,409],[r.status_code for r in results]
+        statuses=sorted(r.status_code for r in results)
+        assert statuses==[200,409],statuses
         i=next(i for i,r in enumerate(results) if r.status_code==200)
         replay=expect(clients[i].post(A+"actions",json=requests[i]))
         assert replay==results[i].json()
@@ -118,8 +136,13 @@ def access(env,url):
         saved=expect(user.put(A+"me/preferences",json=dict(pref,urgent_only=True,parents=[a])))
         expect(user.put(A+"me/preferences",json=pref),409)
         assert saved["urgent_only"] and not expect(reader.get(A+"summary"))["preferences"]["urgent_only"]
-        return dict(counts=top["counts"],batch=2,cas=[200,409],undo=True,scope=True,
-                    isolated_preferences=True,groups=group["total"],no_store=True)
+        return dict(counts=top["counts"],batch=bulk["count"],cas=statuses,
+                    undo=restored["status"]=="pending" and restored["revision"]==row["revision"]+2,
+                    scope=all(i["parents"]==[b] for i in own["items"]),
+                    isolated_preferences=saved["urgent_only"],groups=group["total"],
+                    no_store="no-store" in res.headers.get("Cache-Control",""),
+                    waiting_scope=grouped_sync["count"],waiting_remaining=grouped_sync["remaining"],
+                    category_hits=selected["total"])
 
 
 def configuration(env,url):
@@ -128,7 +151,8 @@ def configuration(env,url):
         record=next(x for x in caps["items"] if x["role_code"]=="operator")
         expect(c.put(M+"role-capabilities",json=dict(record,capabilities=["alerts:admin"])),403)
         updated=expect(c.put(M+"role-capabilities",json=dict(record,capabilities=["alerts:read"])))
-        assert "alerts:handle" not in expect(operator.get(A+"summary"))["capabilities"]
+        revoked="alerts:handle" not in expect(operator.get(A+"summary"))["capabilities"]
+        assert revoked
         expect(c.put(M+"role-capabilities",json=record),409)
         expect(c.put(M+"role-capabilities",json=dict(record,revision=record["revision"]+1)))
         params=dict(q="",page=1,page_size=20)
@@ -163,8 +187,24 @@ def configuration(env,url):
         saved=expect(c.put(path,json=payload))
         expect(c.put(path,json=payload),409)
         assert saved["revision"]==1 and saved["intervals"]==[interval]
-        return dict(backtests=comparisons,permission_refresh=True,preview_boundaries=preview["total"],
-                    legacy_thresholds_unchanged=True)
+        candidate=next(x for x in book["items"] if x.get("manual"))
+        direct=M+"templates/"+candidate["plan_key"]
+        target=expect(c.get(direct))
+        assert target["manual"] and target["intervals"]==[] and target["bindings"][0]["baseline"] is None
+        expect(c.put(direct,json=payload),422)
+        data=dict(payload,registration=dict(baseline=17,confirmed=True))
+        estimate=expect(c.post(direct+"/preview",json=data))
+        assert estimate["total"]==14 and any(i["expected"]=="$17.00" for i in estimate["items"])
+        expect(operator.put(direct,json=data),403)
+        confirmed=expect(c.put(direct,json=data))
+        assert confirmed["bindings"][0]["baseline"]==17 and confirmed["revision"]==1
+        expect(c.put(direct,json=data),409)
+        after=expect(c.get(M+"rules"))
+        preserved=(all(k in before and after[k]==before[k] for k in ("click_waste","scale_acos_max"))
+                   and after["rules"]==before["rules"])
+        assert preserved
+        return dict(backtests=comparisons,activity_registration=True,permission_refresh=revoked,preview_boundaries=preview["total"],
+                    legacy_thresholds_unchanged=preserved)
 
 
 def load_web(env,url):

@@ -27,7 +27,10 @@ try:
     with tempfile.TemporaryDirectory(dir="/var/tmp",prefix="ruiyi-release-") as tmp, \
          zipfile.ZipFile(io.BytesIO(raw)) as bundle:
         task = bundle.read("task").decode("ascii")
-        for f in ("settings.json","host.py","lanes.py","reconcile.py","collectors.py","m1_units.py"):
+        files=("settings.json","host.py","lanes.py","reconcile.py","collectors.py","m1_units.py")
+        if json.loads(bundle.read("settings.json"))["version"]=="v2.0.1-m1":
+            files+=("m11_rollout.py",)
+        for f in files:
             (Path(tmp)/f).write_bytes(bundle.read(f))
         sys.path.insert(0,tmp)
         import host
@@ -107,6 +110,9 @@ class Control:
 
     def payload(self, task):
         need(task in TASKS, "unknown deployment operation")
+        if self.p.m11:
+            from m11_certificate import configuration as verify_config
+            verify_config(self.cfg)
         if self.p.m1:
             need(task not in {"catchup","alignment","rolling","parents","restore_channels","repair_hours","search_history"},
                  "M1 has no collector or data correction authorization")
@@ -114,7 +120,10 @@ class Control:
                 need(not self.p.cfg["december"] and not self.p.cfg.get("november"),"M1 reconciliation scope")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            for name in ("host.py","lanes.py","reconcile.py","collectors.py","m1_units.py"):
+            files=("host.py","lanes.py","reconcile.py","collectors.py","m1_units.py")
+            if self.p.m11:
+                files+=("m11_rollout.py",)
+            for name in files:
                 z.write(HERE/name,name)
             z.writestr("task",task)
             z.writestr("settings.json",json.dumps(self.cfg))
@@ -172,7 +181,7 @@ class Control:
                 if task in ("parents","sp_status","restore_channels","repair_hours","search_history","rolling") and item.get("event") in (task,"repair_error","regular_review_result"):
                     stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
                     self.p.save(task+"-"+stamp+".json",item)
-                if self.p.m1 and item.get("event") in {"m1_first","m1_prepared"}:
+                if self.p.m1 and item.get("event") in {"m1_first","m1_prepared","m11_first","m11_prepared"}:
                     self.p.save(item["event"]+".json",item)
                 events.append(item)
                 self.log(item)

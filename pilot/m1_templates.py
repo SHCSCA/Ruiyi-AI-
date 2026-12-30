@@ -86,12 +86,15 @@ def published(db):
 def _view(t):
     info={k:t[k] for k in ("plan_key","name","field","revision","observed_day")}
     n=len(t["intervals"])
-    return dict(info,bound=len(t["bindings"]),summary=f"已设 {n} 段" if n else "未设时段")
+    return dict(info,bound=len(t["bindings"]),summary=f"已设 {n} 段" if n else "未设时段",
+                manual=t.get("manual",False),last_action=t.get("last_action"))
 
 
 def _all(s):
     directory=_directory(s.db)
     head=_latest(s.db)
+    from m1_activity import discovery
+    directory.update(discovery(s,directory,head))
     _ranges(s.db,head)
     for k,t in directory.items():
         if k in head:
@@ -118,7 +121,7 @@ def listing(s,q):
            for b in t["bindings"]):
             continue
         items.append(_view(t))
-    items.sort(key=lambda r:(-r["bound"],r["name"],r["plan_key"]))
+    items.sort(key=lambda r:(r["manual"] and not r["last_action"],-r["bound"],r["name"],r["plan_key"]))
     return dict(items=items[(page-1)*size:page*size],total=len(items))
 
 
@@ -140,6 +143,10 @@ def detail(s,key):
 
 
 def validate(doc,t,*,preview=False):
+    payload=dict(doc)
+    registration=payload.pop("registration",None)
+    guard(isinstance(registration,dict) if t.get("manual") else "registration" not in doc)
+    doc=payload
     guard(doc.keys()=={"revision","start_date","end_date","intervals"} and type(doc["revision"]) is int)
     unchanged(doc["revision"]==t["revision"])
     first=exact_date(doc["start_date"])
@@ -172,7 +179,11 @@ def validate(doc,t,*,preview=False):
             guard(act=="percent",422,"只有比例试算可设置上限。")
             row["cap"]=numeric(r["cap"],0.01,1000000)
         intervals.append(row)
-    return dict(t,start_date=first,end_date=last,intervals=intervals)
+    draft=dict(t,start_date=first,end_date=last,intervals=intervals)
+    if t.get("manual"):
+        from m1_activity import confirm_activity
+        return confirm_activity(draft,registration,preview=preview)
+    return draft
 
 
 def preview(s,key,doc):
@@ -185,6 +196,8 @@ def preview(s,key,doc):
 
 def save(s,key,doc):
     draft=validate(doc,_one(s,key))
+    if draft.get("manual"):
+        guard(draft["observed_day"]==str(s.now.astimezone(PT).date()),409,"请等待今天的活动信息更新后再保存。")
     rev=draft["revision"]+1
     s.db.execute("""INSERT INTO alerting.plan_revision(store_id,plan_key,revision,name,field,
               start_date,end_date,actor) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",

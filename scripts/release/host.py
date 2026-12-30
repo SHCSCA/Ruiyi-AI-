@@ -17,7 +17,8 @@ PID=Path("/www/server/nginx/logs/nginx.pid")
 CONFIG=json.loads(Path(__file__).with_name("settings.json").read_bytes())
 TAG=CONFIG["version"]
 PRIOR=CONFIG["prior"]
-M1=TAG=="v2.0.0-m1" and PRIOR=="v1.2.4-hotfix.3"
+M11=TAG=="v2.0.1-m1" and PRIOR=="v2.0.0-m1"
+M1=M11 or (TAG=="v2.0.0-m1" and PRIOR=="v1.2.4-hotfix.3")
 ALERT_FILES=({"deploy/alerts/stop.sh"} | {
     f"deploy/alerts/ruiyi-alert-{task}.{kind}" for task in ("project","eval") for kind in ("service","timer")
 }) if M1 else set()
@@ -349,6 +350,9 @@ def state():
     if M1 and active==TAG:
         import m1_units
         more["alerts"]=m1_units.state()
+        if M11:
+            import m11_rollout
+            more["m11"]=m11_rollout.audit()
     return event("state",tag=active,**more,gate=GATE.read_text().strip(),https=routed(active),timers=timers,
                  socket=bool((SYSTEM/REFRESH).exists() and socket_ready()),
                  hourly=field(HOURLY+".service","WorkingDirectory"),review=field(REVIEWS+".service","WorkingDirectory"),

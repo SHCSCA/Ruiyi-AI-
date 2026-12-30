@@ -56,13 +56,22 @@ def series(item):
     return sha256(json.dumps(key,ensure_ascii=False).encode()).hexdigest()
 
 
+def unconfirmed(db):
+    """Only never-admitted waiting subjects can be retired by evidence repair."""
+    return [row for row, in db.execute("""SELECT body FROM alerting.incident
+        WHERE store_id=%s AND NOT admitted AND verdict='waiting' AND workflow='pending'
+          AND body->>'rule' IN ('zero','collapse','acos','cpc','waste','growth','term_group_feed')
+          AND body->>'key'=subject AND body->>'category'=category
+          AND body->'parents'=to_jsonb(parents) ORDER BY subject""",(STORE,))]
+
+
 def publish(db,now,records):
     """A publication only changes the evidence or a due state. Polling is never an observation."""
     _wake(db,now)
     wanted={r["key"]:r for r in records if r}
     if not wanted:
         return
-    rows=db.execute("""SELECT subject,public_id,revision,workflow,verdict,body,parents,category
+    rows=db.execute("""SELECT subject,public_id,revision,workflow,verdict,body,parents,category,admitted
         FROM alerting.incident WHERE store_id=%s AND subject=ANY(%s)
         ORDER BY subject FOR UPDATE""",(STORE,sorted(wanted)))
     existing={k:r for k,*r in rows}
@@ -79,9 +88,13 @@ def publish(db,now,records):
         if not old and verdict not in ("waiting","hit"):
             continue
         if old:
-            pid,rev,status,prior,body,scope,kind=old
+            pid,rev,status,prior,body,scope,kind,admitted=old
             if scope!=parents or kind!=cat:
                 raise ValueError("subject scope mismatch")
+            if item.get("not_applicable") and (admitted or prior!="waiting" or status!="pending"):
+                continue
+            if verdict=="normal" and prior=="normal" and not admitted:
+                continue
             if prior=="revoked" and verdict=="hit" and item["day"]>body["day"]:
                 # Preserve a revoked episode and all its links. A new qualifying window gets a new ID.
                 db.execute("""UPDATE alerting.incident SET subject=subject||':'||public_id

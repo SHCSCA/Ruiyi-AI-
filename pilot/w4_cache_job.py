@@ -96,7 +96,7 @@ def actual_cost(payload):
 def collect(db,source,t,day,watch,terms,left):
     left=min(BUDGET,left)
     with db.transaction():
-        pending,daily=backfill.missing(db,watch,day)
+        pending,daily=backfill.missing(db,watch,day,slot=t)
     ordinal=0
     for asin,word in pending:
         when=datetime.now(UTC)

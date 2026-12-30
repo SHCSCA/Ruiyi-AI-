@@ -120,14 +120,14 @@ def decisions(source, day, config, plans, *, historic=False):
         yield from schedule(source, day, plans, config, historic=historic)
 
 
-def daily(source, day, config):
+def daily(source, day, config, review=()):
     from m1_rule_ads import closed
     from m1_rule_terms import terms, ranks
 
     if config["rules"]["efficiency"] or config["rules"]["impression"]:
         yield from closed(source, day, config)
     if config["rules"]["term"]:
-        yield from terms(source, day, config)
+        yield from terms(source, day, config, review)
     if config["rules"]["rank"]:
         yield from ranks(source, day, config)
 
@@ -140,8 +140,77 @@ def _closed(source):
     return end if end < source.today and daily_due(source.now, end) else None
 
 
+def _repair_waits(source, prior, current, config):
+    """Revisit only never-admitted waiting subjects. Never synthesize a past hit or a zero."""
+    from m1_rule_ads import _daily, acos, collapse, cpc
+    from m1_rule_terms import paused_without_rows, terms
+
+    applied = {row["key"] for row in current if row}
+    feeds = {(r["scene"]["campaign_id"],r["scene"]["group_id"],tuple(r["parents"])):r
+             for r in current if r and r["rule"]=="term_group_feed"}
+    # After midnight the new closed report may not yet be due. Rebuild only the previous
+    # groups' health indicators, never import old business alerts or compare future dates.
+    old_groups = defaultdict(set)
+    for row in prior:
+        if not config["rules"]["term"] or row["rule"] not in ("waste", "growth") or row["key"] in applied:
+            continue
+        sc, day = row["scene"], date.fromisoformat(row["day"])
+        ident = sc.get("campaign_id"), sc.get("group_id"), tuple(row["parents"])
+        if ident not in feeds and all(ident) and daily_due(source.now, day):
+            old_groups[day].add(ident)
+    for day in sorted(old_groups, reverse=True):
+        review = {(c,g) for c,g,_ in old_groups[day]}
+        for result in terms(source, day, config, review):
+            if result["rule"] != "term_group_feed" or result["verdict"] != "waiting":
+                continue
+            sc = result["scene"]
+            ident = sc["campaign_id"], sc["group_id"], tuple(result["parents"])
+            if ident not in feeds and ident in old_groups[day]:
+                feeds[ident] = result
+                yield result
+    observed = {}
+    for row in prior:
+        if row["key"] in applied or not row["parents"] or not set(row["parents"]) <= set(source.parents):
+            continue
+        day, rule, sc = date.fromisoformat(row["day"]), row["rule"], row["scene"]
+        cid = sc.get("campaign_id")
+        if day > source.today or not cid:
+            continue
+        item = Item(day, row["parents"], row["product"], row["object"], sc)
+        result = None
+        if rule in ("zero","cpc"):
+            if day not in observed:
+                observed[day] = source.samples(day)
+            samples = observed[day].get(cid, [])
+            if rule=="zero":
+                # A new Pacific day may have no samples yet. A proven positive on the actual
+                # affected day is sufficient, but a time rollover alone is not.
+                final = _daily(source,item,day,1,(0,))
+                if (samples and samples[-1].impressions > 0) or (final and final[0][0] > 0):
+                    result = dict(title="已确认有曝光", reason="原日期的活动报告已记录到广告曝光。")
+            elif samples:
+                result = cpc(item,samples,_daily(source,item,day-DAY,14,(1,2)),config)
+        elif day < source.today and daily_due(source.now,day):
+            if rule=="collapse":
+                result = collapse(item,_daily(source,item,day,1,(0,)),_daily(source,item,day-DAY,14,(0,)),config)
+            elif rule=="acos":
+                target = source.meta(day).get("heads",{}).get(cid,{}).get("target")
+                result = acos(item,_daily(source,item,day,3,(1,2,3,4)),_daily(source,item,day-3*DAY,14,(2,4)),
+                              target,config)
+            elif rule in ("waste","growth","term_group_feed") and sc.get("group_id"):
+                gid = sc["group_id"]
+                signal = feeds.get((cid,gid,tuple(row["parents"])))
+                if paused_without_rows(source,day,cid,gid,row["parents"]):
+                    result = dict(title="暂停后暂无新投放", reason="原日期没有该组投放记录，停止逐词提醒。")
+                elif signal and signal["verdict"] == "waiting" and rule != "term_group_feed":
+                    result = dict(title="已合并核查", reason="这项资料仍待核实，已改为按广告组统一提示。")
+        if result and result.get("verdict","normal") == "normal":
+            yield dict(row, verdict="normal", title=result["title"], reason=result["reason"],
+                       not_applicable=True)
+
+
 def evaluate(db, now, config, plans):
-    from m1_store import publish
+    from m1_store import publish, unconfirmed
 
     if not db.execute("SELECT pg_try_advisory_xact_lock(hashtextextended('m1:eval',0))").fetchone()[0]:
         return 0
@@ -149,18 +218,26 @@ def evaluate(db, now, config, plans):
     from m1_rule_schedule import schedule, persist_checks
 
     source = Proofs(db, now, 20)
+    if source.get("head",source.today,"current").get("version_tag") != "m1.1":
+        # The old shape had neither campaign coverage nor inactive group states.
+        # Do not consume it during a staggered deployment or at a day boundary.
+        return 0
+    prior = unconfirmed(db)
     end = _closed(source)
     records = list(decisions(source, source.today, config, plans))
     if config["rules"]["schedule"]:
         for age in (1, 2):
             records.extend(schedule(source, source.today - age*DAY, plans, config))
     if end:
-        records.extend(daily(source, end, config))
+        review = {(r["scene"]["campaign_id"],r["scene"]["group_id"]) for r in prior
+                  if r["category"]=="term" and r["scene"].get("campaign_id") and r["scene"].get("group_id")}
+        records.extend(daily(source, end, config, review))
         if config["rules"]["term"]:
             existing = db.execute("""SELECT body FROM alerting.incident
                 WHERE store_id=%s AND category='term' AND body->>'rule'='waste' AND verdict='hit'
                   AND business_day BETWEEN %s AND %s""", (STORE, end-29*DAY, end)).fetchall()
             records.extend(late_corrections(source, [r for r, in existing]))
+    records.extend(list(_repair_waits(source, prior, records, config)))
     persist_checks(db, source.checks)
     publish(db, now, records)
     position = fingerprint(sorted(source.ids.values()), end, config.get("revision"),
@@ -191,7 +268,7 @@ def backtest(db, now, days, config, plans):
                 continue
             if record["verdict"] == "waiting":
                 waiting += 1
-            elif not record["rule"].endswith("_feed"):
+            elif not record["rule"].endswith("_feed") and not record.get("not_applicable"):
                 eligible += 1
                 hits += record["verdict"] == "hit"
     return dict(hits=hits, eligible=eligible, waiting=waiting)
