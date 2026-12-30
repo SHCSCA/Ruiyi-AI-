@@ -232,7 +232,9 @@ def _schema(files):
     return dict(**start, **result, mode="OFF", admin_capabilities=3)
 
 
-def _verified(files, name):
+def _verified(files, name, *, expected_release=NEW):
+    """Pin the directory to the release being checked, never to the observed unit."""
+    check(expected_release in (OLD, NEW), "alert release directory")
     path = SYSTEM/name
     check(path.resolve(strict=True)==path and path.is_file() and
           path.stat().st_uid==0 and stat.S_IMODE(path.stat().st_mode)==0o644
@@ -240,7 +242,7 @@ def _verified(files, name):
           and not field(name,"DropInPaths") and field(name,"LoadState")=="loaded", "alert unit drift")
     if name in SERVICES:
         check(field(name,"User")==name.removesuffix(".service")
-              and field(name,"WorkingDirectory")==str(NEW), "alert unit identity")
+              and field(name,"WorkingDirectory")==str(expected_release), "alert unit identity")
 
 
 def _installed():

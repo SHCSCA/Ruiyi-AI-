@@ -58,7 +58,7 @@ def before():
     files=m1._files()
     old=_old_sources(files)
     for n in (*m1.SERVICES,*m1.TIMERS):
-        m1._verified(old,n)
+        m1._verified(old,n,expected_release=OLD)
     check(all(ready(t) for t in m1.TIMERS),"prior alerts not armed")
     rank_guard(RANK_DIR)
     check(not OVERRIDE.exists() and not OVERRIDE.is_symlink(),"rank override collision")
@@ -88,7 +88,7 @@ def activate():
     # The price guard is retained. Only the import directory of the existing schedule changes.
     wait_idle(RANK)
     for n in m1.SERVICES:
-        m1._verified(old,n)
+        m1._verified(old,n,expected_release=OLD)
         check((ETC/(TAG+"-"+n+".previous")).read_text("utf8")==old[n],"unit backup mismatch")
         write(SYSTEM/n,files[n],mode=0o644,replace=True)
     write(OVERRIDE,_worker_text(NEW),mode=0o644)
@@ -109,7 +109,7 @@ def restore():
     unit("daemon-reload")
     rank_guard(RANK_DIR)
     for n in (*m1.SERVICES,*m1.TIMERS):
-        m1._verified(old,n)
+        m1._verified(old,n,expected_release=OLD)
 
 
 def audit():
