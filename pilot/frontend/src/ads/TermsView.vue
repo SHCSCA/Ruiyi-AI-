@@ -5,7 +5,7 @@ import SegmentedControl from '../components/SegmentedControl.vue'
 import { can } from '../api'
 import EntityPicker from '../ops/EntityPicker.vue'
 import { useOps } from '../ops/context'
-import { args, attribution, campaignName, changed, emptyFilters, groupName, sortBy, targetSort,
+import { args, campaignName, changed, emptyFilters, groupName, sortBy, targetSort,
   type Filters, type GroupRef, type Term, type Target } from './model'
 import { useRows } from './query'
 import { useTermScope } from './termScope'
@@ -59,9 +59,8 @@ function reset() {
 }
 function change(to:Tab) {
   if(to===active.value)return
-  const window=filters.value.window
   releaseKeyword(true)
-  filters.value={...emptyFilters(),window}
+  filters.value=emptyFilters()
   comparison.value=false
   active.value=to
 }
@@ -136,11 +135,7 @@ function refresh(result:{child_asin:string;status:string;revision:number},word:s
           :error="error" @save="save('客户搜索词')" @update:model-value="update" @editing="lock" @reset="reset"/>
         <div class="toolbar" v-else>
           <input v-model="filters.search" aria-label="搜索投放对象" type="search" placeholder="搜索关键词或 ASIN" maxlength="1500">
-          <template v-if="active==='targetings'">
-            <span class="muted">订单归因</span>
-            <SegmentedControl label="订单归因" v-model="filters.window" :options="attribution"/>
-            <SortPicker v-model="filters" :fields="targetSort"/>
-          </template>
+          <SortPicker v-if="active==='targetings'" v-model="filters" :fields="targetSort"/>
           <Transition name="motion-optional">
             <button v-if="changed(filters)" class="btn ghost" @click="reset">重置筛选</button>
           </Transition>

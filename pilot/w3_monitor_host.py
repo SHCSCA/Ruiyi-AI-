@@ -18,7 +18,7 @@ JOBS = {
     "focus-product": ("商品封账", "美西每日 00:22 封账，每小时 22 分检查", 22, 0),
     "openapi-negatives": ("生效否定清册", "每小时 22 分 41 秒", 22, 41),
     "focus-group-hours": ("广告组小时表现", "每小时 54 分", 54, 0),
-    "focus-recheck": ("自动复核", "美西每日 18:35，金额变化才留修订记录", 35, 0),
+    "focus-recheck": ("自动复核", "北京时间每日 07:00，复核近 14 个已结日及第 30、60 天，金额变化才留修订记录", 0, 0),
     "product-review": ("管理员复核队列", "每分钟第 15 秒", 0, 15),
 }
 _UNITS = [f"ruiyi-{key}.{ext}" for key in JOBS for ext in ("timer", "service")]

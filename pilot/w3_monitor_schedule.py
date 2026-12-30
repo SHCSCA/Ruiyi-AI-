@@ -72,8 +72,10 @@ _CLOSE = """
 def _run_day(key, clock):
     if key in ("focus-product","focus-recheck"):
         local = clock.astimezone(PT)
-        at = (0, 22) if key == "focus-product" else (18, 35)
-        return local.date() if (local.hour, local.minute) >= at else local.date() - _DAY
+        if key == "focus-recheck":
+            from v6_focus_calendar import planned_at
+            return local.date() if clock >= planned_at(local.date()) else local.date() - _DAY
+        return local.date() if (local.hour, local.minute) >= (0,22) else local.date() - _DAY
     _, _, minute, second = JOBS[key]
     # Before this hour's run the previous hour remains the last due slot.
     utc = clock.astimezone(timezone.utc)

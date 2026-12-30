@@ -26,6 +26,7 @@ def configuration(args):
             need(getattr(args,key) in (None,cfg[key]), "release arguments changed")
         need(not args.december or cfg["december"], "different reconciliation scope")
         need(not args.november or cfg.get("november"),"different reconciliation scope")
+        need(args.review_day in (None,cfg.get("review_day")),"different regular review day")
         if args.interval:
             need(args.interval==cfg["intervals"],"receipt intervals changed")
     else:
@@ -34,6 +35,10 @@ def configuration(args):
         cfg["branch"] = args.branch or git("branch","--show-current")
         cfg["message"] = args.message or "release "+str(cfg["version"])
         need(not (args.november and args.december),"one correction interval per operation")
+        cfg["review_day"]=args.review_day
+        if args.review_day:
+            need(not args.november and not args.december and date.fromisoformat(args.review_day).isoformat()==args.review_day,
+                 "one bounded review per operation")
         cfg["november"]=args.november
         cfg["december"] = args.december
         cfg["intervals"] = args.interval or []
@@ -118,6 +123,7 @@ def main(argv=None, accounts=None):
     parser.add_argument("--port",type=int)
     parser.add_argument("--prior-port",type=int)
     parser.add_argument("--interval",action="append",nargs=3,metavar=("LABEL","START","END"))
+    parser.add_argument("--review-day",help="authorize one regular review pinned to this last closed Pacific date")
     parser.add_argument("--november",action="store_true",help="authorized November 2026 correction")
     parser.add_argument("--december",action="store_true",help="enable the authorized 2026-12 catch-up and comparisons")
     args = parser.parse_args(argv)
@@ -130,6 +136,9 @@ def main(argv=None, accounts=None):
             result = p.tag_release()
         elif action in ("promote","push","ci","package"):
             result = getattr(p,action)()
+        elif action=="rolling":
+            need(p.cfg.get("review_day"),"missing closed day approval")
+            result=control.host("rolling")
         elif action=="public":
             from public import PublicGate
             data = PublicGate(control).run(account_map(accounts))

@@ -5,6 +5,7 @@ import {dates, presetRange} from '../src/ops/calendar.ts'
 import {change, format, sign, valueFor} from '../src/products/metrics.ts'
 import {plot} from '../src/products/plot.ts'
 import {dailyCalendar,dailyLines,dailyStatus,sameDays,selectedDays} from '../src/ads/termDays.ts'
+import {endpoint} from '../src/ads/endpoint.ts'
 
 test('Pacific business day anchors every preset, including a closed prior month', () => {
   const today='2026-12-28'
@@ -140,4 +141,60 @@ test('full leap-year history stays in one daily response across both Pacific off
   assert.equal(range.count,366)
   assert.equal(range.start,'2024-01-01')
   assert.equal(range.end,'2024-12-31')
+})
+
+const reportDates={start_date:'2026-11-30',end_date:'2026-12-29',release_id:1500000143}
+function adQuery(path,values) {
+  return new URL(endpoint(path,{...reportDates,...values}),'https://workbench.invalid').searchParams
+}
+
+test('ad channels select a fixed attribution period independent of date range and stale controls',()=>{
+  assert.equal(endpoint('',{window:30}),'')
+  for(const [channel,expected] of [['ALL','7'],['SP','7'],['SD','7'],['BRAND','14'],['SB','14'],['SBV','14']]){
+    for(const old of [undefined,1,7,14,30,'30','invalid']){
+      const saved=Object.freeze({ad_type:channel,window:old})
+      const q=adQuery('campaigns',saved)
+      assert.deepEqual(q.getAll('window'),[expected])
+      assert.equal(q.get('ad_type'),channel)
+      assert.equal(q.get('start_date'),reportDates.start_date)
+      assert.equal(q.get('end_date'),reportDates.end_date)
+      assert.equal(saved.window,old)
+      const csv=adQuery('campaigns',{...saved,query_id:'ad-token',export:'csv'})
+      assert.deepEqual(csv.getAll('window'),[expected])
+      assert.equal(csv.get('query_id'),'ad-token')
+    }
+  }
+})
+
+test('source-group drill-down and placement tabs do not restore legacy windows',()=>{
+  const carry=Object.fromEntries(new URLSearchParams('campaign_id=42&group_id=18&window=1&window=30'))
+  for(const path of ['top-group','campaigns/42/hourly-performance','campaigns/42/placements',
+                     'campaigns/42/timeline','groups/18/targetings','groups/18/negatives']){
+    const q=adQuery(path,carry)
+    assert.deepEqual(q.getAll('window'),['7'])
+    assert.equal(q.get('campaign_id'),'42')
+    assert.equal(q.get('group_id'),'18')
+  }
+  for(const ad_type of ['SB','SBV','SD']){
+    const q=adQuery('campaigns/42/timeline',{ad_type,campaign_id:'42',window:1})
+    assert.equal(q.get('window'),ad_type==='SD'?'7':'14')
+  }
+})
+
+test('daily search terms preserve filters, exact text and export cursor under the same seven-day rule',()=>{
+  const saved=JSON.parse('{"window":14,"campaign_id":"42","sort":"spend","order":"desc"}')
+  for(const mode of ['group','daily','compare','compare_daily']){
+    const values={...saved,mode,term:'handle + tap & mixer',
+      day_status:mode.endsWith('daily')?'zero_activity':undefined}
+    const query=adQuery('groups/18/terms',values)
+    const download=adQuery('groups/18/terms',{...values,query_id:'term-token',export:'csv'})
+    assert.equal(query.get('window'),'7')
+    assert.equal(query.get('term'),values.term)
+    assert.equal(query.get('day_status'),values.day_status??null)
+    assert.equal(download.get('query_id'),'term-token')
+    assert.equal(download.get('export'),'csv')
+    download.delete('query_id')
+    download.delete('export')
+    assert.deepEqual([...download],[...query])
+  }
 })

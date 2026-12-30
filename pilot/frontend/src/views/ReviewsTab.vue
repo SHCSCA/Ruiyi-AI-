@@ -15,6 +15,16 @@ const problem = ref('')
 const denied = ref(false)
 const detail = ref<number | null>(null)
 const current = computed(() => source.value?.items.find(row => row.checkpoint === detail.value))
+const changeDay = '2026-12-29'
+const schedule = computed(() => {
+  const data = source.value
+  const days = data?.run_day ? [data.run_day] : (data?.items ?? []).flatMap(row => row.run_day ? [row.run_day] : [])
+  return {
+    previous: days.some(day => day < changeDay),
+    current: days.some(day => day >= changeDay),
+    first: days.includes(changeDay),
+  }
+})
 const statuses: Record<string, string> = {
   scheduled: '尚未到期', pending: '等待回执', no_record: '缺少回执', outside: '超出版本范围',
   revised: '已修订', unchanged: '核对一致', unverified: '待核实', no_revision: '未见修订',
@@ -90,7 +100,9 @@ onUnmounted(() => controller.abort())
         <div class="panel-head">
           <div>
             <h2>自动复核日历</h2>
-            <p>每日复核近 14 个已结日及第 30、60 天。金额有变化才留修订记录，无修订记录不代表已复核。</p>
+            <p v-if="schedule.current">自美西 2026-12-29 起，每日复核近 14 个已结日及第 30、60 天。计划于次日北京时间 07:00 启动，对应美西冬令时 15:00、夏令时 16:00。</p>
+            <p v-if="schedule.previous">美西 2026-12-29 之前，计划于美西 18:35 复核第 3、8、15、30、60 天。</p>
+            <p v-if="schedule.first">切换首日（美西 2026-12-29）安排在上线后手动补跑。</p>
             <p>美西时间 · {{ edition(source.release_id) }} 于 {{ pacific(source.published_at) }} 发布</p>
           </div>
           <button class="btn" @click="load()">
@@ -122,7 +134,10 @@ onUnmounted(() => controller.abort())
             <tbody>
               <tr v-for="row in source.items" :key="row.checkpoint" :class="{ inspected: detail === row.checkpoint }">
                 <td><strong>D+{{ row.checkpoint }}</strong></td>
-                <td>{{ row.day }}</td><td>{{ row.run_day || source.run_day }}</td>
+                <td>{{ row.day }}</td>
+                <td>{{ row.run_day || source.run_day }}
+                  <div v-if="row.planned_at" class="muted">计划 {{ pacific(row.planned_at).slice(11, 16) }} 美西</div>
+                </td>
                 <td><span class="badge" :class="badges[row.status]">{{ statuses[row.status] || '待核实' }}</span></td>
                 <td>{{ pacific(row.checked_at) }}</td>
                 <td class="num">{{ money(row.net?.amount) }}</td>
@@ -141,7 +156,7 @@ onUnmounted(() => controller.abort())
           </table>
         </div>
         <StateFeedback v-else state="empty" title="当前日期暂无复核记录" />
-        <p class="muted">金额为美元，变动值为复核后减复核前。计划在美西 18:35 执行，仅按当前版本已收到的证据展示。</p>
+        <p class="muted">金额为美元，变动值为复核后减复核前。仅展示当前版本已收到的证据。<span v-if="schedule.current">新计划下金额有变化才留修订记录，无修订记录不代表已复核。</span></p>
       </section>
       <section v-if="current" class="panel stack detail">
         <div class="panel-head">

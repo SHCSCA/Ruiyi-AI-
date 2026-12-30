@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import v6_ad_backfill as gaps
 from v6_api_ads_host import connection
-from v6_deployment import DATA_RESERVE_MIB, HISTORY_LIMIT_MIB
+from v6_deployment import PROJECTION_LIMIT_MIB, PROJECTION_MIN_FREE_MIB
 from v6_focus_api_ads import _session
 from v6_metrics import PT
 from v6_primary import connection_options
@@ -33,8 +33,8 @@ def request(ctx,profile,now):
     require(ctx["last"]==stamp.date() and ctx["first"]<=FIRST and LAST<=stamp.date()-3*DAY and
             stamp.date()-FIRST<=365*DAY and ctx["closed_through"]>=LAST,"outside_search_calendar")
     policy=live.Policy(profile,(6,10),hourly=(),history_days=1,ad_history_days=1,
-                       storage_path="/data",min_free_mib=max(DATA_RESERVE_MIB,4629),
-                       max_db_mib=min(HISTORY_LIMIT_MIB,19982),ad_budget=12,endpoint_budget=6)
+                       storage_path="/data",min_free_mib=PROJECTION_MIN_FREE_MIB,
+                       max_db_mib=PROJECTION_LIMIT_MIB,ad_budget=12,endpoint_budget=6)
     return gaps.Request(FIRST,LAST,policy,max_jobs=49,max_requests=70,max_seconds=BUDGET)
 
 

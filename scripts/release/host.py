@@ -89,8 +89,8 @@ def capacity(db):
     check(row[:8]==("ruiyi","ruiyi","ruiyi","5432",18,True,False,1),"database binding")
     used=row[8]/1048576
     free=shutil.disk_usage("/data").free//1048576
-    check(0<used<19982 and free>4628,"projection reserve")
-    return dict(used_mib=round(used,4),remaining_mib=round(19982-used,4),disk_free_mib=free)
+    check(0<used<23054 and free>4628,"projection reserve")
+    return dict(used_mib=round(used,4),remaining_mib=round(23054-used,4),disk_free_mib=free)
 
 def linked(db):
     if db.execute("SELECT to_regclass('w5.ad_catalog_release') IS NULL").fetchone()[0]:
@@ -174,7 +174,7 @@ def install(archive,info):
                    "w12_term_proof.sql","w12_term_proof.py","w12_term_calendar.py",
                    "w12_hours.sql","w12_hours.py","w9_history.sql","w9_sync.py","w3_ad_clock.py",
                    "v6_api_ads_host.py","v6_focus_hour_job.py","v6_focus_hour_roster.py","w11_archive.py","w11_close.py",
-                   "v6_focus_recheck.py","frontend/dist/.vite/manifest.json","frontend/dist/index.html"}<=expected,
+                   "v6_focus_recheck_schedule.py","v6_focus_recheck.py","frontend/dist/.vite/manifest.json","frontend/dist/index.html"}<=expected,
               "release metadata")
         check(not CONFIG["december"] or "v6_focus_recheck_december.py" in expected,"alignment entry")
         folder(target)

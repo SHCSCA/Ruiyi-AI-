@@ -121,7 +121,6 @@ export interface Target extends Metric {
 export type GroupRef = Pick<Term,'campaign_id'|'campaign_name'|'group_id'|'group_name'> & {term?:string}
 export const campaignName=(row:GroupRef)=>adName(row.campaign_name,row.campaign_id,'广告活动')
 export const groupName=(row:GroupRef)=>adName(row.group_name,row.group_id,'广告组')
-export const attribution=[1,7,14,30].map(value=>({value,label:value+' 天'}))
 export interface Seen {
   hour_issue?: 'negative_impressions'|null
   day: string
@@ -164,7 +163,6 @@ export interface Detail {
   child_asin?: string
   day?:string
   tab?: DrawerTab
-  window: number
 }
 export interface Filters {
   search: string
@@ -176,14 +174,13 @@ export interface Filters {
   metrics: Record<string,string>
   sort: string
   order:'asc'|'desc'
-  window: number
 }
 export const emptyFilters = ():Filters => ({
-  search:'',method:'',budget_tool:'',status:'',ad_type:'',quick:'',metrics:{},sort:'spend',order:'desc',window:7,
+  search:'',method:'',budget_tool:'',status:'',ad_type:'',quick:'',metrics:{},sort:'spend',order:'desc',
 })
 export function changed(v:Filters) {
   return !!(v.search||v.method||v.budget_tool||v.status||v.ad_type||v.quick||
-    Object.keys(v.metrics).length||v.sort!=='spend'||v.order!=='desc'||v.window!==7)
+    Object.keys(v.metrics).length||v.sort!=='spend'||v.order!=='desc')
 }
 export const sortFields={
   spend:'花费',orders:'订单',sales:'销售额',clicks:'点击',acos:'ACOS',roas:'ROAS',

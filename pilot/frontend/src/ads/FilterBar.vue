@@ -4,8 +4,7 @@ import MetricFilters from '../ops/MetricFilters.vue'
 import { can } from '../api'
 import { holdPublication, useOps } from '../ops/context'
 import { adTypes, channelOption, isBrand } from '../ops/adLabels'
-import InfoTip from '../components/InfoTip.vue'
-import { attribution, campaignSort, changed, display, sortFields, type Filters } from './model'
+import { campaignSort, changed, display, sortFields, type Filters } from './model'
 import SegmentedControl from '../components/SegmentedControl.vue'
 import SortPicker from './SortPicker.vue'
 
@@ -27,11 +26,8 @@ function lock(value:boolean) {
   emit('editing',value)
 }
 const channels=computed(()=>adTypes.filter(code=>ops.context.ad_types?.includes(code) && !(props.childOnly&&isBrand(code))))
-const hasBrand=computed(()=>!props.terms && channels.value.some(isBrand))
-const attributionLabel=computed(()=>hasBrand.value && !filters.value.ad_type
-  ? channels.value.filter(code=>!isBrand(code)).join(' / ')+' 归因' : '订单归因')
 const brandOnly=computed(()=>!props.terms && (isBrand(filters.value.ad_type)
-  || (!filters.value.ad_type && hasBrand.value && channels.value.every(isBrand))))
+  || (!filters.value.ad_type && channels.value.length>0 && channels.value.every(isBrand))))
 const combined=computed(()=>filters.value.ad_type==='BRAND' || channels.value.filter(isBrand).length===2)
 const showChannels=computed(()=>!props.terms && (channels.value.length>1 || !!filters.value.ad_type))
 const specific=[
@@ -92,15 +88,6 @@ function chooseChannel(event:Event){
           </select>
         </label>
       </template>
-      <div v-if="brandOnly" class="toolbar windows muted">
-        销售归因 14 天 <InfoTip text="领星的品牌广告和品牌视频销售额均按 14 天归因，按整活动统计。"/>
-      </div>
-      <div v-else class="toolbar windows">
-        <small class="muted">{{attributionLabel}}</small>
-        <SegmentedControl label="订单归因" :model-value="modelValue.window" :options="attribution"
-                          @update:model-value="update({window:Number($event)})"/>
-        <InfoTip v-if="hasBrand && !modelValue.ad_type" text="此处只调整商品推广和展示广告的归因天数。SB 和 SBV 的销售额按 14 天归因，各渠道请分开核对。"/>
-      </div>
     </div>
     <div v-if="!basic" class="toolbar quick">
       <SegmentedControl label="快速筛选" :model-value="modelValue.quick" :options="quick"
@@ -118,7 +105,5 @@ function chooseChannel(event:Event){
 .search input[type=search]{width:100%;padding-left:33px}
 select,button{font-size:12px}
 .filters select{font-size:12px;padding-inline:8px}
-.windows{gap:3px;margin-left:auto}
-.windows small{margin-right:4px}
-@media(max-width:730px){.windows{margin-left:0}.quick{max-width:100%}}
+@media(max-width:730px){.quick{max-width:100%}}
 </style>

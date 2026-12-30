@@ -19,10 +19,16 @@ STORE = "gotonovo-us"
 # Application limits on the same preview database (MiB). Reserve 50 MiB
 # for product publication and another 1 GiB for regular reports. The data
 # filesystem guard remains independent of the database-size thresholds.
-PRODUCT_LIMIT_MIB = 21_120
+PRODUCT_LIMIT_MIB = 24_192
 REPORT_LIMIT_MIB = PRODUCT_LIMIT_MIB - 50
 HISTORY_LIMIT_MIB = REPORT_LIMIT_MIB - 1_024
 DATA_RESERVE_MIB = 4_500
+
+# Intake that feeds a W5 publication must leave the same write headroom.
+PROJECTION_LIMIT_MIB = HISTORY_LIMIT_MIB - 64
+PROJECTION_RESERVE_MIB = DATA_RESERVE_MIB + 128
+# Policy.guard accepts equality in whole MiB, while the projector requires >.
+PROJECTION_MIN_FREE_MIB = PROJECTION_RESERVE_MIB + 1
 
 BINDING_DDL = """
 CREATE TABLE v6.deployment_binding (

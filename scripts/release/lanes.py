@@ -87,9 +87,13 @@ def focus_settings():
         if name==HOURLY:
             text += "ReadWritePaths="+str(COLD)+"\n"
         else:
-            text += collectors.PACING+"TimeoutStartSec=600s\n"
+            # A timer restarted by deployment must not replay a missed wake. The signed
+            # one-shot below is a distinct, explicitly requested regular --due pass.
+            text += collectors.PACING+"""TimeoutStartSec=2700s
+ExecCondition=/usr/bin/python3 -I -B -c "from datetime import datetime; from zoneinfo import ZoneInfo; raise SystemExit(int(datetime.now(ZoneInfo('Asia/Shanghai')).timetuple()[3:5] != (7,0)))"
+"""
         result[service] = text
-    result[REVIEWS+".timer"] = ("[Timer]\nOnCalendar=\nOnCalendar=*-*-* 18:35:00 America/Los_Angeles\n"
+    result[REVIEWS+".timer"] = ("[Timer]\nOnCalendar=\nOnCalendar=*-*-* 07:00:00 Asia/Shanghai\n"
                                "Persistent=false\n")
     result.update(collectors.additions())
     return result
@@ -134,7 +138,11 @@ def deploy_settings():
     for name in SHARED:
         check(field(name+".service","WorkingDirectory")==str(NEW), "wrong focus directory")
     check(str(COLD) in field(HOURLY+".service","ReadWritePaths"), "missing closing archive permission")
-    check("18:35:00" in field(REVIEWS+".timer","TimersCalendar"), "review timer unavailable")
+    schedule=field(REVIEWS+".timer","TimersCalendar")
+    check(schedule.count("OnCalendar=")==1 and "07:00:00" in schedule and
+          "Asia/Shanghai" in (SYSTEM/(REVIEWS+".timer.d")/collectors.DROP).read_text("utf8")
+          and field(REVIEWS+".timer","Persistent")=="no",
+          "review timer unavailable")
 
 
 def ensure(tag):

@@ -84,7 +84,7 @@ onBeforeUnmount(()=>clearTimeout(timer))
       </header>
       <main :key="tab">
         <Hourly v-if="tab==='hourly-performance'" :path="path" :query="params" :initial-day="initialDay"/>
-        <Placement v-else-if="tab==='placements'" :path="path" :query="params" :window="detail.window"/>
+        <Placement v-else-if="tab==='placements'" :path="path" :query="params"/>
         <Timeline v-else :path="path" :query="params" :activity-only="!grouped"/>
       </main>
     </div>

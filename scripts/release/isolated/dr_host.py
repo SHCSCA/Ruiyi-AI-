@@ -78,7 +78,7 @@ def seed(root, identity, accounts):
         size, mode, port, local = src.execute("""SELECT pg_database_size(current_database()),
              current_setting('transaction_read_only'),current_setting('port'),inet_server_addr() IS NULL""").fetchone()
         free = shutil.disk_usage("/data").free
-        require((mode, port, local) == ("on", "5432", True) and size < 19982*2**20 and free > 4628*2**20,
+        require((mode, port, local) == ("on", "5432", True) and size < 23054*2**20 and free > 4628*2**20,
                 "pilot capacity or read-only guard")
     redis_url = os.environ["RUIYI_W5_REDIS_URL"]
     require(redis_url == "unix://"+str(root/"cache.sock")+"?db=0", "wrong Redis")
@@ -115,7 +115,8 @@ def seed(root, identity, accounts):
                 query = f"""SELECT f.* FROM w5.{name} f JOIN w5.publish_day d
                     USING(store_id,sid,marketplace,pacific_date,batch_id)
                     JOIN w5.publish_manifest m USING(store_id,release_id)
-                    WHERE m.head AND m.store_id='GOTONOVO-US' AND d.domain='ads' AND f.parents <@ {parents}"""
+                    WHERE m.head AND m.store_id='GOTONOVO-US' AND d.release_id=(SELECT release_id FROM w5.publish_manifest
+                      WHERE head AND store_id='GOTONOVO-US') AND d.domain='ads' AND f.parents <@ {parents}"""
                 if name in ("dm_campaign_daily", "dm_ad_group_daily"):
                     query += " AND f.asins <@ " + children
                 if name == "dm_ad_group_daily":

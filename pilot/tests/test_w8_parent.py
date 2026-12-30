@@ -6,6 +6,7 @@ from unittest import TestCase
 from unittest.mock import MagicMock, Mock, patch
 
 import v6_focus as focus
+from v6_deployment import PROJECTION_LIMIT_MIB
 from v6_metrics import InvalidEvidence, PT
 from v6_store import canonical, digest
 import w8_parent_sync as sync
@@ -115,7 +116,7 @@ class NativeTraffic(TestCase):
             sync.validate(meta,raw(rows),TIME)
 
     def test_capacity_and_shared_lock_veto(self):
-        self.db.execute.return_value.fetchone.return_value=(20046*1048576,)
+        self.db.execute.return_value.fetchone.return_value=(PROJECTION_LIMIT_MIB*1048576,)
         with self.assertRaisesRegex(InvalidEvidence,"projection_capacity"):
             sync.guard(self.db,SCOPE,self.ctx)
         self.db.execute.return_value.fetchone.return_value=(18000*1048576,)

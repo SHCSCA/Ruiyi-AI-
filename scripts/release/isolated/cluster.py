@@ -33,7 +33,8 @@ for name in ("dm_child_daily","dm_parent_daily","product_store_day"):
     COPY["w5."+name]=f"""SELECT f.* FROM w5.{name} f JOIN w5.publish_day d
        USING(store_id,sid,marketplace,pacific_date,batch_id)
        JOIN w5.publish_manifest m USING(store_id,release_id)
-       WHERE m.head AND m.store_id='GOTONOVO-US' AND d.domain='product'"""
+       WHERE m.head AND m.store_id='GOTONOVO-US' AND d.release_id=(SELECT release_id FROM w5.publish_manifest
+          WHERE head AND store_id='GOTONOVO-US') AND d.domain='product'"""
 COPY["w5.product_window"]="SELECT * FROM w5.product_window WHERE "+SCOPE+" AND parent_asin IN (SELECT parent_asin FROM ("+RULES+") s)"
 
 

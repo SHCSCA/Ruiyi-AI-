@@ -23,7 +23,7 @@ from lx_collect_routes import Job, SETTINGS
 import v6_ad_backfill as backfill
 from v6_ad_routes import VARIANTS, QUERY, LOG
 from v6_context import current
-from v6_deployment import DATABASE, DATA_RESERVE_MIB, DEPLOYMENT, ENV, REPORT_LIMIT_MIB, STORE
+from v6_deployment import DATABASE, DEPLOYMENT, ENV, PROJECTION_LIMIT_MIB, PROJECTION_MIN_FREE_MIB, STORE
 import v6_focus as focus
 from v6_lingxing_pg import bound
 from v6_metrics import InvalidEvidence, PT, bounds
@@ -182,8 +182,8 @@ def _prepare(db,ctx,profile,ids,ages):
     ids=IDS if ids is None else _selection(ids,IDS+REPORTS)
     ages=_selection(ages,AGES)
     policy=live.Policy(profile,ids,hourly=(),history_days=1,ad_history_days=1,
-                       storage_path="/data",min_free_mib=max(DATA_RESERVE_MIB,4629),
-                       max_db_mib=min(REPORT_LIMIT_MIB,19982))
+                       storage_path="/data",min_free_mib=PROJECTION_MIN_FREE_MIB,
+                       max_db_mib=PROJECTION_LIMIT_MIB)
     with db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         now=live._now(db)

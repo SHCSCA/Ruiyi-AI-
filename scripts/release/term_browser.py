@@ -59,13 +59,9 @@ def check(walk):
     page=walk.page
     page.set_default_timeout(35000)
     walk.step="terms_calendar"
-    preset=page.locator(".app-header .presets").get_by_role("button",name="近30天",exact=True)
-    preset.click()
-    page.locator(".app-header .presets button[aria-pressed=true]").filter(has_text="近30天").wait_for()
-    with page.expect_response(lambda r:_terms(walk,r)) as listing:
-        page.locator('a[href="#terms"]').first.click()
-    walk.inspect(listing.value,"terms")
-    listed=listing.value.json()
+    from ad_browser import terms, check_request
+    listed=terms(walk,_terms)
+    walk.step="terms_calendar"
     choices=listed["items"]
     need(listed["release_id"]==walk.report["release_id"] and choices,"term selection")
     # Select a visible, short history from the real spend-ordered group. Never enter hidden identifiers.
@@ -74,8 +70,7 @@ def check(walk):
     grid=page.locator('table[aria-label="客户搜索词"]')
     with page.expect_response(lambda r:_terms(walk,r,daily=True)) as detail:
         grid.locator("button.expand").nth(index).click()
-    walk.inspect(detail.value,"term_days")
-    data=detail.value.json()
+    data=check_request(walk,detail.value,"term_days",7)
     items=data["items"]
     counts=data["calendar"]["counts"]
     first=data["first_seen_day"]

@@ -50,7 +50,7 @@ watch(()=>props.rows,rows=>{
           <SortHead :filters="filters" :fields="{impressions:'曝光',ctr:'CTR'}" @sort="$emit('sort',$event)"/>
           <SortHead :filters="filters" :fields="{clicks:'点击',cpc:'CPC'}" @sort="$emit('sort',$event)"/>
           <SortHead :filters="filters" :fields="{spend:'花费'}" @sort="$emit('sort',$event)"/>
-          <SortHead :filters="filters" :fields="{orders:filters.window+' 天订单',cvr:'CVR'}" @sort="$emit('sort',$event)"/>
+          <SortHead :filters="filters" :fields="{orders:'订单',cvr:'CVR'}" @sort="$emit('sort',$event)"/>
           <SortHead :filters="filters" :fields="{sales:'销售额'}" @sort="$emit('sort',$event)"/>
           <SortHead :filters="filters" :fields="{acos:'ACOS'}" @sort="$emit('sort',$event)"/>
           <th>操作</th>
@@ -91,7 +91,7 @@ watch(()=>props.rows,rows=>{
           </tr>
           <tr v-if="history && history.key===identity(t)" class="inline motion-row" :class="{closing:closing.has(history.key)}">
             <td colspan="10">
-              <TermHistory :key="history.mode" :mode="history.mode" :row="t" :window="filters.window"
+              <TermHistory :key="history.mode" :mode="history.mode" :row="t"
                 :locked="locked" :direct="direct" @jump="jump" @close="close"/>
             </td>
           </tr>

@@ -6,6 +6,7 @@ edges from this release's ancestry; never inspect another user's manual previews
 from datetime import date,datetime,time,timedelta,timezone
 from decimal import Decimal,localcontext
 import re
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter,HTTPException,Request
 from psycopg import Error as DatabaseError
@@ -24,6 +25,7 @@ from v6_store import connect
 
 router=APIRouter()
 DAY=timedelta(days=1)
+BEIJING=ZoneInfo("Asia/Shanghai")
 _TOTALS=("amount","spend","ad_sales_amount")
 _PRODUCT_METRICS=(*_TOTALS,"order_items","volume","clicks","ad_order_quantity",
                   "ads_sales_volume_quantity","acos","tacos","roas")
@@ -86,6 +88,14 @@ _ORIGINAL="""SELECT (r.byte_sha256=%s AND encode(sha256(r.content),'hex')=r.byte
 
 def _check(ok):
     require(ok,"invalid_calendar_evidence")
+
+
+def planned_at(run_day):
+    """The execution date stays Pacific. The timer starts on the following Beijing date."""
+    _check(type(run_day) is date and run_day < date.max)
+    if run_day < ROLLING_FROM:
+        return datetime.combine(run_day,time(18,35),tzinfo=PT)
+    return datetime.combine(run_day+DAY,time(7,0),tzinfo=BEIJING).astimezone(PT)
 
 
 def _rows(db,ver,day,bid):
@@ -215,12 +225,13 @@ def read(db,ctx,run_day=None):
     versions={ctx["release_id"]:ctx}
     items=[]
     points = LEGACY if run < ROLLING_FROM else CHECKPOINTS
+    planned=planned_at(run)
     for k in sorted(set(points) | by_point.keys()):
         business=run-k*DAY
         if business<ctx["first"]:
             item=_blank(k,business,"outside")
         elif k not in by_point:
-            status=("scheduled" if ctx["published"]<datetime.combine(run,time(18,35),tzinfo=PT)
+            status=("scheduled" if ctx["published"]<planned
                     else "no_revision" if run>=ROLLING_FROM else "pending")
             item=_blank(k,business,status)
         else:
@@ -253,7 +264,7 @@ def read_business(db,ctx,report_date):
         points = LEGACY if min(last,run) < ROLLING_FROM else CHECKPOINTS
         if k not in points and k not in by_point:
             continue
-        planned=datetime.combine(run,time(18,35),tzinfo=PT)
+        planned=planned_at(run)
         if k not in by_point:
             # Absence at publication is not evidence of a failed request.
             status=("scheduled" if planned>ctx["published"] else "no_revision" if run>=ROLLING_FROM else

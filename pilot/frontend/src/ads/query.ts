@@ -4,16 +4,9 @@ import { toast } from '../motion'
 import { holdPublication } from '../ops/context'
 import { readPublished, versionOnly } from '../ops/publishedRead'
 import type { Page, TermDayStatus } from './model'
+import { endpoint, type AdParameters } from './endpoint'
+export { endpoint }
 
-type Parameters = Record<string,string|number|null|undefined>
-export function endpoint(path:string, parameters:Parameters) {
-  if (!path) return ''
-  const query = new URLSearchParams()
-  for (const [k,value] of Object.entries(parameters)) {
-    if (value!=null && value!=='') query.set(k,String(value))
-  }
-  return '/api/v2/ads/'+path+'?'+query
-}
 export function useRead<T extends {release_id:number;query_id?:string}>(
   source: ComputedRef<string>, delay=180, awaitingGroup?: ComputedRef<boolean>,
 ) {
@@ -64,7 +57,7 @@ export function useRead<T extends {release_id:number;query_id?:string}>(
   return {data,busy,issue,denied,current,load}
 }
 
-export function useRows<T>(path:ComputedRef<string>, params:ComputedRef<Parameters>, initialSize=20,
+export function useRows<T>(path:ComputedRef<string>, params:ComputedRef<AdParameters>, initialSize=20,
                            awaitingGroup?:ComputedRef<boolean>) {
   const page = ref(1)
   const size = ref(initialSize)
