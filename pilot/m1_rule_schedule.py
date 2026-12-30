@@ -199,6 +199,7 @@ def schedule(source, day, plans, config, *, historic=False):
                 or (plan.get("created_at") and stamp(plan["created_at"]) >= midnight(day+DAY))):
             continue
         observed = {r["campaign_id"] for r in plan["bindings"] if str(r["observed_day"]) == str(day)}
+        observed.update(r["campaign_id"] for r in plan["bindings"] if r.get("manual"))
         if current_day:
             approved = {r["campaign_id"]:r for r in sorted(plan["bindings"], key=lambda r:str(r["observed_day"]))
                         if str(r["observed_day"]) < str(day)}
@@ -206,7 +207,9 @@ def schedule(source, day, plans, config, *, historic=False):
                 if cid not in observed and _active(old, day):
                     yield _missing(source, day, old, plan, source.meta(day).get("heads", {}).get(cid))
         for binding in plan["bindings"]:
-            if str(binding["observed_day"]) != str(day) or not _active(binding, day):
+            manual = (binding.get("manual") is True and binding.get("confirmed") is True
+                      and field == "budget" and plan["plan_key"].startswith("activity-"))
+            if (not manual and str(binding["observed_day"]) != str(day)) or not _active(binding, day):
                 continue
             cid = binding["campaign_id"]
             current = known.get((cid, field))
@@ -215,6 +218,15 @@ def schedule(source, day, plans, config, *, historic=False):
                 if current_day:
                     yield _missing(source, day, binding, plan, None)
                 continue
+            if manual:
+                # A confirmed registration never masquerades as a provider-originated binding.
+                # Any subsequently verified supplier binding takes precedence and suspends this check.
+                if current or head.get("template") or not plan.get("created_at") or not binding.get("baseline"):
+                    if current_day:
+                        yield _missing(source, day, binding, plan, head)
+                    continue
+                current = (stamp(plan["created_at"]), binding["proof"],
+                           dict(plan_key=plan["plan_key"], baseline=binding["baseline"]), binding["parents"])
             item = source.item(day, cid, head)
             limits = thresholds(config, item.parents, day, ("grace", "confirmations"))
             if not limits:

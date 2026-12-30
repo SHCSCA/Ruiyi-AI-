@@ -27,7 +27,11 @@ def prepare(env):
     from m1_rule import fingerprint,midnight,PT
     with psycopg.connect(env.owner) as db:
         today,cut=db.execute("SELECT last_day,ad_cutoff FROM w5.publish_manifest WHERE head").fetchone()
-        at=min(cut-timedelta(seconds=90),midnight(today)+timedelta(hours=17))
+        day_start=midnight(today)
+        # Preserve two strictly ordered synthetic receipts even near Pacific midnight.
+        at=max(day_start+timedelta(microseconds=1),
+               min(cut-timedelta(seconds=90),day_start+timedelta(hours=17)))
+        assert at<=cut
         env.at=at
         env.today=today
         assert at.astimezone(PT).date()==today
@@ -48,10 +52,10 @@ def prepare(env):
 
 
 def add_samples(db,env):
-    from m1_rule import fingerprint,PT
+    from m1_rule import fingerprint,PT,midnight
     first=env.at-timedelta(minutes=30)
     if first.astimezone(PT).date()!=env.today:
-        first=env.at-timedelta(seconds=1)
+        first=env.at-timedelta(microseconds=1)
     families=list(env.families)
     def evidence(kind,key,day,at,parents,payload):
         db.execute("""INSERT INTO alerting.source_proof
@@ -74,10 +78,11 @@ def add_samples(db,env):
         d=env.today-days_ago*DAY
         cid="710000001"
         heads={cid:dict(name="瀑布龙头 · 精准词",parents=[families[0]],ad_type="SP",state="ENABLED",target=35)}
-        evidence("head","current",d,first-days_ago*DAY,families,dict(covered=True,closed=str(d-DAY)))
-        evidence("directory","ads",d,first-days_ago*DAY,families,dict(heads=heads,targets={},titles={}))
+        last=midnight(d)+timedelta(hours=16)
+        evidence("head","current",d,last,families,dict(covered=True,closed=str(d-DAY)))
+        evidence("directory","ads",d,last,families,dict(heads=heads,targets={},titles={}))
         for n in (0,1):
-            at=first-(1-n)*timedelta(minutes=12)-days_ago*DAY
+            at=last-(1-n)*timedelta(minutes=12)
             values={cid:[18.5+n,9,350,20,"ENABLED",[families[0]]]}
             evidence("spend","SP",d,at,families,dict(rows=values,setting_at=at.isoformat()))
     for n in (1,2):
@@ -102,7 +107,13 @@ def illustrative(db,env,now):
            campaign_id="710000003",group_id="720000003",term="test keyword 3")
     signal(4,[d],"budget","主力活动已暂停","请核对是否按计划调整。","已暂停","近两日均花费 $12","P0",
            ad_type="SP",campaign_id="710000004")
-    signal(5,[a],"schedule","分时设置待同步","时段内数据不足，等待结束后核对恢复情况。","","",verdict="waiting")
+    # One shared cause across five distinct records verifies the three-example truncation,
+    # the remaining count and filtering by the operator's authorized parents.
+    for i in range(5):
+        signal(5,[a if i<4 else b],"schedule","分时设置待同步",
+               "时段内数据不足，等待结束后核对恢复情况。","","",verdict="waiting",
+               ad_type="SP",campaign_id=str(820000000+i))
+        records[-1]["object"]="早间预算 · "+str(i+1)
     for i in range(6):
         signal(10+i,[b],"schedule","结束后预算未恢复","已连续两次看到预算高于预期。","$20","$10",
                group="morning-end",ad_type="SP",campaign_id=str(810000000+i))
@@ -126,7 +137,7 @@ def install(env,*,fixture_only=False):
         assert signature(db)==env.baseline
         forced=db.execute("""SELECT count(*),bool_and(relrowsecurity AND relforcerowsecurity)
                  FROM pg_class WHERE relnamespace='alerting'::regnamespace AND relkind='r'""").fetchone()
-        assert forced[1] and forced[0]>=11
+        assert forced[1] and forced[0]==13
     os.environ.update(RUIYI_M1_ENABLED="1",RUIYI_M1_PROJECT_DSN=env.owner,RUIYI_M1_EVAL_DSN=env.evaluator)
     with connection("project") as db:
         projected=project(db)
@@ -137,10 +148,12 @@ def install(env,*,fixture_only=False):
           WHERE body->>'rule'='spend' AND severity='P0' AND verdict='hit'""").fetchone()
         assert confirmed,"budget never confirmed"
         env.budget_id=confirmed[0]
+        repeated=None
         if not fixture_only:
             count=db.execute("SELECT count(*) FROM alerting.incident_event").fetchone()
             evaluate(db,now,settings(db),plans(db))
-            assert db.execute("SELECT count(*) FROM alerting.incident_event").fetchone()==count
+            repeated=db.execute("SELECT count(*) FROM alerting.incident_event").fetchone()==count
+            assert repeated
         illustrative(db,env,now)
-    return dict(forced_rls_tables=forced[0],projected=projected,decisions=checked,budget_hit=True,
-                repeat_unchanged=not fixture_only,permissions=env.baseline[2],domain_days=env.baseline[1])
+    return dict(forced_rls_tables=forced[0],projected=projected,decisions=checked,budget_hit=bool(confirmed),
+                repeat_unchanged=repeated,permissions=env.baseline[2],domain_days=env.baseline[1])

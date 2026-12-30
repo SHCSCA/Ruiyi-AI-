@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import { reduced } from '../motion'
 import { stamp,type AlertPage,type Counts,type Queue } from './model'
@@ -14,6 +14,7 @@ const open=ref(false)
 const panel=ref<HTMLElement>()
 const highlight=ref<HTMLElement>()
 const cardsElement=ref<HTMLElement>()
+const unlisted=computed(()=>Math.max(0,props.counts.sync-props.health.reduce((n,row)=>n+row.count,0)))
 let animation:Animation|undefined
 let previousTop=0
 function rememberTop(){
@@ -83,11 +84,19 @@ function pressed(key:Card){
     <Transition name="sync-panel" @after-leave="slideList">
       <div v-if="open" id="alert-sync-details" class="explanation">
         <article v-for="(entry,index) in health" :key="index">
-          <h4>{{entry.title}}</h4>
+          <div class="health-title">
+            <h4>{{entry.title}}</h4>
+            <span class="badge warning" :data-health-count="entry.count">{{entry.count.toLocaleString('zh-CN')}} 条</span>
+          </div>
           <span class="muted">{{entry.reason}}</span>
+          <ul v-if="entry.targets.length" class="targets">
+            <li v-for="(target,n) in entry.targets.slice(0,3)" :key="n" data-health-target :title="target">{{target}}</li>
+          </ul>
+          <p v-if="entry.remaining" class="remaining" :data-health-remaining="entry.remaining">另有 {{entry.remaining.toLocaleString('zh-CN')}} 条</p>
           <small>{{stamp(entry.at)}}</small>
         </article>
-        <p v-if="!health.length">后续如有数据延迟，会在这里显示原因。</p>
+        <p v-if="unlisted" class="other" :data-unlisted="unlisted">另有 {{unlisted.toLocaleString('zh-CN')}} 条未在上方展开。</p>
+        <p v-else-if="!counts.sync">后续如有数据延迟，会在这里显示原因。</p>
       </div>
     </Transition>
   </aside>
@@ -113,9 +122,16 @@ strong{font-size:26px;line-height:1.15;font-weight:750}
  text-align:left;color:inherit;border:0;font-size:12.5px;outline-offset:-4px}
 .head span+span{display:flex;align-items:center;gap:5px;flex:none}
 .explanation{padding:0 14px 13px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
-article{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:11px 13px;overflow-wrap:anywhere}
-article small{display:block;margin-top:5px}
-h4{margin-bottom:3px}
+article{display:flex;flex-direction:column;min-width:0;background:var(--surface);border:1px solid var(--line);
+  border-radius:8px;padding:11px 13px;overflow-wrap:anywhere}
+.health-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.health-title .badge{flex:none}
+.targets{list-style:none;display:grid;gap:4px;min-width:0;color:var(--secondary);font-size:12px;margin:8px 0 0;
+  padding:7px 0 0;border-top:1px solid var(--line)}
+.targets li{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
+.remaining,.other{font-size:12px;margin-top:5px}
+.other{grid-column:1/-1}
+article small{display:block;padding-top:8px;margin-top:auto}
 .sync-panel-enter-active,.sync-panel-leave-active{transition:opacity var(--fast),transform var(--t-panel-in) var(--ease-out);transform-origin:top}
 .sync-panel-leave-active{transition-duration:var(--t-panel-out)}
 .sync-panel-enter-from,.sync-panel-leave-to{opacity:0;transform:translateY(-5px) scaleY(.95)}

@@ -2,7 +2,7 @@ export type Mode='week'|'day'|'date'
 export type PlanField='budget'|'state'|'bid'
 export type Selection={mask:number;date?:string;start:number;end:number}
 export type Interval=Selection&{action:'fixed'|'enable'|'pause'|'percent'|'base';value?:number;cap?:number}
-export type PlanSummary={plan_key:string;name:string;field:PlanField;bound:number;revision:number;summary:string;observed_day:string}
+export type PlanSummary={manual?:boolean;last_action?:string|null;plan_key:string;name:string;field:PlanField;bound:number;revision:number;summary:string;observed_day:string}
 export type Activity={campaign_id:string;campaign_name:string;baseline:number|string|null;observed_day:string}
 export type Plan=PlanSummary&{
   start_date:string

@@ -1,7 +1,6 @@
 """One bounded M1 acceptance run. No deploy, real DB, vendor calls or publishing."""
 from datetime import datetime,timezone
 import hashlib
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -15,7 +14,10 @@ import sample
 import http_checks
 import load
 
-BASE="8fcaec181254eedc965997f607f4d7690bd645bd"
+sys.path.insert(1,str(ROOT/"scripts/release"))
+import m11_certificate as cert
+
+BASE=cert.BASE
 UI=PILOT/"frontend"
 
 
@@ -34,7 +36,10 @@ class Review:
         record=dict(start=stamp())
         try:
             value=call()
-            record.update(passed=value.get("passed",True),result=value)
+            if not isinstance(value,dict) or not value:
+                raise RuntimeError("missing acceptance result")
+            passed=value.get("passed") if name in (*cert.COMMANDS,"browser","ui11") else True
+            record.update(passed=passed is True,result=value)
         except Exception as exc:
             trace=traceback.extract_tb(exc.__traceback__)
             record.update(passed=False,error=type(exc).__name__,
@@ -44,28 +49,47 @@ class Review:
                 if all(s not in msg.lower() for s in ("password","dsn","postgresql://","token","secret","key=")):
                     record["message"]=msg[:160]
         record["finish"]=stamp()
-        path.write_text(json.dumps(record,ensure_ascii=False,indent=2,default=str),"utf8")
+        cert.save(self.out,path.name,record)
         self.verdicts[name]=record["passed"]
         print(name,record["passed"],record.get("error",""),record.get("message",""),flush=True)
         return record["passed"]
 
     def command(self,fn,command,cwd):
         dest=self.out/(fn+".log")
-        with dest.open("wb") as f:
+        with dest.open("xb") as f:
             job=subprocess.run(command,cwd=cwd,env=clean_env(),stdout=f,stderr=subprocess.STDOUT,timeout=240)
-        return dict(passed=job.returncode==0,code=job.returncode,log=dest.name)
+        return dict(passed=job.returncode==0,code=job.returncode,log=dest.name,
+                    sha256=hashlib.sha256(dest.read_bytes()).hexdigest())
 
     def close(self):
-        data=dict(steps=self.verdicts,base=BASE,passed=bool(self.verdicts) and all(self.verdicts.values()),
-                  finished=stamp(),delivery="OFF",external_services=False)
-        (self.out/"result.json").write_text(json.dumps(data,indent=2),"utf8")
-        return data["passed"]
+        passed=set(self.verdicts)==cert.STEPS and all(v is True for v in self.verdicts.values())
+        if passed:
+            try:
+                cert.review(self.out)
+                cert.stage_evidence(self.out)
+            except Exception as error:
+                print("acceptance consistency failed",type(error).__name__,flush=True)
+                passed=False
+        cert.save(self.out,"result.json",dict(steps=self.verdicts,base=BASE,version=cert.TAG,
+                  passed=passed,finished=stamp()))
+        return passed
 
 
 def preserved(env):
     with psycopg.connect(env.owner) as db:
         assert sample.signature(db)==env.baseline
-        return dict(incidents=db.execute("SELECT count(*) FROM alerting.incident").fetchone()[0],
+        # Compare every persisted row, not just a count. Neither actor data nor advisory credentials
+        # are written into the evidence directory.
+        tables=[r[0] for r in db.execute("""SELECT tablename FROM pg_tables
+                   WHERE schemaname='alerting' ORDER BY tablename""")]
+        from psycopg import sql
+        h=hashlib.sha256()
+        for name in tables:
+            h.update(name.encode()+b"\0")
+            query=sql.SQL("SELECT to_jsonb(t)::text FROM alerting.{} t ORDER BY 1").format(sql.Identifier(name))
+            for row, in db.execute(query):
+                h.update(row.encode()+b"\n")
+        return dict(rows_sha256=h.hexdigest(),tables=len(tables),incidents=db.execute("SELECT count(*) FROM alerting.incident").fetchone()[0],
            events=db.execute("SELECT count(*) FROM alerting.incident_event").fetchone()[0],
            operations=db.execute("SELECT count(*) FROM alerting.action_receipt").fetchone()[0],
            settings=db.execute("SELECT count(*) FROM alerting.rule_revision").fetchone()[0],
@@ -74,9 +98,20 @@ def preserved(env):
                                       AND tablename IN ('outbox','delivery')""").fetchone()[0])
 
 
+def additional_ui(env,url):
+    import ui11
+    return ui11.run(env,url)
+
+
 def suite(review,old,dist):
     import screens
-    with instance(review.out) as env:
+    runtime=review.out.with_name(review.out.name+"-isolated-pg")
+    runtime.mkdir(mode=0o700)
+    with instance(runtime) as env:
+        env.out=review.out
+        with psycopg.connect(env.owner) as db:
+            major=db.execute("SELECT current_setting('server_version_num')::integer/10000").fetchone()[0]
+            assert major==18
         sample.prepare(env)
         with serve(env,old,extension=False,tag="baseline-web",old_dist=dist) as url:
             review.step("baseline",lambda:http_checks.legacy(env,url))
@@ -86,6 +121,7 @@ def suite(review,old,dist):
                 for name in ("access","configuration","load_web"):
                     review.step(name,lambda:getattr(http_checks,name)(env,url))
                 review.step("browser",lambda:screens.run(env,url))
+                review.step("ui11",lambda:additional_ui(env,url))
             before=preserved(env)
             def rollback():
                 with serve(env,old,extension=False,tag="rollback-web",old_dist=dist) as url:
@@ -96,30 +132,47 @@ def suite(review,old,dist):
             review.step("rollback",rollback)
         for parents in (4,520):
             review.step("scope-"+str(parents),lambda:load.measure(env,parents))
-    return dict(stopped=True)
+    stopped=not (runtime/"pg18/postmaster.pid").exists()
+    assert stopped
+    return dict(stopped=stopped,pg_major=major)
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("acceptance requires assertions")
+    # Sanitize this child process only. Neither PG nor vendor settings can enter the fixture.
+    for key in tuple(os.environ):
+        if key.upper().startswith(("PG","RUIYI","W6_","M1_")):
+            os.environ.pop(key)
     out,old,old_dist=[Path(s).resolve() for s in sys.argv[1:]]
-    assert not out.exists() and old.name=="pilot" and (old_dist/".vite/manifest.json").is_file()
-    assert subprocess.check_output(["git","rev-parse","HEAD"],cwd=old).decode().strip()==BASE
-    assert subprocess.check_output(["git","merge-base","HEAD",BASE],cwd=ROOT).decode().strip()==BASE
+    assert not out.exists() and not out.is_relative_to(ROOT) and not out.is_relative_to(old.parent)
+    assert not out.with_name(out.name+"-isolated-pg").exists()
+    before=cert.capture(old,old_dist)
     out.mkdir(parents=True)
+    cert.save(out,"before.json",before)
     review=Review(out)
     py=sys.executable
     try:
         review.step("typecheck",lambda:review.command("types",["node","node_modules/vue-tsc/bin/vue-tsc.js","--noEmit"],UI))
-        review.step("bundle",lambda:review.command("bundle",["node","node_modules/vite/bin/vite.js","build"],UI))
+        built=review.step("bundle",lambda:review.command("bundle",["node","node_modules/vite/bin/vite.js","build"],UI))
+        if built:
+            cert.save(out,"assets.json",cert.dist_hashes(UI/"dist"))
         review.step("source",lambda:review.command("source",[py,"-B","scripts/check_code_hygiene.py",
                              "--base",BASE,"--output",str(out/"hygiene.json")],ROOT))
         review.step("front",lambda:review.command("front",["node","--experimental-strip-types","--test",
                    "tests/operations.test.mjs"],UI))
         review.step("rules",lambda:review.command("rules",[py,"-B","-m","unittest","discover","-s","tests",
                      "-p","test_m1*.py","-v"],PILOT))
-        review.step("isolation",lambda:suite(review,old,old_dist))
+        if built:
+            review.step("isolation",lambda:suite(review,old,old_dist))
+        cert.save(out,"after.json",cert.capture(old,old_dist))
     finally:
         ok=review.close()
-    return 0 if ok else 1
+    if not ok:
+        return 1
+    pin=cert.seal(out)
+    print("certificate_sha256="+pin,flush=True)
+    return 0
 
 
 if __name__=="__main__":

@@ -68,63 +68,119 @@ def term(item, periods, valid_days, first, negative, goal, config):
         yield decision("growth", "normal", "未达到起量标准", "当前表现未达到增长或成本标准。")
 
 
-def terms(source, day, config):
+def group_status(source, day, c, g, scope=()):
+    """Current status chooses whether to alert. It never supplies historical membership."""
+    meta = source.meta(day if source.replaying else source.today)
+    head = meta.get("heads", {}).get(c, {})
+    group = head.get("group_states", {}).get(g, {})
+    parents = set(head.get("parents", ()))
+    owners = set(group.get("parents", ()))
+    if (head.get("ad_type") != "SP" or not parents or not parents <= set(source.parents)
+            or not set(scope) <= parents or (group and (not owners or not owners <= parents))):
+        return "unknown", [], None
+    if head.get("state") in ("PAUSED", "ARCHIVED") or group.get("state") in ("PAUSED", "ARCHIVED"):
+        status = "paused"
+    elif head.get("state") == group.get("state") == "ENABLED":
+        status = "active"
+    else:
+        status = "unknown"
+    return status, sorted(parents), group.get("name")
+
+
+def paused_without_rows(source, day, c, g, parents):
+    status, _, _ = group_status(source, day, c, g, parents)
+    data = source.get("terms", day, "groups")
+    key = c+"/"+g
+    return (status == "paused" and data.get("complete") is True and "reported" in data
+            and key not in data["reported"]
+            and not any(row[:2] == [c,g] for row in data.get("rows", ())))
+
+
+def terms(source, day, config, review=()):
+    """Classify shared evidence once per authorized group, never once per word."""
     days = [day - n*DAY for n in range(14)]
     slices = {d: source.get("terms", d, "groups") for d in days}
-    facts = defaultdict(dict)
+    facts = defaultdict(lambda:defaultdict(dict))
+    selected = set(review)
     for d in days:
         for c, g, term_text, first, *amounts in slices[d].get("rows", ()):
-            facts[c, g, term_text][d] = (date.fromisoformat(first), amounts)
+            facts[c,g][term_text][d] = (date.fromisoformat(first), amounts)
+            if d >= day-6*DAY:
+                selected.add((c,g))
     meta = source.meta(day)
     if not meta and not source.replaying:
         meta = source.meta(source.today)
-    if not facts and source.parents:
+    # A real in-flight group may have no term rows precisely because the reports are missing.
+    directory = source.meta(day if source.replaying else source.today).get("heads", {})
+    for c, head in directory.items():
+        if head.get("ad_type") == "SP" and head.get("state") == "ENABLED":
+            for g, state in head.get("group_states", {}).items():
+                if state.get("state") == "ENABLED":
+                    selected.add((c,g))
+    if source.parents:
+        missing = not selected and not facts and slices[day].get("complete") is not True
         yield Item(day, source.parents, "授权产品", "搜索词", {}).result(
-            "term", "term_feed", "waiting", "搜索词数据待同步", "暂时没有可完整核对的搜索词。")
-    elif source.parents:
-        yield Item(day, source.parents, "授权产品", "搜索词", {}).result(
-            "term", "term_feed", "normal", "搜索词数据已更新", "已收到搜索词记录。")
-    for (c, g, text), values in facts.items():
-        if not values.keys() & set(days[:7]):
-            continue
-        key = c+"/"+g
-        first = min(v[0] for v in values.values())
-        win = []
-        parents, children = set(), set()
-        for d in days:
-            membership = slices[d].get("members", {}).get(key)
-            if not membership:
-                win.append(None)
-                continue
-            parents.update(membership[0])
-            if d >= day-6*DAY:
-                children.update(membership[1])
-            win.append(values[d][1] if d in values else [0, 0, 0, 0])
-        if not parents:
-            continue
-        negatives = slices[day].get("negatives", {}).get(key)
+            "term", "term_feed", "waiting" if missing else "normal",
+            "搜索词数据待同步" if missing else "搜索词数据已更新",
+            "暂时没有可完整核对的搜索词。" if missing else "已按广告组核对搜索词记录。")
+    for c, g in sorted(selected):
+        group = c+"/"+g
+        members = {d:slices[d].get("members", {}).get(group) for d in days}
+        parents = {p for data in members.values() if data for p in data[0]}
+        negatives = slices[day].get("negatives", {}).get(group)
         if negatives:
             parents.update(negatives[0])
-        parents = sorted(parents)
-        scene = dict(ad_type="SP", campaign_id=c, group_id=g, term=text,
+        status, current, label = group_status(source, day, c, g, parents)
+        if not parents and not current:
+            continue
+        parents = sorted(parents | set(current))
+        if not set(parents) <= set(source.parents):
+            continue
+        scene = dict(ad_type="SP", campaign_id=c, group_id=g,
                      start_date=str(day-6*DAY), end_date=str(day))
         if len(parents) == 1:
             scene["parent_asin"] = parents[0]
         title = meta.get("titles", {}).get(parents[0]) if len(parents) == 1 else f"共同投放 · {len(parents)} 个产品"
-        item = Item(day, parents, title or parents[0], text, scene)
-        # Do not materialize pre-discovery dates as attributed zeroes.
-        eligible = [v for d,v in zip(days[:7],win[:7]) if d >= first]
-        recent = _sum(eligible) if eligible and None not in win[:7] else None
-        prior = _sum(win[7:]) if None not in win[7:] else None
+        item = Item(day, parents, title or parents[0], label or "广告组", scene)
+        if paused_without_rows(source, day, c, g, parents):
+            signal = item.result("term", "term_group_feed", "normal", "暂停后暂无新投放",
+                                 "活动或广告组已停止投放，并无当日投放记录，暂不核查。")
+            signal["not_applicable"] = True
+            yield signal
+            continue
+        gaps = [d for d in days[:7] if not members[d] or slices[d].get("complete") is False]
+        if gaps or not negatives:
+            reason = ("近 7 天的搜索词报告或产品归属尚未齐全。" if gaps
+                      else "该组的生效否定词尚未核实。")
+            yield item.result("term", "term_group_feed", "waiting", "广告组搜索词待同步", reason)
+            continue
+        children = {a for d in days[:7] for a in members[d][1]}
         goals = {meta.get("targets", {}).get(a) for a in children}
         goal = next(iter(goals)) if len(goals) == 1 else None
-        valid_days = sum(d >= first and win[n] is not None for n, d in enumerate(days[:7]))
-        # Days before first appearance count neither as valid observations nor as comparisons.
-        # An empty old week is usable only for the distinct new-word path.
-        if prior and day-13*DAY < first <= day-7*DAY:
-            prior = None
-        if valid_days >= 5 or recent is None or (recent[0] >= 15 or recent[1] >= 20):
-            yield from term(item, (recent, prior), valid_days, first, negatives, goal, config)
+        reasons = set()
+        for text, values in facts[c,g].items():
+            if not values.keys() & set(days[:7]):
+                continue
+            first = min(v[0] for v in values.values())
+            win = [(values[d][1] if d in values else [0, 0, 0, 0]) if members[d] else None for d in days]
+            eligible = [v for d,v in zip(days[:7],win[:7]) if d >= first]
+            recent = _sum(eligible) if eligible else None
+            if recent is not None and len(eligible) < 5:
+                # Complete evidence for a new word. There is no data outage.
+                continue
+            prior = _sum(win[7:]) if None not in win[7:] else None
+            if prior and day-13*DAY < first <= day-7*DAY:
+                prior = None
+            word = Item(day, parents, item.product, text, dict(scene,term=text))
+            for result in term(word, (recent,prior), len(eligible), first, negatives, goal, config):
+                if result["verdict"] == "waiting":
+                    reasons.add(result["reason"])
+                else:
+                    yield result
+        if reasons:
+            yield item.result("term", "term_group_feed", "waiting", "广告组搜索词待同步", " ".join(sorted(reasons)))
+        else:
+            yield item.result("term", "term_group_feed", "normal", "广告组搜索词已同步", "已核对该组的搜索词资料。")
 
 
 def late_corrections(source, existing):

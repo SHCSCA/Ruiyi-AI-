@@ -133,6 +133,7 @@ def _directory(w):
         return
     w.receipts = catalog[0] or []
     groups = defaultdict(list)
+    states = defaultdict(dict)
     # A directory entry alone is insufficient permission to open a SP group timeline.
     eligible = {(c, g) for c, g in db.execute("""SELECT a.campaign_id,a.group_id FROM w5.publish_day d
            JOIN w5.dm_ad_group_daily a USING(store_id,sid,marketplace,pacific_date,batch_id)
@@ -147,6 +148,8 @@ def _directory(w):
         if any(w.roster.get(c) not in parents for c in children):
             raise ValueError("incomplete_directory")
         if gid:
+            if kind == "SP":
+                states[cid][gid] = dict(state=state, parents=sorted(parents), name=name or gid)
             if kind == "SP" and (cid, gid) in eligible:
                 groups[cid].append(dict(id=gid, name=name or gid))
             continue
@@ -157,6 +160,10 @@ def _directory(w):
     for cid, item in w.head.items():
         if cid in groups:
             item["groups"] = groups[cid]
+        if item["ad_type"] == "SP":
+            if any(g["parents"] != item["parents"] for g in states[cid].values()):
+                raise ValueError("group scope mismatch")
+            item["group_states"] = states[cid]
     w.put("directory", "ads", w.day, dict(titles=w.titles, heads=w.head, targets=w.targets))
 
 
@@ -191,7 +198,7 @@ def _spend(w):
 def project(db):
     """The caller owns a capacity-fenced repeatable-read transaction."""
     args, roster = _head(db)
-    position = fingerprint("m1", args["release"], args["prefs"], args["version"])
+    position = fingerprint("m1.1", args["release"], args["prefs"], args["version"])
     if not db.execute("SELECT pg_try_advisory_xact_lock(hashtextextended('m1:proof',0))").fetchone()[0]:
         return 0
     db.execute("SET LOCAL ROLE ruiyi_alert_project")
@@ -214,7 +221,7 @@ def project(db):
     term_days(w)
     rank_days(w)
     project_days(w)
-    w.put("head", "current", w.day, dict(covered=covered, closed=str(w.closed),
+    w.put("head", "current", w.day, dict(version_tag="m1.1", covered=covered, closed=str(w.closed),
                                         directory=bool(w.head), watch=w.watch, titles=w.titles,
                                         owners={a:p for a,p in sorted(w.roster.items()) if w.watch.get(a)}))
     db.execute("SET LOCAL ROLE ruiyi_alert_project")

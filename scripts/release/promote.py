@@ -73,7 +73,11 @@ class Promotion:
 
     @property
     def m1(self):
-        return self.tag=="v2.0.0-m1"
+        return self.tag=="v2.0.0-m1" or self.m11
+
+    @property
+    def m11(self):
+        return self.tag=="v2.0.1-m1"
 
     def inventory(self):
         if self.m1:
@@ -98,6 +102,11 @@ class Promotion:
         return {ref:oid for oid,ref in (line.split() for line in lines)}
 
     def accepted(self):
+        if self.m11:
+            import m11_certificate
+            self.parent=self.candidate_base=self.base
+            names,self.proof=m11_certificate.accepted(self)
+            return names
         if self.m1:
             import m1_certificate
             self.parent=self.base
@@ -162,10 +171,12 @@ class Promotion:
             # The reviewed feature and the tools-only amendment are already committed.
             # Never stage, rewrite, or create a third first-parent candidate commit.
             head = git("rev-parse","HEAD")
-            prior = {MAIN:self.base,self.branch_ref:self.candidate_base}
+            prior = ({MAIN:self.base} if self.m11 else {MAIN:self.base,self.branch_ref:self.candidate_base})
             ready = {MAIN:self.base,self.branch_ref:head}
             current = self.remote()
             need(current in (prior,ready),"unexpected M1 main, feature or tag")
+            if self.m11:
+                need(self.proof["reviewed"]==head,"W17 accepted commit drift")
             self.save("m1-candidate.json",dict(head=head,**self.proof))
             if current==prior:
                 git("push","origin",head+":"+self.branch_ref)

@@ -40,6 +40,11 @@ const setting=ref<Interval['action']>('fixed')
 const amount=ref<number|''>('')
 const limit=ref<number|''>('')
 const saved=ref(false)
+const baseline=ref<number|''>('')
+const confirmed=ref(false)
+const baseChanged=computed(()=>!!data.value?.manual &&
+  String(baseline.value)!==String(data.value.bindings[0]?.baseline??''))
+const unconfirmed=computed(()=>!!data.value?.manual && (!confirmed.value || !baseline.value || baseline.value<0.01))
 const preview=ref<Preview>()
 const logs=ref<HistoryPoint[]>([])
 const histories=computed(()=>historyPoints(data.value?.history??[]))
@@ -59,9 +64,10 @@ const validDay=computed(()=>selectedDate.value&&selectedDate.value>=first.value&
   (forever.value||selectedDate.value<=end.value))
 const badDate=computed(()=>exceptions.value.find(date=>date<first.value||(!forever.value&&date>end.value)))
 const body=computed(()=>({
+  ...(data.value?.manual?{registration:{baseline:baseline.value===''?null:baseline.value,confirmed:confirmed.value}}:{}),
   revision:data.value?.revision,start_date:first.value,end_date:forever.value?null:end.value,intervals:rows.value,
 }))
-const dirty=computed(()=>!!data.value&&!saved.value&&(first.value!==data.value.start_date||
+const dirty=computed(()=>!!data.value&&!saved.value&&(baseChanged.value||first.value!==data.value.start_date||
   body.value.end_date!==data.value.end_date||JSON.stringify(rows.value)!==JSON.stringify(data.value.intervals)))
 const {asking,guard,discard,keep}=useEditGuard(()=>dirty.value||!!selected.value,()=>busy.value)
 const actionNames={fixed:'核对日预算',pause:'核对暂停',enable:'核对开启',percent:'竞价预演',base:'核对恢复'}
@@ -113,6 +119,7 @@ function dateMode(day:string){
 }
 function submit(kind:'preview'|'save'){
   if(!data.value||readonly.value||selected.value||!head.value?.reportValidity())return
+  if(kind==='save'&&unconfirmed.value)return
   if(badDate.value||(!forever.value&&end.value<first.value)||rows.value.length>512)return
   status.value=kind
   const send=JSON.stringify(body.value)
@@ -136,6 +143,8 @@ watch(rows,()=>{rangePage.value=1})
 watch(body,()=>{preview.value=undefined})
 watch(data,value=>{
   if(!value)return
+  baseline.value=value.bindings[0]?.baseline!=null?Number(value.bindings[0].baseline):''
+  confirmed.value=false
   first.value=value.start_date
   end.value=value.end_date||''
   forever.value=!value.end_date
@@ -184,7 +193,18 @@ emit('editing',true)
                 '按每个活动自己的基础'+(planType==='budget'?'预算':'状态')+'核对是否按时恢复，原设置不明时等待同步。'}}</p>
             </div>
           </div>
-          <details class="box">
+          <div v-if="data.manual" class="box stack">
+            <strong>按活动登记 · {{data.bindings[0]?.campaign_name}}</strong>
+            <p class="muted">领星未提供模板名称。历史操作仅供核对，不会自动填成规则。请按领星当前设置填写，保存后只核查未来时段。</p>
+            <div class="toolbar">
+              <label>基础日预算（美元）
+                <input v-model.number="baseline" type="number" min="0.01" max="1000000" step="0.01"
+                       placeholder="填写原预算" aria-label="基础日预算"/>
+              </label>
+              <label><input type="checkbox" v-model="confirmed"/> 已对照领星确认该活动的原预算、时段及回调设置</label>
+            </div>
+          </div>
+          <details v-else class="box">
             <summary>关联 {{data.bound}} 个活动 · 查看各自的原设置</summary>
             <div v-for="item in visibleBindings" :key="item.campaign_id" class="line">
               <span>{{item.campaign_name}}</span>
@@ -282,7 +302,7 @@ emit('editing',true)
             <button v-if="data" type="button" class="btn sm" :disabled="readonly||!!selected||!!badDate||rows.length>512"
               @click="submit('preview')">{{busy&&status==='preview'?'正在预演…':'预演下周'}}</button>
             <button v-if="data&&planType!=='bid'" type="button" class="btn sm primary"
-              :disabled="readonly||!!selected||!!badDate||rows.length>512||!dirty" @click="submit('save')">
+              :disabled="readonly||!!selected||!!badDate||rows.length>512||!dirty||unconfirmed" @click="submit('save')">
               {{busy&&status==='save'?'正在保存…':'保存时段'}}
             </button>
           </div>

@@ -40,6 +40,12 @@ export interface Incident {
   scene: Scene
 }
 export type Counts = Record<Queue | 'urgent' | 'sync', number>
+export interface AlertParent {
+  asin: string
+  name: string
+  category: string
+  child_count: number
+}
 export interface Summary {
   enabled: boolean
   capabilities: string[]
@@ -56,7 +62,7 @@ export interface AlertPage {
   total: number
   page: number
   page_size: number
-  health: {title: string;reason: string;at: string}[]
+  health: {title: string;reason: string;at: string;count: number;targets: string[];remaining: number}[]
 }
 export interface TrendPoint {
   day: string

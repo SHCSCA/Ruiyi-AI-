@@ -7,7 +7,7 @@ import socket
 import time
 from zoneinfo import ZoneInfo
 
-from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, M1, NEW, OLD, OLDJOB,
+from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, M1, M11, NEW, OLD, OLDJOB,
                   OLDREFRESH, OLDTODAY, OLDWEB, PORTS, PRIOR, PRIOR_LANE, REFRESH, RELEASES, REVIEWS,
                   SAFE, STAGED, SYSTEM, TAG, TODAY, WEB, capacity, check, cold_folder, confirm_site,
                   digest, event, field, folder, head, install, migrate, move_to, owner, ready, root_check,
@@ -16,6 +16,8 @@ import httpx
 
 import collectors
 import m1_units
+if M11:
+    import m11_rollout
 SHARED = (HOURLY, REVIEWS,*collectors.SHARED)
 BASE = (OLDJOB, OLDTODAY)
 CURRENT_JOBS = (JOB, TODAY)
@@ -48,7 +50,10 @@ def workers():
                   and "RUIYI_W5_CACHE_PREFIX=ruiyi:single:us:"+PRIOR in src and "ruiyi-w7-cache" in src,
                   "web configuration")
             src = src.replace(f"port={PORTS[PRIOR]},", f"port={PORTS[TAG]},")
-            if M1:
+            if M11:
+                check(src.count("RUIYI_M1_ENABLED=1")==1 and "RUIYI_M1_PROJECT_DSN" not in src
+                      and "RUIYI_M1_EVAL_DSN" not in src,"unexpected alert Web settings")
+            elif M1:
                 check("RUIYI_M1_" not in src,"pre-existing M1 Web configuration")
                 src += "\n[Service]\nEnvironment=RUIYI_M1_ENABLED=1\n"
         elif name==OLDREFRESH:
@@ -184,7 +189,9 @@ def prepare(archive, info):
     approved = head()
     cold_folder()
     migrate()
-    if M1:
+    if M11:
+        event("m11_prepared",**m11_rollout.prepare())
+    elif M1:
         event("m1_prepared", **m1_units.prepare())
     for name, content in files.items():
         write(SYSTEM/name, content, mode=0o644)
@@ -265,7 +272,10 @@ def switch():
           and not any(ready(n+".timer") for n in CURRENT_JOBS), "workers not staged")
     collectors.inventory(json.loads(collectors.OLD_FILES.read_bytes()))
     if M1:
-        m1_units._installed()
+        if M11:
+            m11_rollout.before()
+        else:
+            m1_units._installed()
         check(not m1_units.CLAIM.exists() and not m1_units.DONE.exists(), "M1 first pass previously attempted")
     warm(TAG)
     warm(SAFE)
@@ -274,6 +284,8 @@ def switch():
     try:
         drain(BASE,retire=True)
         drain(SHARED)
+        if M11:
+            m11_rollout.activate()
         unit("disable","--now",OLDREFRESH)
         deploy_settings()
         collectors.verify()
@@ -282,7 +294,10 @@ def switch():
         move_to(TAG)
         if M1:
             proof=m1_units.first()
-            event("m1_first",**proof)
+            if M11:
+                event("m11_first",**proof,**m11_rollout.audit())
+            else:
+                event("m1_first",**proof)
         arm()
         # Retire the old idle pools only after the new TLS route is verified.
         # Keep all packages and fallback descriptors in place.
@@ -330,6 +345,8 @@ def rollback_m1():
         drain((*CURRENT_JOBS,*SHARED),retire=True)
         unit("disable","--now",REFRESH)
         collectors.restore()
+        if M11:
+            m11_rollout.restore()
         collectors.inventory(json.loads(collectors.OLD_FILES.read_bytes()))
         check(all(field(n+".service","WorkingDirectory")==str(OLD) for n in SHARED),
               "old bindings not restored")
@@ -345,6 +362,8 @@ def rollback_m1():
         unit("disable","--now",WEB)
         write(GATE,"writable",replace=True)
         timers=[n+".timer" for n in (*BASE,*SHARED)]
+        if M11:
+            timers.extend(m1_units.TIMERS)
         unit("enable","--now",*timers)
         check(all(ready(n) for n in timers),"old timers not armed")
         return event("m1_rollback",release=PRIOR,retained=True,https=True)

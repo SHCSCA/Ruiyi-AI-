@@ -5,7 +5,7 @@ B="/api/v2/alerts/"
 A="/api/v2/admin/alerts/"
 PAGING={"q","page","page_size"}
 PATHS={
-    ("GET",B+"summary"):set(),("GET",B+"parents"):PAGING,
+    ("GET",B+"summary"):set(),("GET",B+"parents"):PAGING|{"category"},
     ("GET",B+"incidents"):PAGING|{"parent_asin","queue","category","severity","group_key","watched"},
     ("POST",B+"markers"):set(),("POST",B+"actions"):set(),("POST",B+"undo"):set(),
     ("PUT",B+"me/preferences"):set(),
