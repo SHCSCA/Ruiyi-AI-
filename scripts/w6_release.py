@@ -17,6 +17,10 @@ SECURITY={"app.py","v6_focus.py","v6_auth.py","w3_app.py","w3_auth.py","w3_ident
           "w5_session.sql","v6_pc_direct.py","pilot_auth.py","w5_runtime.py"}
 ROOT=Path("/opt/ruiyi")
 INDEX="release.json"
+ALERT_UNITS={"deploy/alerts/stop.sh"} | {
+    f"deploy/alerts/ruiyi-alert-{task}.{kind}"
+    for task in ("project","eval") for kind in ("service","timer")
+}
 
 
 def check(ok):
@@ -29,6 +33,8 @@ def git(*args):
 
 
 def allowed(name):
+    if name in ALERT_UNITS:
+        return True
     if ".private." in name or "\\" in name or ".." in PurePosixPath(name).parts:
         return False
     return bool(re.fullmatch(r"[a-zA-Z0-9_-]+\.(?:py|sql)|requirements(?:-[a-z-]+)?\.txt|"
@@ -44,12 +50,19 @@ def content(name,previous):
     return path.read_bytes()
 
 
-def build(dest,previous_assets=None):
+def build(dest,previous_assets=None,*,alerts=False):
     previous=previous_assets is not None
     static=previous_assets if previous else PILOT/"frontend/dist"
     raw=git("ls-files","--cached","--others","--exclude-standard","-z","--",".")
     entries={name:content(name,previous).replace(b"\r\n",b"\n") for name in sorted(set(raw.decode().split("\0")))
              if allowed(name) and not name.startswith("frontend/")}
+    if alerts:
+        check(not previous and not (entries.keys() & ALERT_UNITS))
+        for name in sorted(ALERT_UNITS):
+            path=HERE.parent/name
+            check(path.resolve(strict=True)==path and path.is_file())
+            entries[name]=path.read_bytes().replace(b"\r\n",b"\n")
+        check({"m1_alerting.sql","m1_bootstrap.sql","m1_eval.py","m1_api.py","m1_proof.py"}<=entries.keys())
     for file in sorted(static.rglob("*")):
         if file.is_file():
             name="frontend/dist/"+file.relative_to(static).as_posix()

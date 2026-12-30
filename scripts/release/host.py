@@ -17,6 +17,10 @@ PID=Path("/www/server/nginx/logs/nginx.pid")
 CONFIG=json.loads(Path(__file__).with_name("settings.json").read_bytes())
 TAG=CONFIG["version"]
 PRIOR=CONFIG["prior"]
+M1=TAG=="v2.0.0-m1" and PRIOR=="v1.2.4-hotfix.3"
+ALERT_FILES=({"deploy/alerts/stop.sh"} | {
+    f"deploy/alerts/ruiyi-alert-{task}.{kind}" for task in ("project","eval") for kind in ("service","timer")
+}) if M1 else set()
 SAFE="w5-secure-ro-d7b04276ea6688e5"
 PORTS={TAG:CONFIG["port"],PRIOR:CONFIG["prior_port"],SAFE:18768}
 NEW=RELEASES/TAG
@@ -177,12 +181,16 @@ def install(archive,info):
                    "v6_focus_recheck_schedule.py","v6_focus_recheck.py","frontend/dist/.vite/manifest.json","frontend/dist/index.html"}<=expected,
               "release metadata")
         check(not CONFIG["december"] or "v6_focus_recheck_december.py" in expected,"alignment entry")
+        if M1:
+            check(ALERT_FILES|{"m1_alerting.sql","m1_bootstrap.sql","m1_proof.py","m1_api.py","m1_eval.py"}<=expected
+                  and {n for n in expected if n.startswith("deploy/")}==ALERT_FILES, "M1 package incomplete")
         folder(target)
         for name,sha in meta["files"].items():
             dest=target/name
             check(re.fullmatch(r"[\w./-]+",name) and not name.startswith("/") and ".." not in Path(name).parts
                   and Path(name).as_posix()==name and ".private." not in name and dest.resolve().is_relative_to(target)
-                  and dest.suffix in {".py",".sql",".txt",".js",".css",".html",".json"},"unsafe member")
+                  and (dest.suffix in {".py",".sql",".txt",".js",".css",".html",".json"}
+                       or name in ALERT_FILES),"unsafe member")
             raw=z.read(name)
             check(digest(raw)==sha,"member digest")
             for part in reversed(Path(name).parents):
@@ -263,10 +271,16 @@ def migrate():
         db.execute("SET LOCAL statement_timeout='60s'")
         db.execute("SET LOCAL lock_timeout='3s'")
         capacity(db)
-        db.execute(W10_DDL)
-        db.execute(DDL)
-        for file in ("w11_intraday.sql","w12_hours.sql","w9_history.sql","w12_term_proof.sql"):
-            db.execute((NEW/file).read_text("utf-8"))
+        legacy=("w11_intraday.sql","w12_hours.sql","w9_history.sql","w12_term_proof.sql")
+        if M1:
+            # Preserve the existing installed W14 definitions and validate every original grant below.
+            for name in (*legacy,"w10_product.py","w10_worker.py"):
+                check((NEW/name).read_bytes()==(OLD/name).read_bytes(),"W14 definition changed")
+        else:
+            db.execute(W10_DDL)
+            db.execute(DDL)
+            for file in legacy:
+                db.execute((NEW/file).read_text("utf-8"))
         row=db.execute("""SELECT has_table_privilege('lx_source.receipt','INSERT'),
             has_table_privilege('v6.focus_manifest','INSERT'),
             has_sequence_privilege('v6.focus_manifest_release_id_seq','USAGE'),
@@ -331,7 +345,11 @@ def state():
     check(active in PORTS,"unexpected site")
     timers={n:field(n+".timer") if (SYSTEM/(n+".timer")).exists() else "absent"
             for n in (OLDJOB,OLDTODAY,JOB,TODAY,*CYCLIC)}
-    return event("state",tag=active,gate=GATE.read_text().strip(),https=routed(active),timers=timers,
+    more={}
+    if M1 and active==TAG:
+        import m1_units
+        more["alerts"]=m1_units.state()
+    return event("state",tag=active,**more,gate=GATE.read_text().strip(),https=routed(active),timers=timers,
                  socket=bool((SYSTEM/REFRESH).exists() and socket_ready()),
                  hourly=field(HOURLY+".service","WorkingDirectory"),review=field(REVIEWS+".service","WorkingDirectory"),
                  collectors={s:field(s+".service","WorkingDirectory") for s in CYCLIC if s!="ruiyi-w4-xiyou"})

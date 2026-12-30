@@ -1,21 +1,34 @@
 [Unit]
 Description=Ruiyi independent alert project (M1)
 After=postgresql.service
-ConditionPathExists=/etc/ruiyi/alert-project.env
+AssertPathExists=@RELEASE@/m1_eval.py
+AssertPathExists=/tmp/.s.PGSQL.5432
 
 [Service]
 Type=oneshot
 User=ruiyi-alert-project
-EnvironmentFile=/etc/ruiyi/alert-project.env
-Environment=RUIYI_M1_ENABLED=1
-Environment=RUIYI_WRITE_GATE_FILE=/opt/ruiyi/state/gate
-Environment=PYTHONDONTWRITEBYTECODE=1
-WorkingDirectory=/opt/ruiyi/current
-ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B m1_eval.py --project
-TimeoutStartSec=120
+Group=ruiyi-alert-project
+SupplementaryGroups=ruiyi-pilot
+WorkingDirectory=@RELEASE@
+Environment=PYTHONPATH=/opt/ruiyi/runtime PYTHONDONTWRITEBYTECODE=1
+Environment=RUIYI_STORAGE_BACKEND=v6_pg RUIYI_V6_STAGE=preview RUIYI_V6_STORE=GOTONOVO-US
+Environment=RUIYI_V6_DEPLOYMENT=gotonovo-us-test RUIYI_W5_ACTIVE=1 RUIYI_INTRADAY_SLOT=1
+Environment=RUIYI_M1_ENABLED=1 RUIYI_WRITE_GATE_FILE=/opt/ruiyi/state/gate
+Environment="RUIYI_M1_PROJECT_DSN=host=/tmp port=5432 dbname=ruiyi user=ruiyi"
+ExecStart=/usr/bin/flock -F -w 190 @RELEASE@ /opt/ruiyi-pilot/.venv/bin/python -B m1_eval.py --project
+TimeoutStartSec=380s
+Restart=no
+UMask=0077
+LimitCORE=0
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+ProtectProc=invisible
 PrivateTmp=yes
+BindReadOnlyPaths=/tmp/.s.PGSQL.5432
+ReadOnlyPaths=@RELEASE@
+InaccessiblePaths=-/etc/ruiyi-v7 -/etc/ruiyi -/etc/credstore -/etc/credstore.encrypted -/run/credentials
 PrivateDevices=yes
 RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
