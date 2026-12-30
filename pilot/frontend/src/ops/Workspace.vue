@@ -1,11 +1,22 @@
 <script setup lang="ts">
-import { defineAsyncComponent, h, onMounted, onUnmounted, ref, type Component } from 'vue'
+import { defineAsyncComponent, h, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { ApiError } from '../api'
 import StateFeedback from '../components/StateFeedback.vue'
-import { allowed, useOps, previous, cancelContext, validRange, type View } from './context'
+import { allowed, useOps, previous, returnToIncident, cancelContext, validRange, type View } from './context'
 import { usePublicationPolling } from './publication'
+import { useAlerts } from '../alerts/store'
+import { incidentOverlay } from '../alerts/overlay'
+const AlertDrawer=defineAsyncComponent(()=>import('../alerts/AlertDrawer.vue'))
+const alerts=useAlerts()
 const ops = useOps()
 usePublicationPolling()
+watch(()=>[ops.key,alerts.read,ops.selection.incidentId] as const,([,,id])=>{
+  const target=alerts.read&&ops.ready ? id||'' : ''
+  if(incidentOverlay.id!==target){
+    incidentOverlay.members=''
+    incidentOverlay.id=target
+  }
+},{immediate:true})
 const error = ref('')
 const denied = ref(false)
 const busy = ref(true)
@@ -22,6 +33,7 @@ const pages: Record<View, Component> = {
   daily: page(() => import('../views/DailyView.vue')),
   matrix: page(() => import('../views/MatrixView.vue')),
   ads: page(() => import('../ads/AdsView.vue')),
+  alerts: page(() => import('../alerts/AlertsView.vue')),
   terms: page(() => import('../ads/TermsView.vue')),
 }
 async function start() {
@@ -46,15 +58,24 @@ onUnmounted(() => {
 <template>
   <StateFeedback v-if="busy" state="loading" />
   <StateFeedback v-else-if="error" :state="denied?'forbidden':'error'" :message="error" @retry="start" />
+  <StateFeedback v-else-if="ops.view==='alerts'&&!alerts.ready" state="loading" />
+  <StateFeedback v-else-if="ops.view==='alerts'&&alerts.failed" state="error" message="预警暂时无法读取，其他功能可以继续使用。" @retry="alerts.reload"/>
   <StateFeedback v-else-if="!allowed(ops.view)" state="forbidden" title="403 · 无权查看这项业务" />
-  <StateFeedback v-else-if="!validRange(ops.range.start_date,ops.range.end_date,ops.preset)" state="empty"
+  <StateFeedback v-else-if="ops.view!=='alerts' && !validRange(ops.range.start_date,ops.range.end_date,ops.preset)" state="empty"
     title="所选区间的数据尚未齐备" :message="ops.range.end_date>ops.context.last_day
       ? '美西换日后正在等待新数据，发布后将自动显示。也可以先查看昨日。'
       : '可查范围为 '+ops.context.first_day+' 至 '+ops.context.last_day+'，请选择范围内的日期。'"/>
   <section v-else class="ops-body" :key="ops.key">
+    <div v-if="alerts.read&&ops.selection.fromIncident" class="toolbar notice return">
+      <button class="btn sm" @click="returnToIncident">← 返回预警详情</button>
+      <span>正在查看与这条提醒相关的记录</span>
+      <button class="btn ghost sm" @click="ops.selection.fromIncident=undefined">留在当前页</button>
+    </div>
     <component :is="pages[ops.view]" />
   </section>
+  <AlertDrawer v-if="ops.ready&&alerts.read&&!incidentOverlay.preferences&&incidentOverlay.id" :id="incidentOverlay.id" />
 </template>
 <style scoped>
+.return{margin-bottom:14px}
 .ops-body{animation:surface-in 150ms var(--ease);min-width:0}
 </style>

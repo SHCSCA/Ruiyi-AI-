@@ -11,7 +11,7 @@ import w3_identity as identity
 from w3_auth import json_body
 from w3_policy import RBAC,MANAGE
 from w4_access import authorize,deny
-from w5_directory import CATEGORIES,labels,roster
+from w5_directory import CATEGORIES,labels,members,roster
 from w5_runtime import pool,web,head,confirm_current
 import w6_rbac_edit
 
@@ -64,32 +64,47 @@ def _window(page):
 
 @router.get("/parents")
 def parents(request:Request):
-    q,page=_page(request,"q")
+    q,page=_page(request,"q","category","selected")
     search=_search(q).casefold()
     access=request.state.access
     if not access.allows(MANAGE,admin=True):
         deny(MANAGE)
+    category=q.get("category","")
+    selected=q.get("selected")
+    if category and category not in CATEGORIES:
+        raise HTTPException(422,"请选择有效品类。")
+    if selected is not None:
+        chosen=[] if selected=="-" else selected.split(".")
+        if (len(chosen)!=len(set(chosen)) or not set(chosen)<=access.parents):
+            raise HTTPException(422,"请重新核对已选产品。")
+    start,size=_window(page)
     with web() as db:
         ctx=head(db,access)
         confirm_current(db,access)
         cats=labels(db,ctx,access,{})
-        titles={}
-        for p,title in db.execute("""
-             SELECT d.parent_asin,d.title FROM w5.dm_child_daily d
+        allowed=set(cats) if selected is None else set(chosen)
+        candidates=[p for p,(code,_) in cats.items() if p in allowed and (not category or category==code)]
+        # Resolve selections before paging. Limit title lookup to the displayed families
+        # unless the search also needs to find matches in child product names.
+        meta={p for p in candidates if search in f"{p} {cats[p][0]} {CATEGORIES[cats[p][0]]}".casefold()}
+        lookup=candidates if search else candidates[start:start+size]
+        titles=dict(db.execute("""
+             SELECT DISTINCT ON (d.parent_asin) d.parent_asin,left(d.title,280)
+             FROM w5.dm_child_daily d
              JOIN w5.publish_day h USING(store_id,sid,marketplace,pacific_date,batch_id)
              WHERE h.store_id=%s AND h.release_id=%s AND h.domain='product'
                AND d.pacific_date=%s AND d.title IS NOT NULL
-             ORDER BY d.parent_asin,d.child_asin""",(STORE,ctx.get("base_id",ctx["release_id"]),ctx["last"])):
-            titles.setdefault(p,[]).append(title[:280])
-    items=[]
-    for p,(category,_) in cats.items():
-        family=titles.get(p,[])
-        match=next((s for s in family if search in s.casefold()),None)
-        if match is not None or search in f"{p} {category} {CATEGORIES[category]}".casefold():
-            items.append(dict(parent_asin=p,category=category,title=match or next(iter(family),"")))
-    start,size=_window(page)
-    return dict(**page,total=len(items),items=items[start:start+size],
-                categories=[dict(code=k,label=v) for k,v in CATEGORIES.items()])
+               AND d.parent_asin=ANY(%s::text[])
+               AND (d.parent_asin=ANY(%s::text[]) OR strpos(lower(left(d.title,280)),%s)>0)
+             ORDER BY d.parent_asin,(strpos(lower(left(d.title,280)),%s)>0) DESC,d.child_asin""",
+             (STORE,ctx.get("base_id",ctx["release_id"]),ctx["last"],lookup,
+              sorted(meta.intersection(lookup)),search,search)))
+    matched=[p for p in candidates if p in meta or p in titles]
+    items=[dict(parent_asin=p,category=cats[p][0],title=titles.get(p,""),
+                child_count=len(members(access,p))) for p in matched[start:start+size]]
+    return dict(**page,total=len(matched),items=items,
+                categories=[dict(code=k,label=v,count=sum(code==k for code,_ in cats.values()))
+                            for k,v in CATEGORIES.items()])
 
 
 def _directory(db):

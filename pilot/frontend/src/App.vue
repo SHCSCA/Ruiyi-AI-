@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { defineAsyncComponent, h, onMounted, onUnmounted, ref } from 'vue'
-import { api, acceptSession, ApiError, can, destination, hasMenu, session, type Session } from './api'
+import { defineAsyncComponent, h, onMounted, onUnmounted, ref, watch } from 'vue'
+import { incidentOverlay } from './alerts/overlay'
+import { startAlerts, stopAlerts, useAlerts } from './alerts/store'
+import { signInPath, api, acceptSession, ApiError, can, destination, hasMenu, session, type Session } from './api'
 import ToastHost from './components/ToastHost.vue'
 import LoginView from './views/LoginView.vue'
 import AppHeader from './components/AppHeader.vue'
@@ -9,6 +11,9 @@ import StateFeedback from './components/StateFeedback.vue'
 import Workspace from './ops/Workspace.vue'
 import AuditView from './views/AuditView.vue'
 
+const AlertPreferences=defineAsyncComponent(()=>import('./alerts/AlertPreferences.vue'))
+const alerts=useAlerts()
+watch(()=>alerts.read,canRead=>{if(!canRead)incidentOverlay.preferences=false})
 const path = location.pathname
 const audit = path === '/admin/audit'
 const rbac = path === '/admin/rbac'
@@ -30,10 +35,11 @@ async function start() {
     const data = await api<Session>('/api/v2/auth/me')
     acceptSession(data)
     if (path === '/login') { location.replace(destination()); return }
+    startAlerts()
     document.title = (audit ? '数据审计与同步中心' : rbac ? '权限与账号管理' : '运营工作台') + ' · 锐一 AI'
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
-      if (path !== '/login') { location.replace('/login'); return }
+      if (path !== '/login') { location.replace(signInPath()); return }
       document.title = '登录 · 锐一 AI 广告工作台'
       showLogin.value = true
     } else {
@@ -52,7 +58,7 @@ onMounted(() => {
   window.addEventListener('pageshow', restore)
   void start()
 })
-onUnmounted(() => window.removeEventListener('pageshow', restore))
+onUnmounted(() => { stopAlerts(); window.removeEventListener('pageshow', restore) })
 </script>
 
 <template>
@@ -77,6 +83,7 @@ onUnmounted(() => window.removeEventListener('pageshow', restore))
       </main>
     </div>
   </div>
+  <AlertPreferences v-if="session&&alerts.read&&incidentOverlay.preferences" @closed="incidentOverlay.preferences=false"/>
   <ToastHost />
 </template>
 

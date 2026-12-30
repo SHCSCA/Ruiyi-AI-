@@ -1,9 +1,10 @@
 import { onScopeDispose, reactive, watch } from 'vue'
-import { api, can } from '../api'
+import { useAlerts } from '../alerts/store'
+import { api, can, alertHash } from '../api'
 import { dates, presetRange, type Preset } from './calendar'
 export { shift } from './calendar'
 
-export type View = 'overview' | 'daily' | 'matrix' | 'ads' | 'terms'
+export type View = 'overview' | 'daily' | 'matrix' | 'ads' | 'terms' | 'alerts'
 export interface Entity {
   id: string
   label: string
@@ -25,6 +26,11 @@ export interface Selection {
   ad_type?: string
   day?: string
   alert?: string
+  incidentId?: string
+  fromIncident?: string
+  termFocus?: string
+  initialTerm?: string
+  sceneRange?: [string,string]
   keyword?: string
   child_asin?: string
   parent_asin?: string
@@ -55,6 +61,7 @@ export const views: { id: View; name: string; tag: string; permission: string }[
   { id: 'overview', name: '经营总览', tag: '走势', permission: 'overview:read' },
   { id: 'daily', name: '运营日报', tag: '流水', permission: 'overview:read' },
   { id: 'matrix', name: '父子体归因矩阵', tag: '商品', permission: 'matrix:read' },
+  { id:'alerts', name:'异常预警中心', tag:'', permission:'alerts:read' },
   { id: 'ads', name: '广告活动与分时', tag: '活动', permission: 'ads:read' },
   { id: 'terms', name: '搜索词与投放', tag: '词库', permission: 'terms:read' },
 ]
@@ -78,8 +85,15 @@ function remember(push: boolean) {
   historyMap.set(n, { view: state.view, range: { ...range }, preset: state.preset,
     selection: { ...state.selection }, category: state.categoryLabel })
   if (historyMap.size > 60) historyMap.delete(historyMap.keys().next().value!)
-  if (push) history.pushState({ ops: n }, '', '#' + state.view)
-  else history.replaceState({ ops: n }, '', '#' + state.view)
+  const id = state.view==='alerts'?state.selection.incidentId:undefined
+  const hash='#'+state.view+(id&&/^[a-f0-9]{32}$/.test(id)?'/'+id:'')
+  if (push) history.pushState({ ops: n }, '', hash)
+  else history.replaceState({ ops: n }, '', hash)
+}
+export function selectAlert(id?:string) {
+  if(!state.ready)return
+  state.selection.incidentId=id
+  remember(false)
 }
 export function validRange(first: string, last: string, preset:Preset='custom') {
   // The full current year can include 29 February. Rolling and custom ranges stay at 365.
@@ -87,9 +101,11 @@ export function validRange(first: string, last: string, preset:Preset='custom') 
     first >= context.first_day && last <= context.last_day
 }
 export function allowed(view: View) {
+  if(view==='alerts')return useAlerts().read
   return views.some(item => item.id === view && can(item.permission))
 }
 export function currentView() {
+  if (alertHash())return 'alerts'
   // Old advertising bookmarks may include a stale attribution query after the hash.
   const requested = location.hash.slice(1).replace(/^(ads|terms)\?.*$/, '$1')
   return views.find(item => item.id === requested)?.id ??
@@ -107,15 +123,31 @@ export function previous() {
     state.selection = { ...old.selection }
     state.categoryLabel = old.category
   } else state.selection = {}
+  if(view==='alerts')state.selection.incidentId=alertHash().split('/')[1]
   state.view = view
   state.key++
+}
+export function returnToIncident(){
+  if(!state.ready||!state.selection.fromIncident)return
+  // A scene is pushed only by navigate(). Its preceding history entry owns the drawer and report range.
+  const here=historyMap.get(history.state?.ops)
+  if(here?.selection.fromIncident===state.selection.fromIncident)history.back()
+  else selectAlert(state.selection.fromIncident)
 }
 function navigate(view: View, selection: Selection = {}) {
   if (!allowed(view)) return
   remember(false)
   state.view = view
   state.selection = { ...selection }
-  if (selection.day && validRange(selection.day, selection.day)) {
+  if(selection.fromIncident){
+    delete range.category
+    state.categoryLabel=''
+  }
+  if(selection.sceneRange&&validRange(...selection.sceneRange)) {
+    range.start_date=selection.sceneRange[0]
+    range.end_date=selection.sceneRange[1]
+    state.preset='custom'
+  } else if (selection.day && validRange(selection.day, selection.day)) {
     range.start_date = range.end_date = selection.day
     state.preset = 'custom'
   }
@@ -158,7 +190,10 @@ function apply(data:OpsContext) {
     return
   }
   Object.assign(context,data)
-  if(first)state.view=currentView()
+  if(first){
+    state.view=currentView()
+    if(state.view==='alerts')state.selection.incidentId=alertHash().split('/')[1]
+  }
   if(calendar && state.preset!=='custom') applyPreset(state.preset)
   range.release_id = data.release_id
   state.ready = true

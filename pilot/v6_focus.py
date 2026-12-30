@@ -236,6 +236,9 @@ def permits(path,params):
     """
     if not active():
         return True
+    if path.startswith("/api/v2/alerts/"):
+        from m1_policy import accepts
+        return independent() and accepts(path,params)
     if path.startswith(("/api/v2/auth/", "/api/v2/admin/")):
         from w3_policy import permits as registered
         return independent() and registered(path, params)

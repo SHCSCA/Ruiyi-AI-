@@ -1,0 +1,21 @@
+[Unit]
+Description=Ruiyi independent alert project (M1)
+After=postgresql.service
+ConditionPathExists=/etc/ruiyi/alert-project.env
+
+[Service]
+Type=oneshot
+User=ruiyi-alert-project
+EnvironmentFile=/etc/ruiyi/alert-project.env
+Environment=RUIYI_M1_ENABLED=1
+Environment=RUIYI_WRITE_GATE_FILE=/opt/ruiyi/state/gate
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/ruiyi/current
+ExecStart=/opt/ruiyi-pilot/.venv/bin/python -B m1_eval.py --project
+TimeoutStartSec=120
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX

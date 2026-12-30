@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
+import { usePageAlerts } from '../alerts/markers'
+import AlertChip from '../alerts/AlertChip.vue'
 import { can } from '../api'
 import { useOps, type Entity } from '../ops/context'
 import { isBrand } from '../ops/adLabels'
@@ -23,7 +25,13 @@ const expanded=ref(new Set<string>())
 const {closing,collapse,cancel}=useRowCollapse()
 const editing=ref(false)
 const detail=ref<Detail>()
-const locate=ref(!!(ops.selection.campaign_id && ops.selection.group_id))
+const fromAlert=!!ops.selection.fromIncident
+const groupChoice=ref('')
+function inspectChoice(c:Campaign){
+  const group = c.groups.find(g=>g.group_id===groupChoice.value && hasBreakdown(c,g))
+  if(group)inspect(c,group,true)
+}
+const locate=ref(!!(ops.selection.campaign_id && (ops.selection.group_id||fromAlert)))
 let located=false
 const focused=ref('')
 const product=computed(()=>ops.selection.child_asin || ops.selection.parent_asin)
@@ -39,6 +47,8 @@ const hasFilters = computed(()=>Boolean(product.value || filters.value.search ||
   filters.value.method || filters.value.status || filters.value.budget_tool || filters.value.quick || Object.keys(filters.value.metrics).length))
 const locked=computed(()=>!current.value||editing.value||downloading.value)
 const noTarget=ref(false)
+const markerKey=(c:Campaign)=>({campaign_id:c.campaign_id,ad_type:c.ad_type||'SP'})
+const {marker}=usePageAlerts('ads',()=>data.value?.items.map(markerKey)??[],()=>current.value)
 function campaignKey(c:Campaign){return c.ad_type+'-'+c.campaign_id}
 function groupKey(c:Campaign,g:CampaignGroup){return campaignKey(c)+'-'+g.group_id}
 function expandable(c:Campaign) {
@@ -120,7 +130,20 @@ watch(data,async result=>{
   if (!result) return
   expanded.value=new Set(result.items.filter(expandable).map(campaignKey).filter(id=>expanded.value.has(id)))
   if (!locate.value) return
-  const c=result.items.find(row=>row.ad_type==='SP'&&row.campaign_id===ops.selection.campaign_id)
+  const c=result.items.find(row=>row.ad_type===(ops.selection.ad_type||'SP')&&row.campaign_id===ops.selection.campaign_id)
+  if(c&&fromAlert&&!ops.selection.group_id){
+    focused.value=campaignKey(c)
+    if(located)return
+    located=true
+    if(expandable(c))expanded.value.add(campaignKey(c))
+    await nextTick()
+    if(!current.value||!locate.value)return
+    const el=document.getElementById('campaign-'+focused.value)
+    el?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
+    el?.focus({preventScroll:true})
+    if(!ops.selection.incidentId&&timelineOnly(c))inspect(c,undefined,true)
+    return
+  }
   const g=c?.groups.find(row=>row.group_id===ops.selection.group_id)
   if (!c || !g) { noTarget.value=true; return }
   focused.value=groupKey(c,g)
@@ -132,7 +155,7 @@ watch(data,async result=>{
   const el=document.getElementById('group-'+focused.value)
   el?.scrollIntoView({block:'center',inline:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
   el?.focus({preventScroll:true})
-  if (ops.selection.focus==='timeline'&&c.has_timeline!==false) inspect(c,g,true)
+  if (!ops.selection.incidentId&&ops.selection.focus==='timeline'&&c.has_timeline!==false) inspect(c,g,true)
 })
 </script>
 
@@ -154,7 +177,24 @@ watch(data,async result=>{
       <FilterBar v-model="filters" :exportable="exporting" :downloading="downloading" :error="error"
           :scope-active="!!product || locate" :child-only="!!ops.selection.child_asin"
           @save="save('广告活动')" @editing="setLock" @reset="reset"/>
-      <div v-if="locate" class="notice toolbar" :class="{warning:noTarget}">
+      <div v-if="locate&&fromAlert" class="notice toolbar" :class="{warning:noTarget}">
+        {{noTarget?'当前范围内未找到对应记录。':!focused?'正在定位广告活动…':ops.selection.group_id?'已定位至对应广告组。':'已定位至对应广告活动。'}}
+        <template v-for="c in data?.items" :key="campaignKey(c)">
+          <template v-if="focused===campaignKey(c)&&c.ad_type==='SP'">
+            <span v-if="!c.groups.some(g=>hasBreakdown(c,g))">所选日期暂无可核对的广告组。</span>
+            <template v-else>
+              <select v-model="groupChoice" class="crumb" :disabled="locked" aria-label="选择要查看的广告组">
+                <option value="">请选择要查看的广告组</option>
+                <option v-for="group in c.groups.filter(g=>hasBreakdown(c,g))" :key="group.group_id"
+                        :value="group.group_id">{{groupTitle(group)}}</option>
+              </select>
+              <button class="btn sm" :disabled="locked||!groupChoice" @click="inspectChoice(c)">查看广告组 ›</button>
+            </template>
+          </template>
+        </template>
+        <button class="btn sm" @click="locate=false">取消定位</button>
+      </div>
+      <div v-else-if="locate" class="notice toolbar" :class="{warning:noTarget}">
         {{ noTarget?'所选日期或范围内找不到来源组。':focused?'已展开并定位来源广告组。':'正在定位来源广告组…' }}
         <strong v-if="focused && ops.selection.campaign_name && ops.selection.group_name" class="crumb">
           {{ops.selection.campaign_name}} › {{ops.selection.group_name}}
@@ -184,11 +224,12 @@ watch(data,async result=>{
             </tr></thead>
             <tbody>
               <template v-for="c in data.items" :key="campaignKey(c)">
-                <tr :data-campaign-id="c.campaign_id" :data-ad-type="c.ad_type" :data-status="c.status" :data-has-activity="c.has_activity"
-                    :class="{expanded:expanded.has(campaignKey(c))&&!closing.has(campaignKey(c))}">
+                <tr :id="'campaign-'+campaignKey(c)" tabindex="-1" :data-campaign-id="c.campaign_id" :data-ad-type="c.ad_type" :data-status="c.status" :data-has-activity="c.has_activity"
+                    :class="{located:focused===campaignKey(c),expanded:expanded.has(campaignKey(c))&&!closing.has(campaignKey(c))}">
                   <td class="sticky">
                     <CampaignLead :row="c" :title="campaignTitle(c)" :expandable="expandable(c)" :locked="!current"
                       :active="expanded.has(campaignKey(c))&&!closing.has(campaignKey(c))" @toggle="toggle(campaignKey(c))"/>
+                    <AlertChip :item="marker(markerKey(c))" :locked="locked"/>
                   </td>
                   <td><CampaignProduct :campaign="c" :selected="ops.selection.child_asin"/></td>
                   <td :title="statusTip(c.observed_day)">
@@ -205,7 +246,8 @@ watch(data,async result=>{
                   </td>
                   <AdMetrics :row="c"/>
                   <td class="end">
-                    <button v-if="firstReport(c)" class="btn sm ghost" :disabled="locked" @click="inspect(c,firstReport(c))">分时 / 广告位</button>
+                    <button v-if="locate&&fromAlert&&focused===campaignKey(c)&&c.ad_type==='SP'&&expandable(c)" class="btn sm ghost" @click="toggle(campaignKey(c))">{{expanded.has(campaignKey(c))?'收起广告组':'选择广告组'}}</button>
+                    <button v-else-if="firstReport(c)" class="btn sm ghost" :disabled="locked" @click="inspect(c,firstReport(c))">分时 / 广告位</button>
                     <button v-else-if="timelineOnly(c)" class="btn sm ghost" data-timeline
                             :disabled="locked" @click="inspect(c)">操作时间轴 ›</button>
                     <span v-else-if="c.has_activity===false" class="muted" title="所选日期未收到表现数据">仅配置</span>

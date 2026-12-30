@@ -121,7 +121,7 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
                   <button class="btn sm" :aria-expanded="chosen?.group_id===item.group_id && chosen?.campaign_id===item.campaign_id && detail==='reports'"
                           @click="select(item,'reports')">六路来源</button>
                   <button class="btn sm" :aria-expanded="chosen?.group_id===item.group_id && chosen?.campaign_id===item.campaign_id && detail==='snapshots'"
-                          @click="select(item,'snapshots')">配置快照</button>
+                          @click="select(item,'snapshots')">配置记录</button>
                 </div></td>
               </tr>
             </template>
@@ -139,7 +139,7 @@ function select(row: GroupRow, mode: 'reports' | 'snapshots') {
   <section v-if="chosen" class="panel stack" aria-live="polite">
     <div class="panel-head">
       <div>
-        <h3>{{ detail==='reports' ? '六路原件与跨报表差额' : '原始配置快照' }}</h3>
+        <h3>{{ detail==='reports' ? '六路原件与跨报表差额' : '原始配置记录' }}</h3>
         <p class="group-label"><b>{{adName(chosen.group_name,chosen.group_id,'广告组')}}</b> · {{adName(chosen.campaign_name,chosen.campaign_id,'广告活动')}}</p>
         <p class="muted">{{ day }} · 广告组 {{ chosen.group_id }} · 活动 {{ chosen.campaign_id }}</p>
       </div>

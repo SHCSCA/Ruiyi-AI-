@@ -4,8 +4,8 @@ import { api, ApiError } from '../api'
 export const base = '/api/v2/admin/rbac'
 export type Mode = 'ALL_PILOT' | 'CATEGORY' | 'CUSTOM_ASIN'
 export type Page<T> = { items:T[]; page:number; page_size:number; total:number }
-export type ParentItem = { parent_asin:string; title:string|null; category:string|null }
-export type Catalog = Page<ParentItem> & { categories:{code:string;label:string}[] }
+export type ParentItem = { parent_asin:string; title:string|null; category:string|null; child_count:number }
+export type Catalog = Page<ParentItem> & { categories:{code:string;label:string;count:number}[] }
 export type Audience = { parents:string[]; parent_count:number }
 export type Scope = { scope_mode:Mode; scope_keys:string[] }
 export type User = Audience & Scope & {
@@ -26,7 +26,7 @@ export type Entry = {
 }
 
 export const scopes:Record<Mode,string> = {
-  ALL_PILOT:'全部试点', CATEGORY:'按品类', CUSTOM_ASIN:'指定父体白名单',
+  ALL_PILOT:'全部授权产品', CATEGORY:'按品类分配', CUSTOM_ASIN:'按具体产品分配',
 }
 export const categoryNames:Record<string,string> = {
   shower:'淋浴',faucet:'龙头',tub:'浴缸',unclassified:'未分类',

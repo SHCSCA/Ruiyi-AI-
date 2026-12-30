@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { api, session } from '../api'
 import Icon from './Icon.vue'
+import AlertBell from '../alerts/AlertBell.vue'
 import DateBar from '../ops/DateBar.vue'
 import PublicationStatus from './PublicationStatus.vue'
 import { useOps } from '../ops/context'
@@ -81,6 +82,7 @@ onUnmounted(() => {
     <div class="store">GOTONOVO-US <span class="badge">美国站</span>
       <PublicationStatus v-if="operations && ops.ready"/>
     </div>
+    <AlertBell />
     <div ref="menu" class="account" @keydown.esc.stop="closeMenu">
       <button ref="opener" class="account-button" :aria-expanded="menuOpen" aria-controls="account-menu"
         @click="menuOpen = !menuOpen">
@@ -99,7 +101,7 @@ onUnmounted(() => {
       </div>
       </Transition>
     </div>
-    <DateBar v-if="operations && ops.ready" />
+    <DateBar v-if="operations && ops.ready && ops.view!=='alerts'" />
   </header>
   <dialog ref="form" aria-labelledby="password-title" @cancel.prevent="dismiss" @close="clear">
     <form class="stack" @submit.prevent="finish('password')">

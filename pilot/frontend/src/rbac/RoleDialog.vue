@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import { mutation,mutate,type Permission,type Role } from './model'
 import Modal from './Modal.vue'
 import PermissionGrid from './PermissionGrid.vue'
+import { useAlerts } from '../alerts/store'
+const alerts=useAlerts()
 const props=defineProps<{role?:Role;permissions:Permission[];deleting:boolean}>()
 const emit=defineEmits<{close:[refresh:boolean];saved:[code:string,message:string]}>()
 const {busy,issue,locked,save}=mutation()
@@ -61,6 +63,7 @@ const dirty=computed(()=>!locked.value && !!(challenge.value||name.value!==(prop
             关联 {{role.user_count}} 个账号。保存后，关联账号需重新登录。
           </p>
           <PermissionGrid :permissions="permissions" :selected="picked" @change="picked=$event"/>
+          <p v-if="alerts.admin" class="rb-hint">{{role?'本次仅修改业务权限。':'创建角色后，'}}请在角色页单独设置异常预警权限。</p>
           <div class="rb-diff">
             <h3>已选择 {{picked.length}} / {{permissions.length}} 项权限</h3>
             <p v-if="!hasRead">请至少选择一项运营工作台的读取权限。</p>

@@ -1,0 +1,11 @@
+[Unit]
+Description=Wake the M1 eval job after publication
+
+[Timer]
+OnBootSec=65s
+OnUnitInactiveSec=90s
+AccuracySec=2s
+RandomizedDelaySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useAlerts } from '../alerts/store'
 import { hasMenu } from '../api'
 import { useOps, views, allowed, type View, type Selection } from '../ops/context'
 import ProductIdentity from '../ops/ProductIdentity.vue'
@@ -7,6 +8,7 @@ import Icon from './Icon.vue'
 
 const path = location.pathname
 const ops = useOps()
+const alerts=useAlerts()
 const product = computed(() => ops.selection.child_asin || ops.selection.parent_asin)
 const operations = computed(() => views.filter(item => allowed(item.id)))
 function go(view:View, reset=false) {
@@ -15,7 +17,7 @@ function go(view:View, reset=false) {
   if (!reset && (view === 'ads' || view === 'terms')) {
     next.parent_asin = current.parent_asin
     next.child_asin = current.child_asin
-    if (view === 'terms' && current.group_id) Object.assign(next, current, { day: undefined })
+    if (view === 'terms' && current.group_id) Object.assign(next, current, { day: undefined, termFocus:undefined, fromIncident:undefined, sceneRange:undefined })
   }
   if (ops.ready) ops.navigate(view,next)
 }
@@ -40,7 +42,9 @@ onUnmounted(() => window.clearInterval(timer))
       <template v-if="path==='/workbench-next' && hasMenu(path)">
         <a v-for="item in operations.filter(x=>!['ads','terms'].includes(x.id))" :key="item.id"
            :aria-current="ops.view===item.id?'page':undefined" :href="'#'+item.id" @click.prevent="go(item.id)">
-          {{ item.name }}<span class="nav-tag">{{ item.tag }}</span>
+          {{ item.name }}
+          <span v-if="item.id==='alerts'&&alerts.badge" class="alert-count">{{alerts.badge}}</span>
+          <span v-else-if="item.tag" class="nav-tag">{{ item.tag }}</span>
         </a>
         <section class="sub" v-if="allowed('ads') || allowed('terms')">
           <div class="sub-title">产品广告深潜
@@ -85,6 +89,8 @@ onUnmounted(() => window.clearInterval(timer))
   width:240px; flex:none; background:#0f172a; color:#cbd5e1; min-height:100vh; height:100dvh;
   display:flex; flex-direction:column; position:sticky; top:0; border-right:1px solid #1e293b;
 }
+.alert-count{margin-left:auto;color:white;background:#be123c;min-width:18px;text-align:center;font-size:11px;
+  font-variant-numeric:tabular-nums;padding:0 5px;border-radius:999px;font-weight:700}
 .brand { padding:22px 19px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #223046 }
 .brand b { display:grid; place-items:center; background:var(--brand); border-radius:9px; width:35px; height:35px; font-size:17px; color:white }
 .brand strong { font-size:15px; color:white }

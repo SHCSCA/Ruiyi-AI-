@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { can } from '../api'
+import { usePageAlerts } from '../alerts/markers'
+import AlertChip from '../alerts/AlertChip.vue'
 import ProductIdentity from '../ops/ProductIdentity.vue'
 import { useOps } from '../ops/context'
 import { campaignName, groupName, number, pct, usd, type Filters, type Term } from './model'
@@ -9,13 +11,16 @@ import TermMonitor from './TermMonitor.vue'
 import { useRowCollapse } from './rowCollapse'
 const TermHistory=defineAsyncComponent(()=>import('./TermHistory.vue'))
 const props=defineProps<{
-  rows:Term[]; filters:Filters; release:number; locked:boolean; comparison:boolean; direct:boolean
+  termFocus?:string;rows:Term[]; filters:Filters; release:number; locked:boolean; comparison:boolean; direct:boolean
 }>()
 const emit=defineEmits<{
   sort:[field:string];jump:[row:Term,day?:string];refresh:[result:{child_asin:string;status:string;revision:number},term:string]
 }>()
 const ops=useOps()
 const product=computed(()=>ops.selection.child_asin||ops.selection.parent_asin)
+const markerKey=(row:Term)=>({campaign_id:row.campaign_id,group_id:row.group_id,term:row.term})
+const {marker}=usePageAlerts('terms',()=>props.rows.filter(r=>!r.masked_product).map(markerKey),
+  ()=>!props.locked&&props.release===ops.range.release_id)
 const history=ref<{key:string;mode:'daily'|'compare'}>()
 const {closing,cancel,collapse}=useRowCollapse()
 const identity=(row:Term)=>JSON.stringify([row.campaign_id,row.group_id,row.term])
@@ -36,6 +41,14 @@ function toggle(row:Term,mode:'daily'|'compare'){
 function jump(row:Term,day?:string){
   if(!props.locked)emit('jump',row,day)
 }
+let focused=false
+watch([()=>props.termFocus,()=>props.rows,()=>props.locked],([term,rows,locked])=>{
+  if(locked||focused||!term||props.direct||props.comparison)return
+  const row=rows.find(r=>r.campaign_id===ops.selection.campaign_id&&r.group_id===ops.selection.group_id&&r.term===term)
+  if(!row||row.masked_product)return
+  focused=true
+  history.value={key:identity(row),mode:'daily'}
+},{immediate:true})
 watch(()=>props.comparison,hide)
 watch(()=>props.rows,rows=>{
   if(history.value&&!rows.some(r=>identity(r)===history.value?.key))hide()
@@ -64,6 +77,7 @@ watch(()=>props.rows,rows=>{
                       @click="toggle(t,comparison&&!direct&&!t.masked_product?'compare':'daily')">
                 <span class="arrow">›</span><span :title="t.term">{{t.term}}</span>
               </button>
+              <AlertChip v-if="!t.masked_product" :item="marker(markerKey(t))" :locked="locked"/>
               <div class="sub" :title="groupName(t)+' · '+t.group_id">{{groupName(t)}}</div>
               <small class="sub muted" :title="campaignName(t)+' · '+t.campaign_id">{{campaignName(t)}}</small>
             </td>

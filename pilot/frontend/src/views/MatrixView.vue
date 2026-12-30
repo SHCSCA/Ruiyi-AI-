@@ -18,11 +18,12 @@ const ParentKeywords = defineAsyncComponent(()=>import('../products/ParentKeywor
 const ColumnPicker = defineAsyncComponent(()=>import('../products/ColumnPicker.vue'))
 const Editor = defineAsyncComponent(()=>import('../products/ProductEditor.vue'))
 const ops = useOps()
-const view = ref<'parent'|'child'>('parent')
+const view = ref<'parent'|'child'>(ops.selection.initialTerm?'child':'parent')
 const { dense,picked,columns,warning,save } = useColumns()
 const choosing = ref(false)
 const editing = shallowRef<{item:Product;bulk:boolean;release:number}>()
 const words = shallowRef<Product>()
+const initialTerm=ref<string>()
 holdPublication(()=>!!editing.value||!!words.value||choosing.value)
 const params = ref<Record<string,string>>({})
 const sortBy = ref<Field>('spend')
@@ -37,6 +38,18 @@ const {data,issue,denied,busy,dirty,disabled,pageSize,page,exportIssue,download,
   = useReport<Report<Product>>('matrix',()=>({
     view:view.value, ...params.value, sort_by:sortBy.value, order:order.value, alert:alert.value, q:search.value,
   }), '父子体归因矩阵',()=>drawer.value)
+const initial=ops.selection.initialTerm
+let located=false
+watch(data,result=>{
+  if(!result||located||!initial||!ops.selection.child_asin||ops.selection.incidentId)return
+  const row=result.items.find(r=>r.child_asin===ops.selection.child_asin&&
+    (!ops.selection.parent_asin||r.parent_asin===ops.selection.parent_asin))
+  located=true
+  delete ops.selection.initialTerm
+  if(!row){toast('当前范围内未找到对应子体。');return}
+  initialTerm.value=initial
+  words.value=row
+})
 const filtered=computed(()=>!!(ops.range.category||search.value||alert.value||
   Object.keys(params.value).length||sortBy.value!=='spend'||order.value!=='desc'))
 const expanded=ref(new Set<string>(ops.selection.parent_asin?[ops.selection.parent_asin]:[]))
@@ -161,7 +174,7 @@ const trafficHelp='父体会话和浏览使用领星的父体数据。日期或�
     <Editor v-if="editing" :item="editing.item" :release="editing.release" :bulk="editing.bulk"
             @close="editing=undefined" @saved="reload" @reload="updateContext"/>
     <CoreKeywords v-if="words?.child_asin" :asin="words.child_asin" :parent-asin="words.parent_asin"
-                  :title="words.title || words.child_asin" @close="words=undefined" @saved="reload"/>
+                  :title="words.title || words.child_asin" :initial-term="initialTerm" @close="words=undefined;initialTerm=undefined" @saved="reload"/>
     <ParentKeywords v-else-if="words" :parent="words.parent_asin" :title="words.title"
                     @close="words=undefined" @saved="reload"/>
   </section>

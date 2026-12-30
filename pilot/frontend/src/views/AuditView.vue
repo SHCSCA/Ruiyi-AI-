@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import {vSlide} from '../motion'
-import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, type Component } from 'vue'
+import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { can } from '../api'
 import StateFeedback from '../components/StateFeedback.vue'
+import { useAlerts } from '../alerts/store'
+import { useEditGuard } from '../products/useEditGuard'
+import UnsavedPrompt from '../products/UnsavedPrompt.vue'
 
 function lazy(loader: () => Promise<{ default: Component }>) {
   return defineAsyncComponent({
@@ -15,18 +18,37 @@ function lazy(loader: () => Promise<{ default: Component }>) {
     }),
   })
 }
-const tabs = [
+const alerts=useAlerts()
+const definitions = [
   { key: 'receipts', title: '收件监控与接口覆盖', component: lazy(() => import('./ReceiptsTab.vue')) },
   { key: 'reviews', title: '版本回溯与复核台账', component: lazy(() => import('./ReviewsTab.vue')) },
   { key: 'evidence', title: '原件核对与导出对账', component: lazy(() => import('./EvidenceTab.vue')) },
   { key: 'capacity', title: '存储容量与任务调度', component: lazy(() => import('./CapacityTab.vue')) },
   { key: 'settings', title: '规则与模型配置', component: lazy(() => import('./SettingsTab.vue')) },
+  { key: 'alert-rules', title: '预警规则与分时', component: lazy(() => import('../alerts/admin/AlertRules.vue')) },
 ].filter(tab => tab.key !== 'settings' || can('model:config'))
+const tabs=computed(()=>definitions.filter(tab=>tab.key!=='alert-rules'||alerts.admin))
 const hash = ref(location.hash.slice(1))
-const active = computed(() => tabs.find(tab => tab.key === hash.value) ?? tabs[0])
+const active = computed(() => tabs.value.find(tab => tab.key === hash.value) ?? tabs.value[0])
+const editing=ref(false)
+const busy=ref(false)
+const {asking,keep,discard,guard}=useEditGuard(()=>editing.value,()=>busy.value)
+const editMode=computed(()=>hash.value==='alert-rules'&&alerts.admin)
+function updateForm(dirty:boolean,locked:boolean){editing.value=dirty;busy.value=locked}
+watch(editMode,active=>{if(!active)updateForm(false,false)})
 
 function navigate() {
   if (location.hash === '#main') return
+  if(editMode.value&&(editing.value||busy.value)&&location.hash!=='#alert-rules'){
+    const next=location.hash
+    history.replaceState(history.state,'','#alert-rules')
+    guard(()=>{
+      updateForm(false,false)
+      history.replaceState(history.state,'',next||location.pathname)
+      navigate()
+    })
+    return
+  }
   hash.value = location.hash.slice(1)
   window.scrollTo({ top: 0 })
 }
@@ -41,8 +63,13 @@ onUnmounted(() => window.removeEventListener('hashchange', navigate))
       <a v-for="tab in tabs" :key="tab.key" :href="'#' + tab.key"
         :aria-current="active.key === tab.key ? 'page' : undefined">{{ tab.title }}</a>
     </nav>
-    <section :key="active.key" class="content" :aria-label="active.title">
-      <component :is="active.component" />
+    <StateFeedback v-if="hash==='alert-rules'&&!alerts.admin"
+        :state="!alerts.ready?'loading':alerts.failed?'error':'forbidden'"
+        title="预警规则与分时" @retry="alerts.reload"/>
+    <section v-else :key="active.key" class="content" :aria-label="active.title">
+      <UnsavedPrompt v-if="asking" @keep="keep" @discard="discard"/>
+      <component v-if="editMode" :is="active.component" @form="updateForm"/>
+      <component v-else :is="active.component" />
     </section>
   </section>
 </template>
