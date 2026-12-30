@@ -55,6 +55,11 @@ export interface Summary {
   preferences: Preferences
   today: string
 }
+export interface HealthTarget {
+  asin: string
+  name: string
+  detail: string
+}
 export interface AlertPage {
   revision: number
   counts: Counts
@@ -62,7 +67,7 @@ export interface AlertPage {
   total: number
   page: number
   page_size: number
-  health: {title: string;reason: string;at: string;count: number;targets: string[];remaining: number}[]
+  health: {title: string;reason: string;at: string;count: number;targets: HealthTarget[];remaining: number}[]
 }
 export interface TrendPoint {
   day: string

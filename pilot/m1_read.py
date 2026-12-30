@@ -108,12 +108,25 @@ def listing(s,q):
     total=rows[0][-1] if rows else 0
     if page>1 and not rows:
         total=s.db.execute(base+" SELECT count(*) FROM ordered WHERE rn=1",(*args,queue)).fetchone()[0]
-    health=_health(s,where,args) if counts["sync"] else []
+    health=_health(s,where,args,q.get("parent_asin")) if counts["sync"] else []
     return dict(items=items,revision=rev,total=total,page=page,page_size=size,counts=counts,
                 health=health)
 
 
-def _health(s,where,args):
+def _watch_counts(s,selected):
+    """Mirror ranks(): each distinct child/keyword pair is one monitored item."""
+    from collections import Counter
+    owners={c:p for p,c in s.access.roster if p in selected and p in s.access.parents}
+    counts=Counter()
+    if owners:
+        for child,words in s.db.execute("""SELECT child_asin,rank_keywords FROM w5.profiles
+            WHERE store_id=%s AND child_asin=ANY(%s::text[])""",(STORE,sorted(owners))):
+            if child in owners:
+                counts[owners[child]]+=len({w.strip().lower() for w in words or [] if w.strip()})
+    return counts
+
+
+def _health(s,where,args,selected=None):
     # The restricted session and the very same filter as the queue apply before ranking.
     rows=s.db.execute(f"""WITH visible AS (
       SELECT category,body->>'rule' AS rule,body->>'title' AS title,body->>'reason' AS reason,
@@ -125,18 +138,44 @@ def _health(s,where,args):
           FROM visible WINDOW grp AS (PARTITION BY category,rule,title,reason)
       ) SELECT category,rule,title,reason,n,last,product,obj,parents
           FROM numbered WHERE rn<=3 ORDER BY last DESC,category,rule,title,reason,rn""",args).fetchall()
-    rank_parents={p for cat,_,_,_,_,_,_,_,ps in rows if cat=='rank' for p in ps}
-    titles=_parent_names(s,rank_parents) if rank_parents else {}
+    # Never associate a missing store feed with an arbitrary product. Shared campaigns
+    # get an individual thumbnail only when narrowed to one product by a filter.
+    from w5_product_read import _protected
+    feeds={"spend_feed":"今日广告花费与预算","term_feed":"搜索词报告"}
+    def example(scope,rule):
+        if len(scope)==1:
+            return scope[0]
+        return selected if rule not in feeds and selected in scope else ""
+    permit(all(scope and set(scope)<=s.access.parents for *_,scope in rows))
+    visible={example(r[-1],r[1]) for r in rows}-{""}
+    titles=_parent_names(s,visible)
+    families={p:set() for p in visible}
+    for p,c in s.access.roster:
+        if p in visible:
+            families[p].add(c)
+    watched=_watch_counts(s,{example(r[-1],r[1]) for r in rows if r[1]=="rank_feed"})
     result={}
     for cat,rule,title,reason,n,at,product,obj,scope in rows:
         group=result.setdefault((cat,rule,title,reason),dict(title=title,reason=reason,at=at.isoformat(),
                                  count=n,targets=[],remaining=max(n-3,0)))
-        if cat=='rank' and len(scope)==1:
-            p=scope[0]
-            label=titles.get(p) or product or p
-            group["targets"].append(f"{label} · {p}" if label!=p else p)
-        else:
-            group["targets"].append(" · ".join(dict.fromkeys(x for x in (product,obj) if x)) or "当前负责产品")
+        p=example(scope,rule)
+        if not p:
+            label=feeds.get(rule) or _protected(obj,set(),set(scope))
+            if not label or label.isdigit():
+                label="共同投放的广告活动"
+            group["targets"].append(dict(asin="",name=f"{len(scope)} 个产品共同等待更新",detail=label))
+            continue
+        name=titles.get(p)
+        if not name and len(scope)==1 and product!=p:
+            name=_protected(product,families[p],{p})
+        detail=feeds.get(rule) or _protected(obj,families[p],{p})
+        if rule=="rank_feed":
+            detail=f"{watched[p]} 个监控词" if watched[p] else "核心词排名"
+        elif not detail or detail.isdigit():
+            detail="广告组" if cat=="term" else "广告活动"
+        if len(scope)>1:
+            detail=f"涉及 {len(scope)} 个产品 · {detail}"
+        group["targets"].append(dict(asin=p,name=name or "暂无商品标题",detail=detail))
     return list(result.values())
 
 

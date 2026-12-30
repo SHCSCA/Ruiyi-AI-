@@ -1,4 +1,4 @@
-"""Single read-only 2.0.1 browser pass. No writes apart from one authenticated login."""
+"""Single read-only M1 maintenance browser pass. No writes apart from one authenticated login."""
 from collections import Counter
 from datetime import datetime, timezone
 import os
@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 
 PUBLIC = "https://ruiyi.shcai.top"
-TAG = "v2.0.1-m1"
+from m11_certificate import TAG, PATCH
 LOGIN = "/api/v2/auth/login"
 ME = "/api/v2/auth/me"
 THUMBS = "/api/v2/assets/asin-thumb/"
@@ -22,6 +22,8 @@ READ = re.compile(
     r"admin/alerts/(?:rules|templates(?:/activity-[a-f0-9]{64})?)|assets/asin-thumb/[A-Z0-9]{10}))")
 PAGES = {"parents":"/workbench-next#alerts", "sync":"/workbench-next#alerts",
          "special":"/admin/audit#alert-rules"}
+if PATCH>=2:
+    PAGES["overview"]="/workbench-next#overview"
 MASK = ".app-header .account,.account-button,#account-menu,.login-card,.audit table tbody td:nth-child(4)"
 SPECIAL = 'dialog[open][aria-labelledby="override-title"]'
 PARENTS = "/api/v2/alerts/parents"
@@ -64,6 +66,16 @@ class _Visit:
         request = route.request
         path = _path(request.url)
         if not self.result["errors"]:
+            if self.stage=="overview":
+                if request.method=="GET" and path in ("/api/v2/overview/trend","/api/v2/entities"):
+                    return route.continue_()
+                if (request.method=="POST" and path=="/api/v2/alerts/markers" and not urlsplit(request.url).query
+                        and request.headers.get("origin")==PUBLIC):
+                    doc=request.post_data_json
+                    if (isinstance(doc,dict) and doc.get("view")=="overview"
+                            and doc.keys()<={"view","keys","start_date","end_date","release_id","category"}
+                            and isinstance(doc.get("keys"),list) and len(doc["keys"])<=50):
+                        return route.continue_()
             if request.method=="GET" and READ.fullmatch(path):
                 return route.continue_()
             if self.allow_login and request.method=="POST" and path==LOGIN and not urlsplit(request.url).query:
@@ -111,7 +123,8 @@ class _Visit:
                 return
             image=dialog.screenshot(caret="hide",timeout=6000)
         else:
-            if not p.locator(".center").is_visible() or p.locator(".login-card:visible,dialog[open]").count():
+            visible=".ops-report:not(.is-refreshing)" if name=="overview" else ".center"
+            if not p.locator(visible).is_visible() or p.locator(".login-card:visible,dialog[open]").count():
                 return
             image=p.screenshot(caret="hide",full_page=name=="sync",mask=[p.locator(MASK)],
                                mask_color="#94a3b8",timeout=12000)
@@ -234,13 +247,39 @@ class _Visit:
         for i,item in enumerate(facts):
             group=groups.nth(i)
             amount=int(group.locator("[data-health-count]").get_attribute("data-health-count"))
-            names=group.locator("[data-health-target]").all_text_contents()
+            targets=group.locator("[data-health-target]")
+            names=targets.all_text_contents()
+            if PATCH>=2:
+                self.require(targets.count()==len(item["targets"])<=3,"unexpected_rows")
+                names=[]
+                for j,obj in enumerate(item["targets"]):
+                    row=targets.nth(j)
+                    title=row.locator("[data-health-name]")
+                    self.require(title.evaluate("""e=>getComputedStyle(e).whiteSpace==='nowrap' &&
+                        getComputedStyle(e).textOverflow==='ellipsis' && e.title===e.textContent"""),
+                        "unbounded_target_title")
+                    names.append(dict(asin=row.locator("[data-health-asin]").text_content(),
+                                      name=title.get_attribute("title"),
+                                      detail=row.locator("[data-health-detail]").text_content()))
+                    if obj["asin"]:
+                        row.scroll_into_view_if_needed()
+                        photo=row.locator("[data-health-thumb] img.ready")
+                        photo.wait_for(timeout=15000)
+                        self.require(obj["asin"] in self.thumbs and photo.evaluate("""(img,id)=>{
+                            const r=img.getBoundingClientRect()
+                            return img.complete && img.naturalWidth>0 && img.naturalHeight>0 &&
+                              r.width===28 && r.height===28 &&
+                              img.currentSrc===location.origin+'/api/v2/assets/asin-thumb/'+id+'?size=44'
+                        }""",obj["asin"]),"health_photo")
+                        info["verified_28px"]=info.get("verified_28px",0)+1
+                    else:
+                        self.require(not row.locator("img").count(),"shared_target_image")
             tail=group.locator("[data-health-remaining]")
             remaining=int(tail.get_attribute("data-health-remaining")) if tail.count() else 0
             self.require(group.locator("h4").inner_text().strip()==item["title"].strip()
                          and amount==item["count"] and amount>0 and remaining==item["remaining"]
                          and names==item["targets"][:3] and len(names)<=3
-                         and all(name.strip() for name in names),"health_detail_mismatch")
+                         and all((n["name"].strip() and n["detail"].strip()) if PATCH>=2 else n.strip() for n in names),"health_detail_mismatch")
             info["accounted"]+=amount
             info["targets_displayed"]+=len(names)
             info["remaining"]+=remaining
@@ -253,6 +292,25 @@ class _Visit:
         else:
             self.require(not facts and "暂无等待补齐的数据" in p.locator("#alert-health").inner_text(),
                          "missing_empty_message")
+        self.capture()
+
+    def overview(self):
+        self.stage="overview"
+        p=self.page
+        with p.expect_response(lambda r:_path(r.url)=="/api/v2/overview/trend") as reply:
+            p.goto(PUBLIC+PAGES["overview"])
+        trend=reply.value.json()
+        self.require(reply.value.status==200 and bool(trend.get("items")),"missing_trend")
+        root=p.locator(".ops-report:not(.is-refreshing)")
+        chart=root.locator(".chart-area canvas").first
+        chart.wait_for()
+        tiles=root.locator(".cards .tile").count()
+        self.settle()
+        p.wait_for_timeout(500)
+        self.require(tiles>=4 and chart.evaluate("e=>e.width>0 && e.height>0"),"empty_overview")
+        dates=parse_qs(urlsplit(reply.value.url).query)
+        self.result["overview"]=dict(cards=tiles,chart=True,rows=len(trend["items"]),
+            start=dates["start_date"][0],end=dates["end_date"][0])
         self.capture()
 
     def verify(self,listing):
@@ -287,6 +345,8 @@ class _Visit:
         self.result["registration"]=dict(total=doc["total"],first_page_manual=count,
            observed=sum(1 for r in doc["items"] if r.get("last_action")),cells=grid,saved=False)
         p.keyboard.press("Escape")
+        if PATCH>=2:
+            self.overview()
 
     def run(self,accounts):
         chrome=Path(os.environ["LOCALAPPDATA"])/"ms-playwright/chromium-1223/chrome-win64/chrome.exe"
@@ -315,7 +375,7 @@ class _Visit:
                         self.login(accounts)
                     self.require(listing.value.status==200,"incident_list_failed")
                     self.verify(listing.value.json())
-                    self.require(len(self.result["screens"])==3,"incomplete_screens")
+                    self.require(len(self.result["screens"])==len(PAGES),"incomplete_screens")
                 except Exception:
                     if self.stage in PAGES and ("m11-public-"+self.stage+".png") not in self.result["screens"]:
                         try:
@@ -336,7 +396,7 @@ def real_public(out:Path,accounts) -> dict:
         visit.run(accounts)
     except Exception as exc:
         visit.error("check_stopped" if isinstance(exc,_Stop) else type(exc).__name__)
-    visit.result["passed"]=not visit.result["errors"] and len(visit.result["screens"])==3
+    visit.result["passed"]=not visit.result["errors"] and len(visit.result["screens"])==len(PAGES)
     visit.result["release_verified"]=visit.release==TAG
     visit.result["http"]=dict(visit.counts)
     visit.result["ended"]=datetime.now(timezone.utc).isoformat()

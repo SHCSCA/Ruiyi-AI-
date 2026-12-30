@@ -1,7 +1,7 @@
 import { onScopeDispose, reactive, watch } from 'vue'
 import { useAlerts } from '../alerts/store'
 import { api, can, alertHash } from '../api'
-import { dates, presetRange, type Preset } from './calendar'
+import { dates, publishedRange, type Preset } from './calendar'
 export { shift } from './calendar'
 
 export type View = 'overview' | 'daily' | 'matrix' | 'ads' | 'terms' | 'alerts'
@@ -72,6 +72,8 @@ const context = reactive<OpsContext>({
 })
 const state = reactive({
   context, range, view: 'overview' as View, selection: {} as Selection, preset: '7d' as Preset,
+  get rollover(): boolean { return context.last_day < context.today },
+  get awaitingToday(): boolean { return this.rollover && this.preset === 'today' },
   ready: false, elapsed: 0, categoryLabel: '', key: 0, navigate, setCategory, setRange, setPreset, refresh,
 })
 let reading: {request:AbortController; promise:Promise<void>} | undefined
@@ -170,7 +172,7 @@ function setCategory(id: string | null, label?: string) {
   remember(false)
 }
 function applyPreset(key:Exclude<Preset,'custom'>) {
-  const {start,end}=presetRange(key,context.today)
+  const {start,end}=publishedRange(key,context)
   range.start_date=start
   range.end_date=end
   state.preset=key

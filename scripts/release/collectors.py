@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import subprocess as sp
 import sys
-from host import (SYSTEM,NEW,OLD,ETC,TAG,STORE,CONFIG,HOURLY,REVIEWS,check,field,unit,
+from host import (SYSTEM,NEW,OLD,ETC,TAG,STORE,CONFIG,PRIOR_COMMIT,HOURLY,REVIEWS,check,field,unit,
                   run,write,folder,event,digest,owner,capacity,runtime,root_check)
 
 PARENT="ruiyi-w8-parent"
@@ -26,7 +26,7 @@ PACING="StateDirectory=ruiyi-w8-parent\nStateDirectoryMode=0700\nEnvironment=RUI
 
 def inventory(prior,*,save=False):
     root_check()
-    check(prior["base"]==CONFIG["base"] and set(prior["files"])==set(LANES),"collector inventory base")
+    check(prior["base"]==PRIOR_COMMIT and set(prior["files"])==set(LANES),"collector inventory base")
     all_counts={}
     for lane,(name,command,legacy) in LANES.items():
         service=name+".service"

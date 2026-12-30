@@ -4,6 +4,17 @@ export const shift = (day: string, delta: number) =>
   new Date(Date.parse(day + 'T00:00:00Z') + delta * 86400000).toISOString().slice(0, 10)
 export const dates = (first: string, last: string) => Math.round((Date.parse(last) - Date.parse(first)) / 86400000) + 1
 
+type PublishedCalendar = { today: string; first_day: string; last_day: string }
+
+/** Resolve against the Pacific day supplied by the server, including before the first publication. */
+export function publishedRange(key: Exclude<Preset, 'custom'>, calendar: PublishedCalendar) {
+  const { today, last_day, first_day } = calendar
+  const anchor = key === 'today' || today <= last_day ? today : last_day
+  const { start, end } = presetRange(key, anchor)
+  // A shorter retained history may still contain the latest portion of a rolling period.
+  return { start: start < first_day && first_day <= end ? first_day : start, end }
+}
+
 export function presetRange(key: Exclude<Preset, 'custom'>, today: string) {
   const month = today.slice(0,7) + '-01'
   switch (key) {

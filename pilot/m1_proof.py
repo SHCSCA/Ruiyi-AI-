@@ -1,6 +1,7 @@
 """Offline-only, post-publication proof projection. Never run by the web or eval role."""
 from collections import defaultdict
 import json
+from pathlib import Path
 import re
 
 from m1_rule import STORE, DAY, PT, stamp, fingerprint
@@ -198,7 +199,9 @@ def _spend(w):
 def project(db):
     """The caller owns a capacity-fenced repeatable-read transaction."""
     args, roster = _head(db)
-    position = fingerprint("m1.1", args["release"], args["prefs"], args["version"])
+    # The release directory changes once per deployment, even when the source is unchanged.
+    position = fingerprint("m1.1", Path(__file__).resolve().parent.name,
+                           args["release"], args["prefs"], args["version"])
     if not db.execute("SELECT pg_try_advisory_xact_lock(hashtextextended('m1:proof',0))").fetchone()[0]:
         return 0
     db.execute("SET LOCAL ROLE ruiyi_alert_project")

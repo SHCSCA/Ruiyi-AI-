@@ -156,12 +156,36 @@ class UI11(Review):
         for i,item in enumerate(items):
             group=groups.nth(i)
             n=int(group.locator("[data-health-count]").get_attribute("data-health-count"))
-            names=group.locator("[data-health-target]").all_text_contents()
+            rows=group.locator("[data-health-target]")
+            names=rows.evaluate_all("""rows=>rows.map(row=>Object.fromEntries(
+                ['asin','name','detail'].map(k=>[k,row.querySelector('[data-health-'+k+']').textContent])))""")
             other=group.locator("[data-health-remaining]")
             rest=int(other.get_attribute("data-health-remaining")) if other.count() else 0
             check(group.locator("h4").inner_text().strip()==item["title"].strip(),"sync_title")
             check(n==item["count"] and n>0 and names==item["targets"][:3] and len(names)<=3
                   and rest==item["remaining"] and rest>=0,"sync_target_details")
+            check(n==len(names)+rest,"sync_group_total")
+            check(group.evaluate("""e=>{
+                const label=e.querySelector('h4').getBoundingClientRect()
+                const badge=e.querySelector('[data-health-count]').getBoundingClientRect()
+                return Math.abs(badge.left-label.right)<=12
+            }"""),"sync_badge_spacing")
+            for j,entry in enumerate(names):
+                line=rows.nth(j)
+                line.scroll_into_view_if_needed()
+                check(line.locator("[data-health-name]").evaluate("""e=>{
+                    const st=getComputedStyle(e)
+                    return !!e.title&&e.title===e.textContent&&st.whiteSpace==='nowrap'&&
+                        st.textOverflow==='ellipsis'&&e.clientWidth>0
+                }"""),"sync_name_layout")
+                thumb=line.locator("[data-health-thumb]")
+                check(thumb.evaluate("e=>e.offsetWidth===28&&e.offsetHeight===28"),"sync_thumbnail_size")
+                if entry["asin"]:
+                    thumb.get_by_text("暂无图",exact=True).wait_for()
+                    check(not thumb.locator("img").count(),"sync_broken_image")
+                else:
+                    check(line.locator("[data-health-thumb] svg").count()==1 and
+                          not thumb.locator("img").count(),"sync_shared_icon")
             accounted+=n
             shown+=len(names)
             left+=rest
@@ -172,6 +196,7 @@ class UI11(Review):
             check(shown>0,"no_sample_targets")
         else:
             check("暂无等待补齐的数据" in p.locator("#alert-health").inner_text(),"missing_no_sync_message")
+        panel.scroll_into_view_if_needed()
         self.screen(panel,"sync")
         card.click()
         panel.wait_for(state="detached")

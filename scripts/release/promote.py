@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from zipfile import ZipFile, ZIP_DEFLATED
+from m1_version import is_m1, is_maintenance
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT/"pilot/frontend/dist"
@@ -73,11 +74,11 @@ class Promotion:
 
     @property
     def m1(self):
-        return self.tag=="v2.0.0-m1" or self.m11
+        return is_m1(self.tag)
 
     @property
     def m11(self):
-        return self.tag=="v2.0.1-m1"
+        return is_maintenance(self.tag)
 
     def inventory(self):
         if self.m1:
@@ -176,7 +177,7 @@ class Promotion:
             current = self.remote()
             need(current in (prior,ready),"unexpected M1 main, feature or tag")
             if self.m11:
-                need(self.proof["reviewed"]==head,"W17 accepted commit drift")
+                need(self.proof["reviewed"]==head,"maintenance accepted commit drift")
             self.save("m1-candidate.json",dict(head=head,**self.proof))
             if current==prior:
                 git("push","origin",head+":"+self.branch_ref)

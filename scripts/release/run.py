@@ -8,6 +8,7 @@ import sys
 import traceback
 
 from control import Control, TASKS
+from m1_version import is_maintenance, number, validate
 from promote import ROOT, Promotion, digest, git, need
 
 
@@ -46,16 +47,18 @@ def configuration(args):
             cfg["intervals"].extend([["Dec01-12","2026-12-01","2026-12-12"],["Dec01-28","2026-12-01","2026-12-28"]])
         if args.november:
             cfg["intervals"].extend([["Nov","2026-11-01","2026-11-30"],["Dec01-28","2026-12-01","2026-12-28"]])
-    if cfg["version"]=="v2.0.1-m1":
+    if is_maintenance(cfg["version"]):
         import m11_certificate as cert
         pin=args.certificate_sha256
         if path.exists():
-            need(pin in (None,cfg["certificate_sha256"]),"different W17 acceptance index")
+            need(pin in (None,cfg["certificate_sha256"]),"different M1 acceptance index")
         else:
             need(pin and re.fullmatch("[a-f0-9]{64}",pin) and pin==digest(folder/cert.INDEX),
-                 "W17 requires the verified acceptance index SHA-256")
+                 "M1 maintenance requires the verified acceptance index SHA-256")
             cfg["certificate_sha256"]=pin
             cfg["inventory_sha256"]=cert.collector(folder)
+            if number(cfg["version"])>=2:
+                cfg["prior_commit"]=cert.PRIOR_COMMIT
     else:
         need(args.certificate_sha256 is None,"unexpected hotfix acceptance pin")
     check(cfg)
@@ -75,7 +78,8 @@ def check(cfg):
          "candidate must use a separate lane")
     need(re.fullmatch("[a-f0-9]{40}",cfg["base"] or "") and
          re.fullmatch(r"(?:feature|hotfix|fix|release)/[a-zA-Z0-9._/-]+",cfg["branch"]), "invalid release refs")
-    if cfg["version"]=="v2.0.1-m1":
+    validate(cfg)
+    if is_maintenance(cfg["version"]):
         from m11_certificate import configuration as verify_config
         verify_config(cfg)
     if cfg["version"]=="v2.0.0-m1":
@@ -134,7 +138,10 @@ def finish(control, accounts):
     if p.m11:
         alerts=state.get("alerts",{})
         need(alerts.get("mode")=="OFF" and all(alerts.get("units",{}).get(name)=="active" for name in
-             ("ruiyi-alert-project.timer","ruiyi-alert-eval.timer")),"W17 alert timers or delivery mode")
+             ("ruiyi-alert-project.timer","ruiyi-alert-eval.timer")),"M1 alert timers or delivery mode")
+        need(alerts.get("first_attempted") and alerts.get("first_finished") and
+             state.get("m11",{}).get("rank_directory")==state["hourly"] and
+             state["timers"]["ruiyi-w4-xiyou"]=="active","M1 first pass or rank binding")
     p.save("final-state.json",state)
     return data["audit"]
 
@@ -148,7 +155,7 @@ def main(argv=None, accounts=None):
     parser.add_argument("--port",type=int)
     parser.add_argument("--prior-port",type=int)
     parser.add_argument("--certificate-sha256",type=str.lower,
-                        help="SHA-256 emitted by the single W17 isolated run")
+                        help="SHA-256 emitted by the single M1 maintenance isolated run")
     parser.add_argument("--interval",action="append",nargs=3,metavar=("LABEL","START","END"))
     parser.add_argument("--review-day",help="authorize one regular review pinned to this last closed Pacific date")
     parser.add_argument("--november",action="store_true",help="authorized November 2026 correction")

@@ -53,12 +53,44 @@ class Visibility(TestCase):
         with self.assertRaises(HTTPException):
             parents(s,{"category":"wrong"})
 
-    def test_return_three_examples_only(self):
+    def health_session(self,rows,titles=(),profiles=(),allowed=("A",)):
         db=MagicMock()
-        db.execute.return_value.fetchall.return_value=[
-            ("term","term_group_feed","同步","等报告",8,SLOT,"产品",name,["A"]) for name in "abc"]
-        r=_health(SimpleNamespace(db=db),"store_id=%s",["GOTONOVO-US"])
-        self.assertEqual((r[0]["count"],r[0]["remaining"],r[0]["targets"]),(8,5,["产品 · a","产品 · b","产品 · c"]))
+        result=MagicMock()
+        result.fetchall.return_value=rows
+        db.execute.side_effect=[result,titles,profiles]
+        return SimpleNamespace(db=db,ctx=dict(release_id=1,last=DAY),access=SimpleNamespace(
+            parents=set(allowed),roster=(("A","1"),("A","2"),("B","3"))))
+
+    def test_return_three_examples_only(self):
+        s=self.health_session([("term","term_group_feed","同步","等报告",8,SLOT,"产品",name,["A"])
+                               for name in "abc"])
+        r=_health(s,"store_id=%s",["GOTONOVO-US"])
+        self.assertEqual((r[0]["count"],r[0]["remaining"],r[0]["targets"]),
+                         (8,5,[dict(asin="A",name="产品",detail=name) for name in "abc"]))
+
+    def test_rank_count_uses_authorized_child_keyword_pairs(self):
+        rows=[("rank","rank_feed","同步","等排名",1,SLOT,"旧标题","核心词",["A"])]
+        s=self.health_session(rows,[("A","真实标题 B012345678")],
+                              [("1",["Bath", "bath ", "Sink"]),("2",["Bath"]),("3",["Private"])])
+        result=_health(s,"store_id=%s",["GOTONOVO-US"])
+        self.assertEqual(result[0]["targets"],[dict(asin="A",name="真实标题 …",detail="3 个监控词")])
+        self.assertEqual(s.db.execute.call_args.args[1][1],["1","2"])
+
+    def test_shared_feed_has_no_arbitrary_thumbnail(self):
+        rows=[("budget","spend_feed","同步","等花费",1,SLOT,"授权产品","广告活动",["A","B"])]
+        s=self.health_session(rows,allowed=("A","B"))
+        target=_health(s,"store_id=%s",["GOTONOVO-US"],"B")[0]["targets"][0]
+        self.assertEqual(target,dict(asin="",name="2 个产品共同等待更新",detail="今日广告花费与预算"))
+        self.assertEqual(s.db.execute.call_count,1)
+        with self.assertRaises(HTTPException) as error:
+            _health(self.health_session(rows),"store_id=%s",["GOTONOVO-US"])
+        self.assertEqual(error.exception.status_code,403)
+
+    def test_campaign_respects_parent_filter_and_masks_foreign_asin(self):
+        rows=[("budget","spend","同步","等花费",1,SLOT,"共同投放","春季 B012345678",["A","B"])]
+        s=self.health_session(rows,[("B","商品 B")],allowed=("A","B"))
+        target=_health(s,"store_id=%s",["GOTONOVO-US"],"B")[0]["targets"][0]
+        self.assertEqual(target,dict(asin="B",name="商品 B",detail="涉及 2 个产品 · 春季 …"))
 
 
 class ManualRegistration(TestCase):

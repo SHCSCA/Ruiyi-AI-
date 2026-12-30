@@ -4,6 +4,7 @@ from pathlib import Path
 import grp, hashlib, io, json, os, re, secrets, shutil, stat, subprocess as sp, time, zipfile
 import httpx
 import sys
+from m1_version import is_m1, is_maintenance, prior_commit, validate
 
 ROOT=Path("/opt/ruiyi")
 RELEASES=ROOT/"releases"
@@ -17,8 +18,10 @@ PID=Path("/www/server/nginx/logs/nginx.pid")
 CONFIG=json.loads(Path(__file__).with_name("settings.json").read_bytes())
 TAG=CONFIG["version"]
 PRIOR=CONFIG["prior"]
-M11=TAG=="v2.0.1-m1" and PRIOR=="v2.0.0-m1"
-M1=M11 or (TAG=="v2.0.0-m1" and PRIOR=="v1.2.4-hotfix.3")
+validate(CONFIG)
+PRIOR_COMMIT=prior_commit(CONFIG)
+M11=is_maintenance(TAG)
+M1=is_m1(TAG)
 ALERT_FILES=({"deploy/alerts/stop.sh"} | {
     f"deploy/alerts/ruiyi-alert-{task}.{kind}" for task in ("project","eval") for kind in ("service","timer")
 }) if M1 else set()
@@ -161,6 +164,14 @@ def route_text(tag):
 def install(archive,info):
     check(info["version"]==TAG and digest(archive)==info["sha256"]
           and all(re.fullmatch("[0-9a-f]{40}",info[k]) for k in ("commit","source_tree")),"package identity")
+    if M11:
+        prior=OLD/"release.json"
+        check(prior.resolve(strict=True)==prior and prior.is_file() and prior.stat().st_uid==0
+              and not prior.stat().st_mode&0o022,"prior manifest path")
+        data=json.loads(prior.read_bytes())
+        check(data["commit"]==PRIOR_COMMIT and data["version"]==PRIOR and
+              info["base"]==CONFIG["base"] and info["certificate_sha256"]==CONFIG["certificate_sha256"]
+              and info["inventory"]==CONFIG["inventory_sha256"],"maintenance package lineage")
     target=NEW if NEW.exists() else RELEASES/(".release-stage-"+secrets.token_hex(10))
     with zipfile.ZipFile(io.BytesIO(archive)) as z:
         names=z.namelist()
@@ -168,6 +179,8 @@ def install(archive,info):
               and not stat.S_ISLNK(i.external_attr>>16) for i in z.infolist()),"package members")
         index=z.read("release.json")
         meta=json.loads(index)
+        if M11:
+            check(meta["base"]==CONFIG["base"],"maintenance package Git parent")
         expected=set(meta["files"])
         check(set(names)==expected|{"release.json"} and meta["read_only"] is False and meta["requires_pg"]==18
               and all(meta[k]==info[k] for k in ("version","commit","source_tree"))
