@@ -196,6 +196,12 @@ async def _guard(request, call_next):
     operation = required(method,path)
     if path.startswith("/_original/") or "x-ruiyi-legacy" in request.headers:
         return await _deny(request,"ads:read","不允许从旧版入口访问")
+    elif path.startswith(("/api/v2/alerts/","/api/v2/admin/alerts/")):
+        from m1_policy import route,A
+        permission="alerts:admin" if path.startswith(A) else (
+            "alerts:handle" if path.endswith(("/actions","/undo")) else "alerts:read")
+        if not route(method,path,request.query_params) or (path.startswith(A) and not access.allows(READ,admin=True)):
+            return await _deny(request,permission)
     elif operation:
         permission = operation
         if not (access.allows(operation) or context_allowed(request,access,operation)):

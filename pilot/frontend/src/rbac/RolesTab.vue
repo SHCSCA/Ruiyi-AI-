@@ -5,6 +5,7 @@ import Icon from '../components/Icon.vue'
 import StateFeedback from '../components/StateFeedback.vue'
 import PermissionGrid from './PermissionGrid.vue'
 import RoleDialog from './RoleDialog.vue'
+import AlertCapabilities from './AlertCapabilities.vue'
 const {data,loading,problem,denied,reload}=read<Roles>(()=>path('/roles'))
 const picked=ref('')
 const selected=computed(()=>data.value?.items.find(r=>r.code===picked.value)||data.value?.items[0])
@@ -43,7 +44,7 @@ function saved(code:string,message:string) {
             <span class="rb-hint">{{r.user_count}} 个账号</span>
           </button>
         </div>
-        <p class="rb-hint">系统内置角色受保护。需要调整功能权限时，可新建自定义角色后分配给账号。</p>
+        <p class="rb-hint">系统内置角色的业务权限受保护。需要调整时，可新建自定义角色后分配给账号。</p>
       </section>
       <section class="panel stack" aria-labelledby="rb-matrix">
         <div class="panel-head">
@@ -51,7 +52,7 @@ function saved(code:string,message:string) {
             <h2 id="rb-matrix">{{selected.name}} · 功能权限矩阵</h2>
             <p>已授权 {{selected.permissions.length}} / {{data.permissions.length}} 项 · 关联 {{selected.user_count}} 个账号</p>
           </div>
-          <span v-if="selected.builtin" class="badge"><Icon name="lock" :size="13"/>内置角色只读</span>
+          <span v-if="selected.builtin" class="badge"><Icon name="lock" :size="13"/>内置业务权限只读</span>
           <div class="toolbar" v-else>
             <button class="btn" data-edit-role @click="operation='edit'">编辑角色</button>
             <button class="btn danger" :disabled="!!selected.user_count" data-delete-role
@@ -60,6 +61,7 @@ function saved(code:string,message:string) {
         </div>
         <p class="rb-hint" v-if="!selected.builtin&&selected.user_count">删除前请先为关联账号分配其他角色。</p>
         <PermissionGrid :inactive="!!operation" :permissions="data.permissions" :selected="selected.permissions" readonly/>
+        <AlertCapabilities :role="selected" :inactive="!!operation"/>
       </section>
       <RoleDialog v-if="operation" :role="operation==='create'?undefined:selected" :deleting="operation==='delete'"
                   :permissions="data.permissions" @saved="saved" @close="close"/>

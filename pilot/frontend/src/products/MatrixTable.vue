@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { reduced } from '../motion'
 import { can } from '../api'
 import { useOps } from '../ops/context'
+import { usePageAlerts } from '../alerts/markers'
+import AlertChip from '../alerts/AlertChip.vue'
 import ProductIdentity from '../ops/ProductIdentity.vue'
 import { categoryLabel, format, labels, missing, numberOf, valueFor, type Field, type Product } from './metrics'
 import type { Column } from './matrixColumns'
@@ -124,6 +126,17 @@ const rows=computed(()=>{
       })]
   })
 })
+const markerKey=(row:Product)=>({parent_asin:row.parent_asin,child_asin:row.child_asin||undefined})
+const {marker}=usePageAlerts('matrix',()=>{
+  const active=[]
+  for(const parent of props.items){
+    active.push(markerKey(parent))
+    if(!props.flat&&props.expanded.has(parent.parent_asin)){
+      for(const child of parent.children??[])active.push(markerKey(child))
+    }
+  }
+  return active
+},()=>!props.inactive)
 </script>
 <template>
   <div tabindex="0" class="table-wrap grid" :class="{dense:compact}" aria-label="父子体商品指标">
@@ -143,7 +156,7 @@ const rows=computed(()=>{
       </thead>
       <tbody>
         <tr v-for="{item:{row,cells,cover,over,goal},index,hidden,leaving} in rows" :key="row.child_asin||row.parent_asin"
-            v-memo="[row,index,cells,!row.child_asin&&expanded.has(row.parent_asin),leaving,compact,flat,inactive,ops.selection.child_asin]"
+            v-memo="[row,index,cells,!row.child_asin&&expanded.has(row.parent_asin),leaving,compact,flat,inactive,ops.selection.child_asin,marker(markerKey(row))]"
             :inert="hidden||(!!row.child_asin&&leaving)" :aria-hidden="hidden||(!!row.child_asin&&leaving)?'true':undefined"
             :class="{parent:!row.child_asin,folded:hidden,hit:row.child_asin && row.child_asin===ops.selection.child_asin,
               'motion-row':index>=0&&index<8,leaving:index>=0&&index<8&&leaving}"
@@ -164,6 +177,7 @@ const rows=computed(()=>{
               <div class="product">
                 <ProductIdentity :asin="row.child_asin||row.parent_asin" :image-asins="cover" :title="row.title"
                      :finish="row.finish" :size="compact && row.child_asin ? 32 : 44" />
+                <AlertChip :item="marker(markerKey(row))" :locked="inactive"/>
                 <div v-if="!row.child_asin || flat" class="meta">
                   <button v-if="can('category:write')" class="edit" :disabled="inactive"
                           :aria-label="'调整父体品类 '+row.parent_asin" @click.stop="emit('edit',{...row,child_asin:null,title:null,finish:null})">

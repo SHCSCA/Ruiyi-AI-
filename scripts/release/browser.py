@@ -62,6 +62,18 @@ class Walk:
     def guard(self, route):
         req = route.request
         path = self.path(req.url)
+        # M1 adds a same-origin summary and read-only POST lookup to the existing reports.
+        # Allow no other alert endpoints, no mutation and no query substitution.
+        if self.version=="v2.0.0-m1" and path and not urlsplit(req.url).query:
+            if req.method=="GET" and path=="/api/v2/alerts/summary":
+                return route.continue_()
+            if req.method=="POST" and path=="/api/v2/alerts/markers":
+                doc=req.post_data_json
+                if (isinstance(doc,dict) and doc.keys()<={"view","keys","start_date","end_date","release_id","category"}
+                        and doc.get("view") in ("overview","matrix","ads","terms")
+                        and isinstance(doc.get("keys"),list) and len(doc["keys"])<=50
+                        and req.headers.get("origin")==self.base):
+                    return route.continue_()
         if path and req.method == "GET" and READ.fullmatch(path):
             return route.continue_()
         if path and req.method == "POST" and self.permit == path and not urlsplit(req.url).query:

@@ -1,0 +1,13 @@
+[Unit]
+Description=Wake the M1 eval job after publication
+
+[Timer]
+Unit=ruiyi-alert-eval.service
+OnActiveSec=135s
+OnUnitInactiveSec=90s
+AccuracySec=1s
+RandomizedDelaySec=3s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

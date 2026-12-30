@@ -54,7 +54,7 @@ def configuration(args):
 
 def check(cfg):
     for key in ("version","prior"):
-        need(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-hotfix\.[0-9]+)?",cfg[key] or ""), "invalid version")
+        need(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-hotfix\.[0-9]+|-m[1-9][0-9]*)?",cfg[key] or ""), "invalid version")
     for key in ("lane","prior_lane"):
         need(re.fullmatch(r"ruiyi-w[1-9][0-9]*",cfg[key] or ""), "invalid service prefix")
     for key in ("port","prior_port"):
@@ -63,6 +63,9 @@ def check(cfg):
          "candidate must use a separate lane")
     need(re.fullmatch("[a-f0-9]{40}",cfg["base"] or "") and
          re.fullmatch(r"(?:feature|hotfix|fix|release)/[a-zA-Z0-9._/-]+",cfg["branch"]), "invalid release refs")
+    if cfg["version"]=="v2.0.0-m1":
+        need(len(cfg["intervals"])==2 and not any(cfg.get(k) for k in ("november","december","review_day")),
+             "M1 needs exactly four ranges without external calls")
     labels = {"7d","30d"}
     for label, first, last in cfg["intervals"]:
         need(re.fullmatch("[a-zA-Z0-9_-]+",label) and label not in labels and
@@ -110,6 +113,9 @@ def finish(control, accounts):
          and state["hourly"]==state["review"]=="/opt/ruiyi/releases/"+p.tag
          and all(state["collectors"][s]==state["hourly"] for s in tasks[2:]),
          "unexpected final route")
+    if p.m1:
+        need(data["audit"]["csv_count"]==12 and data["audit"]["ranges"]==4 and
+             data["audit"]["unequal_cells"]==0,"M1 four outlets")
     p.save("final-state.json",state)
     return data["audit"]
 
@@ -132,6 +138,9 @@ def main(argv=None, accounts=None):
     try:
         p = configuration(args)
         control = Control(p)
+        if p.m1 and action in ("switch","close","public"):
+            receipt=p.confirmed()
+            need(all(p.read("release-info.json").get(k)==v for k,v in receipt.items()),"M1 release identity")
         if action=="tag":
             result = p.tag_release()
         elif action in ("promote","push","ci","package"):

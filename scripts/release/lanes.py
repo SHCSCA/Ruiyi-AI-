@@ -7,7 +7,7 @@ import socket
 import time
 from zoneinfo import ZoneInfo
 
-from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, NEW, OLD, OLDJOB,
+from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, M1, NEW, OLD, OLDJOB,
                   OLDREFRESH, OLDTODAY, OLDWEB, PORTS, PRIOR, PRIOR_LANE, REFRESH, RELEASES, REVIEWS,
                   SAFE, STAGED, SYSTEM, TAG, TODAY, WEB, capacity, check, cold_folder, confirm_site,
                   digest, event, field, folder, head, install, migrate, move_to, owner, ready, root_check,
@@ -15,6 +15,7 @@ from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, N
 import httpx
 
 import collectors
+import m1_units
 SHARED = (HOURLY, REVIEWS,*collectors.SHARED)
 BASE = (OLDJOB, OLDTODAY)
 CURRENT_JOBS = (JOB, TODAY)
@@ -47,6 +48,9 @@ def workers():
                   and "RUIYI_W5_CACHE_PREFIX=ruiyi:single:us:"+PRIOR in src and "ruiyi-w7-cache" in src,
                   "web configuration")
             src = src.replace(f"port={PORTS[PRIOR]},", f"port={PORTS[TAG]},")
+            if M1:
+                check("RUIYI_M1_" not in src,"pre-existing M1 Web configuration")
+                src += "\n[Service]\nEnvironment=RUIYI_M1_ENABLED=1\n"
         elif name==OLDREFRESH:
             check("RuntimeDirectory="+PRIOR_LANE in src and "RUIYI_FOCUS_OPENAPI=relay" in src
                   and "RUIYI_WRITE_GATE_FILE="+str(GATE) in src and "LoadCredentialEncrypted=lx-relay:" in src
@@ -180,6 +184,8 @@ def prepare(archive, info):
     approved = head()
     cold_folder()
     migrate()
+    if M1:
+        event("m1_prepared", **m1_units.prepare())
     for name, content in files.items():
         write(SYSTEM/name, content, mode=0o644)
     unit("daemon-reload")
@@ -218,6 +224,11 @@ def protect():
     """A confirmed failure always closes writes before selecting the preheated PostgreSQL reader."""
     root_check()
     write(GATE,"readonly",replace=True)
+    if M1:
+        try:
+            event("m1_isolated",**m1_units.stop())
+        except Exception:
+            event("m1_stop_incomplete")
     confirm_site()
     warm(SAFE)
     move_to(SAFE)
@@ -239,6 +250,8 @@ def arm():
     names = [n+".timer" for n in (*CURRENT_JOBS,*SHARED)]
     unit("enable","--now",*names)
     check(all(ready(n) for n in names), "timer activation failed")
+    if M1:
+        event("m1_scheduled",**m1_units.arm())
     return event("activated",release=TAG,timers=names)
 
 
@@ -251,6 +264,9 @@ def switch():
     check(all(ready(n+".timer") for n in (*BASE,*SHARED)) and ready(WEB) and socket_ready()
           and not any(ready(n+".timer") for n in CURRENT_JOBS), "workers not staged")
     collectors.inventory(json.loads(collectors.OLD_FILES.read_bytes()))
+    if M1:
+        m1_units._installed()
+        check(not m1_units.CLAIM.exists() and not m1_units.DONE.exists(), "M1 first pass previously attempted")
     warm(TAG)
     warm(SAFE)
     # No changes to existing schedules until all preconditions, warmups and head checks pass.
@@ -264,6 +280,9 @@ def switch():
         approved = head()
         unit("enable",WEB,REFRESH)
         move_to(TAG)
+        if M1:
+            proof=m1_units.first()
+            event("m1_first",**proof)
         arm()
         # Retire the old idle pools only after the new TLS route is verified.
         # Keep all packages and fallback descriptors in place.
@@ -279,6 +298,8 @@ def pause():
     ensure(TAG)
     check(all(ready(n+".timer") for n in (*SHARED,*CURRENT_JOBS)), "timers not active")
     try:
+        if M1:
+            drain(m1_units.JOBS,retire=True)
         drain((*SHARED,*CURRENT_JOBS))
         return event("paused",release=TAG,scope=[*SHARED,*CURRENT_JOBS])
     except BaseException:
@@ -290,6 +311,46 @@ def paused():
     ensure(TAG)
     check(all(field(n+".timer")=="inactive" for n in (*SHARED,*CURRENT_JOBS,*BASE)), "timer active")
     check(ready(WEB) and socket_ready(),"lane unavailable")
+    if M1:
+        check(all(field(n)=="inactive" for n in (*m1_units.TIMERS,*m1_units.SERVICES)),
+              "alert jobs not drained")
+
+
+def rollback_m1():
+    """Explicit operator action only. Reuse signed old files and bindings, never drop M1 data."""
+    check(M1 and CURRENT.resolve(strict=True) in (NEW,RELEASES/SAFE),"not the M1 rollback pair")
+    root_check()
+    confirm_site()
+    check(json.loads((OLD/"release.json").read_bytes())["commit"]==CONFIG["base"],"old commit mismatch")
+    check(collectors.ROLLBACK.is_file(),"old bindings missing")
+    verify_file(collectors.ROLLBACK)
+    write(GATE,"readonly",replace=True)
+    try:
+        m1_units.stop()
+        drain((*CURRENT_JOBS,*SHARED),retire=True)
+        unit("disable","--now",REFRESH)
+        collectors.restore()
+        collectors.inventory(json.loads(collectors.OLD_FILES.read_bytes()))
+        check(all(field(n+".service","WorkingDirectory")==str(OLD) for n in SHARED),
+              "old bindings not restored")
+        unit("enable","--now",OLDREFRESH,OLDWEB)
+        deadline=time.monotonic()+50
+        old_socket=SOCKET.parent.parent/PRIOR_LANE/"refresh.sock"
+        while not (ready(OLDWEB) and ready(OLDREFRESH) and old_socket.is_socket()):
+            check(time.monotonic()<deadline,"old lane unavailable")
+            time.sleep(.3)
+        warm(PRIOR)
+        move_to(PRIOR)
+        check(routed(PRIOR) and CURRENT.resolve()==OLD,"old HTTPS route")
+        unit("disable","--now",WEB)
+        write(GATE,"writable",replace=True)
+        timers=[n+".timer" for n in (*BASE,*SHARED)]
+        unit("enable","--now",*timers)
+        check(all(ready(n) for n in timers),"old timers not armed")
+        return event("m1_rollback",release=PRIOR,retained=True,https=True)
+    except BaseException:
+        protect()
+        raise
 
 
 def catchup():

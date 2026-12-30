@@ -56,6 +56,9 @@ def registered(method, path):
 
 
 def permits(path, query):
+    if path.startswith("/api/v2/admin/alerts/"):
+        from m1_policy import accepts
+        return accepts(path,query)
     if not any(registered(method,path)[0] for method in ("GET","POST","PUT","DELETE")):
         return False
     if path.startswith((AUTH, AUDIT+"product-review", AUDIT+"settings")):

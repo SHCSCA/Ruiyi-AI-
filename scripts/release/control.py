@@ -12,7 +12,7 @@ import zipfile
 from promote import ROOT, digest, need
 
 HERE = Path(__file__).resolve().parent
-TASKS = {"prepare","switch","pause","catchup","alignment","project","arm","head","state","protect","reference","hold","restore_channels","repair_hours","search_history","rolling","parents","sp_status"}
+TASKS = {"rollback_m1","prepare","switch","pause","catchup","alignment","project","arm","head","state","protect","reference","hold","restore_channels","repair_hours","search_history","rolling","parents","sp_status"}
 DRIVER = r"""
 import fcntl, io, json, os, re, resource, sys, tempfile, traceback, zipfile
 from pathlib import Path
@@ -27,13 +27,13 @@ try:
     with tempfile.TemporaryDirectory(dir="/var/tmp",prefix="ruiyi-release-") as tmp, \
          zipfile.ZipFile(io.BytesIO(raw)) as bundle:
         task = bundle.read("task").decode("ascii")
-        for f in ("settings.json","host.py","lanes.py","reconcile.py","collectors.py"):
+        for f in ("settings.json","host.py","lanes.py","reconcile.py","collectors.py","m1_units.py"):
             (Path(tmp)/f).write_bytes(bundle.read(f))
         sys.path.insert(0,tmp)
         import host
         import lanes
         host.root_check()
-        if task in ("prepare","switch","pause","catchup","project","arm","restore_channels","repair_hours","search_history","rolling","parents"):
+        if task in ("rollback_m1","prepare","switch","pause","catchup","project","arm","restore_channels","repair_hours","search_history","rolling","parents"):
             lock_fd=os.open(host.ROOT,os.O_DIRECTORY|os.O_RDONLY)
             fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if task=="prepare":
@@ -62,7 +62,7 @@ try:
                 if not select.select([sys.stdin],[],[],610)[0] or sys.stdin.buffer.readline()!=b"release\n":
                     raise TimeoutError()
             host.event("released")
-        elif task in ("switch","protect","pause","catchup","alignment","project","arm"):
+        elif task in ("rollback_m1","switch","protect","pause","catchup","alignment","project","arm"):
             getattr(lanes,task)()
         else:
             raise ValueError()
@@ -107,16 +107,21 @@ class Control:
 
     def payload(self, task):
         need(task in TASKS, "unknown deployment operation")
+        if self.p.m1:
+            need(task not in {"catchup","alignment","rolling","parents","restore_channels","repair_hours","search_history"},
+                 "M1 has no collector or data correction authorization")
+            if task not in ("state","protect","rollback_m1","head"):
+                need(not self.p.cfg["december"] and not self.p.cfg.get("november"),"M1 reconciliation scope")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            for name in ("host.py","lanes.py","reconcile.py","collectors.py"):
+            for name in ("host.py","lanes.py","reconcile.py","collectors.py","m1_units.py"):
                 z.write(HERE/name,name)
             z.writestr("task",task)
             z.writestr("settings.json",json.dumps(self.cfg))
             if task=="prepare":
                 current = self.p.confirmed()
                 baseline=self.out/"collector-baseline.json"
-                need(digest(baseline)==self.p.read("acceptance.json")["inventory"],"collector review drift")
+                need(digest(baseline)==self.p.inventory(),"collector review drift")
                 z.write(baseline,"inventory.json")
                 meta = self.p.read("release-info.json")
                 archive = self.out/"packages"/(self.p.tag+".zip")
@@ -167,6 +172,8 @@ class Control:
                 if task in ("parents","sp_status","restore_channels","repair_hours","search_history","rolling") and item.get("event") in (task,"repair_error","regular_review_result"):
                     stamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
                     self.p.save(task+"-"+stamp+".json",item)
+                if self.p.m1 and item.get("event") in {"m1_first","m1_prepared"}:
+                    self.p.save(item["event"]+".json",item)
                 events.append(item)
                 self.log(item)
         failure = next((r for r in events if r["event"]=="failure"),None)

@@ -41,7 +41,7 @@ onMounted(reload)
       </div>
       <nav class="toolbar" aria-label="原件核对方式">
         <button class="btn" :class="{primary: choice==='compare'}" :aria-pressed="choice==='compare'"
-                @click="choice='compare'">广告组来源与快照</button>
+                @click="choice='compare'">广告组来源与配置</button>
         <button class="btn" :class="{primary: choice==='excel'}" :aria-pressed="choice==='excel'"
                 @click="choice='excel'">Excel 对账</button>
         <button class="btn" :class="{primary: choice==='archive'}" :aria-pressed="choice==='archive'"

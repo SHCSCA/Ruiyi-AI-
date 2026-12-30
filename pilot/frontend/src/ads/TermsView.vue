@@ -30,11 +30,18 @@ const {product,productQuery,keyword,waiting,chosen,campaign,campaignLabel,groupL
   selectProduct,selectCampaign,selectGroup,releaseKeyword,top}=useTermScope()
 const {issue:topIssue,denied:topDenied,load:retryTop}=top
 const isList=computed(()=>active.value==='terms')
+const focused=ref(ops.selection.termFocus)
+function clearFocus(){
+  focused.value=undefined
+  delete ops.selection.termFocus
+}
 const direct=computed(()=>!!keyword.value && isList.value)
 const path=computed(()=>chosen.value?'groups/'+encodeURIComponent(chosen.value.group_id)+'/'+active.value:'')
 const params=computed(()=>{
   const query=args(filters.value,ops.range,ops.selection)
   if (active.value==='negatives') return {...ops.range,...scope.value,search:query.search}
+  if(isList.value&&focused.value&&explicit.value)
+    return {...query,campaign_id:explicit.value.campaign_id,mode:'group',term:focused.value,search:''}
   const exact=direct.value ? {mode:'compare',term:chosen.value?.term||keyword.value,search:''} : {}
   return {...query,campaign_id:chosen.value?.campaign_id,...exact}
 })
@@ -53,22 +60,26 @@ const empty = computed(()=>active.value==='negatives'?'当前范围没有可核�
   active.value==='targetings'?'当前范围没有可展示的投放对象。':'所选日期没有符合条件的客户搜索词。')
 watch(data,result=>{if(result)shown.value=active.value},{flush:'sync'})
 function reset() {
+  clearFocus()
   releaseKeyword()
   filters.value=emptyFilters()
   comparison.value=false
 }
 function change(to:Tab) {
   if(to===active.value)return
+  clearFocus()
   releaseKeyword(true)
   filters.value=emptyFilters()
   comparison.value=false
   active.value=to
 }
 function mode(value:string) {
+  clearFocus()
   if(value==='group')releaseKeyword(true)
   comparison.value=value==='compare'
 }
 function update(next:Filters) {
+  clearFocus()
   if(direct.value && next.search!==keyword.value){
     releaseKeyword(true)
     comparison.value=false
@@ -119,7 +130,11 @@ function refresh(result:{child_asin:string;status:string;revision:number},word:s
                       :value="groupLabel" :selected-id="chosen?.group_id" @pick="selectGroup($event);reset()"/>
         <button v-if="product||ops.selection.campaign_id" class="btn ghost sm" @click="selectProduct(null);reset()">重置层级</button>
       </nav>
-      <div v-if="direct" class="auto" role="status">正在对比「{{keyword}}」在各广告组的表现</div>
+      <div v-if="focused" class="auto toolbar" role="status">
+        正在核对本组搜索词「{{focused}}」
+        <button class="btn sm" @click="clearFocus">查看组内全部搜索词</button>
+      </div>
+      <div v-else-if="direct" class="auto" role="status">正在对比「{{keyword}}」在各广告组的表现</div>
       <div v-else-if="!explicit && groupLabel" class="auto" role="status">已自动载入当前花费最高的广告组，可随时切换</div>
       <div class="tab-line">
         <SegmentedControl variant="tabs" label="组内报告" :model-value="active" :options="tabs" @update:model-value="change"/>
@@ -156,7 +171,7 @@ function refresh(result:{child_asin:string;status:string;revision:number},word:s
                   @click="jump(undefined,ops.range.end_date)">查看期末来源组操作 ›</button>
         </StateFeedback>
         <template v-else>
-          <TermGrid v-if="shown==='terms'" :rows="data.items" :filters="filters" :release="data.release_id"
+          <TermGrid v-if="shown==='terms'" :rows="data.items" :term-focus="focused" :filters="filters" :release="data.release_id"
             :locked="locked" :comparison="comparison" :direct="direct" @sort="sort" @jump="jump" @refresh="refresh"/>
           <GroupObjects v-else :mode="shown" :rows="data.items" :filters="filters" @sort="sort"/>
           <Pager :result="data" :locked="locked" @go="go"/>

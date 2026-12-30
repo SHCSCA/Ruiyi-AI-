@@ -11,8 +11,15 @@ export interface Session {
 export const session = shallowRef<Session | null>(null)
 export const can = (code: string) => session.value?.permissions.includes(code) ?? false
 export const hasMenu = (url: string) => session.value?.menus.includes(url) ?? false
+const alertLink = /^#alerts(?:\/[a-f0-9]{32})?$/
+export function alertHash(){return alertLink.test(location.hash)?location.hash:''}
+export function signInPath(){
+  return location.pathname==='/workbench-next'&&alertHash()
+    ? '/login?next=/workbench-next'+alertHash() : '/login'
+}
 export function destination() {
   const next = new URLSearchParams(location.search).get('next')
+  if (next === '/workbench-next' && hasMenu(next) && alertHash()) return next + alertHash()
   if (next === '/admin/rbac' && hasMenu(next)) {
     return next + (['#roles', '#logs', '#users'].includes(location.hash) ? location.hash : '')
   }
@@ -78,7 +85,7 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
     })
     if (res.status === 401 && auth && session.value === auth && target.pathname !== '/api/v2/auth/login') {
       session.value = null
-      location.replace('/login')
+      location.replace(signInPath())
     }
     if (res.status === 204) return undefined as T
     const json = res.headers.get('content-type')?.toLowerCase().includes('application/json')

@@ -15,6 +15,8 @@ import {
   type Field, type Trend, type Alert,
 } from '../products/metrics'
 
+import { usePageAlerts } from '../alerts/markers'
+import { showIncident } from '../alerts/overlay'
 interface RankMove {
   term:string; parent_asin:string; child_asin:string; channel:string
   page:number; page_rank:number; previous:number; day:string
@@ -52,6 +54,9 @@ function showChannels(){
 }
 const maxSales = computed(() => Math.max(0,...(data.value?.categories??[]).map(
   c => numberOf(c.metrics.sales)??0)))
+const {top}=usePageAlerts('overview',()=>[],()=>!!data.value&&!dirty.value&&!busy.value)
+const urgent=computed(()=>top.value.filter(item=>item.category!=='rank'||!data.value?.rank_moves?.some(m=>
+  m.child_asin===item.scene.child_asin&&m.term===item.scene.keyword&&m.day===item.day)))
 const alertKeys = Object.keys(alerts) as Alert[]
 const showAllMoves=ref(false)
 const moves=computed(()=>data.value?.rank_moves??[])
@@ -153,6 +158,10 @@ function reset() {
             {{ alerts[key] }} <b>{{ data.alerts[key] ?? '—' }}</b>
           </button>
         </div>
+        <button v-for="item in urgent" :key="item.public_id" class="rank-move reminder" @click="showIncident(item.public_id)">
+          <span>{{item.product}} · {{item.object}}</span>
+          <b>{{item.title}} ›</b>
+        </button>
         <button v-for="(m,i) in visibleMoves" :key="[m.child_asin,m.term,m.channel].join(' ')" class="rank-move" :class="{'motion-row':i>=5}"
           @click="pending=m" :title="m.child_asin+' · '+m.day+' · 查看历史排名'">
           <span>{{m.day.slice(5)}} · {{m.term}} · {{m.child_asin}}</span>
@@ -168,7 +177,7 @@ function reset() {
           <button v-if="can('matrix:read')" class="btn sm ghost" @click="ops.navigate('matrix',{
             parent_asin:row.parent_asin,child_asin:row.child_asin??undefined})">查看 ›</button>
         </div>
-        <p v-if="!data.highlights?.length && !data.rank_moves?.length" class="muted">当前范围没有可列出的商品待办。</p>
+        <p v-if="!data.highlights?.length && !data.rank_moves?.length && !urgent.length" class="muted">当前范围没有可列出的商品待办。</p>
       </section>
       <section class="panel stack">
         <div class="section-head"><h2>品类贡献</h2><span class="muted">销售额 · TACOS</span></div>
@@ -186,6 +195,7 @@ function reset() {
      :initial-term="pending.term" @close="pending=undefined" @saved="refresh"/>
 </template>
 <style scoped>
+.bottom .reminder b{color:var(--danger);overflow-wrap:anywhere;white-space:normal;text-align:right;min-width:0}
 .cards{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;container-type:inline-size}
 .tile{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;justify-items:stretch;
   text-align:left;gap:5px;padding:11px 9px 11px 12px;min-width:0;border-radius:10px;color:var(--text);

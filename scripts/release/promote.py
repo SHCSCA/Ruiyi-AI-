@@ -71,6 +71,15 @@ class Promotion:
         self.tag_ref = "refs/tags/"+self.tag
         self.branch_ref = "refs/heads/"+settings["branch"]
 
+    @property
+    def m1(self):
+        return self.tag=="v2.0.0-m1"
+
+    def inventory(self):
+        if self.m1:
+            return self.read("merge.json")["inventory"]
+        return self.read("acceptance.json")["inventory"]
+
     def read(self, name):
         path = self.out/name
         need(path.resolve(strict=True)==path and not path.is_symlink(), "receipt path")
@@ -89,6 +98,12 @@ class Promotion:
         return {ref:oid for oid,ref in (line.split() for line in lines)}
 
     def accepted(self):
+        if self.m1:
+            import m1_certificate
+            self.parent=self.base
+            names,self.proof=m1_certificate.accepted(self)
+            self.candidate_base=m1_certificate.REVIEWED
+            return names
         doc = self.read("acceptance.json")
         self.parent=candidate_parent(self.base,doc.get("parent"))
         need(all(doc[k] is True for k in ("passed","tests","browser","build","hygiene","stable",
@@ -122,8 +137,14 @@ class Promotion:
         head, commit, tree = (meta[k] for k in ("head","commit","source_tree"))
         need(meta["base"]==self.base and meta["version"]==self.tag and
              all(re.fullmatch("[a-f0-9]{40}",v) for v in (head,commit,tree)), "merge identity")
-        need(git("rev-parse","HEAD")==head and git("rev-parse",head+"^")==self.parent and
-             not git("status","--porcelain"), "candidate state")
+        if self.m1:
+            need(all(meta.get(k)==v for k,v in self.proof.items()) and
+                 self.read("m1-candidate.json")==dict(head=head,**self.proof),
+                 "M1 candidate certificate mismatch")
+            need(git("show","-s","--format=%P",head)==self.candidate_base,"M1 parent drift")
+        else:
+            need(git("rev-parse",head+"^")==self.parent,"candidate parent")
+        need(git("rev-parse","HEAD")==head and not git("status","--porcelain"), "candidate state")
         need(git("rev-parse","HEAD",repo=self.dest)==commit and not git("status","--porcelain",repo=self.dest)
              and git("show","-s","--format=%P",commit)==self.parent+" "+head, "merge parents")
         need(git("rev-parse",head+"^{tree}")==tree==git("rev-parse",commit+"^{tree}")
@@ -132,23 +153,38 @@ class Promotion:
 
     def promote(self):
         names = self.accepted()
-        need(self.remote()=={MAIN:self.parent} and git("rev-parse","HEAD")==self.parent and
-             git("rev-parse","refs/tags/"+self.cfg["prior"]+"^{commit}")==self.base, "remote or branch drift")
+        if not self.m1:
+            need(self.remote()=={MAIN:self.parent} and git("rev-parse","HEAD")==self.parent and
+                 git("rev-parse","refs/tags/"+self.cfg["prior"]+"^{commit}")==self.base, "remote or branch drift")
         need(not git("diff","--cached","--name-only") and not git("tag","--list",self.tag)
              and not self.dest.exists() and not (self.out/"merge.json").exists(), "existing promotion state")
-        git("add","--",*names)
-        need(paths("diff","--cached","--name-only","--no-renames","-z",self.base,"--")==set(names), "index scope")
-        for name in names:
-            need(git_bytes("show",":"+name).replace(b"\r\n",b"\n") ==
-                 (ROOT/name).read_bytes().replace(b"\r\n",b"\n"), "staged content differs")
-        git("commit","-m","feat(pilot): "+self.cfg["message"])
-        head = git("rev-parse","HEAD")
-        need(git("rev-parse",head+"^")==self.parent and not git("status","--porcelain"), "candidate changed")
+        if self.m1:
+            # The reviewed feature and the tools-only amendment are already committed.
+            # Never stage, rewrite, or create a third first-parent candidate commit.
+            head = git("rev-parse","HEAD")
+            prior = {MAIN:self.base,self.branch_ref:self.candidate_base}
+            ready = {MAIN:self.base,self.branch_ref:head}
+            current = self.remote()
+            need(current in (prior,ready),"unexpected M1 main, feature or tag")
+            self.save("m1-candidate.json",dict(head=head,**self.proof))
+            if current==prior:
+                git("push","origin",head+":"+self.branch_ref)
+            need(self.remote()==ready,"M1 candidate push not confirmed")
+        else:
+            git("add","--",*names)
+            need(paths("diff","--cached","--name-only","--no-renames","-z",self.base,"--")==set(names), "index scope")
+            for name in names:
+                need(git_bytes("show",":"+name).replace(b"\r\n",b"\n") ==
+                     (ROOT/name).read_bytes().replace(b"\r\n",b"\n"), "staged content differs")
+            git("commit","-m","feat(pilot): "+self.cfg["message"])
+            head = git("rev-parse","HEAD")
+            need(git("rev-parse",head+"^")==self.parent and not git("status","--porcelain"), "candidate changed")
         git("worktree","add","--detach",str(self.dest),self.parent)
         git("merge","--no-ff","-m","Merge "+self.cfg["branch"]+" for "+self.tag,head,repo=self.dest)
         commit = git("rev-parse","HEAD",repo=self.dest)
         self.save("merge.json",dict(base=self.base,head=head,commit=commit,
-                                   source_tree=git("rev-parse",commit+"^{tree}"),version=self.tag))
+                                   source_tree=git("rev-parse",commit+"^{tree}"),version=self.tag,
+                                   **(self.proof if self.m1 else {})))
         return self.push()
 
     def push(self):
@@ -156,8 +192,12 @@ class Promotion:
         refs = {MAIN:meta["commit"],self.branch_ref:meta["head"]}
         current = self.remote()
         if current!=refs:
-            need(current=={MAIN:self.parent}, "remote drift before push")
-            git("push","--atomic","origin",*[value+":"+ref for ref,value in refs.items()])
+            if self.m1:
+                need(current=={MAIN:self.base,self.branch_ref:meta["head"]},"remote M1 drift before merge push")
+                git("push","origin",meta["commit"]+":"+MAIN)
+            else:
+                need(current=={MAIN:self.parent}, "remote drift before push")
+                git("push","--atomic","origin",*[value+":"+ref for ref,value in refs.items()])
         need(self.remote()==refs, "remote main mismatch")
         self.save("main-refs.json",refs)
         return refs
@@ -179,7 +219,10 @@ class Promotion:
             while time.monotonic()<until:
                 response = client.get(url,params=params)
                 need(response.status_code==200, "GitHub workflow lookup HTTP "+str(response.status_code))
-                runs = response.json()["workflow_runs"]
+                payload=response.json()
+                runs = payload["workflow_runs"]
+                if self.m1:
+                    need(payload["total_count"]==len(runs),"incomplete M1 workflow list")
                 need(all(all(item[k]==params[k] for k in ("head_sha","event")) and item["head_branch"]=="main"
                          for item in runs), "wrong CI target")
                 need(not any(item["status"]=="completed" and item["conclusion"]!="success" for item in runs),
@@ -199,6 +242,10 @@ class Promotion:
              and WORKFLOWS<={r["name"] for r in runs} and
              all(r["status"]=="completed" and r["conclusion"]=="success" and int(r["id"])>0 and
                  r.get("head_sha",ci["commit"])==meta["commit"] for r in runs), "CI not green")
+        if self.m1:
+            need(len({int(r["id"]) for r in runs})==len(runs) and
+                 all(r.get("event","push")=="push" and r.get("head_branch","main")=="main" for r in runs),
+                 "M1 workflow identity")
         need(self.read("main-refs.json")=={MAIN:meta["commit"],self.branch_ref:meta["head"]}, "push receipt")
         return ci
 
@@ -233,7 +280,7 @@ class Promotion:
         sys.path.insert(0,str(ROOT/"scripts"))
         import w6_release as pack
         bins = self.out/"packages"
-        manifest = pack.build(bins)
+        manifest = pack.build(bins,alerts=True) if self.m1 else pack.build(bins)
         raw = bins/(manifest["version"]+".zip")
         need(digest(raw)==manifest["sha256"], "package digest")
         archive = bins/(self.tag+".zip")
@@ -252,10 +299,17 @@ class Promotion:
                  "bundle members")
             need({n.removeprefix("frontend/dist/"):h for n,h in files.items()
                   if n.startswith("frontend/dist/")}==assets(), "bundle assets changed")
+            if self.m1:
+                import m1_certificate
+                need(meta["version"]==self.tag and meta["commit"]==receipt["commit"] and
+                     meta["source_tree"]==receipt["source_tree"] and meta["base"]==self.base and
+                     meta["requires_pg"]==18 and meta["read_only"] is False,"M1 package metadata")
+                m1_certificate.check_package(receipt["commit"],files,pack)
             for name, checksum in files.items():
                 need(pack.allowed(name) and sha256(bundle.read(name)).hexdigest()==checksum,"bundle integrity")
                 if not name.startswith("frontend/dist/"):
-                    source = (self.dest/"pilot"/name).read_bytes().replace(b"\r\n",b"\n")
+                    source_root=self.dest if self.m1 and name.startswith("deploy/alerts/") else self.dest/"pilot"
+                    source = (source_root/name).read_bytes().replace(b"\r\n",b"\n")
                     need(sha256(source).hexdigest()==checksum,"tag source mismatch")
         info = dict(receipt,sha256=digest(archive),files=len(files))
         self.save("release-info.json",info)
