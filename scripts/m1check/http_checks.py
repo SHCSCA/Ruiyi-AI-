@@ -30,7 +30,7 @@ def login(env,url,name):
     return closing(c)
 
 
-def legacy(env,url):
+def legacy(env,url,*,active=False):
     with login(env,url,"admin") as c:
         ctx=expect(c.get("/api/v2/operations/context"))
         assert ctx["release_id"]==1500000001
@@ -41,7 +41,12 @@ def legacy(env,url):
         assert items["total"]==4
         response=c.get(A+"summary")
         summary=expect(response)
-        assert response.status_code==200 and summary=={"enabled":False}
+        if active:
+            assert summary["enabled"] is True and "alerts:read" in summary["capabilities"]
+            item=expect(c.get(A+"incidents/"+env.budget_id))
+            assert item["public_id"]==env.budget_id and item["category"]=="budget"
+        else:
+            assert response.status_code==200 and summary=={"enabled":False}
         assert "no-store" in response.headers.get("Cache-Control","")
         with psycopg.connect(env.owner) as db:
             after=signature(db)

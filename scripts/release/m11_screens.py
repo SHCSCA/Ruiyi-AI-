@@ -22,6 +22,8 @@ READ = re.compile(
     r"admin/alerts/(?:rules|templates(?:/activity-[a-f0-9]{64})?)|assets/asin-thumb/[A-Z0-9]{10}))")
 PAGES = {"parents":"/workbench-next#alerts", "sync":"/workbench-next#alerts",
          "special":"/admin/audit#alert-rules"}
+if PATCH==3:
+    PAGES["budget"]=PAGES["parents"]
 if PATCH>=2:
     PAGES["overview"]="/workbench-next#overview"
 MASK = ".app-header .account,.account-button,#account-menu,.login-card,.audit table tbody td:nth-child(4)"
@@ -126,7 +128,7 @@ class _Visit:
             visible=".ops-report:not(.is-refreshing)" if name=="overview" else ".center"
             if not p.locator(visible).is_visible() or p.locator(".login-card:visible,dialog[open]").count():
                 return
-            image=p.screenshot(caret="hide",full_page=name=="sync",mask=[p.locator(MASK)],
+            image=p.screenshot(caret="hide",full_page=name in ("sync","budget"),mask=[p.locator(MASK)],
                                mask_color="#94a3b8",timeout=12000)
         with path.open("xb") as stream:
             stream.write(image)
@@ -318,6 +320,25 @@ class _Visit:
         p=self.page
         p.locator(".center .cards .sync").wait_for()
         self.settle()
+        if PATCH==3:
+            from hashlib import sha256
+            self.stage="budget"
+            items=listing["items"]
+            rows=p.locator(".center .report tbody tr")
+            self.require(len(items)>0 and rows.count()==len(items),"pending_rows")
+            current=[]
+            for i,item in enumerate(items):
+                if item["category"]!="budget":
+                    continue
+                self.require(rows.nth(i).locator(".event").inner_text()==item["title"]
+                             and rows.nth(i).locator(".muted.clip").get_attribute("title")==item["object"],
+                             "budget_identity")
+                current.append(dict(public_digest=sha256(item["public_id"].encode()).hexdigest(),
+                                    severity=item["severity"],revision=item["revision"]))
+            self.require(bool(current),"budget_receipt")
+            self.result["budget"]=dict(rendered=len(items),counts=listing["counts"],rows=current)
+            self.capture()
+            self.stage="parents"
         self.products(p.locator("[data-parent-toggle]"),".center .parents .options.popup",20)
         p.keyboard.press("Escape")
         p.locator(".center .parents .options.popup").wait_for(state="detached")

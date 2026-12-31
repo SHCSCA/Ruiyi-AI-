@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import io
 import json
 from pathlib import Path
+import re
 import shlex
 import subprocess as sp
 import sys
@@ -34,6 +35,7 @@ try:
         import m1_version
         if m1_version.is_maintenance(json.loads(bundle.read("settings.json"))["version"]):
             (Path(tmp)/"m11_rollout.py").write_bytes(bundle.read("m11_rollout.py"))
+            (Path(tmp)/"s0_diag.py").write_bytes(bundle.read("s0_diag.py"))
         import host
         import lanes
         host.root_check()
@@ -109,11 +111,30 @@ class Control:
             file.write(json.dumps(event,ensure_ascii=False)+"\n")
         print(json.dumps(event,ensure_ascii=False)[:1400],flush=True)
 
+    def _diagnostic_pin(self):
+        from m11_certificate import INDEX
+        need(digest(self.out/INDEX)==self.cfg["certificate_sha256"], "diagnostic certificate drift")
+        index=self.p.read(INDEX)
+        need(index["version"]==self.p.tag and index["base"]==self.p.base and
+             digest(self.out/"diag.json")==index["receipts"]["diag.json"],"diagnostic evidence drift")
+        stage=self.p.read("diag.json")
+        diag=stage["result"]["diagnostic"]
+        need(stage["passed"] is True and stage["result"]["passed"] is True and
+             diag["owner"]=="postgres" and diag["force_rls"] is True and
+             diag["table"]=="w4.xiyou_daily_diag" and diag["acl"]=="ruiyi_pc_app:INSERT" and
+             0<diag["bytes"]<=diag["budget_bytes"]==4*1024**2 and
+             re.fullmatch("[0-9a-f]{64}",diag["signature"]),"diagnostic acceptance mismatch")
+        return diag["signature"]
+
     def payload(self, task):
         need(task in TASKS, "unknown deployment operation")
+        settings=dict(self.cfg)
         if self.p.m11:
             from m11_certificate import configuration as verify_config
+            import s0_diag
             verify_config(self.cfg)
+            if self.p.tag==s0_diag.TAG and task not in ("protect","rollback_m1","head"):
+                settings["diagnostic_signature"]=self._diagnostic_pin()
         if self.p.m1:
             need(task not in {"catchup","alignment","rolling","parents","restore_channels","repair_hours","search_history"},
                  "M1 has no collector or data correction authorization")
@@ -123,11 +144,11 @@ class Control:
         with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as z:
             files=("host.py","lanes.py","reconcile.py","collectors.py","m1_units.py","m1_version.py")
             if self.p.m11:
-                files+=("m11_rollout.py",)
+                files+=("m11_rollout.py","s0_diag.py")
             for name in files:
                 z.write(HERE/name,name)
             z.writestr("task",task)
-            z.writestr("settings.json",json.dumps(self.cfg))
+            z.writestr("settings.json",json.dumps(settings))
             if task=="prepare":
                 current = self.p.confirmed()
                 baseline=self.out/"collector-baseline.json"

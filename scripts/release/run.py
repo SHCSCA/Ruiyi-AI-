@@ -142,6 +142,12 @@ def finish(control, accounts):
         need(alerts.get("first_attempted") and alerts.get("first_finished") and
              state.get("m11",{}).get("rank_directory")==state["hourly"] and
              state["timers"]["ruiyi-w4-xiyou"]=="active","M1 first pass or rank binding")
+        if p.tag=="v2.0.3-m1":
+            d=state["m11"]["diagnostic"]
+            signature=p.read("diag.json")["result"]["diagnostic"]["signature"]
+            need(d["owner"]=="ruiyi" and d["table"]=="w4.xiyou_daily_diag" and d["force_rls"] is True
+                 and d["signature"]==signature and d["acl"]=="ruiyi_pc_app:INSERT"
+                 and 0<d["bytes"]<=d["budget_bytes"]==4194304,"W19 diagnostic schema or permissions")
     p.save("final-state.json",state)
     return data["audit"]
 

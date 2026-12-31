@@ -182,6 +182,14 @@ def install(archive,info):
         if M11:
             check(meta["base"]==CONFIG["base"],"maintenance package Git parent")
         expected=set(meta["files"])
+        if M11:
+            import s0_diag
+            if TAG==s0_diag.TAG:
+                check(PRIOR_COMMIT==s0_diag.PRIOR_COMMIT==info["base"] and
+                      digest((OLD/"release.json").read_bytes())==s0_diag.PRIOR_INDEX and
+                      "m1_spend_evidence.py" in expected and
+                      all(meta["files"].get(n)==v for n,v in s0_diag.AFTER.items()),
+                      "diagnostic package pins")
         check(set(names)==expected|{"release.json"} and meta["read_only"] is False and meta["requires_pg"]==18
               and all(meta[k]==info[k] for k in ("version","commit","source_tree"))
               and {"w6_launch.py","w9_catalog.py","w5_publish.py","w10_product.py","w10_product_source.py",
@@ -332,12 +340,14 @@ def migrate():
         usage=capacity(db)
     event("migration",slots=True,hour_isolation=True,catalog_history=True,**usage)
 
-def socket_ready():
+def socket_ready(service=REFRESH,path=SOCKET):
     import pwd
-    if not ready(REFRESH) or not SOCKET.exists():
+    check((service,path) in ((REFRESH,SOCKET),(OLDREFRESH,Path("/run")/PRIOR_LANE/"refresh.sock")),
+          "unexpected socket pairing")
+    if not ready(service) or not path.exists():
         return False
-    st=SOCKET.lstat()
-    return (SOCKET.resolve(strict=True)==SOCKET and stat.S_ISSOCK(st.st_mode)
+    st=path.lstat()
+    return (path.resolve(strict=True)==path and stat.S_ISSOCK(st.st_mode)
             and st.st_uid==pwd.getpwnam("ruiyi-pilot").pw_uid and stat.S_IMODE(st.st_mode)==0o600)
 
 

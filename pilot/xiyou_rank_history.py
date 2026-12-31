@@ -185,6 +185,14 @@ def live_read(credential, asin, keyword, start, end):
     return parse_trends(tool_data(reply), start, end)
 
 
+def rank_date_flags(value, day):
+    """Shadow comparison only. Keep the supplier-offset date filter below unchanged."""
+    at = datetime.fromisoformat(value)
+    if at.utcoffset() is None:
+        return True, False, False
+    return False, at.date() == day, at.astimezone(PACIFIC).date() == day
+
+
 def parse_daily_ranks(payloads, words, day, observed_at, *, prefer_sp=True):
     payloads = list(payloads)
     if not payloads or not isinstance(payloads[0], dict) or any(panel != payloads[0] for panel in payloads[1:]):
