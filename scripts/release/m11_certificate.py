@@ -28,10 +28,31 @@ BASE = TOOL_MERGE if PATCH==2 else PRIOR_COMMIT
 INDEX = "m11-certificate.json"
 STEPS = CHECKS | {"isolation","ui11"}
 COMMANDS = {"typecheck":"types","bundle":"bundle","source":"source","front":"front","rules":"rules"}
+if PATCH==3:
+    STEPS |= {"deploy","diag"}
+    COMMANDS["deploy"]="deploy"
 RECEIPTS = {n+".json" for n in STEPS} | {n+".log" for n in COMMANDS.values()} | {
     "before.json", "after.json", "result.json", "hygiene.json", "assets.json",
     "baseline-web.log", "m1-web.log", "rollback-web.log",
 }
+
+if PATCH==3:
+    RECEIPTS.add("w18-restored.log")
+
+
+def s0_evidence(result):
+    diag=result["diag"]
+    catalog=diag["diagnostic"]
+    need(all(diag[k] is True for k in ("passed","forced_rls","lock_skip","write_rollback","identity_skip",
+         "denied_read")) and (diag["diag_rows"],diag["observations"],diag["cost_rows"])==(4,8,4)
+         and catalog["table"]=="w4.xiyou_daily_diag" and catalog["owner"]=="postgres"
+         and catalog["force_rls"] is True and catalog["acl"]=="ruiyi_pc_app:INSERT"
+         and 0<diag["table_bytes"]==catalog["bytes"]<catalog["budget_bytes"]==4194304
+         and re.fullmatch("[a-f0-9]{64}",catalog["signature"]),"diagnostic durability and privileges")
+    rollback=result["rollback"]
+    need(rollback["heads"]==dict(passed=True,old_empty="waiting",current_empty="normal",same_key=True,
+         same_real_p0=True) and re.fullmatch("[a-f0-9]{64}",rollback["diagnostic_sha256"])
+         and rollback["w18"]==dict(result["baseline"],enabled=True),"live W18 rollback with W19 proofs")
 
 
 def map_digest(data):
@@ -109,6 +130,15 @@ def current(*,committed=False):
          (n.startswith(("pilot/","scripts/")) or n in UNITS) and
          not n.startswith(("pilot/frontend/dist/","pilot/frontend/node_modules/")) for n in names),
          "M1 maintenance source scope")
+    if PATCH==3:
+        import s0_diag
+        allowed={"m1_eval.py","m1_proof.py","m1_spend_evidence.py","tests/test_m1_spend.py",
+                 "tests/test_m1_rank.py","w4_cache_job.py","w4_rank_diag.py","w4_rank_diag.sql",
+                 "xiyou_rank_history.py"}
+        need(BASE==s0_diag.PRIOR_COMMIT and {n for n in names if not n.startswith(
+             ("scripts/m1check/","scripts/release/"))}=={"pilot/"+file for file in allowed}
+             and all(sha256((ROOT/"pilot"/name).read_bytes().replace(b"\r\n",b"\n")).hexdigest()==pin
+                     for name,pin in s0_diag.AFTER.items()),"W19 pilot files or ranking code changed")
     return dict(head=head,base=BASE,branch=BRANCH,files={n:digest(ROOT/n) for n in sorted(names)})
 
 
@@ -137,6 +167,8 @@ def stage_evidence(out):
         need(gate["passed"] is True and gate["code"]==0 and gate["log"]==fn+".log"
              and gate["sha256"]==digest(out/gate["log"]),"M1 maintenance command evidence "+key)
     _evidence(result)
+    if PATCH==3:
+        s0_evidence(result)
     access=result["access"]
     need((access["waiting_scope"],access["waiting_remaining"],access["category_hits"])==(5,2,2),
          "M1 maintenance scoped health or category gate")

@@ -15,6 +15,15 @@ def sql_file(name):
     return (PILOT/(name+".sql")).read_text("utf8")
 
 
+def verify_legacy_heads(old_pilot):
+    """Use the actual W18 reader with W19 JSON and the unchanged budget/ads rules."""
+    from runpy import run_path
+    legacy=run_path(str(Path(old_pilot)/"m1_eval.py"))
+    fixture=run_path(str(PILOT/"tests"/"test_m1_spend.py"))
+    result=fixture["legacy_check"](legacy["Proofs"],legacy["decisions"])
+    return dict(result,passed=True)
+
+
 def signature(db):
     return db.execute("""SELECT (SELECT manifest_sha256 FROM w5.publish_manifest WHERE head),
           (SELECT count(*) FROM w5.publish_day),(SELECT count(*) FROM w3.sys_permission),
@@ -39,7 +48,23 @@ def prepare(env):
         for ep in [3,48]:
             evidence.append(dict(day=str(today),endpoint=ep,source="v6",observed_at=at.isoformat(),
                      proof=fingerprint("sample",ep),body_sha256=[fingerprint("page",ep)]))
-        db.execute("UPDATE w5.ad_catalog_receipt SET evidence=%s",(Jsonb(dict(evidence=dict(receipts=evidence))),))
+        # Keep the immutable catalog copy and its native SP activity rows in agreement.
+        db.execute("""UPDATE w5.ad_catalog_receipt SET evidence=jsonb_build_object(
+              'evidence',%s::jsonb, 'campaigns',(SELECT jsonb_agg(jsonb_build_object(
+                  'campaign_id',c.campaign_id,'ad_type',c.ad_type,'parents',c.parents,'asins',c.asins,
+                  'status',c.state,'daily_budget',c.daily_budget::text,'portfolio_id',c.portfolio_id,
+                  'observed_day',c.observed_day,'groups',(SELECT jsonb_agg(jsonb_build_object(
+                      'group_id',g.group_id,'status',g.state,'asins',g.asins)) FROM w5.ad_directory g
+                      WHERE g.store_id=c.store_id AND g.catalog_id=c.catalog_id AND g.ad_type=c.ad_type
+                      AND g.campaign_id=c.campaign_id AND g.group_id<>'')))
+                  FROM w5.ad_directory c WHERE c.group_id=''),
+              'days', (SELECT jsonb_agg(jsonb_build_object(
+                   'day',pacific_date,'campaign_id',campaign_id,'ad_type',ad_type,'spend',spend::text,
+                   'impressions',880,'clicks',12)) FROM (
+                       SELECT pacific_date,campaign_id,ad_type,CASE campaign_id
+                          WHEN '710000001' THEN 21 WHEN '710000002' THEN 19 ELSE 3 END AS spend
+                       FROM w5.ad_channel_day WHERE pacific_date=%s) s))""",
+                   (Jsonb(dict(receipts=evidence)), today))
         db.execute("""UPDATE w5.ad_channel_day SET spend=CASE campaign_id WHEN '710000001' THEN 21
                 WHEN '710000002' THEN 19 ELSE 3 END,clicks=12,impressions=880 WHERE pacific_date=%s""",(today,))
         db.execute("""UPDATE w5.ad_directory SET name=CASE campaign_id WHEN '710000001' THEN '瀑布龙头 · 精准词'

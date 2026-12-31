@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from host import (COLD, CONFIG, CURRENT, CYCLIC, ETC, GATE, HOURLY, JOB, LANE, M1, M11, NEW, OLD, OLDJOB,
                   OLDREFRESH, OLDTODAY, OLDWEB, PORTS, PRIOR, PRIOR_COMMIT, PRIOR_LANE, REFRESH, RELEASES, REVIEWS,
-                  SAFE, STAGED, SYSTEM, TAG, TODAY, WEB, capacity, check, cold_folder, confirm_site,
+                  SAFE, SOCKET, STAGED, SYSTEM, TAG, TODAY, WEB, capacity, check, cold_folder, confirm_site,
                   digest, event, field, folder, head, install, migrate, move_to, owner, ready, root_check,
                   routed, run, runtime, socket_ready, unit, wait_idle, warm, write)
 import httpx
@@ -284,6 +284,7 @@ def switch():
     if M11:
         # Recovery must already have the verified prior bindings if activation fails.
         # deploy_settings() rechecks this same receipt before it changes any override.
+        m11_rollout.checkpoint()
         collectors.snapshot(focus_settings())
     try:
         drain(BASE,retire=True)
@@ -357,7 +358,7 @@ def rollback_m1():
         unit("enable","--now",OLDREFRESH,OLDWEB)
         deadline=time.monotonic()+50
         old_socket=SOCKET.parent.parent/PRIOR_LANE/"refresh.sock"
-        while not (ready(OLDWEB) and ready(OLDREFRESH) and old_socket.is_socket()):
+        while not (ready(OLDWEB) and socket_ready(OLDREFRESH,old_socket)):
             check(time.monotonic()<deadline,"old lane unavailable")
             time.sleep(.3)
         warm(PRIOR)

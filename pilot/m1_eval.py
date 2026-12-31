@@ -87,14 +87,20 @@ def daily_due(now, day):
 
 
 def decisions(source, day, config, plans, *, historic=False):
+    from m1_spend_evidence import status, DATA, EMPTY, MISSING
     released = source.get("head", day, "current")
     active = source.samples(day)
+    feed, detail = status(source, day, released, active, historic=historic)
     heads = source.meta(day).get("heads", {})
     if config["rules"]["budget"]:
-        if not released.get("covered") or not active:
+        if feed == MISSING:
             if source.parents:
                 yield Item(day, source.parents, "授权产品", "广告活动", {}).result(
-                    "budget", "spend_feed", "waiting", "广告花费待同步", "等待当天的广告花费和预算更新。")
+                    "budget", "spend_feed", "waiting", "广告花费待同步", detail)
+        elif feed == EMPTY:
+            yield Item(day, source.parents, "授权产品", "广告活动", {}).result(
+                "budget", "spend_feed", "normal", "广告花费已更新", detail,
+                proofs=[released["spend_source_ref"], released["setting_ref"]])
         else:
             yield Item(day, source.parents, "授权产品", "广告活动", {}).result(
                 "budget", "spend_feed", "normal", "广告花费已更新", "已收到当天的广告花费和预算。")
@@ -114,7 +120,7 @@ def decisions(source, day, config, plans, *, historic=False):
 
     if released.get("directory") or released.get("covered"):
         from m1_rule_ads import intraday
-        yield from intraday(source, day, active if released.get("covered") else {}, config, historic=historic)
+        yield from intraday(source, day, active if feed == DATA else {}, config, historic=historic)
     if config["rules"]["schedule"]:
         from m1_rule_schedule import schedule
         yield from schedule(source, day, plans, config, historic=historic)

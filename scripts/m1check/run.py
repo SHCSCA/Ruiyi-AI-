@@ -38,7 +38,7 @@ class Review:
             value=call()
             if not isinstance(value,dict) or not value:
                 raise RuntimeError("missing acceptance result")
-            passed=value.get("passed") if name in (*cert.COMMANDS,"browser","ui11") else True
+            passed=value.get("passed") if name in (*cert.COMMANDS,"browser","ui11","diag") else True
             record.update(passed=passed is True,result=value)
         except Exception as exc:
             trace=traceback.extract_tb(exc.__traceback__)
@@ -98,6 +98,28 @@ def preserved(env):
                                       AND tablename IN ('outbox','delivery')""").fetchone()[0])
 
 
+def diagnostic(env):
+    import m1_diag_check
+    import s0_diag
+    with psycopg.connect(env.owner,autocommit=True) as db:
+        m1_diag_check._guard(db,"postgres")
+        with db.transaction():
+            db.execute(sample.sql_file("w4_cache"))
+            db.execute(sample.sql_file("w4_rank_diag"))
+    result=m1_diag_check.run(env)
+    with psycopg.connect(env.owner) as db:
+        db.execute("SET LOCAL search_path=pg_catalog")
+        result["diagnostic"]=s0_diag.verify(db)
+    return result
+
+
+def diag_digest(env):
+    with psycopg.connect(env.owner) as db:
+        rows=db.execute("""SELECT to_jsonb(d)::text FROM w4.xiyou_daily_diag d ORDER BY 1""").fetchall()
+        assert len(rows)==4
+        return hashlib.sha256(b"".join(row.encode()+b"\n" for row, in rows)).hexdigest()
+
+
 def additional_ui(env,url):
     import ui11
     import rollover
@@ -131,6 +153,8 @@ def suite(review,old,dist):
             review.step("baseline",lambda:http_checks.legacy(env,url))
         installed=review.step("projection",lambda:sample.install(env))
         if installed:
+            if cert.PATCH==3:
+                review.step("diag",lambda:diagnostic(env))
             with serve(env,PILOT,extension=True,tag="m1-web") as url:
                 for name in ("access","configuration","load_web"):
                     review.step(name,lambda:getattr(http_checks,name)(env,url))
@@ -140,9 +164,17 @@ def suite(review,old,dist):
             def rollback():
                 with serve(env,old,extension=False,tag="rollback-web",old_dist=dist) as url:
                     old_result=http_checks.legacy(env,url)
+                extra={}
+                if cert.PATCH==3:
+                    first=diag_digest(env)
+                    heads=sample.verify_legacy_heads(old)
+                    with serve(env,old,extension=True,tag="w18-restored",old_dist=dist) as url:
+                        live=http_checks.legacy(env,url,active=True)
+                    assert first==diag_digest(env)
+                    extra.update(w18=live,heads=heads,diagnostic_sha256=first)
                 after=preserved(env)
                 assert before==after and not after["delivery_tables"]
-                return dict(old=old_result,extension_before=before,extension_after=after)
+                return dict(old=old_result,extension_before=before,extension_after=after,**extra)
             review.step("rollback",rollback)
         for parents in (4,520):
             review.step("scope-"+str(parents),lambda:load.measure(env,parents))
@@ -177,6 +209,9 @@ def main():
                    "tests/operations.test.mjs"],UI))
         review.step("rules",lambda:review.command("rules",[py,"-B","-m","unittest","discover","-s","tests",
                      "-p","test_m1*.py","-v"],PILOT))
+        if cert.PATCH==3:
+            review.step("deploy",lambda:review.command("deploy",[py,"-B","-m","unittest","discover",
+                        "-s","scripts/release","-p","test_*.py","-v"],ROOT))
         if built:
             review.step("isolation",lambda:suite(review,old,old_dist))
         cert.save(out,"after.json",cert.capture(old,old_dist))

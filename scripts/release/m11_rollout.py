@@ -5,6 +5,7 @@ from pathlib import Path
 from host import (OLD, NEW, SYSTEM, ETC, TAG, CONFIG, CURRENT, GATE, STORE, field, ready, unit, run, digest,
                   owner, check, write, root_check, wait_idle)
 import m1_units as m1
+import s0_diag
 from m1_version import binding, number
 
 RANK="ruiyi-w4-xiyou"
@@ -44,6 +45,9 @@ def rank_guard(path):
     check(set(field(name,"DropInPaths").split())==drops and field(name,"User")=="ruiyi-pilot"
           and field(name,"WorkingDirectory")==str(path) and "w8_price_cap" in field(name,"ExecStart")
           and ready(RANK+".timer"),"rank service drift")
+    if TAG==s0_diag.TAG:
+        s0_diag.rank_pair(OLD,NEW)
+        return
     baseline=RANK_DIR if INITIAL else NEW
     for file in ("w4_cache_job.py","w8_rank_backfill.py","w4_xiyou_client.py","v6_focus_members.private.json"):
         check((baseline/file).read_bytes()==(OLD/file).read_bytes(),"pilot rank baseline mismatch")
@@ -71,25 +75,65 @@ def before():
     return files,old
 
 
+def _diagnostic():
+    """Verify the signed fixture catalog again before draining W18 and on W19 readback."""
+    if TAG!=s0_diag.TAG:
+        return {}
+    m1.runtime(NEW)
+    with owner() as db,db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        db.execute("SET LOCAL statement_timeout='45s'")
+        m1._baseline(db)
+        m1._tables(db)
+        return dict(diagnostic=s0_diag.checked(db,CONFIG["diagnostic_signature"]))
+
+
+def _backups(old):
+    for name,expected in [(n,old[n]) for n in m1.SERVICES]+[("rank",_worker_text(OLD))]:
+        path=ETC/(TAG+"-"+name+".previous")
+        check(path.resolve(strict=True)==path and path.is_file() and path.stat().st_uid==0
+              and path.stat().st_mode&0o7777==0o600 and path.read_text("utf8")==expected,
+              "maintenance recovery copy drift")
+
+
+def checkpoint():
+    if TAG==s0_diag.TAG:
+        _backups(_old_sources(m1._files()))
+        _diagnostic()
+
+
 def prepare():
     files,old=before()
     check(len({m1._account(job) for job in m1.JOBS})==2,"worker identities")
     for filename in ("m1_alerting.sql","m1_bootstrap.sql"):
         check((NEW/filename).read_bytes()==(OLD/filename).read_bytes(),"maintenance expects unchanged schema")
-    # No installation, bootstrap or capability reset on the existing extension.
+    # No installation, bootstrap or capability reset on the existing alerting extension.
+    extra={}
     with owner() as db,db.transaction():
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        if TAG==s0_diag.TAG:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            db.execute("SET LOCAL lock_timeout='3s'")
+            db.execute("SET LOCAL statement_timeout='45s'")
+        else:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         proof=m1._baseline(db)
         size=m1._tables(db)
+        if TAG==s0_diag.TAG:
+            check(size["remaining_mib"]>4,"diagnostic storage reserve")
+            extra["diagnostic"]=s0_diag.provision(db,NEW,CONFIG["diagnostic_signature"])
+            check(m1._baseline(db)==proof,"baseline drift after diagnostic deployment")
+            size=m1._tables(db)
     for n in m1.SERVICES:
         write(ETC/(TAG+"-"+n+".previous"),old[n],mode=0o600)
     if not INITIAL:
         write(ETC/(TAG+"-rank.previous"),_worker_text(OLD),mode=0o600)
-    return dict(**proof,**size,prior=m1._stats(),mode="OFF",schema_changed=False)
+    return dict(**proof,**size,**extra,prior=m1._stats(),mode="OFF",schema_changed=False)
 
 
 def activate():
     files,old=before()
+    if TAG==s0_diag.TAG:
+        _backups(old)
     unit("disable","--now",*m1.TIMERS)
     for j in m1.JOBS:
         wait_idle(j)
@@ -112,6 +156,9 @@ def activate():
 def restore():
     _fence()
     old=_old_sources(m1._files())
+    if TAG==s0_diag.TAG:
+        _backups(old)
+        wait_idle(RANK)
     if not INITIAL:
         check((ETC/(TAG+"-rank.previous")).read_text("utf8")==_worker_text(OLD),"rank backup drift")
         check(OVERRIDE.resolve(strict=True)==OVERRIDE and OVERRIDE.stat().st_uid==0
@@ -139,6 +186,9 @@ def first_receipt(proof):
 
 def audit():
     # Only the first maintenance version repaired the initial waiting episodes.
+    if TAG==s0_diag.TAG:
+        rank_guard(NEW)
+    extra=_diagnostic()
     with m1._local(m1.LOGIN) as db:
         m1._restricted(db)
         if not INITIAL:
@@ -148,7 +198,7 @@ def audit():
                     WHERE i.store_id=%s GROUP BY 1,2,3 ORDER BY 1,2,3""",(STORE,)).fetchall()
             check(all(n==events for _,_,_,n,events in counts),"missing incident revision")
             return dict(current=counts,audit_pending_sync=sum(r[3] for r in counts if r[2]=="waiting"),
-                        rank_directory=field(RANK+".service","WorkingDirectory"))
+                        rank_directory=field(RANK+".service","WorkingDirectory"),**extra)
         groups=db.execute("""SELECT e.category,e.data->>'rule',count(*),
                   count(*) FILTER(WHERE i.verdict='waiting'),
                   count(*) FILTER(WHERE i.verdict='normal' AND NOT i.admitted
