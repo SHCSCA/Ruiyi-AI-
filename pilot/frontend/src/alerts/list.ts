@@ -4,9 +4,12 @@ import { endpoint, eligible, grouped, type AlertPage, type Incident, type Queue 
 import { operation, notice } from './actions'
 import { useAlerts } from './store'
 
-type Filters = {queue:Queue;severity:string;category:string;parent:string;q:string;watched:boolean}
+type Filters = {
+  queue:Queue;severity:string;category:string;parent:string;q:string;watched:boolean
+  sort:'priority'|'severity';rising:boolean
+}
 function initial(queue:Queue): Filters {
-  return {queue,severity:'',category:'',parent:'',q:'',watched:false}
+  return {queue,severity:'',category:'',parent:'',q:'',watched:false,sort:'priority',rising:false}
 }
 const saved=new Map<number,{filters:Filters;page:number;size:number;offset:number}>()
 export function useQueue(){
@@ -29,7 +32,7 @@ export function useQueue(){
   const loads=reactive(new Map<string,AbortController>())
   const locked=computed(()=>busy.value||operation.pending||!!issue.value||filters.q!==q.value.trim())
   const favorites=computed(()=>!!alerts.summary?.preferences.parents.length)
-  const hasFilter=computed(()=>!!(filters.category||filters.severity||filters.parent||q.value||filters.watched))
+  const hasFilter=computed(()=>!!(filters.category||filters.severity||filters.parent||q.value||filters.watched||filters.rising))
   const criteria=computed(()=>{
     const args=new URLSearchParams({queue:filters.queue})
     if(filters.severity)args.set('severity',filters.severity)
@@ -37,6 +40,10 @@ export function useQueue(){
     if(filters.parent)args.set('parent_asin',filters.parent)
     if(filters.q)args.set('q',filters.q)
     if(filters.watched)args.set('watched','1')
+    if(filters.queue==='pending'){
+      args.set('sort',filters.sort)
+      if(filters.rising)args.set('rising_only','1')
+    }
     return args.toString()
   })
   const rows=computed(()=>data.value?.items.flatMap(item=>[
@@ -46,6 +53,7 @@ export function useQueue(){
   const selectable=computed(()=>alerts.handle?rows.value.map(r=>r.item).filter(eligible):[])
   const selected=computed(()=>selectable.value.filter(r=>checked.value.has(r.public_id)))
   function pick(queue:Queue,severity=''){
+    filters.rising=false
     filters.queue=queue
     filters.severity=severity
     if(queue==='growth'&&filters.category!=='term')filters.category=''
@@ -112,6 +120,9 @@ export function useQueue(){
     const timer=window.setTimeout(()=>{filters.q=value.trim()},240)
     cleanup(()=>window.clearTimeout(timer))
   })
+  watch(()=>filters.category,value=>{
+    if(value&&value!=='budget')filters.rising=false
+  },{flush:'sync'})
   watch(criteria,()=>{page.value=1},{flush:'sync'})
   watch(()=>alerts.handle,()=>checked.value.clear())
   watch(()=>alerts.summary?.preferences.revision,()=>{

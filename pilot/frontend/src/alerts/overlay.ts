@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import { can } from '../api'
-import { selectAlert, useOps, type Selection, type View, validRange } from '../ops/context'
+import { selectAlert, shift, useOps, type Selection, type View, validRange } from '../ops/context'
 import { useAlerts } from './store'
 import type { Detail } from './model'
 
@@ -56,12 +56,19 @@ export function sceneTarget(item:Detail,chosenGroup='') {
     view='ads'
     next.campaign_id=scene.campaign_id
     next.ad_type=scene.ad_type||'SP'
-    if(next.ad_type==='SP'){
+    if(item.budget_evidence&&next.ad_type==='SP'){
+      if(item.budget_evidence.changes_restricted!==false)return
+      const first=useOps().context.first_day
+      const since=shift(end,-6)
+      next.sceneRange=[since<first?first:since,end]
+      next.campaign_name=item.object
+      next.budgetTimeline=true
+    }else if(next.ad_type==='SP'){
       next.group_id=scene.group_id||chosenGroup||(item.groups.length===1?item.groups[0].id:undefined)
       next.group_name=item.groups.find(g=>g.id===next.group_id)?.name
     }
     next.focus='timeline'
-    if(start===end)next.day=end
+    if(start===end&&!next.budgetTimeline)next.day=end
   }
   return {view,selection:next}
 }

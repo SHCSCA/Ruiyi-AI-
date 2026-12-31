@@ -149,7 +149,13 @@ def _timeline_rows(s,data,action):
 
 def timeline(s,cid,gid):
     action=s.q.get("action","all").lower()
-    if action not in {"all",*LABELS} or "export" in s.q:
+    only=s.q.get("only_conflict","0")
+    if action not in {"all",*LABELS} or "export" in s.q or only not in ("0","1"):
+        invalid()
+    if s.ctx.get("ad_cutoff") is not None:
+        from m3_action_timeline import verified_timeline
+        return verified_timeline(s,cid,gid,action,only=="1")
+    if only=="1":
         invalid()
     approved=s.group(cid,gid)
     if s.q.get("day"):

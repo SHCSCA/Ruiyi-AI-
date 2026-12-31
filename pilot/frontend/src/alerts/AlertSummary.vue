@@ -73,7 +73,8 @@ function pressed(key:Card){
             :aria-expanded="card.key==='sync'?open:undefined" @click="pick(card.key)">
       <span>{{card.label}}<small v-if="card.key==='sync'">{{open?'收起':'点击查看 ›'}}</small></span>
       <strong>{{counts[card.key].toLocaleString('zh-CN')}}</strong>
-      <small>{{card.key==='sync'&&!counts.sync?'暂无等待补齐的数据':card.hint}}</small>
+      <small v-if="card.key==='pending'&&counts.budget_rising">其中 {{counts.budget_rising}} 条花费仍在上涨</small>
+      <small v-else>{{card.key==='sync'&&!counts.sync?'暂无等待补齐的数据':card.hint}}</small>
     </button>
   </div>
   <aside id="alert-health" v-if="counts.sync||open" class="health" ref="panel" tabindex="-1">

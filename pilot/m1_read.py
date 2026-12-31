@@ -4,6 +4,7 @@ import re
 
 from m1_db import guard, permit, unchanged, STORE, READ, NEEDS
 from m1_store import preferences, PT
+import m3_budget_evidence as budget
 
 QUEUES=("pending","followup","growth","closed")
 LEVELS=("P0","P1")
@@ -75,6 +76,7 @@ def stats(db,where,args):
 
 def summary(s):
     counts,rev=stats(s.db,"store_id=%s AND (admitted OR verdict='waiting')",[STORE])
+    budget.scores(s,"store_id=%s AND (admitted OR verdict='waiting')",[STORE],counts)
     rows=s.db.execute(f"""SELECT {FIELDS} FROM alerting.incident WHERE store_id=%s
        AND workflow='pending' AND verdict='hit' AND severity<>'OPP' ORDER BY {ORDER} LIMIT 5""",(STORE,))
     return dict(enabled=True,capabilities=sorted(s.caps),revision=rev,counts=counts,
@@ -85,29 +87,36 @@ def listing(s,q):
     page,size=paging(q)
     queue=q.get("queue","pending")
     guard(queue in QUEUES)
+    sort=q.get("sort","severity")
+    rising=q.get("rising_only","0")
+    guard(sort in ("priority","severity") and rising in ("0","1") and (rising=="0" or queue=="pending"))
     where,args=filtered(q)
     guard(q.get("watched","0") in ("0","1"))
     if q.get("watched")=="1":
         where+=" AND parents && %s::text[]"
         args.append(preferences(s)["parents"])
     counts,rev=stats(s.db,where,args)
+    ranks=budget.scores(s,where,args,counts,ranked=queue=="pending" and (sort=="priority" or rising=="1"))
+    extra,check,priority,params=budget.ranking(queue,sort,rising=="1",ranks)
     # Only the authorized subset enters this query. A group has no mutable identity.
     group="public_id" if q.get("group_key") else "coalesce(nullif(body->>'group_key',''),public_id)"
     base=f"""WITH matched AS (SELECT {FIELDS},{group} AS g FROM alerting.incident
            WHERE {where} AND ({QUEUED})=%s), ordered AS (
            SELECT *,count(*) OVER (PARTITION BY g) AS members,
-           row_number() OVER (PARTITION BY g ORDER BY {ORDER}) AS rn FROM matched)"""
+           row_number() OVER (PARTITION BY g ORDER BY {priority}{ORDER}) AS rn
+           FROM matched m {extra} {check})"""
     rows=s.db.execute(base+f""" SELECT *,count(*) OVER() FROM ordered WHERE rn=1
-                    ORDER BY {ORDER} LIMIT %s OFFSET %s""",(*args,queue,size,(page-1)*size)).fetchall()
+                    ORDER BY {priority}{ORDER} LIMIT %s OFFSET %s""",(*args,queue,*params,size,(page-1)*size)).fetchall()
     items=[]
     for row in rows:
         item=public(row)
-        if row[10]>1:
-            item.update(group_key=row[9],member_count=row[10])
+        if row[-3]>1:
+            item.update(group_key=row[9],member_count=row[-3])
         items.append(item)
     total=rows[0][-1] if rows else 0
     if page>1 and not rows:
-        total=s.db.execute(base+" SELECT count(*) FROM ordered WHERE rn=1",(*args,queue)).fetchone()[0]
+        total=s.db.execute(base+" SELECT count(*) FROM ordered WHERE rn=1",(*args,queue,*params)).fetchone()[0]
+    budget.attach(s,items)
     health=_health(s,where,args,q.get("parent_asin")) if counts["sync"] else []
     return dict(items=items,revision=rev,total=total,page=page,page_size=size,counts=counts,
                 health=health)
@@ -202,6 +211,7 @@ def detail(s,pid):
         WHERE store_id=%s AND public_id=%s AND admitted""",(STORE,pid)).fetchone()
     guard(row and row[10]!="waiting",404,"这条提醒暂不可查看。")
     item=public(row)
+    budget.attach(s,[item])
     today=s.now.astimezone(PT).date()
     days={}
     events=[]

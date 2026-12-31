@@ -64,8 +64,8 @@ function firstReport(c:Campaign){
 function hasBreakdown(c:Campaign,g:CampaignGroup){
   return c.ad_type==='SP' && c.has_activity!==false && g.has_activity!==false
 }
-function timelineOnly(c:Campaign){
-  return c.ad_type!=='SP' && !!c.has_timeline && can('ads:read')
+function canOpenTimeline(c:Campaign){
+  return can('ads:read') && (c.ad_type==='SP'||!!c.has_timeline)
 }
 function toggle(id:string) {
   if(closing.value.has(id))cancel(id)
@@ -98,7 +98,7 @@ function jump(c:Campaign,g:CampaignGroup) {
 function inspect(c:Campaign,g?:CampaignGroup,history=false) {
   if (locked.value || !can('ads:read')) return
   const byGroup=!!g && hasBreakdown(c,g)
-  if(!byGroup && !timelineOnly(c))return
+  if(!byGroup && !canOpenTimeline(c))return
   detail.value={...productParams(ops.selection),campaign_id:c.campaign_id,
     ad_type:c.ad_type,has_timeline:c.has_timeline,portfolio_name:c.portfolio_name,
     group_id:byGroup?g?.group_id:undefined,group:byGroup&&g?groupTitle(g):undefined,
@@ -141,7 +141,7 @@ watch(data,async result=>{
     const el=document.getElementById('campaign-'+focused.value)
     el?.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
     el?.focus({preventScroll:true})
-    if(!ops.selection.incidentId&&timelineOnly(c))inspect(c,undefined,true)
+    if(!ops.selection.incidentId&&canOpenTimeline(c)&&(c.ad_type!=='SP'||ops.selection.budgetTimeline))inspect(c,undefined,true)
     return
   }
   const g=c?.groups.find(row=>row.group_id===ops.selection.group_id)
@@ -248,10 +248,12 @@ watch(data,async result=>{
                   <td class="end">
                     <button v-if="locate&&fromAlert&&focused===campaignKey(c)&&c.ad_type==='SP'&&expandable(c)" class="btn sm ghost" @click="toggle(campaignKey(c))">{{expanded.has(campaignKey(c))?'收起广告组':'选择广告组'}}</button>
                     <button v-else-if="firstReport(c)" class="btn sm ghost" :disabled="locked" @click="inspect(c,firstReport(c))">分时 / 广告位</button>
-                    <button v-else-if="timelineOnly(c)" class="btn sm ghost" data-timeline
+                    <button v-if="canOpenTimeline(c)" class="btn sm ghost" data-timeline
                             :disabled="locked" @click="inspect(c)">操作时间轴 ›</button>
-                    <span v-else-if="c.has_activity===false" class="muted" title="所选日期未收到表现数据">仅配置</span>
-                    <span v-else class="muted" title="所选日期暂无可核实的操作记录">—</span>
+                    <template v-else-if="!firstReport(c)">
+                      <span v-if="c.has_activity===false" class="muted" title="所选日期未收到表现数据">仅配置</span>
+                      <span v-else class="muted" title="所选日期暂无可核实的操作记录">—</span>
+                    </template>
                   </td>
                 </tr>
                 <template v-if="expandable(c)&&expanded.has(campaignKey(c))">
@@ -296,6 +298,7 @@ watch(data,async result=>{
 .campaigns{max-height:max(420px,calc(100vh - 385px))}
 .campaigns :deep(td),.campaigns th{padding:9px 8px;font-size:12px}
 .sticky,.end{position:sticky;z-index:2}
+.end button[data-timeline]{display:flex;margin-inline:auto}
 .sticky{left:0;box-shadow:4px 0 7px -6px #0f172a44}
 .end{right:0;box-shadow:-4px 0 7px -6px #0f172a44}
 th.sticky,th.end{z-index:3}
