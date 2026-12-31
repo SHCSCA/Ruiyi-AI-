@@ -174,8 +174,11 @@ class Sidecar(TestCase):
         self.assertFalse(db.observations)
 
     def _collect(self,db,source):
+        daily={}
+        job.window.enqueue(daily,DAY,ASIN,WORD,first=True)
         with (patch.object(job,"datetime",**{"now.return_value":NOW}),
-              patch.object(fill,"missing",return_value=([],{ASIN:[WORD]}))):
+              patch.object(job,"reserve_daily",return_value=True),
+              patch.object(fill,"missing",return_value=([],daily))):
             return job.collect(db,source,SLOT,DAY,{ASIN:[WORD]},[],1)
 
     def test_diagnostic_fault_cannot_retry_a_charge_or_failed_call(self):

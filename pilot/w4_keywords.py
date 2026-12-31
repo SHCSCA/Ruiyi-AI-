@@ -62,7 +62,7 @@ def keywords(request:Request,asin:str):
         for w in words:
             values.append(word_detail(asin,w,ranks[w].values(),ad,quotes.get(w.casefold())))
         return response(dict(asin=asin,release_id=ctx["release_id"],revision=rev,items=values,
-                             source_state=state,through=ctx["closed_through"],
+                             source_state=state,through=ctx["closed_through"],next_day=ctx["closed_through"]+timedelta(days=1),
                              hot=[v for v in source if (v.get("orders") or 0)>0][:20]))
 
 

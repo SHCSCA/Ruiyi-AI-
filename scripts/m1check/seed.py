@@ -44,10 +44,10 @@ def _schema(db, accounts):
         ",ruiyi_api_collector,",","))
 
 
-def _calendar(db, families):
+def _calendar(db, families, fixture_day=None):
     from v6_store import digest,canonical
     from v6_focus import data_scope
-    today = db.execute("SELECT (now() AT TIME ZONE 'America/Los_Angeles')::date").fetchone()[0]
+    today = fixture_day or db.execute("SELECT (now() AT TIME ZONE 'America/Los_Angeles')::date").fetchone()[0]
     days = [today-n*DAY for n in reversed(range(365))]
     cohort = [(parent,child,1) for parent,children in families.items() for child in children]
     records = [(domain,str(day),digest(f"sample/{domain}/{day}"))
@@ -152,7 +152,7 @@ def _ads(db, params, days):
         SELECT store_id,%s,parents,campaign_id,pacific_date,spend FROM w5.dm_campaign_daily""",(CATALOG,))
 
 
-def install(owner_conn, accounts:dict[str,str]) -> dict[str,list[str]]:
+def install(owner_conn, accounts:dict[str,str], *, fixture_day=None) -> dict[str,list[str]]:
     _empty_local(owner_conn)
     if set(accounts)!={"admin","operator","viewer"}:
         raise RuntimeError("expected synthetic accounts")
@@ -163,7 +163,7 @@ def install(owner_conn, accounts:dict[str,str]) -> dict[str,list[str]]:
     families={p:sorted(focus.members(p)) for p in sorted(focus.PARENTS)}
     with owner_conn.transaction():
         _schema(owner_conn, accounts)
-        days = _calendar(owner_conn, families)
+        days = _calendar(owner_conn, families, fixture_day)
         params=dict(store=STORE,sid=SID,market="US",version=RELEASE,scope_version=1,first=days[0],last=days[-1])
         _products(owner_conn,params,days,families)
         _ads(owner_conn,params,days)

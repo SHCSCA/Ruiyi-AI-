@@ -11,6 +11,8 @@ import ProductIdentity from '../ops/ProductIdentity.vue'
 import KeywordHistory from './KeywordHistory.vue'
 import { format } from './metrics'
 import { family, position, type Channel, type Family, type FamilyWord, type Target } from './keywordData'
+import { rankPeriod,winner } from './rankDisplay'
+import RankTimes from './RankTimes.vue'
 import './keywordSheets.css'
 
 const CoreKeywords=defineAsyncComponent(()=>import('../views/CoreKeywords.vue'))
@@ -78,12 +80,6 @@ function childHistory(asin:string){
 function terms(term:string,asin?:string){
   ops.navigate('terms',{parent_asin:props.parent,child_asin:asin,keyword:term})
 }
-function winner(item:FamilyWord,channel:Channel){
-  const row=item[channel]
-  if(row)return {rank:row.rank,page:row.page,pageRank:row.page_rank}
-  const unranked=item.children.length&&item.children.every(v=>v.latest.status==='unranked')
-  return {status:unranked?'unranked':'unobserved'}
-}
 function leaderHistory(item:FamilyWord,channel:Channel){
   const row=item[channel]
   if(!row)return
@@ -108,8 +104,9 @@ onBeforeUnmount(()=>request?.abort())
         <div class="panel-head">
           <div>
             <h3>{{data.items.length}} 个核心词 · {{data.children.length}} 款子体</h3>
-            <p>美西日期 · 截至 {{data.through}}
-              <InfoTip text="同词只列一次。最佳位取各款最近一次已观察的总排名中最靠前的名次，点击款式可看该款历史。"/>
+            <p class="helper">
+              <span data-rank-period>{{rankPeriod(data.through,data.next_day)}}</span>
+              <InfoTip text="最佳位仅比较最新已结日已取得排名的款式。查询时间与最近有排名日取当前可查看款式中的最近记录，点击款式可看各自历史。"/>
             </p>
           </div>
           <div class="toolbar">
@@ -138,8 +135,9 @@ onBeforeUnmount(()=>request?.abort())
                     <Icon class="word-arrow" name="down" :size="15"/>{{item.term}}
                   </button>
                   <small>{{item.children.length}} 款监控中</small>
+                  <RankTimes :row="item"/>
                 </td>
-                <td v-for="k in channels" :key="k" :data-label="k==='organic'?'最佳自然位':'最佳广告位'">
+                <td v-for="k in channels" :key="k" :data-channel="k" :data-label="k==='organic'?'最佳自然位':'最佳广告位'">
                   <RankBadge v-bind="winner(item,k)"/>
                   <button v-if="item[k]" class="btn sm ghost lead" @click="leaderHistory(item,k)"
                           :title="item[k]?.child_asin+' · '+item[k]?.day">
@@ -174,18 +172,18 @@ onBeforeUnmount(()=>request?.abort())
                   </div>
                   <div v-if="view==='compare'" class="table-wrap compare" tabindex="0" aria-label="子体排名对比">
                     <table>
-                      <thead><tr><th>子体 / 款式</th><th>最近观测</th><th>自然位</th><th>广告位</th>
+                      <thead><tr><th>子体 / 款式</th><th>查询记录</th><th>自然位</th><th>广告位</th>
                         <th v-if="showAds" class="num">近 7 日花费</th><th>操作</th></tr></thead>
                       <tbody>
-                        <tr v-for="v in item.children" :key="v.child_asin">
+                        <tr v-for="v in item.children" :key="v.child_asin" :data-child="v.child_asin">
                           <td>{{v.finish||'—'}} <span class="mono">{{v.child_asin}}</span></td>
-                          <td>{{v.latest.observed_at?v.latest.day:'—'}}</td>
-                          <td v-for="k in channels" :key="k">
+                          <td><RankTimes :row="v"/></td>
+                          <td v-for="k in channels" :key="k" :data-channel="k" :data-label="k==='organic'?'自然位':'广告位'">
                             <RankBadge v-bind="position(v.latest,k)"/>
                             <span v-if="v.child_asin===item[k]?.child_asin" class="badge success">最佳</span>
                           </td>
-                          <td v-if="showAds" class="num">{{format('spend',v.seven?.spend)}}</td>
-                          <td>
+                          <td v-if="showAds" data-label="近 7 日花费" class="num">{{format('spend',v.seven?.spend)}}</td>
+                          <td class="options">
                             <button class="btn ghost sm" @click="childHistory(v.child_asin)">查看历史</button>
                             <button class="btn sm" :disabled="busy" @click="detail(v.child_asin)">{{editable?'维护':'查看'}}核心词</button>
                           </td>
@@ -193,8 +191,11 @@ onBeforeUnmount(()=>request?.abort())
                       </tbody>
                     </table>
                   </div>
-                  <KeywordHistory v-else-if="variant" :history="variant.history" :asin="variant.child_asin"
-                                  :term="item.term" :through="data.through"/>
+                  <template v-else-if="variant">
+                    <RankTimes class="variant-times" :row="variant"/>
+                    <KeywordHistory :history="variant.history" :asin="variant.child_asin"
+                                    :term="item.term" :through="data.through"/>
+                  </template>
                 </td>
               </tr>
             </template>
@@ -227,10 +228,28 @@ onBeforeUnmount(()=>request?.abort())
 .family .trailing{width:157px}
 .head{margin-bottom:12px}
 .compare{max-height:286px;animation:surface-in var(--t-fast) var(--ease-out)}
-.family .compare :is(td,th){white-space:nowrap;padding:8px 11px}
+.family .compare :is(td,th){white-space:normal;padding:8px;overflow-wrap:anywhere}
+.compare .rank-times{margin:0;white-space:normal}
+.compare :is(.mono,button){white-space:nowrap}
+.variant-times{display:flex;flex-wrap:wrap;gap:4px 16px;margin-bottom:10px}
 .compare .badge{margin-left:6px}
 .variants summary{font-size:13px;cursor:pointer;color:var(--accent)}
 .members{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(214px,100%),1fr));gap:8px;padding-top:10px;max-height:198px;overflow:auto}
 .members button{justify-content:space-between;padding:8px 10px;gap:4px;font-size:12px}
-@media(max-width:850px){.family .trailing{width:auto;display:flex;flex-wrap:wrap;gap:10px}.head select{max-width:100%}}
+@media(max-width:850px){
+  .family .trailing{width:auto;display:flex;flex-wrap:wrap;gap:10px}
+  .head select{max-width:100%}
+  .compare table{display:block}
+  .compare thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .compare tbody{display:block}
+  .compare tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--line)}
+  .family .compare td{border:none;padding:5px 9px;text-align:left;min-width:0}
+  .compare td:nth-child(-n+2),.compare .options{grid-column:1/-1}
+  .compare .rank-times{display:flex;flex-wrap:wrap;gap:3px 14px}
+  .compare .options{display:flex;flex-wrap:wrap;gap:5px}
+  .compare .badge{margin:0 0 0 3px}
+}
+@media(min-width:640px) and (max-width:850px){
+  .compare tr{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 </style>
