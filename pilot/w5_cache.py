@@ -112,6 +112,9 @@ def segment(ctx,access,domain,start,end,params,load):
 
 def _page_key(request,ctx,access):
     q=request.query_params
+    # Historical SP operations now include later overrides and current readbacks.
+    if getattr(getattr(request,"url",None),"path","").endswith("/timeline") and q.get("ad_type","SP") in ("SP","ALL"):
+        return None
     if "export" in q or "end_date" not in q or "start_date" not in q:
         return None
     try:

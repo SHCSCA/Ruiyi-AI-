@@ -47,9 +47,15 @@ METHODS = {"MANUAL":"手动投放","AUTO":"自动投放","MANUAL_KW":"手动关�
 
 
 def parse(request):
+    path=getattr(getattr(request,"url",None),"path","")
     daily=(request.query_params.get("mode") in ("daily","compare_daily")
-           and getattr(getattr(request,"url",None),"path","").endswith("/terms"))
-    q = check(request, FIELDS|{"day_status"} if daily else FIELDS,daily_terms=daily)
+           and path.endswith("/terms"))
+    allowed=FIELDS|{"day_status"} if daily else FIELDS
+    if path.endswith("/timeline") and request.query_params.get("ad_type","SP") in ("SP","ALL"):
+        allowed=allowed|{"only_conflict"}
+    q = check(request, allowed,daily_terms=daily)
+    if q.get("only_conflict","0") not in ("0","1"):
+        invalid()
     if q.get("day_status","all") not in ("all",*DAY_STATES):
         invalid()
     for key, values in OPTIONS.items():

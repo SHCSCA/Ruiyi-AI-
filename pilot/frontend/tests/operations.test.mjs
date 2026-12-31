@@ -6,6 +6,7 @@ import {change, format, sign, valueFor} from '../src/products/metrics.ts'
 import {plot} from '../src/products/plot.ts'
 import {dailyCalendar,dailyLines,dailyStatus,sameDays,selectedDays} from '../src/ads/termDays.ts'
 import {endpoint} from '../src/ads/endpoint.ts'
+import {budgetShift,direction,money,observedTime} from '../src/alerts/budget.ts'
 
 test('Pacific business day anchors every preset, including a closed prior month', () => {
   const today='2026-12-28'
@@ -234,4 +235,41 @@ test('daily search terms preserve filters, exact text and export cursor under th
     download.delete('export')
     assert.deepEqual([...download],[...query])
   }
+})
+
+test('budget amounts preserve the observation precision without inventing a zero',()=>{
+  assert.equal(money('1.86',true),'+$1.86')
+  assert.equal(money('0.0000010',true),'+$0.000001')
+  assert.equal(money('5.6600'),'$5.66')
+  assert.equal(money('-0.00',true),'$0.00')
+  assert.equal(money('0',true),'$0.00')
+  assert.equal(budgetShift('-3.00'),'下调 $3.00')
+  assert.equal(budgetShift('1.5'),'上调 $1.50')
+  assert.equal(budgetShift('0.00'),'无变动')
+  for(const value of [undefined,null,'','NaN','1e5','3x','+Infinity']){
+    assert.equal(direction(value),null)
+    assert.equal(money(value),'—')
+  }
+})
+
+test('budget observation dates always use Pacific month/day and respect DST',()=>{
+  assert.equal(observedTime('2026-12-30T17:06:28-08:00'),'美西 12/30 17:06:28')
+  assert.equal(observedTime('2026-07-03T06:04:07Z'),'美西 07/02 23:04:07')
+  assert.equal(observedTime('2026-03-08T09:59:59Z'),'美西 03/08 01:59:59')
+  assert.equal(observedTime('2026-03-08T10:00:01Z'),'美西 03/08 03:00:01')
+  assert.equal(observedTime('2026-11-01T08:30:00Z'),'美西 11/01 01:30:00（夏令时）')
+  assert.equal(observedTime('2026-11-01T09:30:00Z'),'美西 11/01 01:30:00（冬令时）')
+  assert.equal(observedTime('2026-12-30T17:06:28'),'时间待核对')
+})
+
+test('SP activity-only conflict filter keeps the operation date, type, and paging cursor',()=>{
+  const q=adQuery('campaigns/42/timeline',{campaign_id:'42',ad_type:'SP',action:'budget',only_conflict:1,
+    day:'2026-12-20',page:2,query_id:'approved',group_id:undefined})
+  assert.equal(q.has('group_id'),false)
+  assert.equal(q.get('window'),'7')
+  assert.equal(q.get('only_conflict'),'1')
+  assert.equal(q.get('day'),'2026-12-20')
+  assert.equal(q.get('action'),'budget')
+  assert.equal(q.get('page'),'2')
+  assert.equal(q.get('query_id'),'approved')
 })

@@ -39,6 +39,7 @@ export interface Selection {
   group_id?: string
   group_name?: string
   focus?: 'timeline'
+  budgetTimeline?: boolean
 }
 export interface OpsContext {
   ad_types: string[]

@@ -32,6 +32,7 @@ export interface Page<T> {
   page_size: number
   items: T[]
   note?: string|null
+  control_summary?:ControlSummary
 }
 export interface CampaignGroup extends Metric {
   last_day?: string
@@ -140,7 +141,25 @@ export interface Placement extends Metric {
   bid_modifier_pct?: Amount
   spend_share?: Amount
 }
+export interface ControlSummary {
+  current_budget:string|null
+  current_controller:string
+  conflict_summary:string
+  conflict_count:number
+  attribution_summary:string
+}
+export interface Verification {
+  source_label:string
+  readback:'confirmed'|'unconfirmed'
+  readback_at:string|null
+  override:null|{at:string;source_label:string;after:string;duration_seconds:number;duration:string}
+  conflict:boolean
+  verify_status:'ok'|'warn'|'pending'
+  verify_text:string
+  followup_note:string
+}
 export interface Activity {
+  verification?:Verification
   source?:string|null
   action: string
   at?: string|null

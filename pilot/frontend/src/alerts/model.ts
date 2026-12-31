@@ -1,3 +1,4 @@
+import type { BudgetEvidence } from './budget'
 export type Queue = 'pending' | 'followup' | 'growth' | 'closed'
 export type Action = 'resolved' | 'followup' | 'snoozed'
 export interface Preferences {
@@ -38,8 +39,13 @@ export interface Incident {
   group_key?: string
   member_count?: number
   scene: Scene
+  budget_evidence?: BudgetEvidence
 }
-export type Counts = Record<Queue | 'urgent' | 'sync', number>
+export type Counts = Record<Queue | 'urgent' | 'sync', number> & {
+  budget_rising?: number
+  budget_pending?: number
+  budget_hourly_rising?: number
+}
 export interface AlertParent {
   asin: string
   name: string

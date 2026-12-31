@@ -8,6 +8,8 @@ import { useOps } from '../ops/context'
 import { act,operation } from './actions'
 import { endpoint,categories,levels,stamp,statuses,tones,type Detail } from './model'
 import AlertTrend from './AlertTrend.vue'
+import BudgetEvidenceCard from './BudgetEvidenceCard.vue'
+import { causeLabel,causeTone } from './budget'
 import GroupMembers from './GroupMembers.vue'
 import { incidentOverlay,dismissIncident,sceneTarget } from './overlay'
 import { useAlerts } from './store'
@@ -64,12 +66,15 @@ function closed(){
       </header>
       <GroupMembers :source="incidentOverlay.members" />
     </div>
-    <div v-else class="alert-detail">
+    <div v-else class="alert-detail" :class="{'budget-detail':!!item?.budget_evidence}">
       <header class="panel-head">
         <div>
           <div class="toolbar" v-if="item">
             <span class="badge" :class="tones[item.severity]">{{levels[item.severity]}}</span>
-            <span class="badge">{{categories[item.category]}}</span>
+            <span class="badge">{{item.budget_evidence?'预算消耗':categories[item.category]}}</span>
+            <span v-if="item.budget_evidence" class="badge" :class="causeTone[item.budget_evidence.cause_type]">
+              {{causeLabel[item.budget_evidence.cause_type]}}
+            </span>
             <span class="badge" v-if="item.severity!=='OPP'">{{statuses[item.status]}}</span>
           </div>
           <h2 id="alert-heading">{{item?item.product+' · '+item.object:'预警详情'}}</h2>
@@ -81,7 +86,9 @@ function closed(){
       <StateFeedback v-else-if="!item" state="loading"/>
       <template v-else>
         <div class="body stack" :aria-busy="pending">
-          <div class="conclusion">
+          <BudgetEvidenceCard v-if="item.budget_evidence" :key="item.public_id" :evidence="item.budget_evidence"
+             :can-visit="!!sceneTarget(item,chosen)&&!pending&&!operation.pending" @visit="visit"/>
+          <div v-else class="conclusion">
             <h3>{{item.title}}</h3>
             <p>{{item.reason}}</p>
             <div class="toolbar">
@@ -95,7 +102,7 @@ function closed(){
             <summary>处理记录（{{item.events.length===60?'最近 ':''}}{{item.events.length}} 条）</summary>
             <p v-for="(event,i) in item.events" :key="i"><b>{{stamp(event.at)}}</b>　{{event.text}}</p>
           </details>
-          <label class="field" v-if="item.groups.length>1&&!item.scene.group_id&&(item.scene.ad_type||'SP')==='SP'">
+          <label class="field" v-if="!item.budget_evidence&&item.groups.length>1&&!item.scene.group_id&&(item.scene.ad_type||'SP')==='SP'">
             选择要查看的广告组
             <select v-model="chosen" aria-label="选择要查看的广告组">
               <option value="">只定位广告活动</option>
@@ -111,7 +118,7 @@ function closed(){
           </template>
           <span v-if="item.status==='revoked'" class="muted">订单已补入，系统已自动撤销</span>
           <button v-if="sceneTarget(item,chosen)" class="btn sm ghost visit" :disabled="pending||operation.pending" @click="visit">去现场查看 ›</button>
-          <span v-else class="muted">当前范围内无法定位原记录</span>
+          <span v-else-if="!item.budget_evidence?.changes_restricted" class="muted">当前范围内无法定位原记录</span>
         </footer>
       </template>
     </div>
@@ -120,6 +127,7 @@ function closed(){
 
 <style scoped>
 :global(.drawer-layer:has(.alert-detail)){--width:min(510px,calc(100vw - 16px))!important}
+:global(.drawer-layer:has(.budget-detail)){--width:min(574px,calc(100vw - 16px))!important}
 :global(dialog.motion-drawer:has(.alert-detail)){padding:0;overflow:hidden}
 .alert-detail{display:flex;flex-direction:column;height:100%;overflow-wrap:anywhere}
 header.panel-head,footer{background:var(--subtle);padding:15px 18px;gap:7px;margin:0}
@@ -138,4 +146,13 @@ details{font-size:12px}
 details p{margin-top:6px}
 summary{cursor:pointer;font-weight:600}
 strong{color:var(--text)}
+.budget-detail .body{gap:12px}
+@media(max-width:550px){
+  .budget-detail .body{padding:10px 11px}
+  .budget-detail footer,.budget-detail header{padding:10px 11px}
+  .budget-detail .toolbar{gap:5px}
+  .budget-detail footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .budget-detail .visit{margin:0}
+  .budget-detail h2{font-size:14px}
+}
 </style>
