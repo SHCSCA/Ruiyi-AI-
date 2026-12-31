@@ -27,7 +27,7 @@ def bind_child(db, asin):
 
 
 def _pending(words,reserved,rows,slot):
-    """Allow one follow-up of an empty observation, in a later four-hour slot only."""
+    """Legacy one-date inquiry. The scheduled worker always supplies a slot to missing()."""
     outcomes={}
     for term,stamp,status in rows:
         outcomes.setdefault(term,[]).append((stamp,status))
@@ -52,7 +52,10 @@ def _pending(words,reserved,rows,slot):
 
 
 def missing(db, watch, day, *, slot=None):
-    """Unknown charging outcomes are held for review. The daily lane remains independent."""
+    """A slot requests the rolling schedule, no slot is the W8 single-day inquiry."""
+    if slot is not None:
+        from w4_rank_window import plan
+        return plan(db, watch, day, slot)
     trends, daily = [], {}
     for asin, words in sorted(watch.items()):
         bind_child(db, asin)

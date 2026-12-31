@@ -51,7 +51,7 @@ def pg(program,*args,stdin=None):
 
 
 @contextmanager
-def instance(directory):
+def instance(directory,*,fixture_day=None):
     home=directory/"pg18"
     if home.exists() or directory in ROOT.parents or ROOT in directory.parents:
         raise RuntimeError("requires a fresh isolated destination")
@@ -81,7 +81,7 @@ def instance(directory):
                 conn.execute(sql.SQL("CREATE ROLE {} LOGIN NOINHERIT PASSWORD {}").format(
                     sql.Identifier(r),sql.Literal(key)))
                 login[r]=make_conninfo(owner,user=r,password=key)
-            families=seed.install(conn,accounts)
+            families=seed.install(conn,accounts,fixture_day=fixture_day)
         yield SimpleNamespace(owner=owner,reader=login["ruiyi_web_reader"],app=login["ruiyi_pc_app"],
                  evaluator=login["m1_evaluator"],accounts=accounts,families=families,out=directory)
     finally:

@@ -8,7 +8,9 @@ import RankBadge from '../components/RankBadge.vue'
 import InfoTip from '../components/InfoTip.vue'
 import Icon from '../components/Icon.vue'
 import { format } from '../products/metrics'
-import { movement, position, statusOf, type CoreData, type Word } from '../products/keywordData'
+import { movement, position, type CoreData, type Word } from '../products/keywordData'
+import { rankPeriod } from '../products/rankDisplay'
+import RankTimes from '../products/RankTimes.vue'
 import KeywordHistory from '../products/KeywordHistory.vue'
 import UnsavedPrompt from '../products/UnsavedPrompt.vue'
 import { useEditGuard } from '../products/useEditGuard'
@@ -130,8 +132,9 @@ onBeforeUnmount(()=>controller?.abort())
               {{importOpen?'收起推荐':'从成交搜索词导入'}}
             </button>
           </form>
-          <p class="helper">美西日期 · 截至 {{source.through}}
-            <InfoTip text="按计划每 4 小时批量更新。打开窗口只读取已有数据，不消耗西柚点数。"/>
+            <p class="helper">
+              <span data-rank-period>{{rankPeriod(source.through,source.next_day)}}</span>
+              <InfoTip text="仅展示已结日的自然位与广告位。最近查询是该词的实际查询时间，最近有排名日取近 30 天的记录。打开窗口不会发起新查询。"/>
           </p>
         </div>
         <div v-if="importOpen" class="toolbar notice choices">
@@ -143,24 +146,25 @@ onBeforeUnmount(()=>controller?.abort())
         </div>
         <p v-if="note" role="alert" class="notice warning">{{note}}</p>
         <table v-if="words.length" class="kb-table" aria-label="子体核心词">
-          <thead><tr><th class="word-col">关键词 / 最近观测</th><th>西柚 ABA</th><th>自然排名</th><th>广告排名</th>
+            <thead><tr><th class="word-col">关键词 / 查询记录</th><th>西柚 ABA</th><th>自然排名</th><th>广告排名</th>
             <th v-if="performance">近 7 日花费 / ACOS <InfoTip :text="reason"/></th>
             <th class="trailing">操作</th></tr></thead>
           <tbody>
             <template v-for="({term,row},i) in lines" :key="term">
-              <tr :class="{selected:expanded===term}">
+                <tr :class="{selected:expanded===term}" :data-keyword-status="row?.latest.status">
                 <td>
                   <button class="btn ghost sm term" :data-keyword="term" :aria-expanded="expanded===term"
                           :disabled="!row" @click="expanded=expanded===term?'':term">
                     <Icon class="word-arrow" name="down" :size="15"/>{{term}}
                   </button>
-                  <small>{{row?.latest.observed_at?row.latest.day+' · ':''}}{{statusOf(row?.latest)}}</small>
+                  <RankTimes v-if="row" :row="row"/>
+                  <small v-else>保存后采集</small>
                 </td>
                 <td data-label="西柚 ABA">
                   {{format('orders',row?.quote?.aba)}}
                   <small v-if="row?.quote?.period_end">截至 {{row.quote.period_end}}{{row.quote.stale?' · 上次记录':''}}</small>
                 </td>
-                <td v-for="k in channels" :key="k" :data-label="k==='organic'?'自然排名':'广告排名'">
+                <td v-for="k in channels" :key="k" :data-channel="k" :data-label="k==='organic'?'自然排名':'广告排名'">
                   <RankBadge v-bind="position(row?.latest,k)"/>
                   <small v-if="row&&row.delta[k]!=null" :class="{gain:(row.delta[k]??0)>0,loss:(row.delta[k]??0)<0}">
                     {{movement(row.delta[k])}}

@@ -68,12 +68,37 @@ def channel_days(w):
         w.put("isolation", "campaigns", w.day, dict(isolated=sorted(isolated[w.day])))
 
 
+def _live_rank(day,observed):
+    """Only an observation taken the next Pacific day can enter a live comparison."""
+    return observed.astimezone(PT).date()==day+DAY
+
+
+def _rank_source_guard(tracked,queries):
+    # No source reservation exists for W20 daily slots. Once a reservation
+    # exists for this exact slot and word, another RPC cannot stand in for it.
+    return ("""
+           AND NOT EXISTS (SELECT FROM w4.xiyou_rank_attempt x
+              WHERE (x.store_id,x.marketplace,x.slot,x.child_asin,x.keyword)=
+                    (r.store_id,r.marketplace,r.slot,r.child_asin,r.keyword)
+                AND (x.lane<>'rolling' OR x.report_day<>r.report_day OR
+                     NOT EXISTS(SELECT FROM w4.xiyou_cost y
+                      WHERE (y.store_id,y.marketplace,y.slot,y.ordinal)=
+                            (x.store_id,x.marketplace,x.slot,x.ordinal)
+                        AND y.operation='rank' AND y.result='ok' AND y.credits IN (0,1))))""" if tracked else "") + ("""
+           AND NOT EXISTS (SELECT FROM w5.keyword_rank_query q
+              WHERE (q.store_id,q.batch_id,q.child_asin,q.keyword,q.pacific_date)=
+                    (k.store_id,k.batch_id,k.child_asin,k.keyword,k.pacific_date)
+                AND q.origin NOT IN ('daily','rolling'))""" if queries else "")
+
+
 def rank_days(w):
     """A rank must match the actual daily cache row, not a trend import sharing its last date."""
     if w.args["rank_cut"] is None or not any(w.watch.values()):
         return
     if w.db.execute("SELECT to_regclass('w4.xiyou_keyword_rank_cache') IS NOT NULL").fetchone() != (True,):
         return
+    from w5_rank_project import _features
+    guard=_rank_source_guard(*_features(w.db))
     rows = defaultdict(list)
     query = """SELECT DISTINCT k.pacific_date,k.child_asin,k.keyword,k.observed_at,k.organic_page,
                   k.organic_page_rank,k.ad_page,k.ad_page_rank
@@ -82,6 +107,7 @@ def rank_days(w):
             ON r.store_id=k.store_id AND r.marketplace=k.marketplace AND r.keyword=k.keyword
               AND r.child_asin=k.child_asin AND r.report_day=k.pacific_date
               AND r.observed_at=k.observed_at AND r.status=k.status
+              AND (r.organic,r.advertising) IS NOT DISTINCT FROM (k.organic,k.advertising)
               AND (r.organic_page,r.organic_page_rank,r.ad_page,r.ad_page_rank)
                     IS NOT DISTINCT FROM (k.organic_page,k.organic_page_rank,k.ad_page,k.ad_page_rank)
          WHERE p.store_id=%(store)s AND p.domain='xiyou' AND p.release_id=%(release)s
@@ -93,11 +119,11 @@ def rank_days(w):
            AND EXISTS(SELECT FROM w4.xiyou_cost c
               WHERE (c.store_id,c.marketplace,c.slot)=(r.store_id,r.marketplace,r.slot)
                 AND c.operation='rank' AND c.result='ok')
-         ORDER BY 1,2,3"""
+         """ + guard + " ORDER BY 1,2,3"
     for d, child, word, observed, op, opr, ap, apr in w.db.execute(query, w.args):
         if child not in w.roster or word not in w.watch.get(child, ()):
             continue
-        if observed.astimezone(PT).date() != d+DAY:
+        if not _live_rank(d,observed):
             continue
         rows[d].append([child, w.roster[child], word, op, opr, ap, apr, str(observed)])
     for offset in range(30):

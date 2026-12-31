@@ -10,7 +10,9 @@ from v6_metrics import PT
 from w3_identity import STORE
 from w4_xiyou_client import Source
 import w8_rank_backfill as backfill
-from xiyou_rank_history import parse_daily_ranks
+import w4_rank_window as window
+from w4_rank_attempt import reserve_daily, worker_lock
+from xiyou_rank_history import daily_status, parse_daily_ranks
 from xiyou_keyword import keyword_fields
 
 UTC=timezone.utc
@@ -66,8 +68,7 @@ def write(db,when,ordinal,words,*,asin=None,day=None,payload=None,failed_cost=No
             for word in words:
                 obs=result.get(word)
                 organic,ad,*pages=backfill.columns(obs["rows"] if obs else [])
-                state=("failed" if not ok else "ranked" if organic or ad else
-                       "unranked" if obs and obs["source_days"] else "unobserved")
+                state=daily_status(obs) if ok else "failed"
                 db.execute(backfill.INSERT_CACHE,(STORE,t,asin,word,day,state,organic,ad,when,*pages))
         else:
             bids=parse_bids(payload,words) if ok else {}
@@ -106,10 +107,16 @@ def collect(db,source,t,day,watch,terms,left):
     with db.transaction():
         pending,daily=backfill.missing(db,watch,day,slot=t)
     ordinal=0
+    deferred=False
     for asin,word in pending:
         when=datetime.now(UTC)
-        if left<backfill.COST or slot(when)!=t:
+        if slot(when)!=t:
             return "budget_or_slot_end"
+        if left<backfill.COST+sum(job.first for job in daily.values()):
+            if not daily:
+                return "budget_or_slot_end"
+            deferred=True
+            break
         if not backfill.reserve(db,t,ordinal,asin,word,day):
             continue
         cost=None
@@ -125,28 +132,34 @@ def collect(db,source,t,day,watch,terms,left):
         left-=max(backfill.COST,cost)
         if cost>backfill.COST:
             return "pricing_changed"
-        if not latest:
-            daily.setdefault(asin,[]).append(word)
+        if not latest and window.due(day,t):
+            window.enqueue(daily,day,asin,word,first=True)
     # Core bids get priority. Rotate the remaining campaign words, never the roster.
     core=sorted({w.casefold() for words in watch.values() for w in words})
     rest=sorted(set(terms)-set(core))
     if rest:
         pivot=(int(t.timestamp())//14400*max(1,BUDGET-len(watch)-len(core)))%len(rest)
         rest=rest[pivot:]+rest[:pivot]
-    jobs=[*sorted(daily.items()),*((None,group) for group in chunks(core+rest))]
-    for asin,words in jobs:
+    jobs=[*window.ordered(daily,left),*((None,None,group) for group in chunks(core+rest))]
+    for report_day,asin,words in jobs:
         when=datetime.now(UTC)
         if left<1 or slot(when)!=t:
             return "budget_or_slot_end"
         selected=words if asin else words[:left]
         estimate=1 if asin else len(selected)
+        if asin:
+            if not reserve_daily(db,t,ordinal,asin,selected,report_day):
+                continue
+            when=datetime.now(UTC)
+            if slot(when)!=t:
+                return "budget_or_slot_end"
         cost=payload=None
         try:
-            payload=source.ranks(asin,selected,day) if asin else source.bids(selected)
+            payload=source.ranks(asin,selected,report_day) if asin else source.bids(selected)
             cost=actual_cost(payload)
-            write(db,when,ordinal,selected,asin=asin,day=day,payload=payload)
+            write(db,when,ordinal,selected,asin=asin,day=report_day,payload=payload)
         except Exception:
-            write(db,when,ordinal,selected,asin=asin,day=day,failed_cost=cost,rejected=payload)
+            write(db,when,ordinal,selected,asin=asin,day=report_day,failed_cost=cost,rejected=payload)
             return "pricing_changed" if cost is not None and cost>estimate else "source_error"
         ordinal+=1
         left-=max(estimate,cost)
@@ -154,18 +167,23 @@ def collect(db,source,t,day,watch,terms,left):
             return "pricing_changed"
         if len(selected)<len(words):
             return "budget_or_slot_end"
-    return "complete"
+    return "budget_or_slot_end" if deferred else "complete"
 
 
 def run(db):
+    focus.require_private_roster()
+    if not focus.independent() or not db.autocommit:
+        raise RuntimeError("worker binding")
+    with worker_lock(db) as held:
+        return _run(db) if held else "already_claimed"
+
+
+def _run(db):
     from w4_access import bind
     from w4_ads import bid_keywords
     from v6_profiles import _profiles
     from v6_deployment import HISTORY_LIMIT_MIB,DATA_RESERVE_MIB
     import shutil
-    focus.require_private_roster()
-    if not focus.independent() or not db.autocommit:
-        raise RuntimeError("worker binding")
     with db.transaction():
         now,size=db.execute("SELECT clock_timestamp(),pg_database_size(current_database())").fetchone()
         if size>=(HISTORY_LIMIT_MIB-16)*2**20 or shutil.disk_usage("/data").free<(DATA_RESERVE_MIB+16)*2**20:
@@ -198,7 +216,11 @@ def run(db):
     left=available(source.quota())
     if left<1:
         return "quota_pause"
-    return collect(db,source,t,day,watch,terms,left)
+    outcome=collect(db,source,t,day,watch,terms,left)
+    if outcome=="complete":
+        from w4_rank_repair import after_regular
+        return after_regular(db,source,t,day,watch,left)
+    return outcome
 
 
 if __name__=="__main__":
@@ -208,7 +230,7 @@ if __name__=="__main__":
     try:
         with host_connection("history") as connection:
             status=run(connection)
-            if status in ("complete","source_error","budget_or_slot_end","pricing_changed"):
+            if status in ("complete","source_error","budget_or_slot_end","pricing_changed","repair_held"):
                 from w5_signal import published
                 published(connection)
             print(status)

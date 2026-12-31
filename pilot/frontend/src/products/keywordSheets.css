@@ -11,18 +11,19 @@
 .keyword-sheet>footer{border-top:1px solid var(--line);background:var(--subtle)}
 .keyword-sheet .closing{margin-left:auto}
 .keyword-sheet .tally{font-size:12px;color:var(--muted)}
-.keyword-sheet .helper{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.keyword-sheet .helper{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;min-width:0}
+.keyword-sheet .helper [data-rank-period]{overflow-wrap:anywhere;text-wrap:balance;min-width:0}
 .keyword-sheet .kb-table{table-layout:fixed;border-radius:10px;border:1px solid var(--line);overflow:hidden}
 .keyword-sheet .kb-table :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:11px 10px;font-size:12px}
 .keyword-sheet .kb-table td>small{display:block;margin-top:3px;color:var(--muted);font-size:11px}
-.keyword-sheet .kb-table .records :is(th,td){white-space:nowrap;overflow-wrap:normal;padding:6px}
+.keyword-sheet .kb-table .records :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:6px}
 .keyword-sheet .kb-table td .gain{color:var(--success)}
 .keyword-sheet .kb-table td .loss{color:var(--danger)}
 .keyword-sheet .kb-table .selected>td{background:var(--tint)}
 .keyword-sheet .kb-table td.details{padding:14px;background:var(--subtle)}
 .keyword-sheet .kb-table .actions{display:flex;align-items:center;gap:4px;justify-content:flex-end;flex-wrap:wrap}
 .keyword-sheet .kb-table .trailing{text-align:right}
-.keyword-sheet .kb-table .word-col{width:23%}
+.keyword-sheet .kb-table .word-col{width:25%}
 .keyword-sheet .kb-table .term{display:flex;justify-content:flex-start;white-space:normal;text-align:left;
   font-size:13px;padding:2px 4px;gap:6px;color:var(--text);overflow-wrap:anywhere;min-width:0}
 .keyword-sheet .term[aria-expanded=true]{color:var(--accent)}

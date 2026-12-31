@@ -7,6 +7,7 @@ import {plot} from '../src/products/plot.ts'
 import {dailyCalendar,dailyLines,dailyStatus,sameDays,selectedDays} from '../src/ads/termDays.ts'
 import {endpoint} from '../src/ads/endpoint.ts'
 import {budgetShift,direction,money,observedTime} from '../src/alerts/budget.ts'
+import {position,queryTime,rankPeriod,rankSeries,rankText,rankTitle,winner} from '../src/products/rankDisplay.ts'
 
 test('Pacific business day anchors every preset, including a closed prior month', () => {
   const today='2026-12-28'
@@ -272,4 +273,57 @@ test('SP activity-only conflict filter keeps the operation date, type, and pagin
   assert.equal(q.get('action'),'budget')
   assert.equal(q.get('page'),'2')
   assert.equal(q.get('query_id'),'approved')
+})
+
+test('rank dates distinguish closed reports, local query clocks, and a missing observation',()=>{
+  assert.equal(rankPeriod('2026-12-29','2026-12-30'),'按美西已结日更新 · 截至 2026-12-29（2026-12-30 进行中）')
+  assert.equal(rankPeriod('2026-12-31','2027-01-01'),'按美西已结日更新 · 截至 2026-12-31（2027-01-01 进行中）')
+  assert.equal(queryTime('2026-12-30T20:41:12+08:00'),'美西 12/30 04:41:12')
+  assert.equal(queryTime('2026-07-04T02:31:08Z'),'美西 07/03 19:31:08')
+  assert.equal(queryTime(null),'尚未查询')
+})
+
+test('negative, pending, failed and never queried remain distinct for both channels',()=>{
+  for(const [status,label] of [['not_queried','尚未查询'],['unobserved','排名待核实'],
+    ['failed','查询失败'],['unranked','已确认未上榜'],['unknown','排名待核实']]){
+    for(const channel of ['organic','advertising']){
+      const p=position({status,organic:null,advertising:null},channel)
+      assert.equal(rankText(p),label)
+      assert.equal(rankTitle(p),label)
+    }
+  }
+  assert.equal(rankText(position(undefined,'organic')),'保存后采集')
+})
+
+test('daily natural and paid positions use their own values and never infer a missing channel',()=>{
+  const first={status:'ranked',organic:68,organic_page:2,organic_page_rank:20,advertising:null}
+  const next={...first,organic:55,organic_page_rank:7,advertising:5,ad_page:3,ad_page_rank:5}
+  assert.equal(rankText(position(first,'organic')),'P2-20')
+  assert.match(rankTitle(position(first,'organic')),/总第 68 名/)
+  assert.equal(rankText(position(first,'advertising')),'该渠道暂无数据')
+  assert.equal(rankText(position(next,'organic')),'P2-7')
+  assert.match(rankTitle(position(next,'organic')),/总第 55 名/)
+  assert.equal(rankText(position(next,'advertising')),'P3-5')
+  assert.match(rankTitle(position(next,'advertising')),/总第 5 名/)
+  assert.equal(rankText(position({status:'ranked',advertising:5},'organic')),'该渠道暂无数据')
+  assert.equal(rankText(position({status:'ranked',organic:8},'organic')),'#8')
+})
+
+test('ranking series preserve gaps, including failed days and absent paid positions',()=>{
+  const rows=[{status:'ranked',organic:68},{status:'unobserved'},{status:'failed'},
+    {status:'unranked'},{status:'not_queried'},{status:'ranked',organic:0,advertising:-1},
+    {status:'ranked',organic:55,advertising:5}]
+  assert.deepEqual(rankSeries(rows,'organic'),{data:[68,null,null,null,null,null,55],spanGaps:false})
+  assert.deepEqual(rankSeries(rows,'advertising'),{data:[null,null,null,null,null,null,5],spanGaps:false})
+})
+
+test('a family must not claim all children are unranked when one remains unverified',()=>{
+  const word=(...states)=>({children:states.map(status=>({latest:{status}}))})
+  assert.equal(rankText(winner(word('unranked','unobserved'),'organic')),'排名待核实')
+  assert.equal(rankText(winner(word('unranked','unranked'),'organic')),'已确认未上榜')
+  assert.equal(rankText(winner(word('not_queried'),'organic')),'尚未查询')
+  assert.equal(rankText(winner(word('failed'),'organic')),'查询失败')
+  assert.equal(rankText(winner(word('ranked'),'advertising')),'该渠道暂无数据')
+  const entry={...word('ranked'),organic:{rank:55,page:2,page_rank:7}}
+  assert.equal(rankText(winner(entry,'organic')),'P2-7')
 })

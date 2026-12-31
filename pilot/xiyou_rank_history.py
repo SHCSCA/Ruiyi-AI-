@@ -193,6 +193,12 @@ def rank_date_flags(value, day):
     return False, at.date() == day, at.astimezone(PACIFIC).date() == day
 
 
+def daily_status(obs):
+    # An exact word, an empty ranks list or only other placements is not evidence
+    # of absence. Keep source_days intact for the legacy evidence reader.
+    return "ranked" if obs and obs["rows"] else "unobserved"
+
+
 def parse_daily_ranks(payloads, words, day, observed_at, *, prefer_sp=True):
     payloads = list(payloads)
     if not payloads or not isinstance(payloads[0], dict) or any(panel != payloads[0] for panel in payloads[1:]):

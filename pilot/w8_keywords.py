@@ -19,7 +19,8 @@ DAY=timedelta(days=1)
 
 
 def eligible(rows):
-    return next((item for item in reversed(rows) if item["status"] not in ("unobserved","failed")),rows[-1])
+    """Compare only the report date on screen. Older ranks have their own date."""
+    return rows[-1]
 
 
 def rollup(points):
@@ -54,8 +55,11 @@ def performance(db,ctx,bindings):
 
 
 def word_detail(asin,term,trail,ad,quote):
-    trail=[dict(row) for row in trail]
+    trail=sorted((dict(row) for row in trail),key=lambda r:r["day"])
     for r in trail:
+        r.setdefault("query_at",r.get("observed_at"))
+        if r["status"]=="unobserved" and r.get("observed_at") is None and r["query_at"] is None:
+            r["status"]="not_queried"
         p=ad.get((asin,term,r["day"]),{})
         r.update({k:p.get(k) for k in ("spend","clicks","orders")})
     latest=eligible(trail)
@@ -64,7 +68,10 @@ def word_detail(asin,term,trail,ad,quote):
         a,b=trail[-1][k],trail[-2][k]
         delta[k]=b-a if a is not None and b is not None else None
     points=[ad[asin,term,r["day"]] for r in trail[-7:] if (asin,term,r["day"]) in ad]
-    return dict(term=term,history=trail,latest=latest,delta=delta,quote=quote,seven=rollup(points))
+    return dict(term=term,history=trail,latest=latest,delta=delta,quote=quote,seven=rollup(points),
+                last_query_at=max((r["query_at"] for r in trail if r["query_at"]),default=None),
+                last_ranked_day=max((r["day"] for r in trail if r["status"]=="ranked" and
+                                     (r["organic"] or r["advertising"])),default=None))
 
 
 def winner(rows,kind):
@@ -125,9 +132,13 @@ def family(db,ctx,access,parent):
     for (_,term,d),p in ad.items():
         if d>=cutoff:
             points[term].append(p)
+    def latest(w,field):
+        return max((i[field] for i in by_word[w] if i[field]),default=None)
     items=[dict(term=w,organic=winner(by_word[w],"organic"),advertising=winner(by_word[w],"advertising"),
+                last_query_at=latest(w,"last_query_at"),last_ranked_day=latest(w,"last_ranked_day"),
                 quote=quotes.get(w.casefold()),seven=rollup(points[w]),children=by_word[w]) for w in all_words]
-    return dict(parent_asin=parent,release_id=ctx["release_id"],through=ctx["closed_through"],children=children,items=items)
+    return dict(parent_asin=parent,release_id=ctx["release_id"],through=ctx["closed_through"],
+                next_day=ctx["closed_through"]+DAY,children=children,items=items)
 
 
 @router.get("/parents/{parent_asin}/core-keywords")
@@ -162,7 +173,7 @@ def moves(db,ctx,access,parents):
     owner={c:p for p,c in access.roster if p in parents}
     requested={c:words for c,words in db.execute("""SELECT child_asin,rank_keywords FROM w5.profiles
         WHERE store_id=%s AND child_asin=ANY(%s::text[]) AND cardinality(rank_keywords)>0""",(STORE,list(owner)))}
-    pairs=histories(db,ctx,requested)
+    pairs=histories(db,ctx,requested,movements=True)
     day=ctx["closed_through"]
     result=[]
     for c,terms in pairs.items():
