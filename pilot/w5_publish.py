@@ -13,7 +13,8 @@ from v6_store import digest,canonical
 
 HOME=Path(__file__).parent
 DDL=("w5_schema.sql","w5_session.sql","w5_products.sql","w5_ads.sql","w5_ads_logs.sql",
-     "w9_ads.sql","w9_history.sql","w12_term_proof.sql","w5_rank_query.sql")
+     "w9_ads.sql","w9_history.sql","w12_term_proof.sql","w5_rank_query.sql",
+     "m3_review_access.sql","m3_review_rollup.sql")
 STORE_ID=STORE.upper()
 DAY=timedelta(days=1)
 
@@ -208,11 +209,15 @@ def publish(db,*,install=False,before_publish=None):
             import w10_projection
             signature,mapping=w10_projection.maps(db,ctx,prior)
         if prior and prior[1]==signature:
+            if install:
+                from m3_review_publish import project as review
+                review(db,prior[0])
             return dict(unchanged=True,release_id=prior[0])
         _stage(db,ctx,signature,mapping,prior)
         product=(w5_product_project.project(db,ctx) if before_publish is None else w10_projection.project(db,ctx))
         capacity(db)
-        ad_ctx=dict(ctx,product_published=ctx["published"],published=ctx.get("ad_cutoff",ctx["published"]))
+        ad_ctx=dict(ctx,product_published=ctx["published"],published=ctx.get("ad_cutoff",ctx["published"]),
+                    review_negative_times={})
         if before_publish is None:
             advertising=w5_ads_project.project(db,ad_ctx)
         else:
@@ -220,6 +225,9 @@ def publish(db,*,install=False,before_publish=None):
             inherit(db,ctx,prior[0])
             advertising=dict(reused=True)
         rank=w5_rank_project.project(db,ctx) if before_publish is None else dict(reused=True)
+        # Both the ordinary and product-only paths pin the new physical release.
+        from m3_review_publish import project as review
+        review(db,ctx["publish_id"],negative_times=ad_ctx["review_negative_times"])
         end=capacity(db)
         if prior:
             require(db.execute("""UPDATE w5.publish_manifest SET head=false WHERE store_id=%s

@@ -109,6 +109,9 @@ def negatives(writer,s,wide,proofs):
             if not refs:
                 continue
             complete=all(r.state in OK for r in refs)
+            if d==writer.ctx["last"] and "review_negative_times" in writer.ctx:
+                from m3_review_publish import negative_time
+                writer.ctx["review_negative_times"][c]=negative_time(d,refs,writer.ctx["published"])
             allowed={r.batch_id:r for r in refs if r.state=="captured"}
             for _,_,g in (k for k in s.links if k[:2]==(d,c)):
                 key=(d,c,g)

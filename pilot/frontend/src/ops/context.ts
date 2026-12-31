@@ -2,6 +2,7 @@ import { onScopeDispose, reactive, watch } from 'vue'
 import { useAlerts } from '../alerts/store'
 import { api, can, alertHash } from '../api'
 import { dates, publishedRange, type Preset } from './calendar'
+import {isReviewHash,reviewHash} from '../termsReview/review'
 export { shift } from './calendar'
 
 export type View = 'overview' | 'daily' | 'matrix' | 'ads' | 'terms' | 'alerts'
@@ -23,6 +24,12 @@ export interface Entity {
   image?: string | boolean | null
 }
 export interface Selection {
+  review?:boolean
+  reviewTerm?:string
+  reviewQueue?:'todo'|'blocked'
+  reviewSearch?:string
+  reviewFromBrowse?:boolean
+  fromReview?:boolean
   ad_type?: string
   day?: string
   alert?: string
@@ -73,6 +80,7 @@ const context = reactive<OpsContext>({
 })
 const state = reactive({
   context, range, view: 'overview' as View, selection: {} as Selection, preset: '7d' as Preset,
+  get reviewing(): boolean { return this.view==='terms' && this.selection.review===true },
   get rollover(): boolean { return context.last_day < context.today },
   get awaitingToday(): boolean { return this.rollover && this.preset === 'today' },
   ready: false, elapsed: 0, categoryLabel: '', key: 0, navigate, setCategory, setRange, setPreset, refresh,
@@ -89,7 +97,7 @@ function remember(push: boolean) {
     selection: { ...state.selection }, category: state.categoryLabel })
   if (historyMap.size > 60) historyMap.delete(historyMap.keys().next().value!)
   const id = state.view==='alerts'?state.selection.incidentId:undefined
-  const hash='#'+state.view+(id&&/^[a-f0-9]{32}$/.test(id)?'/'+id:'')
+  const hash=state.reviewing?reviewHash:'#'+state.view+(id&&/^[a-f0-9]{32}$/.test(id)?'/'+id:'')
   if (push) history.pushState({ ops: n }, '', hash)
   else history.replaceState({ ops: n }, '', hash)
 }
@@ -118,14 +126,14 @@ export function previous() {
   if (!state.ready || location.hash === '#main') return
   const old = historyMap.get(history.state?.ops)
   const view = currentView()
-  if (old && old.view === view) {
+  if (old && old.view === view && (view!=='terms'||!!old.selection.review===isReviewHash(location.hash))) {
     Object.assign(range, old.range, {release_id:context.release_id})
     if (!old.range.category) delete range.category
     state.preset = old.preset
     if(old.preset!=='custom') applyPreset(old.preset)
     state.selection = { ...old.selection }
     state.categoryLabel = old.category
-  } else state.selection = {}
+  } else state.selection = isReviewHash(location.hash) ? {review:true} : {}
   if(view==='alerts')state.selection.incidentId=alertHash().split('/')[1]
   state.view = view
   state.key++
@@ -142,7 +150,7 @@ function navigate(view: View, selection: Selection = {}) {
   remember(false)
   state.view = view
   state.selection = { ...selection }
-  if(selection.fromIncident){
+  if(!selection.review&&(selection.fromIncident||selection.fromReview&&selection.sceneRange)){
     delete range.category
     state.categoryLabel=''
   }
@@ -195,6 +203,7 @@ function apply(data:OpsContext) {
   Object.assign(context,data)
   if(first){
     state.view=currentView()
+    if(isReviewHash(location.hash))state.selection={review:true}
     if(state.view==='alerts')state.selection.incidentId=alertHash().split('/')[1]
   }
   if(calendar && state.preset!=='custom') applyPreset(state.preset)
