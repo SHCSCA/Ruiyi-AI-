@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref,shallowRef,watch } from 'vue'
-import { api,ApiError } from '../api'
+import { api,ApiError,can } from '../api'
+import { canReview,reviewSelection } from '../termsReview/review'
 import DrawerSurface from '../components/DrawerSurface.vue'
 import StateFeedback from '../components/StateFeedback.vue'
 import Icon from '../components/Icon.vue'
@@ -43,6 +44,11 @@ watch(()=>[props.id,alerts.changed,refresh.value,incidentOverlay.members] as con
       '这条提醒已不在当前可查看的范围内。':'暂时无法读取详情，请重试。'
   }finally{if(!task.signal.aborted)pending.value=false}
 },{immediate:true})
+function openReview(){
+  if(!item.value||!can('terms:read')||!canReview(item.value))return
+  destination={view:'terms',selection:{...reviewSelection(item.value),fromIncident:item.value.public_id}}
+  panel.value?.close()
+}
 function visit(){
   if(!item.value)return
   destination=sceneTarget(item.value,chosen.value)
@@ -97,6 +103,8 @@ function closed(){
               <span>最近更新　{{stamp(item.updated_at)}}</span>
             </div>
           </div>
+          <button v-if="can('terms:read')&&canReview(item)" type="button" data-review-alert class="btn sm"
+            :disabled="pending||operation.pending" @click="openReview">查看近 30 天</button>
           <AlertTrend :points="item.trend" :focus="item.day" :key="item.public_id"/>
           <details>
             <summary>处理记录（{{item.events.length===60?'最近 ':''}}{{item.events.length}} 条）</summary>

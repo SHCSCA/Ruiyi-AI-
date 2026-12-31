@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import StateFeedback from '../components/StateFeedback.vue'
 import SegmentedControl from '../components/SegmentedControl.vue'
 import { can } from '../api'
+import { vSlide } from '../motion'
 import EntityPicker from '../ops/EntityPicker.vue'
 import { useOps } from '../ops/context'
 import { args, campaignName, changed, emptyFilters, groupName, sortBy, targetSort,
@@ -99,6 +100,10 @@ function lock(value:boolean) {
   edit.value=value
   if(value)stopDownload()
 }
+function review() {
+  if(ops.selection.fromReview)history.back()
+  else ops.navigate('terms',{review:true,reviewFromBrowse:true,parent_asin:ops.selection.parent_asin})
+}
 function refresh(result:{child_asin:string;status:string;revision:number},word:string) {
   if(!current.value||!data.value||!isList.value)return
   if(['saved','unchanged'].includes(result.status)){
@@ -115,9 +120,15 @@ function refresh(result:{child_asin:string;status:string;revision:number},word:s
   <div class="stack">
     <div class="panel-head">
       <div><h1>广告组搜索词与投放</h1><p>商品推广 (SP) 按广告组展示。多款商品共同投放时保留整组数据。</p></div>
-      <button v-if="can('ads:read') && (chosen||data) && !direct" class="btn primary" :disabled="locked" @click="jump()">
-        进入来源活动 / 广告组 ›
-      </button>
+      <div class="toolbar">
+        <button v-if="can('ads:read') && (chosen||data) && !direct" class="btn primary" :disabled="locked" @click="jump()">
+          进入来源活动 / 广告组 ›
+        </button>
+        <div v-slide class="slide-track slide-pill" role="group" aria-label="搜索词查看方式">
+          <button type="button" id="mode-review" aria-pressed="false" :disabled="downloading" @click="review">待审查词单</button>
+          <button type="button" id="mode-browse" aria-pressed="true">按广告组浏览</button>
+        </div>
+      </div>
     </div>
     <section class="panel stack">
       <nav class="trail" aria-label="逐级选择产品与投放范围">

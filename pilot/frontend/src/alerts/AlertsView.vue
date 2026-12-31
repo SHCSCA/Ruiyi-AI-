@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed,ref,watch } from 'vue'
-import { serverNow } from '../ops/context'
-import { hasMenu } from '../api'
+import { serverNow, useOps } from '../ops/context'
+import { can, hasMenu } from '../api'
+import { canReview, reviewSelection } from '../termsReview/review'
 import { vSlide } from '../motion'
 import { causeLabel,causeTone,money,direction } from './budget'
 import StateFeedback from '../components/StateFeedback.vue'
@@ -17,6 +18,7 @@ import { act } from './actions'
 import { useQueue } from './list'
 
 const alerts=useAlerts()
+const ops=useOps()
 const {filters,q,data,refresh,issue,busy,checked,expanded,loads,locked,favorites,hasFilter,rows,selectable,
   selected,pick,reset,choose,select,all,members,preview}=useQueue()
 const tabs=computed(()=>(Object.keys(queues) as Queue[]).map(value=>({
@@ -141,6 +143,8 @@ watch(data,()=>{updates.value=false})
                     <p class="muted reason" :title="grouped(item)?undefined:item.reason">
                       {{grouped(item)?'展开预览前 5 个活动，查看全部可逐一处理。':item.reason}}
                     </p>
+                    <button v-if="can('terms:read')&&canReview(item)" type="button" class="btn sm ghost" data-review-entry
+                      :disabled="locked" @click.stop="ops.navigate('terms',reviewSelection(item))">查看近 30 天</button>
                   </template>
                 </td>
                 <td class="num change" v-if="evidence">

@@ -1,4 +1,5 @@
 import { shallowRef } from 'vue'
+import { reviewHash } from './termsReview/review'
 
 export interface Session {
   user: { username: string; role: string; role_name?: string; role_code?: string }
@@ -14,11 +15,13 @@ export const hasMenu = (url: string) => session.value?.menus.includes(url) ?? fa
 const alertLink = /^#alerts(?:\/[a-f0-9]{32})?$/
 export function alertHash(){return alertLink.test(location.hash)?location.hash:''}
 export function signInPath(){
-  return location.pathname==='/workbench-next'&&alertHash()
-    ? '/login?next=/workbench-next'+alertHash() : '/login'
+  const target=location.hash===reviewHash?reviewHash:alertHash()
+  return location.pathname==='/workbench-next'&&target
+    ? '/login?next=/workbench-next'+target : '/login'
 }
 export function destination() {
   const next = new URLSearchParams(location.search).get('next')
+  if (next==='/workbench-next' && hasMenu(next) && location.hash===reviewHash && can('terms:read')) return next+reviewHash
   if (next === '/workbench-next' && hasMenu(next) && alertHash()) return next + alertHash()
   if (next === '/admin/rbac' && hasMenu(next)) {
     return next + (['#roles', '#logs', '#users'].includes(location.hash) ? location.hash : '')

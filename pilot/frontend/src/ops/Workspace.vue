@@ -28,6 +28,7 @@ function page(loader: () => Promise<{default:Component}>) {
     delay: 140,
   })
 }
+const Review = page(() => import('../termsReview/ReviewView.vue'))
 const pages: Record<View, Component> = {
   overview: page(() => import('../views/OverviewView.vue')),
   daily: page(() => import('../views/DailyView.vue')),
@@ -61,14 +62,17 @@ onUnmounted(() => {
   <StateFeedback v-else-if="ops.view==='alerts'&&!alerts.ready" state="loading" />
   <StateFeedback v-else-if="ops.view==='alerts'&&alerts.failed" state="error" message="预警暂时无法读取，其他功能可以继续使用。" @retry="alerts.reload"/>
   <StateFeedback v-else-if="!allowed(ops.view)" state="forbidden" title="403 · 无权查看这项业务" />
-  <StateFeedback v-else-if="ops.view!=='alerts' && ops.awaitingToday" state="empty"
+  <StateFeedback v-else-if="ops.view!=='alerts' && !ops.reviewing && ops.awaitingToday" state="empty"
     title="美西刚过零点，今日首轮数据同步中" message="同步完成后，今日数据会自动显示。">
     <button type="button" class="btn" data-view-yesterday
       @click="ops.setRange(ops.context.last_day,ops.context.last_day)">
       {{ ops.context.last_day===shift(ops.context.today,-1) ? '查看昨日' : '查看最近一天' }}
     </button>
+    <button v-if="ops.view==='terms'" type="button" class="btn" @click="ops.navigate('terms',{review:true})">
+      待审查词单
+    </button>
   </StateFeedback>
-  <StateFeedback v-else-if="ops.view!=='alerts' && !validRange(ops.range.start_date,ops.range.end_date,ops.preset)" state="empty"
+  <StateFeedback v-else-if="ops.view!=='alerts' && !ops.reviewing && !validRange(ops.range.start_date,ops.range.end_date,ops.preset)" state="empty"
     title="所选区间的数据尚未齐备"
     :message="'可查范围为 '+ops.context.first_day+' 至 '+ops.context.last_day+'，请选择范围内的日期。'"/>
   <section v-else class="ops-body" :key="ops.key">
@@ -77,7 +81,7 @@ onUnmounted(() => {
       <span>正在查看与这条提醒相关的记录</span>
       <button class="btn ghost sm" @click="ops.selection.fromIncident=undefined">留在当前页</button>
     </div>
-    <component :is="pages[ops.view]" />
+    <component :is="ops.reviewing ? Review : pages[ops.view]" />
   </section>
   <AlertDrawer v-if="ops.ready&&alerts.read&&!incidentOverlay.preferences&&incidentOverlay.id" :id="incidentOverlay.id" />
 </template>

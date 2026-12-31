@@ -101,7 +101,7 @@ onUnmounted(() => {
       </div>
       </Transition>
     </div>
-    <DateBar v-if="operations && ops.ready && ops.view!=='alerts'" />
+    <DateBar v-if="operations && ops.ready && ops.view!=='alerts' && !ops.reviewing" />
   </header>
   <dialog ref="form" aria-labelledby="password-title" @cancel.prevent="dismiss" @close="clear">
     <form class="stack" @submit.prevent="finish('password')">

@@ -13,11 +13,13 @@ const product = computed(() => ops.selection.child_asin || ops.selection.parent_
 const operations = computed(() => views.filter(item => allowed(item.id)))
 function go(view:View, reset=false) {
   const current = ops.selection
-  const next:Selection = {}
+  const next:Selection = reset&&ops.reviewing&&view==='terms'?{review:true}:{}
   if (!reset && (view === 'ads' || view === 'terms')) {
     next.parent_asin = current.parent_asin
     next.child_asin = current.child_asin
-    if (view === 'terms' && current.group_id) Object.assign(next, current, { day: undefined, termFocus:undefined, fromIncident:undefined, sceneRange:undefined })
+    if (view === 'terms' && current.group_id && !current.review) Object.assign(next, current, {
+      day:undefined,termFocus:undefined,fromIncident:undefined,fromReview:undefined,sceneRange:undefined,
+    })
   }
   if (ops.ready) ops.navigate(view,next)
 }

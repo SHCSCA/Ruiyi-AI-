@@ -14,8 +14,10 @@ STATIC={
     "operations/context":"overview:read","overview/trend":"overview:read",
     "daily/summary":"overview:read","matrix":"matrix:read","entities":"matrix:read",
     "ads/campaigns":"ads:read","ads/entities":"ads:read","ads/top-group":"terms:read",
+    "terms/review":"terms:read",
 }
 PARAMS=(
+    ("GET",r"terms/review/[a-f0-9]{64}","terms:read"),
     ("POST",r"operations/refresh-today","overview:read"),
     ("GET",r"products/parents/[A-Z0-9]{10}/core-keywords","matrix:read"),
     ("POST",r"products/parents/[A-Z0-9]{10}/core-keywords/distribute","keywords:write"),
